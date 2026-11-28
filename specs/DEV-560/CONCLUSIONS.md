@@ -42,3 +42,8 @@ Ruling: typed `LibraryRootMissingException` thrown by `FileSystemLibraryFolderDi
 - Q3: adopt default — separate `IStatusCheck` list that calls existing `IHealthCheck` instances where one fits; `/health/ready` registrations and tags untouched; a test pins the `/health/ready` names (ticket Open points, Wanted 7, Done-when 7). Interface in Api unless an Infrastructure implementation needs it lower; no new project or layer.
 - Q9: adopt rec — readable = enumerate one entry; writable = create and delete a uniquely named temp file in the root, only when subtitle saving is on (ticket Wanted 2). Cleanup in `finally`.
 - Q10: adopt rec — consumer off by config -> `off`, fix names the flag key; on -> reuse its in-process health check result as a cheap check (ticket Wanted 2/3).
+
+## L6 / needs decision 1 — SystemProcessRunner tree-kill (§2.3 items 5, 6)
+Ruling: moot, no edit. Tree-kill already exists, so Q6 stands unsoftened and `src/LamuFlix.Infrastructure/Thumbnails/SystemProcessRunner.cs` is not edited by DEV-560 (reuse only).
+- recon-DEV-560 item 4: timeout/cancellation calls `KillTree(process)` (`SystemProcessRunner.cs:135-140`), which runs `process.Kill(entireProcessTree: true)` (`:229-236`).
+- Q6 says reuse the existing launch path; §2.3 item 6 needs no ruling for a file that is not touched. If implementation finds it has to edit that file, that comes back to Patron.
