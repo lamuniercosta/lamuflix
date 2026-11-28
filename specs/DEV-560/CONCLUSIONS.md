@@ -47,3 +47,9 @@ Ruling: typed `LibraryRootMissingException` thrown by `FileSystemLibraryFolderDi
 Ruling: moot, no edit. Tree-kill already exists, so Q6 stands unsoftened and `src/LamuFlix.Infrastructure/Thumbnails/SystemProcessRunner.cs` is not edited by DEV-560 (reuse only).
 - recon-DEV-560 item 4: timeout/cancellation calls `KillTree(process)` (`SystemProcessRunner.cs:135-140`), which runs `process.Kill(entireProcessTree: true)` (`:229-236`).
 - Q6 says reuse the existing launch path; §2.3 item 6 needs no ruling for a file that is not touched. If implementation finds it has to edit that file, that comes back to Patron.
+
+## Gate 1 — gate1: provisional (Phase 2 step 7)
+Ruling: gate1: provisional; no structural owner checkbox on the spec PR (only the ordinary owner merge).
+- `/speckit-analyze` clean (note DEV-560, analyze round-3 verification: 20/20 FRs, critical 0); plan challenge adjudicated and frozen (`brief.md` 5.7, 5.8); `checklists/requirements.md` User-Visible Outcome items ticked.
+- Open recon 5 closed: `IProcessRunner` and `SystemProcessRunner` are public (recon-DEV-560 items 4-5), so no visibility change to the Process.Start surface (§2.3 item 5); D18 adds one read method to the existing `IMovieRepository` port and D4 edits `HttpJsonConfiguration.cs`/`Program.cs` in place: edits, not rewrites, no new layer, dependency or schema (§2.3 items 1-3, 6).
+- No ticket contradiction or constitution departure (`spec.md` Owner question: None; `brief.md` §2 Frozen scope), so neither §2.3 escalation applies.
