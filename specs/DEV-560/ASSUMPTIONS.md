@@ -2,3 +2,5 @@
 
 - [assumed] Q11: page route `/status`; nav label "Status"; sort order failing, warning, off, ok, then ticket Wanted 2 order within a state; button label "Run live checks" verbatim from ticket Wanted 3. Basis: Keel recommendation; ticket Wanted 5 (failing sorts first).
 - [assumed] Q12: one ADR covering status checks plus the LocalPlay / library-root reason codes, extending ADR 0041; Status-page e2e in the existing Playwright suite; the home-cluster screenshot is a PR-time owner/Conductor step (still required in the PR per Done-when), not a task gate. Basis: Keel recommendation.
+- [assumed] LocalPlay `local_play_not_local` web copy: "Local playback is only available from this computer." `local_play_disabled` and a reasonless 403 keep the current "Local playback is disabled on this server." Basis: brief 5.1 (Quill drafts the not-local text as [assumed]); Keel analyze round 1 note; Quill draft in DRAFTING_RECEIPT.md.
+- [assumed] Bulk-import `library_root_missing` web copy: "The library folder is missing. Set `Library:RootPath` to a folder that exists." Basis: brief 5.1 (text must name `Library:RootPath`) and brief 5.2 fix-line example; Keel analyze round 1 note.
