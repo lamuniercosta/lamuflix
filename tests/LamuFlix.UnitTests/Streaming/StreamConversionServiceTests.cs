@@ -5,21 +5,18 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using LamuFlix.Core.Options;
+using LamuFlix.Core.Ports;
 using LamuFlix.Infrastructure.Streaming;
 using LamuFlix.Infrastructure.Thumbnails;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 
-// ReSharper disable MethodHasAsyncOverload
-
 namespace LamuFlix.UnitTests.Streaming;
 
 public sealed class StreamConversionServiceTests
 {
-    private static readonly byte[] ConvertedBytes = [0x00, 0x01, 0x02, 0x03, 0x04];
-
-    public static TheoryData<string> RawCodecs => new()
+    public static TheoryData<string> DirectCodecs => new()
     {
         "aac",
         "mp3",
@@ -38,57 +35,53 @@ public sealed class StreamConversionServiceTests
     };
 
     [Fact]
-    public async Task PrepareAsync_SelectsFirstDefaultAudioTrackAndMapsItsOrdinal()
+    public async Task GetHlsPlaylistAsync_DefaultAudioTrack_MapsItsOrdinal()
     {
         // arrange
         using var temporary = new TemporaryDirectory();
-        var source = temporary.WriteSource("movie.mkv");
+        var source = temporary.WriteCuesSource("movie.mkv");
         var runner = new ScriptedRunner
         {
-            Responder = (invocation, _) => invocation.Executable == "ffprobe"
-                ? Task.FromResult(Succeeded(Probe(("aac", false), ("ac3", false), ("dts", true))))
-                : Task.FromResult(WriteConversion(invocation)),
+            Responder = (_, _) => Task.FromResult(Succeeded(Probe(("aac", false), ("ac3", false), ("dts", true)))),
         };
         var service = CreateService(temporary, runner);
 
         // act
-        var result = await service.PrepareAsync(42, source, TestContext.Current.CancellationToken);
+        var playlist = await service.GetHlsPlaylistAsync(42, source, TestContext.Current.CancellationToken);
 
         // assert
-        result.Converted.ShouldBeTrue();
-        var conversion = runner.Snapshot().Single(invocation => invocation.Executable == "ffmpeg");
-        conversion.Arguments.ShouldContain("0:a:2");
-        conversion.Timeout.ShouldBe(Timeout.InfiniteTimeSpan);
-        runner.Snapshot().Single(invocation => invocation.Executable == "ffprobe").Timeout
-            .ShouldBe(TimeSpan.FromSeconds(30));
+        playlist.AudioOrdinal.ShouldBe(2);
+        var probe = runner.Snapshot().Single();
+        probe.Executable.ShouldBe("ffprobe");
+        probe.Arguments.ShouldContain("stream=codec_type,codec_name,disposition=default");
+        probe.Timeout.ShouldBe(TimeSpan.FromSeconds(30));
+        runner.Snapshot().ShouldNotContain(invocation => invocation.Executable == "ffmpeg");
     }
 
     [Fact]
-    public async Task PrepareAsync_WithoutDefaultAudio_SelectsFirstAudioInInputOrder()
+    public async Task GetHlsPlaylistAsync_WithoutDefaultAudio_SelectsFirstAudioInInputOrder()
     {
         // arrange
         using var temporary = new TemporaryDirectory();
-        var source = temporary.WriteSource("movie.mkv");
+        var source = temporary.WriteCuesSource("movie.mkv");
         var runner = new ScriptedRunner
         {
-            Responder = (invocation, _) => invocation.Executable == "ffprobe"
-                ? Task.FromResult(Succeeded(Probe(("ac3", false), ("eac3", false))))
-                : Task.FromResult(WriteConversion(invocation)),
+            Responder = (_, _) => Task.FromResult(Succeeded(Probe(("ac3", false), ("eac3", false)))),
         };
         var service = CreateService(temporary, runner);
 
         // act
-        var result = await service.PrepareAsync(43, source, TestContext.Current.CancellationToken);
+        var playlist = await service.GetHlsPlaylistAsync(43, source, TestContext.Current.CancellationToken);
 
         // assert
-        result.Converted.ShouldBeTrue();
-        var conversion = runner.Snapshot().Single(invocation => invocation.Executable == "ffmpeg");
-        conversion.Arguments.ShouldContain("0:a:0");
+        playlist.AudioOrdinal.ShouldBe(0);
     }
 
     [Theory]
-    [MemberData(nameof(RawCodecs))]
-    public async Task PrepareAsync_LeavesNonConversionCodecsOnRawPath(string codec)
+    [InlineData("ac3")]
+    [InlineData("eac3")]
+    [InlineData("dts")]
+    public async Task NeedsHlsAsync_ConversionCodecs_ReturnsTrue(string codec)
     {
         // arrange
         using var temporary = new TemporaryDirectory();
@@ -100,41 +93,35 @@ public sealed class StreamConversionServiceTests
         var service = CreateService(temporary, runner);
 
         // act
-        var result = await service.PrepareAsync(44, source, TestContext.Current.CancellationToken);
+        var hls = await service.NeedsHlsAsync(44, source, TestContext.Current.CancellationToken);
 
         // assert
-        result.Converted.ShouldBeFalse();
-        result.Path.ShouldBe(source);
-        runner.Snapshot().ShouldNotContain(invocation => invocation.Executable == "ffmpeg");
+        hls.ShouldBeTrue();
     }
 
     [Theory]
-    [InlineData("ac3")]
-    [InlineData("eac3")]
-    [InlineData("dts")]
-    public async Task PrepareAsync_ConvertsUnsupportedCodecs(string codec)
+    [MemberData(nameof(DirectCodecs))]
+    public async Task NeedsHlsAsync_DirectCodecs_ReturnsFalse(string codec)
     {
         // arrange
         using var temporary = new TemporaryDirectory();
         var source = temporary.WriteSource("movie.mkv");
         var runner = new ScriptedRunner
         {
-            Responder = (invocation, _) => invocation.Executable == "ffprobe"
-                ? Task.FromResult(Succeeded(Probe((codec, true))))
-                : Task.FromResult(WriteConversion(invocation)),
+            Responder = (_, _) => Task.FromResult(Succeeded(Probe((codec, true)))),
         };
         var service = CreateService(temporary, runner);
 
         // act
-        var result = await service.PrepareAsync(45, source, TestContext.Current.CancellationToken);
+        var hls = await service.NeedsHlsAsync(45, source, TestContext.Current.CancellationToken);
 
         // assert
-        result.Converted.ShouldBeTrue();
-        File.ReadAllBytes(result.Path).ShouldBe(ConvertedBytes);
+        hls.ShouldBeFalse();
+        runner.Snapshot().ShouldNotContain(invocation => invocation.Executable == "ffmpeg");
     }
 
     [Fact]
-    public async Task PrepareAsync_SuccessfulProbeWithoutAudio_StaysRawWithoutWarning()
+    public async Task NeedsHlsAsync_SuccessfulProbeWithoutAudio_StaysDirectWithoutWarning()
     {
         // arrange
         using var temporary = new TemporaryDirectory();
@@ -148,15 +135,15 @@ public sealed class StreamConversionServiceTests
         var service = CreateService(temporary, runner, logger);
 
         // act
-        var result = await service.PrepareAsync(46, source, TestContext.Current.CancellationToken);
+        var hls = await service.NeedsHlsAsync(46, source, TestContext.Current.CancellationToken);
 
         // assert
-        result.Converted.ShouldBeFalse();
+        hls.ShouldBeFalse();
         logger.Entries.ShouldBeEmpty();
     }
 
     [Fact]
-    public async Task PrepareAsync_ProbeFailure_WarnsWithMovieIdAndFallsBackToRaw()
+    public async Task NeedsHlsAsync_ProbeFailure_WarnsWithMovieIdAndReturnsFalse()
     {
         // arrange
         using var temporary = new TemporaryDirectory();
@@ -174,10 +161,10 @@ public sealed class StreamConversionServiceTests
         var service = CreateService(temporary, runner, logger);
 
         // act
-        var result = await service.PrepareAsync(47, source, TestContext.Current.CancellationToken);
+        var hls = await service.NeedsHlsAsync(47, source, TestContext.Current.CancellationToken);
 
         // assert
-        result.Converted.ShouldBeFalse();
+        hls.ShouldBeFalse();
         logger.Entries.ShouldContain(entry =>
             entry.Level == LogLevel.Warning
             && entry.Message.Contains("47", StringComparison.Ordinal)
@@ -185,7 +172,7 @@ public sealed class StreamConversionServiceTests
     }
 
     [Fact]
-    public async Task PrepareAsync_ProbeCancellation_PropagatesWithoutWarning()
+    public async Task NeedsHlsAsync_ProbeCancellation_PropagatesWithoutWarning()
     {
         // arrange
         using var temporary = new TemporaryDirectory();
@@ -199,7 +186,7 @@ public sealed class StreamConversionServiceTests
 
         // act
         var exception = await Should.ThrowAsync<OperationCanceledException>(
-            () => service.PrepareAsync(48, source, TestContext.Current.CancellationToken));
+            () => service.NeedsHlsAsync(48, source, TestContext.Current.CancellationToken));
 
         // assert
         exception.ShouldNotBeNull();
@@ -208,7 +195,7 @@ public sealed class StreamConversionServiceTests
 
     [Theory]
     [MemberData(nameof(MalformedProbeOutputs))]
-    public async Task PrepareAsync_MalformedProbeOutput_WarnsAndFallsBackToRaw(string json, bool unused)
+    public async Task NeedsHlsAsync_MalformedProbeOutput_WarnsAndReturnsFalse(string json, bool unused)
     {
         // arrange
         using var temporary = new TemporaryDirectory();
@@ -221,10 +208,10 @@ public sealed class StreamConversionServiceTests
         var service = CreateService(temporary, runner, logger);
 
         // act
-        var result = await service.PrepareAsync(49, source, TestContext.Current.CancellationToken);
+        var hls = await service.NeedsHlsAsync(49, source, TestContext.Current.CancellationToken);
 
         // assert
-        result.Converted.ShouldBeFalse();
+        hls.ShouldBeFalse();
         logger.Entries.ShouldContain(entry =>
             entry.Level == LogLevel.Warning
             && entry.Message.Contains("probe-failed", StringComparison.Ordinal));
@@ -232,7 +219,7 @@ public sealed class StreamConversionServiceTests
     }
 
     [Fact]
-    public async Task PrepareAsync_OversizedProbeOutput_WarnsAndFallsBackToRaw()
+    public async Task NeedsHlsAsync_OversizedProbeOutput_WarnsAndReturnsFalse()
     {
         // arrange
         using var temporary = new TemporaryDirectory();
@@ -245,781 +232,93 @@ public sealed class StreamConversionServiceTests
         var service = CreateService(temporary, runner, logger);
 
         // act
-        var result = await service.PrepareAsync(50, source, TestContext.Current.CancellationToken);
+        var hls = await service.NeedsHlsAsync(50, source, TestContext.Current.CancellationToken);
 
         // assert
-        result.Converted.ShouldBeFalse();
+        hls.ShouldBeFalse();
         logger.Entries.ShouldContain(entry =>
             entry.Level == LogLevel.Warning
             && entry.Message.Contains("probe-failed", StringComparison.Ordinal));
     }
 
     [Fact]
-    public async Task PrepareAsync_ReusesCachedProbeForSameSourceVersion()
+    public async Task NeedsHlsAsync_ReusesCachedProbeForSameSourceVersion()
     {
         // arrange
         using var temporary = new TemporaryDirectory();
         var source = temporary.WriteSource("movie.mkv");
         var runner = new ScriptedRunner
         {
-            Responder = (invocation, _) => invocation.Executable == "ffprobe"
-                ? Task.FromResult(Succeeded(Probe(("ac3", true))))
-                : Task.FromResult(WriteConversion(invocation)),
+            Responder = (_, _) => Task.FromResult(Succeeded(Probe(("ac3", true)))),
         };
         var service = CreateService(temporary, runner);
 
         // act
-        await service.PrepareAsync(51, source, TestContext.Current.CancellationToken);
-        await service.PrepareAsync(51, source, TestContext.Current.CancellationToken);
+        await service.NeedsHlsAsync(51, source, TestContext.Current.CancellationToken);
+        await service.NeedsHlsAsync(51, source, TestContext.Current.CancellationToken);
 
         // assert
         runner.Snapshot().Count(invocation => invocation.Executable == "ffprobe").ShouldBe(1);
     }
 
     [Fact]
-    public async Task PrepareAsync_ReprobesAfterSourceVersionChanges()
+    public async Task NeedsHlsAsync_ReprobesAfterSourceVersionChanges()
     {
         // arrange
         using var temporary = new TemporaryDirectory();
         var source = temporary.WriteSource("movie.mkv");
         var runner = new ScriptedRunner
         {
-            Responder = (invocation, _) => invocation.Executable == "ffprobe"
-                ? Task.FromResult(Succeeded(Probe(("ac3", true))))
-                : Task.FromResult(WriteConversion(invocation)),
+            Responder = (_, _) => Task.FromResult(Succeeded(Probe(("ac3", true)))),
         };
         var service = CreateService(temporary, runner);
 
         // act
-        await service.PrepareAsync(52, source, TestContext.Current.CancellationToken);
+        await service.NeedsHlsAsync(52, source, TestContext.Current.CancellationToken);
         TemporaryDirectory.Mutate(source, "new-version");
-        await service.PrepareAsync(52, source, TestContext.Current.CancellationToken);
+        await service.NeedsHlsAsync(52, source, TestContext.Current.CancellationToken);
 
         // assert
         runner.Snapshot().Count(invocation => invocation.Executable == "ffprobe").ShouldBe(2);
     }
 
     [Fact]
-    public async Task PrepareAsync_SourceVersionChangesBeforeConversion_DiscardsStaleWork()
+    public void Port_AfterWholeFileRemoval_ExposesOnlyHlsOperations()
     {
         // arrange
-        using var temporary = new TemporaryDirectory();
-        var source = temporary.WriteSource("movie.mkv");
-        var probeCalls = 0;
-        var runner = new ScriptedRunner
-        {
-            Responder = (invocation, _) =>
-            {
-                if (invocation.Executable != "ffprobe")
-                {
-                    return Task.FromResult(WriteConversion(invocation));
-                }
-
-                probeCalls++;
-                if (probeCalls == 1)
-                {
-                    TemporaryDirectory.Mutate(source, "replaced");
-                    return Task.FromResult(Succeeded(Probe(("ac3", true))));
-                }
-
-                return Task.FromResult(Succeeded(Probe(("aac", true))));
-            },
-        };
-        var service = CreateService(temporary, runner);
+        var port = typeof(IStreamConversionService);
 
         // act
-        var result = await service.PrepareAsync(53, source, TestContext.Current.CancellationToken);
+        var names = port.GetMethods().Select(method => method.Name).ToArray();
+        var assembly = port.Assembly;
 
         // assert
-        result.Converted.ShouldBeFalse();
-        runner.Snapshot().ShouldNotContain(invocation => invocation.Executable == "ffmpeg");
-        Directory.GetFiles(Path.Combine(temporary.Path, "scratch")).ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task PrepareAsync_SourceVersionChangesBeforePublish_DiscardsStaleOutput()
-    {
-        // arrange
-        using var temporary = new TemporaryDirectory();
-        var source = temporary.WriteSource("movie.mkv");
-        var probeCalls = 0;
-        var runner = new ScriptedRunner
-        {
-            Responder = (invocation, _) =>
-            {
-                if (invocation.Executable == "ffprobe")
-                {
-                    probeCalls++;
-                    return Task.FromResult(Succeeded(
-                        Probe((probeCalls == 1 ? "ac3" : "aac", true))));
-                }
-
-                TemporaryDirectory.Mutate(source, "replaced");
-                File.WriteAllBytes(invocation.Arguments[^1], ConvertedBytes);
-                return Task.FromResult(Succeeded());
-            },
-        };
-        var service = CreateService(temporary, runner);
-
-        // act
-        var result = await service.PrepareAsync(54, source, TestContext.Current.CancellationToken);
-
-        // assert
-        result.Converted.ShouldBeFalse();
-        probeCalls.ShouldBe(2);
-        Directory.GetFiles(Path.Combine(temporary.Path, "scratch")).ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task PrepareAsync_ConcurrentSameVersion_SharesOneConversion()
-    {
-        // arrange
-        using var temporary = new TemporaryDirectory();
-        var source = temporary.WriteSource("movie.mkv");
-        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var release = new TaskCompletionSource<ProcessResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        Invocation? conversion = null;
-        var runner = new ScriptedRunner
-        {
-            Responder = (invocation, _) =>
-            {
-                if (invocation.Executable == "ffprobe")
-                {
-                    return Task.FromResult(Succeeded(Probe(("ac3", true))));
-                }
-
-                conversion = invocation;
-                File.WriteAllBytes(invocation.Arguments[^1], ConvertedBytes);
-                started.TrySetResult();
-                return release.Task;
-            },
-        };
-        var service = CreateService(temporary, runner);
-
-        // act
-        var first = service.PrepareAsync(55, source, TestContext.Current.CancellationToken);
-        await started.Task.WaitAsync(TestContext.Current.CancellationToken);
-        var second = service.PrepareAsync(56, source, TestContext.Current.CancellationToken);
-        runner.Snapshot().Count(invocation => invocation.Executable == "ffmpeg").ShouldBe(1);
-        release.TrySetResult(Succeeded());
-        var results = await Task.WhenAll(first, second);
-
-        // assert
-        results.ShouldAllBe(result => result.Converted);
-        results[0].Path.ShouldBe(results[1].Path);
-        conversion.ShouldNotBeNull();
-    }
-
-    [Fact]
-    public async Task PrepareAsync_CancellingOneWaiter_KeepsConversionForOtherWaiter()
-    {
-        // arrange
-        using var temporary = new TemporaryDirectory();
-        var source = temporary.WriteSource("movie.mkv");
-        using var firstWaiter = new CancellationTokenSource();
-        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var release = new TaskCompletionSource<ProcessResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var childCancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var runner = new ScriptedRunner
-        {
-            Responder = (invocation, token) =>
-            {
-                if (invocation.Executable == "ffprobe")
-                {
-                    return Task.FromResult(Succeeded(Probe(("ac3", true))));
-                }
-
-                _ = token.Register(() => childCancelled.TrySetResult());
-                File.WriteAllBytes(invocation.Arguments[^1], ConvertedBytes);
-                started.TrySetResult();
-                return release.Task.WaitAsync(token);
-            },
-        };
-        var service = CreateService(temporary, runner);
-
-        // act
-        var first = service.PrepareAsync(57, source, firstWaiter.Token);
-        await started.Task.WaitAsync(TestContext.Current.CancellationToken);
-        var second = service.PrepareAsync(58, source, TestContext.Current.CancellationToken);
-        firstWaiter.Cancel();
-        await Should.ThrowAsync<OperationCanceledException>(() => first);
-        childCancelled.Task.IsCompleted.ShouldBeFalse();
-        release.TrySetResult(Succeeded());
-        var result = await second;
-
-        // assert
-        result.Converted.ShouldBeTrue();
-        runner.Snapshot().Count(invocation => invocation.Executable == "ffmpeg").ShouldBe(1);
-    }
-
-    [Fact]
-    public async Task PrepareAsync_ReattachWithinGrace_ReusesInFlightChild()
-    {
-        // arrange
-        using var temporary = new TemporaryDirectory();
-        var source = temporary.WriteSource("movie.mkv");
-        using var firstWaiter = new CancellationTokenSource();
-        var time = new ManualTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
-        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var release = new TaskCompletionSource<ProcessResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var childCancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var runner = new ScriptedRunner
-        {
-            Responder = (invocation, token) =>
-            {
-                if (invocation.Executable == "ffprobe")
-                {
-                    return Task.FromResult(Succeeded(Probe(("ac3", true))));
-                }
-
-                _ = token.Register(() => childCancelled.TrySetResult());
-                File.WriteAllBytes(invocation.Arguments[^1], ConvertedBytes);
-                started.TrySetResult();
-                return release.Task.WaitAsync(token);
-            },
-        };
-        var service = CreateService(temporary, runner, timeProvider: time);
-
-        // act
-        var first = service.PrepareAsync(59, source, firstWaiter.Token);
-        await started.Task.WaitAsync(TestContext.Current.CancellationToken);
-        firstWaiter.Cancel();
-        await Should.ThrowAsync<OperationCanceledException>(() => first);
-        await time.WaitForPendingTimerAsync(TestContext.Current.CancellationToken);
-        var second = service.PrepareAsync(60, source, TestContext.Current.CancellationToken);
-        time.Advance(TimeSpan.FromSeconds(2));
-        childCancelled.Task.IsCompleted.ShouldBeFalse();
-        release.TrySetResult(Succeeded());
-        var result = await second;
-
-        // assert
-        result.Converted.ShouldBeTrue();
-        runner.Snapshot().Count(invocation => invocation.Executable == "ffmpeg").ShouldBe(1);
-    }
-
-    [Fact]
-    public async Task PrepareAsync_GraceExpiryAtZeroWaiters_KillsChildAndDeletesPartial()
-    {
-        // arrange
-        using var temporary = new TemporaryDirectory();
-        var source = temporary.WriteSource("movie.mkv");
-        using var firstWaiter = new CancellationTokenSource();
-        var time = new ManualTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
-        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var childCancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var runner = new ScriptedRunner
-        {
-            Responder = (invocation, token) =>
-            {
-                if (invocation.Executable == "ffprobe")
-                {
-                    return Task.FromResult(Succeeded(Probe(("ac3", true))));
-                }
-
-                _ = token.Register(() => childCancelled.TrySetResult());
-                File.WriteAllBytes(invocation.Arguments[^1], ConvertedBytes);
-                started.TrySetResult();
-                return WaitForCancellationAsync(token);
-            },
-        };
-        var service = CreateService(temporary, runner, timeProvider: time);
-
-        // act
-        var first = service.PrepareAsync(61, source, firstWaiter.Token);
-        await started.Task.WaitAsync(TestContext.Current.CancellationToken);
-        var partial = runner.Snapshot().Single(invocation => invocation.Executable == "ffmpeg").Arguments[^1];
-        firstWaiter.Cancel();
-        await Should.ThrowAsync<OperationCanceledException>(() => first);
-        await time.WaitForPendingTimerAsync(TestContext.Current.CancellationToken);
-        time.Advance(TimeSpan.FromSeconds(1));
-        await childCancelled.Task.WaitAsync(TestContext.Current.CancellationToken);
-
-        // assert
-        File.Exists(partial).ShouldBeFalse();
-        Directory.GetFiles(Path.Combine(temporary.Path, "scratch")).ShouldBeEmpty();
-        runner.Snapshot().Count(invocation => invocation.Executable == "ffmpeg").ShouldBe(1);
-    }
-
-    [Fact]
-    public async Task PrepareAsync_ConversionFailure_CleansUpPartialImmediately()
-    {
-        // arrange
-        using var temporary = new TemporaryDirectory();
-        var source = temporary.WriteSource("movie.mkv");
-        var runner = new ScriptedRunner
-        {
-            Responder = (invocation, _) =>
-            {
-                if (invocation.Executable == "ffprobe")
-                {
-                    return Task.FromResult(Succeeded(Probe(("dts", true))));
-                }
-
-                File.WriteAllBytes(invocation.Arguments[^1], ConvertedBytes);
-                return Task.FromResult(new ProcessResult(false, 1, string.Empty, "ffmpeg error", "NonZeroExit"));
-            },
-        };
-        var logger = new RecordingLogger();
-        var service = CreateService(temporary, runner, logger);
-
-        // act
-        var exception = await Should.ThrowAsync<InvalidOperationException>(
-            () => service.PrepareAsync(62, source, TestContext.Current.CancellationToken));
-
-        // assert
-        exception.Message.ShouldContain("62");
-        Directory.GetFiles(Path.Combine(temporary.Path, "scratch")).ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task PrepareAsync_PublishesByAtomicRenameInsideAbsoluteScratch()
-    {
-        // arrange
-        using var temporary = new TemporaryDirectory();
-        var source = temporary.WriteSource("movie.mkv");
-        var runner = new ScriptedRunner
-        {
-            Responder = (invocation, _) => invocation.Executable == "ffprobe"
-                ? Task.FromResult(Succeeded(Probe(("ac3", true))))
-                : Task.FromResult(WriteConversion(invocation)),
-        };
-        var service = CreateService(temporary, runner);
-
-        // act
-        var result = await service.PrepareAsync(63, source, TestContext.Current.CancellationToken);
-
-        // assert
-        Path.GetDirectoryName(result.Path).ShouldBe(Path.Combine(temporary.Path, "scratch"));
-        result.Path.ShouldEndWith(".mp4");
-        File.ReadAllBytes(result.Path).ShouldBe(ConvertedBytes);
-        Directory.GetFiles(Path.Combine(temporary.Path, "scratch")).Length.ShouldBe(1);
-    }
-
-    [Fact]
-    public async Task PrepareAsync_RelativeScratchResolvesUnderContentRoot()
-    {
-        // arrange
-        using var temporary = new TemporaryDirectory();
-        var source = temporary.WriteSource("movie.mkv");
-        var runner = new ScriptedRunner
-        {
-            Responder = (invocation, _) => invocation.Executable == "ffprobe"
-                ? Task.FromResult(Succeeded(Probe(("ac3", true))))
-                : Task.FromResult(WriteConversion(invocation)),
-        };
-        var options = new StreamConversionOptions { ScratchDirectory = "cache/stream-conversion" };
-        var service = CreateService(temporary, runner, options: options);
-
-        // act
-        var result = await service.PrepareAsync(70, source, TestContext.Current.CancellationToken);
-
-        // assert
-        Path.GetDirectoryName(result.Path)
-            .ShouldBe(Path.Combine(temporary.Path, "cache", "stream-conversion"));
-    }
-
-    [Fact]
-    public async Task OpenReadAsync_RangeAbort_DoesNotDeleteCompletedAsset()
-    {
-        // arrange
-        using var temporary = new TemporaryDirectory();
-        var source = temporary.WriteSource("movie.mkv");
-        var runner = new ScriptedRunner
-        {
-            Responder = (invocation, _) => invocation.Executable == "ffprobe"
-                ? Task.FromResult(Succeeded(Probe(("ac3", true))))
-                : Task.FromResult(WriteConversion(invocation)),
-        };
-        var service = CreateService(temporary, runner);
-        var prepared = await service.PrepareAsync(64, source, TestContext.Current.CancellationToken);
-
-        // act
-        var lease = await service.OpenReadAsync(prepared, TestContext.Current.CancellationToken);
-        lease.Dispose();
-        await service.CleanupAsync(TestContext.Current.CancellationToken);
-
-        // assert
-        File.Exists(prepared.Path).ShouldBeTrue();
-    }
-
-    [Fact]
-    public async Task CleanupAsync_IdleExpiry_RemovesUnusedCompletedAsset()
-    {
-        // arrange
-        using var temporary = new TemporaryDirectory();
-        var source = temporary.WriteSource("movie.mkv");
-        var time = new ManualTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
-        var runner = new ScriptedRunner
-        {
-            Responder = (invocation, _) => invocation.Executable == "ffprobe"
-                ? Task.FromResult(Succeeded(Probe(("ac3", true))))
-                : Task.FromResult(WriteConversion(invocation)),
-        };
-        var options = new StreamConversionOptions
-        {
-            ScratchDirectory = Path.Combine(temporary.Path, "scratch"),
-            IdleExpiry = TimeSpan.FromMinutes(5),
-        };
-        var service = CreateService(temporary, runner, timeProvider: time, options: options);
-        var prepared = await service.PrepareAsync(65, source, TestContext.Current.CancellationToken);
-
-        // act
-        time.Advance(TimeSpan.FromMinutes(6));
-        await service.CleanupAsync(TestContext.Current.CancellationToken);
-
-        // assert
-        File.Exists(prepared.Path).ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task CleanupAsync_SizePressure_EvictsLeastRecentlyUsedAssetWithoutActiveReader()
-    {
-        // arrange
-        using var temporary = new TemporaryDirectory();
-        var firstSource = temporary.WriteSource("first.mkv");
-        var secondSource = temporary.WriteSource("second.mkv");
-        var runner = new ScriptedRunner
-        {
-            Responder = (invocation, _) => invocation.Executable == "ffprobe"
-                ? Task.FromResult(Succeeded(Probe(("ac3", true))))
-                : Task.FromResult(WriteConversion(invocation)),
-        };
-        var options = new StreamConversionOptions
-        {
-            ScratchDirectory = Path.Combine(temporary.Path, "scratch"),
-            ScratchSizeLimitBytes = 1,
-        };
-        var service = CreateService(temporary, runner, options: options);
-        var first = await service.PrepareAsync(66, firstSource, TestContext.Current.CancellationToken);
-        var lease = await service.OpenReadAsync(first, TestContext.Current.CancellationToken);
-        await service.PrepareAsync(66, secondSource, TestContext.Current.CancellationToken);
-
-        // act
-        await service.CleanupAsync(TestContext.Current.CancellationToken);
-
-        // assert
-        File.Exists(first.Path).ShouldBeTrue();
-        lease.Dispose();
-        await service.CleanupAsync(TestContext.Current.CancellationToken);
-        File.Exists(first.Path).ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task PrepareAsync_ProductionPath_EvictsIdleAssetsUnderSizePressureButKeepsHeldReaders()
-    {
-        // arrange
-        using var temporary = new TemporaryDirectory();
-        var firstSource = temporary.WriteSource("first.mkv");
-        var secondSource = temporary.WriteSource("second.mkv");
-        var thirdSource = temporary.WriteSource("third.mkv");
-        var runner = new ScriptedRunner
-        {
-            Responder = (invocation, _) => invocation.Executable == "ffprobe"
-                ? Task.FromResult(Succeeded(Probe(("ac3", true))))
-                : Task.FromResult(WriteConversion(invocation)),
-        };
-        var options = new StreamConversionOptions
-        {
-            ScratchDirectory = Path.Combine(temporary.Path, "scratch"),
-            ScratchSizeLimitBytes = 4,
-        };
-        var service = CreateService(temporary, runner, options: options);
-        var first = await service.PrepareAsync(66, firstSource, TestContext.Current.CancellationToken);
-
-        // act
-        var second = await service.PrepareAsync(66, secondSource, TestContext.Current.CancellationToken);
-
-        // assert
-        File.Exists(first.Path).ShouldBeFalse();
-        File.Exists(second.Path).ShouldBeTrue();
-        var lease = await service.OpenReadAsync(second, TestContext.Current.CancellationToken);
-        var third = await service.PrepareAsync(66, thirdSource, TestContext.Current.CancellationToken);
-        File.Exists(second.Path).ShouldBeTrue();
-        File.Exists(third.Path).ShouldBeTrue();
-        lease.Dispose();
-    }
-
-    [Fact]
-    public async Task PrepareAsync_SecondConvertedRequest_ReusesCompletedAssetWithoutNewConversion()
-    {
-        // arrange
-        using var temporary = new TemporaryDirectory();
-        var source = temporary.WriteSource("movie.mkv");
-        var runner = new ScriptedRunner
-        {
-            Responder = (invocation, _) => invocation.Executable == "ffprobe"
-                ? Task.FromResult(Succeeded(Probe(("ac3", true))))
-                : Task.FromResult(WriteConversion(invocation)),
-        };
-        var service = CreateService(temporary, runner);
-        var first = await service.PrepareAsync(67, source, TestContext.Current.CancellationToken);
-        var lease = await service.OpenReadAsync(first, TestContext.Current.CancellationToken);
-        lease.Dispose();
-
-        // act
-        var second = await service.PrepareAsync(67, source, TestContext.Current.CancellationToken);
-
-        // assert
-        second.Converted.ShouldBeTrue();
-        second.Path.ShouldBe(first.Path);
-        runner.Snapshot().Count(invocation => invocation.Executable == "ffmpeg").ShouldBe(1);
-        var reopened = await service.OpenReadAsync(second, TestContext.Current.CancellationToken);
-        reopened.Dispose();
-        File.Exists(second.Path).ShouldBeTrue();
-    }
-
-    [Fact]
-    public async Task PrepareAsync_ProductionPath_EnforcesIdleExpiryWithoutExplicitCleanup()
-    {
-        // arrange
-        using var temporary = new TemporaryDirectory();
-        var firstSource = temporary.WriteSource("first.mkv");
-        var secondSource = temporary.WriteSource("second.mkv");
-        var time = new ManualTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
-        var runner = new ScriptedRunner
-        {
-            Responder = (invocation, _) => invocation.Executable == "ffprobe"
-                ? Task.FromResult(Succeeded(Probe(("ac3", true))))
-                : Task.FromResult(WriteConversion(invocation)),
-        };
-        var options = new StreamConversionOptions
-        {
-            ScratchDirectory = Path.Combine(temporary.Path, "scratch"),
-            IdleExpiry = TimeSpan.FromMinutes(5),
-        };
-        var service = CreateService(temporary, runner, timeProvider: time, options: options);
-        var first = await service.PrepareAsync(68, firstSource, TestContext.Current.CancellationToken);
-        time.Advance(TimeSpan.FromMinutes(6));
-
-        // act
-        var second = await service.PrepareAsync(68, secondSource, TestContext.Current.CancellationToken);
-
-        // assert
-        File.Exists(first.Path).ShouldBeFalse();
-        File.Exists(second.Path).ShouldBeTrue();
-    }
-
-    [Fact]
-    public async Task OpenReadAsync_EvictedAsset_ThrowsNotFoundInsteadOfServingUntrackedStream()
-    {
-        // arrange
-        using var temporary = new TemporaryDirectory();
-        var source = temporary.WriteSource("movie.mkv");
-        var time = new ManualTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
-        var runner = new ScriptedRunner
-        {
-            Responder = (invocation, _) => invocation.Executable == "ffprobe"
-                ? Task.FromResult(Succeeded(Probe(("ac3", true))))
-                : Task.FromResult(WriteConversion(invocation)),
-        };
-        var options = new StreamConversionOptions
-        {
-            ScratchDirectory = Path.Combine(temporary.Path, "scratch"),
-            IdleExpiry = TimeSpan.FromMinutes(5),
-        };
-        var service = CreateService(temporary, runner, timeProvider: time, options: options);
-        var prepared = await service.PrepareAsync(69, source, TestContext.Current.CancellationToken);
-        time.Advance(TimeSpan.FromMinutes(6));
-        await service.CleanupAsync(TestContext.Current.CancellationToken);
-        File.WriteAllBytes(prepared.Path, [0x09]);
-
-        // act
-        var exception = await Record.ExceptionAsync(() =>
-            service.OpenReadAsync(prepared, TestContext.Current.CancellationToken));
-
-        // assert
-        exception.ShouldBeOfType<FileNotFoundException>();
-    }
-
-    [Fact]
-    public async Task PrepareAsync_SourceVersionChange_RemovesStaleCompletedAsset()
-    {
-        // arrange
-        using var temporary = new TemporaryDirectory();
-        var source = temporary.WriteSource("movie.mkv");
-        var probeCalls = 0;
-        var runner = new ScriptedRunner
-        {
-            Responder = (invocation, _) =>
-            {
-                if (invocation.Executable != "ffprobe")
-                {
-                    return Task.FromResult(WriteConversion(invocation));
-                }
-
-                probeCalls++;
-                return Task.FromResult(Succeeded(Probe(((probeCalls == 1 ? "ac3" : "aac"), true))));
-            },
-        };
-        var service = CreateService(temporary, runner);
-        var prepared = await service.PrepareAsync(67, source, TestContext.Current.CancellationToken);
-
-        // act
-        TemporaryDirectory.Mutate(source, "replaced");
-        var result = await service.PrepareAsync(67, source, TestContext.Current.CancellationToken);
-
-        // assert
-        result.Converted.ShouldBeFalse();
-        File.Exists(prepared.Path).ShouldBeFalse();
-    }
-
-    [Fact]
-    public void Constructor_RemovesOwnedOrphans_AndKeepsForeignFiles()
-    {
-        // arrange
-        using var temporary = new TemporaryDirectory();
-        var scratch = Path.Combine(temporary.Path, "scratch");
-        Directory.CreateDirectory(scratch);
-        var owned = Path.Combine(scratch, "lfstream-orphan.partial.mp4");
-        var foreign = Path.Combine(scratch, "foreign.partial.mp4");
-        var completed = Path.Combine(scratch, "lfstream-completed.mp4");
-        File.WriteAllText(owned, "orphan");
-        File.WriteAllText(foreign, "foreign");
-        File.WriteAllText(completed, "completed");
-        var runner = new ScriptedRunner();
-
-        // act
-        _ = CreateService(temporary, runner);
-
-        // assert
-        File.Exists(owned).ShouldBeFalse();
-        File.Exists(foreign).ShouldBeTrue();
-        File.Exists(completed).ShouldBeTrue();
-    }
-
-    [Fact]
-    public void Constructor_RemovesOwnedFinalOrphans_AndKeepsNonConformingOwnedNames()
-    {
-        // arrange
-        using var temporary = new TemporaryDirectory();
-        var scratch = Path.Combine(temporary.Path, "scratch");
-        Directory.CreateDirectory(scratch);
-        var orphan = Path.Combine(scratch, "lfstream-0123456789ABCDEF.mp4");
-        var nonConforming = Path.Combine(scratch, "lfstream-completed.mp4");
-        var foreign = Path.Combine(scratch, "foreign.mp4");
-        File.WriteAllText(orphan, "orphan");
-        File.WriteAllText(nonConforming, "completed");
-        File.WriteAllText(foreign, "foreign");
-        var runner = new ScriptedRunner();
-
-        // act
-        _ = CreateService(temporary, runner);
-
-        // assert
-        File.Exists(orphan).ShouldBeFalse();
-        File.Exists(nonConforming).ShouldBeTrue();
-        File.Exists(foreign).ShouldBeTrue();
-    }
-
-    [Fact]
-    public async Task Constructor_Restart_RemovesOrphanedCompletedFinalAndKeepsForeignFiles()
-    {
-        // arrange
-        using var temporary = new TemporaryDirectory();
-        var source = temporary.WriteSource("movie.mkv");
-        var scratch = Path.Combine(temporary.Path, "scratch");
-        var runner = new ScriptedRunner
-        {
-            Responder = (invocation, _) => invocation.Executable == "ffprobe"
-                ? Task.FromResult(Succeeded(Probe(("ac3", true))))
-                : Task.FromResult(WriteConversion(invocation)),
-        };
-        var options = new StreamConversionOptions { ScratchDirectory = scratch };
-        var first = CreateService(temporary, runner, options: options);
-        var prepared = await first.PrepareAsync(70, source, TestContext.Current.CancellationToken);
-        File.Exists(prepared.Path).ShouldBeTrue();
-        var foreign = Path.Combine(scratch, "foreign.mp4");
-        File.WriteAllText(foreign, "foreign");
-
-        // act
-        _ = CreateService(temporary, runner, options: options);
-
-        // assert
-        File.Exists(prepared.Path).ShouldBeFalse();
-        File.Exists(foreign).ShouldBeTrue();
-    }
-
-    [Fact]
-    public async Task PrepareAsync_SameSourceAfterIdleExpiry_ReconvertsInsteadOfRevivingExpiredAsset()
-    {
-        // arrange
-        using var temporary = new TemporaryDirectory();
-        var source = temporary.WriteSource("movie.mkv");
-        var time = new ManualTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
-        var runner = new ScriptedRunner
-        {
-            Responder = (invocation, _) => invocation.Executable == "ffprobe"
-                ? Task.FromResult(Succeeded(Probe(("ac3", true))))
-                : Task.FromResult(WriteConversion(invocation)),
-        };
-        var options = new StreamConversionOptions
-        {
-            ScratchDirectory = Path.Combine(temporary.Path, "scratch"),
-            IdleExpiry = TimeSpan.FromMinutes(5),
-        };
-        var service = CreateService(temporary, runner, timeProvider: time, options: options);
-        var first = await service.PrepareAsync(71, source, TestContext.Current.CancellationToken);
-        time.Advance(TimeSpan.FromMinutes(6));
-
-        // act
-        var second = await service.PrepareAsync(71, source, TestContext.Current.CancellationToken);
-
-        // assert
-        second.Converted.ShouldBeTrue();
-        File.Exists(first.Path).ShouldBeTrue();
-        File.Exists(second.Path).ShouldBeTrue();
-        runner.Snapshot().Count(invocation => invocation.Executable == "ffmpeg").ShouldBe(2);
-    }
-
-    [Fact]
-    public async Task PrepareAsync_PublishOverCap_EvictsIdleAssetsWithoutExplicitCleanup()
-    {
-        // arrange
-        using var temporary = new TemporaryDirectory();
-        var firstSource = temporary.WriteSource("first.mkv");
-        var secondSource = temporary.WriteSource("second.mkv");
-        var runner = new ScriptedRunner
-        {
-            Responder = (invocation, _) => invocation.Executable == "ffprobe"
-                ? Task.FromResult(Succeeded(Probe(("ac3", true))))
-                : Task.FromResult(WriteConversion(invocation)),
-        };
-        var options = new StreamConversionOptions
-        {
-            ScratchDirectory = Path.Combine(temporary.Path, "scratch"),
-            ScratchSizeLimitBytes = 8,
-        };
-        var service = CreateService(temporary, runner, options: options);
-        var first = await service.PrepareAsync(72, firstSource, TestContext.Current.CancellationToken);
-
-        // act
-        var second = await service.PrepareAsync(72, secondSource, TestContext.Current.CancellationToken);
-
-        // assert
-        File.Exists(first.Path).ShouldBeFalse();
-        File.Exists(second.Path).ShouldBeTrue();
+        names.ShouldBe(["NeedsHlsAsync", "GetHlsPlaylistAsync", "OpenHlsMediaAsync"], ignoreOrder: true);
+        assembly.GetType("LamuFlix.Core.Ports.StreamConversionResult").ShouldBeNull();
+        assembly.GetType("LamuFlix.Core.Ports.StreamReaderLease").ShouldBeNull();
+        assembly.GetType("LamuFlix.Core.Ports.HlsMediaLease").ShouldNotBeNull();
     }
 
     private static StreamConversionService CreateService(
         TemporaryDirectory temporary,
         ScriptedRunner runner,
-        RecordingLogger? logger = null,
-        TimeProvider? timeProvider = null,
-        StreamConversionOptions? options = null)
+        RecordingLogger? logger = null)
     {
         var environment = Substitute.For<IHostEnvironment>();
         environment.ContentRootPath.Returns(temporary.Path);
-        options ??= new StreamConversionOptions
-        {
-            ScratchDirectory = Path.Combine(temporary.Path, "scratch"),
-        };
         return new StreamConversionService(
-            Microsoft.Extensions.Options.Options.Create(options),
-            Microsoft.Extensions.Options.Options.Create(new ThumbnailOptions { FfmpegPath = "ffmpeg", ProcessTimeoutSeconds = 30 }),
+            Microsoft.Extensions.Options.Options.Create(new StreamConversionOptions
+            {
+                ScratchDirectory = Path.Combine(temporary.Path, "scratch"),
+            }),
+            Microsoft.Extensions.Options.Options.Create(new ThumbnailOptions
+            {
+                FfmpegPath = "ffmpeg",
+                ProcessTimeoutSeconds = 30,
+            }),
             runner,
             environment,
-            logger ?? new RecordingLogger(),
-            timeProvider);
+            logger ?? new RecordingLogger());
     }
 
     private static string Probe(params (string Codec, bool Default)[] tracks)
@@ -1033,18 +332,6 @@ public sealed class StreamConversionServiceTests
     private static ProcessResult Succeeded(string standardOutput = "") =>
         new(true, 0, standardOutput, string.Empty, null);
 
-    private static async Task<ProcessResult> WaitForCancellationAsync(CancellationToken cancellationToken)
-    {
-        await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
-        return Succeeded();
-    }
-
-    private static ProcessResult WriteConversion(Invocation invocation)
-    {
-        File.WriteAllBytes(invocation.Arguments[^1], ConvertedBytes);
-        return Succeeded();
-    }
-
     private sealed record Invocation(
         string Executable,
         IReadOnlyList<string> Arguments,
@@ -1055,7 +342,6 @@ public sealed class StreamConversionServiceTests
         private readonly Lock gate = new();
 
         private readonly List<Invocation> invocations = [];
-
 
         public Func<Invocation, CancellationToken, Task<ProcessResult>> Responder { get; set; } =
             (_, _) => Task.FromResult(new ProcessResult(false, null, string.Empty, string.Empty, "NonZeroExit"));
@@ -1131,6 +417,14 @@ public sealed class StreamConversionServiceTests
         {
             var path = System.IO.Path.Combine(Path, name);
             File.WriteAllText(path, content);
+            File.SetLastWriteTimeUtc(path, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+            return path;
+        }
+
+        public string WriteCuesSource(string name)
+        {
+            var path = System.IO.Path.Combine(Path, name);
+            File.WriteAllBytes(path, HlsCuesFixture.Create(30));
             File.SetLastWriteTimeUtc(path, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
             return path;
         }

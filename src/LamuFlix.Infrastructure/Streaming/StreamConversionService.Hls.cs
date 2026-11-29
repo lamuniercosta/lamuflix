@@ -75,7 +75,7 @@ public sealed partial class StreamConversionService
             index.Count);
     }
 
-    public async Task<StreamReaderLease> OpenHlsMediaAsync(
+    public async Task<HlsMediaLease> OpenHlsMediaAsync(
         int movieId,
         string sourcePath,
         int audioOrdinal,
@@ -123,7 +123,7 @@ public sealed partial class StreamConversionService
             FileShare.ReadWrite | FileShare.Delete,
             4096,
             FileOptions.SequentialScan);
-        return new StreamReaderLease(stream);
+        return new HlsMediaLease(stream);
     }
 
     private void CleanupHls()
