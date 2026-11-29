@@ -23,6 +23,8 @@ internal sealed class HlsRun(
 
     public int MovieId { get; } = movieId;
 
+    public string SourcePath { get; set; } = string.Empty;
+
     public HlsMediaKey Key { get; } = key;
 
     public int StartSegment { get; } = startSegment;
@@ -103,7 +105,7 @@ internal sealed class HlsRunScheduler(
         KeyframeIndex keyframes) =>
         StartRunCore(movieId, sourcePath, key, segment, keyframes, preRoll: true).Id;
 
-    public void NoteRequest(HlsMediaKey key, int segment, KeyframeIndex keyframes)
+    public void NoteRequest(HlsMediaKey key, int segment, KeyframeIndex keyframes, int movieId = 0, string sourcePath = "")
     {
         store.Touch(key);
         lock (sync)
@@ -121,7 +123,7 @@ internal sealed class HlsRunScheduler(
                     && requestedEnd >= previous.End
                     && requestedEnd - previous.End <= RestartWithinSeconds
                         ? previous with { LastRequestedEnd = requestedEnd }
-                        : new Frontier(segment, requestedEnd, keyframes)
+                        : new Frontier(segment, requestedEnd, keyframes, movieId, sourcePath)
                         {
                             LastRequestedEnd = requestedEnd,
                         };
@@ -155,12 +157,16 @@ internal sealed class HlsRunScheduler(
             }
 
             run.FrontierSegment = Math.Max(run.PlayableStart, contiguous - 1);
-            run.FrontierEnd = run.Keyframes.Start(run.FrontierSegment);
-            frontiers[key] = new Frontier(run.FrontierSegment, run.FrontierEnd, run.Keyframes)
+            run.FrontierEnd = contiguous == 0 ? 0 : run.Keyframes.End(contiguous - 1);
+            frontiers.TryGetValue(key, out var previous);
+            frontiers[key] = new Frontier(
+                run.FrontierSegment,
+                run.FrontierEnd,
+                run.Keyframes,
+                run.MovieId,
+                run.SourcePath)
             {
-                LastRequestedEnd = frontiers.TryGetValue(key, out var previous)
-                    ? previous.LastRequestedEnd
-                    : run.FrontierEnd,
+                LastRequestedEnd = previous?.LastRequestedEnd ?? run.FrontierEnd,
             };
         }
     }
@@ -186,13 +192,34 @@ internal sealed class HlsRunScheduler(
         {
             return active.Values
                 .Where(run => !run.Completion.Task.IsCompleted)
-                .OrderByDescending(run => run.Keyframes.Start(run.HighestRequest) - run.FrontierEnd)
+                .OrderByDescending(run => run.FrontierEnd - run.Keyframes.Start(run.HighestRequest))
                 .Select(run => (HlsMediaKey?)run.Key)
                 .FirstOrDefault();
         }
     }
 
     public void TrimBeyond(HlsMediaKey key, int keepThrough) => store.Trim(key, 0, keepThrough);
+
+    public bool TrimActiveAhead()
+    {
+        HlsRun? victim;
+        lock (sync)
+        {
+            victim = active.Values
+                .Where(run => !run.Completion.Task.IsCompleted)
+                .OrderByDescending(run => run.FrontierEnd - run.Keyframes.Start(run.HighestRequest))
+                .FirstOrDefault();
+        }
+
+        if (victim is null)
+        {
+            return false;
+        }
+
+        var before = store.TotalBytes;
+        store.Trim(victim.Key, 0, victim.FrontierSegment);
+        return store.TotalBytes < before;
+    }
 
     public void CheckStopRules()
     {
@@ -205,7 +232,7 @@ internal sealed class HlsRunScheduler(
 
         foreach (var run in candidates)
         {
-            var ahead = run.Keyframes.Start(run.HighestRequest) - run.FrontierEnd;
+            var ahead = run.FrontierEnd - run.Keyframes.Start(run.HighestRequest);
             if (now - run.LastRequestAt >= TimeSpan.FromSeconds(SilenceSeconds))
             {
                 _ = StopRunAsync(run.Key, run.Id, "silence");
@@ -234,8 +261,8 @@ internal sealed class HlsRunScheduler(
             }
 
             StartRunCore(
-                0,
-                string.Empty,
+                restart.Value.MovieId,
+                restart.Value.SourcePath,
                 restart.Key,
                 restart.Value.Segment,
                 restart.Value.Keyframes,
@@ -274,6 +301,10 @@ internal sealed class HlsRunScheduler(
         {
             run.Failed = true;
             logger.LogWarning("HLS process exit was not observed within the leave bar.");
+        }
+        catch (OperationCanceledException) when (guard.IsCancellationRequested)
+        {
+            await run.Completion.Task.ConfigureAwait(false);
         }
         finally
         {
@@ -314,7 +345,7 @@ internal sealed class HlsRunScheduler(
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        NoteRequest(key, segment, keyframes);
+        NoteRequest(key, segment, keyframes, movieId, sourcePath);
         var fileName = "seg-" + segment.ToString(CultureInfo.InvariantCulture) + ".m4s";
         var finalPath = store.SegmentPath(key, segment);
         if (store.TryResolveFinalFile(key, fileName, out _))
@@ -427,11 +458,17 @@ internal sealed class HlsRunScheduler(
             startSegment,
             playableStart,
             keyframes,
-            timeProvider.GetUtcNow());
+            timeProvider.GetUtcNow())
+        {
+            SourcePath = sourcePath,
+        };
         lock (sync)
         {
             active[key] = run;
-            frontiers[key] = new Frontier(run.FrontierSegment, run.FrontierEnd, keyframes);
+            frontiers[key] = new Frontier(run.FrontierSegment, run.FrontierEnd, keyframes, movieId, sourcePath)
+            {
+                LastRequestedEnd = run.FrontierEnd,
+            };
         }
 
         store.BeginWriter(key, run.Id);
@@ -446,12 +483,19 @@ internal sealed class HlsRunScheduler(
         try
         {
             Directory.CreateDirectory(staging);
-            var result = await runner.RunAsync(
+            var pending = runner.RunAsync(
                 ffmpegPath,
                 BuildArguments(run, sourcePath, staging),
                 Timeout.InfiniteTimeSpan,
                 run.LinkedToken,
-                staging).ConfigureAwait(false);
+                staging);
+            while (!pending.IsCompleted)
+            {
+                PublishProgress(run, staging);
+                await Task.WhenAny(pending, Task.Delay(50, CancellationToken.None)).ConfigureAwait(false);
+            }
+
+            var result = await pending.ConfigureAwait(false);
             if (!result.Success)
             {
                 run.Failed = true;
@@ -504,6 +548,84 @@ internal sealed class HlsRunScheduler(
         }
     }
 
+    private void PublishProgress(HlsRun run, string staging)
+    {
+        if (run.Failed || !Directory.Exists(staging))
+        {
+            return;
+        }
+
+        try
+        {
+            var init = Path.Combine(staging, "init.mp4");
+            if (File.Exists(init) && !File.Exists(store.InitPath(run.Key)))
+            {
+                if (!ValidateInit(run.Key, run.Id, File.ReadAllBytes(init)))
+                {
+                    run.Failed = true;
+                    return;
+                }
+
+                store.PublishTemp(run.Key, init, store.InitPath(run.Key));
+            }
+
+            foreach (var segment in Directory.EnumerateFiles(staging, "seg-*.m4s"))
+            {
+                PublishStagedSegment(run, segment);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // Partial ffmpeg output is retried on the next progress tick.
+        }
+    }
+
+    private void PublishStagedSegment(HlsRun run, string stagedPath)
+    {
+        var name = Path.GetFileName(stagedPath);
+        if (!TryParseStagedSegment(name, out var number)
+            || (run.StartSegment != run.PlayableStart && number == run.StartSegment))
+        {
+            return;
+        }
+
+        var finalPath = Path.Combine(store.Directory(run.Key), name);
+        if (File.Exists(finalPath))
+        {
+            return;
+        }
+
+        try
+        {
+            store.PublishTemp(run.Key, stagedPath, finalPath);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return;
+        }
+
+        ObserveFinalized(
+            run.Key,
+            run.Id,
+            number,
+            number < run.Keyframes.Count ? run.Keyframes.End(number) : run.FrontierEnd);
+    }
+
+    private static bool TryParseStagedSegment(string name, out int segment)
+    {
+        segment = 0;
+        const string Prefix = "seg-";
+        const string Suffix = ".m4s";
+        if (!name.StartsWith(Prefix, StringComparison.Ordinal) || !name.EndsWith(Suffix, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var digits = name[Prefix.Length..^Suffix.Length];
+        return digits.Length > 0
+            && int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out segment);
+    }
+
     private void PublishStage(HlsRun run, string staging)
     {
         if (!Directory.Exists(staging))
@@ -512,28 +634,20 @@ internal sealed class HlsRunScheduler(
         }
 
         var init = Path.Combine(staging, "init.mp4");
-        if (!File.Exists(init))
+        if (File.Exists(init) && !File.Exists(store.InitPath(run.Key)))
         {
-            return;
-        }
-
-        if (!ValidateInit(run.Key, run.Id, File.ReadAllBytes(init)))
-        {
-            run.Failed = true;
-            return;
-        }
-
-        store.PublishTemp(run.Key, init, store.InitPath(run.Key));
-        foreach (var segment in Directory.EnumerateFiles(staging, "seg-*.m4s"))
-        {
-            var name = Path.GetFileName(segment);
-            if (run.StartSegment != run.PlayableStart
-                && name == "seg-" + run.StartSegment.ToString(CultureInfo.InvariantCulture) + ".m4s")
+            if (!ValidateInit(run.Key, run.Id, File.ReadAllBytes(init)))
             {
-                continue;
+                run.Failed = true;
+                return;
             }
 
-            store.PublishTemp(run.Key, segment, Path.Combine(store.Directory(run.Key), name));
+            store.PublishTemp(run.Key, init, store.InitPath(run.Key));
+        }
+
+        foreach (var segment in Directory.EnumerateFiles(staging, "seg-*.m4s"))
+        {
+            PublishStagedSegment(run, segment);
         }
     }
 
@@ -547,7 +661,12 @@ internal sealed class HlsRunScheduler(
     {
         lock (sync)
         {
-            frontiers[run.Key] = new Frontier(run.FrontierSegment, run.FrontierEnd, run.Keyframes);
+            frontiers[run.Key] = new Frontier(
+                run.FrontierSegment,
+                run.FrontierEnd,
+                run.Keyframes,
+                run.MovieId,
+                run.SourcePath);
         }
     }
 
@@ -641,7 +760,7 @@ internal sealed class HlsRunScheduler(
         return value.Replace('\r', ' ').Replace('\n', ' ')[..Math.Min(Maximum, value.Length)];
     }
 
-    private sealed record Frontier(int Segment, double End, KeyframeIndex Keyframes)
+    private sealed record Frontier(int Segment, double End, KeyframeIndex Keyframes, int MovieId, string SourcePath)
     {
         public double LastRequestedEnd { get; init; }
     }

@@ -195,7 +195,7 @@ internal static class MatroskaCuesReader
 
     private static CuesReadResult ValidateBounds(double[] keyframes, double totalDuration)
     {
-        if (keyframes[0] > MaxFirstCueSeconds || totalDuration <= keyframes[^1])
+        if (keyframes[0] > MaxFirstCueSeconds || !double.IsFinite(totalDuration) || totalDuration <= keyframes[^1])
         {
             return CuesReadResult.Fail(CuesReadStatus.UnusableBounds, "Cues do not cover the movie.");
         }

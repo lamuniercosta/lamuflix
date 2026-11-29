@@ -210,12 +210,14 @@ public sealed class HlsRunSchedulerTests
         var before = runner.Snapshot().Count;
 
         // act
-        scheduler.NoteRequest(Key, 5, Keyframes);
+        scheduler.NoteRequest(Key, 5, Keyframes, 42, "source");
         scheduler.CheckStopRules();
 
         // assert
         var restarted = scheduler.Runs.Last();
         restarted.StartSegment.ShouldBe(3);
+        restarted.MovieId.ShouldBe(42);
+        restarted.SourcePath.ShouldBe("source");
         var restartArguments = runner.Snapshot()[before].Arguments;
         restartArguments[Array.IndexOf([.. restartArguments], "-ss") + 1].ShouldBe("6");
     }
@@ -407,18 +409,101 @@ public sealed class HlsRunSchedulerTests
         var runner = new HlsScriptedRunner { Responder = (_, _) => new TaskCompletionSource<ProcessResult>().Task };
         var store = new HlsSegmentStore(root.Path, new ManualTimeProvider(StartedAt));
         var scheduler = CreateScheduler(new FakeConcurrencyGate(2), runner, store, new ManualTimeProvider(StartedAt));
-        var near = scheduler.StartRun(42, "near", Key, 0, Keyframes);
+        var ahead = scheduler.StartRun(42, "near", Key, 0, Keyframes);
         scheduler.StartRun(43, "far", Other, 0, Keyframes);
-        scheduler.ObserveFinalized(Key, near, 2, 4);
-        scheduler.NoteRequest(Key, 3, Keyframes);
-        scheduler.NoteRequest(Other, 6, Keyframes);
+        for (var finalized = 0; finalized <= 2; finalized++)
+        {
+            scheduler.ObserveFinalized(Key, ahead, finalized, Keyframes.End(finalized));
+        }
+
+        scheduler.NoteRequest(Key, 1, Keyframes);
+        scheduler.NoteRequest(Other, 5, Keyframes);
 
         // act
         var victim = scheduler.FurthestAheadActiveKey();
 
         // assert
-        victim.ShouldBe(Other);
+        victim.ShouldBe(Key);
         scheduler.TrimBeyond(victim!.Value, keepThrough: 6);
+    }
+
+    [Fact]
+    public async Task RunProcessAsync_PublishesEarlySegmentsWhileRunIsStillActive()
+    {
+        // arrange
+        using var root = new HlsTempRoot();
+        var gate = new FakeConcurrencyGate(2);
+        var release = new TaskCompletionSource<ProcessResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var store = new HlsSegmentStore(root.Path, new ManualTimeProvider(StartedAt));
+        var runner = new HlsScriptedRunner
+        {
+            Responder = (_, _) =>
+            {
+                var stage = Directory.GetDirectories(store.Directory(Key), ".stage-*").Single();
+                File.WriteAllBytes(Path.Combine(stage, "init.mp4"), [1, 2]);
+                File.WriteAllBytes(Path.Combine(stage, "seg-2.m4s"), [3, 4]);
+                return release.Task;
+            },
+        };
+        var scheduler = CreateScheduler(gate, runner, store, new ManualTimeProvider(StartedAt));
+        scheduler.StartRun(42, "source", Key, 2, Keyframes);
+
+        // act
+        var published = string.Empty;
+        for (var attempt = 0; attempt < 100; attempt++)
+        {
+            if (File.Exists(store.SegmentPath(Key, 2)))
+            {
+                published = store.SegmentPath(Key, 2);
+                break;
+            }
+
+            await Task.Delay(20, CancellationToken.None);
+        }
+
+        // assert
+        published.ShouldBe(store.SegmentPath(Key, 2));
+        File.Exists(store.InitPath(Key)).ShouldBeTrue();
+        scheduler.GetFrontier(Key).ShouldBe(Keyframes.End(2));
+        scheduler.Runs.ShouldContain(run => !run.Completion.Task.IsCompleted);
+        release.TrySetResult(new ProcessResult(true, 0, string.Empty, string.Empty, null));
+        for (var attempt = 0; attempt < 100 && gate.Active != 0; attempt++)
+        {
+            await Task.Delay(20, CancellationToken.None);
+        }
+
+        gate.Active.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task StopRunAsync_DelayedExit_RetainsSlotUntilExitIsObserved()
+    {
+        // arrange
+        using var root = new HlsTempRoot();
+        var clock = new ManualTimeProvider(StartedAt);
+        var gate = new FakeConcurrencyGate(2);
+        var runner = new HlsScriptedRunner
+        {
+            Responder = async (_, _) =>
+            {
+                await Task.Delay(2000, CancellationToken.None);
+                return new ProcessResult(true, 0, string.Empty, string.Empty, null);
+            },
+        };
+        var store = new HlsSegmentStore(root.Path, clock);
+        var scheduler = CreateScheduler(gate, runner, store, clock);
+        var runId = scheduler.StartRun(42, "source", Key, 2, Keyframes);
+
+        // act
+        var stopping = scheduler.StopRunAsync(Key, runId, "leave");
+        await Task.Delay(100, CancellationToken.None);
+        var heldWhileExiting = gate.Active;
+        await stopping;
+
+        // assert
+        heldWhileExiting.ShouldBe(1);
+        gate.Active.ShouldBe(0);
+        scheduler.Runs.Single(run => run.Id == runId).Stopped.ShouldBeTrue();
     }
 
     private static HlsRunScheduler CreateScheduler(
