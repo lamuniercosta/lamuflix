@@ -174,6 +174,11 @@ internal sealed class HlsRunScheduler(
     public bool ValidateInit(HlsMediaKey key, Guid runId, byte[] candidate)
     {
         ArgumentNullException.ThrowIfNull(candidate);
+        if (candidate.Length == 0)
+        {
+            return false;
+        }
+
         lock (sync)
         {
             if (!canonicalInits.TryGetValue(key, out var canonical))
@@ -548,6 +553,10 @@ internal sealed class HlsRunScheduler(
         }
     }
 
+    // ffmpeg creates init.mp4 before it writes the moov box; an empty read must not become canonical.
+    private bool InitReadyToPublish(HlsRun run, string init) =>
+        File.Exists(init) && new FileInfo(init).Length > 0 && !File.Exists(store.InitPath(run.Key));
+
     private void PublishProgress(HlsRun run, string staging)
     {
         if (run.Failed || !Directory.Exists(staging))
@@ -558,7 +567,7 @@ internal sealed class HlsRunScheduler(
         try
         {
             var init = Path.Combine(staging, "init.mp4");
-            if (File.Exists(init) && !File.Exists(store.InitPath(run.Key)))
+            if (InitReadyToPublish(run, init))
             {
                 if (!ValidateInit(run.Key, run.Id, File.ReadAllBytes(init)))
                 {
@@ -634,7 +643,7 @@ internal sealed class HlsRunScheduler(
         }
 
         var init = Path.Combine(staging, "init.mp4");
-        if (File.Exists(init) && !File.Exists(store.InitPath(run.Key)))
+        if (InitReadyToPublish(run, init))
         {
             if (!ValidateInit(run.Key, run.Id, File.ReadAllBytes(init)))
             {
