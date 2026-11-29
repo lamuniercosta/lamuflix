@@ -20,7 +20,7 @@ public sealed class HlsPlaylistPropertyTests
 
         var playlist = HlsPlaylistBuilder.Build(index);
 
-        var segmentCount = playlist.Split("seg-", StringSplitOptions.None).Length - 1;
+        var segmentCount = playlist.Split("seg-").Length - 1;
         return playlist.StartsWith("#EXTM3U", StringComparison.Ordinal)
             && playlist.Contains("#EXT-X-PLAYLIST-TYPE:VOD", StringComparison.Ordinal)
             && playlist.Contains("#EXT-X-MAP:URI=\"init.mp4\"", StringComparison.Ordinal)
