@@ -118,17 +118,25 @@ async function installAudioAnalyser(page: Page): Promise<void> {
 
 async function startPlayback(page: Page): Promise<void> {
   const video = playerVideo(page);
+  const region = page.getByRole('region', { name: /^Movie player: / });
   await expect(video).toBeVisible({ timeout: context.waitBudgetMs });
-  if (await video.evaluate((element) => (element as HTMLVideoElement).paused)) {
-    const play = page.getByRole('region', { name: /^Movie player: / }).getByRole('button', {
-      name: /^play$/i,
-    });
-    if (await play.isVisible()) {
-      await play.click();
-    }
-  }
   await expect
-    .poll(async () => (await probe(page)).paused, { timeout: context.waitBudgetMs })
+    .poll(
+      async () => {
+        if (await video.evaluate((element) => (element as HTMLVideoElement).paused)) {
+          const play = region.getByRole('button', {
+            name: /^play$/i,
+          });
+          if (await play.isVisible()) {
+            await play.click();
+          } else {
+            await region.hover();
+          }
+        }
+        return video.evaluate((element) => (element as HTMLVideoElement).paused);
+      },
+      { timeout: context.waitBudgetMs },
+    )
     .toBe(false);
 }
 
@@ -212,10 +220,9 @@ test.describe('DEV-575 AC12 HLS audio through the Compose player', () => {
     test.skip(!context.hlsFixtures?.length, 'the Compose context has no DEV-575 HLS fixtures');
     test.setTimeout(context.waitBudgetMs);
     const fixture = fixtureFor('ac3');
-    const movieId = await openPlayer(page, request, fixture.title);
     const media: { url: string; status: number; authorization: string | null }[] = [];
     page.on('response', (response) => {
-      if (response.url().includes(`/api/movies/${String(movieId)}/stream`)) {
+      if (response.url().includes('/stream/')) {
         media.push({
           url: response.url(),
           status: response.status(),
@@ -223,6 +230,7 @@ test.describe('DEV-575 AC12 HLS audio through the Compose player', () => {
         });
       }
     });
+    const movieId = await openPlayer(page, request, fixture.title);
 
     const initial = await assertDecodedMedia(page);
     if (fixture.subtitleText) {
