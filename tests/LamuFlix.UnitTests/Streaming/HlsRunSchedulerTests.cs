@@ -266,6 +266,27 @@ public sealed class HlsRunSchedulerTests
     }
 
     [Fact]
+    public void ValidateInit_EmptyCandidateNeverBecomesCanonical()
+    {
+        // arrange
+        using var root = new HlsTempRoot();
+        var scheduler = CreateScheduler(
+            new FakeConcurrencyGate(2),
+            new HlsScriptedRunner(),
+            new HlsSegmentStore(root.Path, new ManualTimeProvider(StartedAt)),
+            new ManualTimeProvider(StartedAt));
+        var runId = scheduler.StartRun(42, "source", Key, 0, Keyframes);
+
+        // act
+        var emptyFirst = scheduler.ValidateInit(Key, runId, []);
+        var realInit = scheduler.ValidateInit(Key, runId, [1, 2, 3]);
+
+        // assert
+        emptyFirst.ShouldBeFalse();
+        realInit.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task StopRunAsync_EscalatesThenReleasesSlotOnlyAfterObservedExit()
     {
         // arrange
