@@ -254,6 +254,7 @@ describe('BrowserPlayer terminal failure', () => {
   it('never retries automatically and reports only safe diagnostics', async () => {
     const onDiagnostic = vi.fn();
     renderPlayer({ onDiagnostic });
+    await settlePlayback();
 
     await act(async () => {
       video().dispatchEvent(new Event('error'));
@@ -724,6 +725,7 @@ describe('BrowserPlayer CC panel', () => {
 
   it('keeps the playback failure alert distinct from the polite subtitle status', async () => {
     renderPlayer();
+    await settlePlayback();
 
     await act(async () => {
       video().dispatchEvent(new Event('error'));
@@ -1984,6 +1986,12 @@ function setPlaybackContinuity(element: HTMLVideoElement, expected: PlaybackCont
   element.playbackRate = expected.rate;
 }
 
+async function waitForFreshElement(stale: HTMLVideoElement): Promise<void> {
+  await waitFor(() => expect(video()).not.toBe(stale));
+  // The swapped-in element's listeners attach in passive effects; flush them before events are dispatched.
+  await act(async () => {});
+}
+
 function expectPlaybackContinuity(element: HTMLVideoElement, expected: PlaybackContinuity): void {
   expect(element.currentTime).toBe(expected.time);
   expect(element.paused).toBe(expected.paused);
@@ -2311,7 +2319,7 @@ describe('BrowserPlayer Phase 2 volume boost', () => {
     media.calls.length = 0;
 
     fireEvent.change(boostSlider(), { target: { value: '200' } });
-    await waitFor(() => expect(video()).not.toBe(oldElement));
+    await waitForFreshElement(oldElement);
     const freshElement = video();
 
     expect(audio.sources).toHaveLength(0);
@@ -2342,7 +2350,7 @@ describe('BrowserPlayer Phase 2 volume boost', () => {
     setPlaybackContinuity(oldElement, continuity);
 
     rerender(<BrowserPlayer title="Dune" movieId={1} streamUrl={UNVERIFIED_MATCHING_STREAM} />);
-    await waitFor(() => expect(video()).not.toBe(oldElement));
+    await waitForFreshElement(oldElement);
     const freshElement = video();
 
     expect(screen.queryByRole('slider', { name: VOLUME_BOOST_LABEL })).toBeNull();
@@ -2375,7 +2383,7 @@ describe('BrowserPlayer Phase 2 volume boost', () => {
     const oldElement = video();
 
     rerender(<BrowserPlayer title="Dune" movieId={1} streamUrl={UNVERIFIED_MATCHING_STREAM} />);
-    await waitFor(() => expect(video()).not.toBe(oldElement));
+    await waitForFreshElement(oldElement);
 
     expect(video().querySelector('track[data-track-id="f8a2c1"]')).not.toBeNull();
     const reopened = await openOptions();
@@ -2672,7 +2680,7 @@ describe('BrowserPlayer Phase 4 persistence and eligibility interaction', () => 
     media.calls.length = 0;
 
     fireEvent.click(boostSlider());
-    await waitFor(() => expect(video()).not.toBe(oldElement));
+    await waitForFreshElement(oldElement);
     const freshElement = video();
 
     expect(audio.sources).toHaveLength(0);
@@ -2706,7 +2714,7 @@ describe('BrowserPlayer Phase 4 persistence and eligibility interaction', () => 
     });
 
     rerender(<BrowserPlayer title="Dune" movieId={1} streamUrl={UNVERIFIED_MATCHING_STREAM} />);
-    await waitFor(() => expect(video()).not.toBe(oldElement));
+    await waitForFreshElement(oldElement);
     const freshElement = video();
 
     expect(screen.queryByRole('slider', { name: VOLUME_BOOST_LABEL })).toBeNull();
@@ -2765,7 +2773,7 @@ describe('BrowserPlayer Phase 4 remediation regressions', () => {
     media.calls.length = 0;
 
     fireEvent.change(boostSlider(), { target: { value: '200' } });
-    await waitFor(() => expect(video()).not.toBe(oldElement));
+    await waitForFreshElement(oldElement);
     const freshElement = video();
 
     expect(freshElement.currentTime).toBe(0);
@@ -2794,7 +2802,7 @@ describe('BrowserPlayer Phase 4 remediation regressions', () => {
     media.calls.length = 0;
 
     fireEvent.change(boostSlider(), { target: { value: '200' } });
-    await waitFor(() => expect(video()).not.toBe(oldElement));
+    await waitForFreshElement(oldElement);
     const freshElement = video();
 
     media.setSeekable(freshElement, [[0, 120]]);
@@ -2825,7 +2833,7 @@ describe('BrowserPlayer Phase 4 remediation regressions', () => {
     media.calls.length = 0;
 
     fireEvent.change(boostSlider(), { target: { value: '200' } });
-    await waitFor(() => expect(video()).not.toBe(oldElement));
+    await waitForFreshElement(oldElement);
     const freshElement = video();
 
     expect(freshElement.currentTime).toBe(0);
@@ -2857,7 +2865,7 @@ describe('BrowserPlayer Phase 4 remediation regressions', () => {
     media.calls.length = 0;
 
     fireEvent.change(boostSlider(), { target: { value: '200' } });
-    await waitFor(() => expect(video()).not.toBe(oldElement));
+    await waitForFreshElement(oldElement);
     const freshElement = video();
     media.setSeekable(freshElement, []);
     fireEvent(freshElement, new Event('loadedmetadata'));

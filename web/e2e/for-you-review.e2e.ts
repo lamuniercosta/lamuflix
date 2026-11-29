@@ -159,6 +159,8 @@ test.describe('for-you review ranking', () => {
     page,
     request,
   }) => {
+    // Earlier specs share this stack and may have left likes behind; clear them so the empty-start claim holds.
+    await resetFeedbackState(request);
     const browse = await readBrowse(request);
     const seedMovie = requireBrowsable(browse, SEED_TITLE);
     const recommendedMovie = requireBrowsable(browse, RECOMMENDED_TITLE);
