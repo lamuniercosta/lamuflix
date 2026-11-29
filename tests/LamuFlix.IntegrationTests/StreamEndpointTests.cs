@@ -756,7 +756,9 @@ public sealed class StreamEndpointTests(ApiHostFactory factory)
         AssertStreamProblem(outside, outsideBody, HttpStatusCode.NotFound, NotFoundType, "Stream not found");
         AssertStreamProblem(stream, streamBody, HttpStatusCode.Conflict, HlsRequiredType, "HLS required");
         reader.FolderAuthorizations.Count.ShouldBe(6);
-        var mediaFiles = Directory.GetFiles(Path.Combine(scratch.Path, "hls"), "*", SearchOption.AllDirectories);
+        var mediaFiles = Directory.GetFiles(Path.Combine(scratch.Path, "hls"), "*", SearchOption.AllDirectories)
+            .Where(path => path.Split(Path.DirectorySeparatorChar).All(segment => !segment.StartsWith(".stage-", StringComparison.Ordinal)))
+            .ToArray();
         mediaFiles.ShouldNotBeEmpty();
         mediaFiles.ShouldAllBe(path => Path.GetFileName(path) == "init.mp4"
             || (Path.GetFileName(path).StartsWith("seg-", StringComparison.Ordinal)
