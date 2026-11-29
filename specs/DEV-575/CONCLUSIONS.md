@@ -135,4 +135,19 @@ Ruling: retain `docs/adr/0050-browser-stream-audio-conversion-port.md` verbatim 
 - Partial supersession: ADR 0050 remains the historical record for the retained `IStreamConversionService` port name, audio probe, Infrastructure adapter placement, and `IProcessRunner` boundary, while ADR 0056 line 7 explicitly records replacement of whole-file completed-MP4 delivery (DEV-575 Scope 6; `CONCLUSIONS.md` Q11; Constitution Documentation Rules and v1.16.0 ADR-0038/0041 partial-supersession precedent).
 - Lifecycle: ADR 0056 is carried outside the specs-only Spec Kit PR as `status: proposed`, rechecked for ADR number collisions at pickup and Build pre-PR rebase (`recon-DEV-575`), and marked `status: accepted` in the Build PR that removes whole-file conversion (`brief.md` D4, C8; Constitution Documentation Rules).
 
-**Freeze pending draft integration.** 17 accepted and 7 accepted in part across 24 findings; Patron rulings recorded, no ticket-scope or constitution departure identified. Keel/Quill still fold the contract ruling into `brief.md` and the consolidated Spec Kit / ADR drafts and verify before marking the plan frozen.
+### Phase 2 step 6 freeze receipt
+
+**PLAN FROZEN.** Quill applied the consolidated repair round. Keel independently read back all three challenge reports and the repaired briefing, spec, plan, tasks, both checklists and proposed ADR. Each of the 24 findings has a disposition and the 17 accepted and 7 partially accepted items are reflected in C1–C10 and the Build tasks. The six problem types match Patron's approved catalog. The proof and contract generation precede production HLS and web work respectively, and whole-file removal follows the green HLS path.
+
+The drafting receipt records Quill's pre-freeze snapshot. These are the frozen SHA-256 values. The plan, tasks and proposed ADR were verified against their byte-identical private copies.
+
+| Artifact | SHA-256 |
+|---|---|
+| spec.md | 1E08DA07A9AAAF6669ABE65BD21275A2FA627529AC16E0AE9BD663432A540BEC |
+| plan.md | 7FADB63ABB71FAB62B13FDD044FC9A352D24AD94DCC7FCE69BD15AFE5A1D3D02 |
+| tasks.md | F109C942EFDF377A65012A9EEA58FCFDC54079D36B4E9BB615B713DD13C22945 |
+| ADR 0056, proposed | 892E07E6583DF67FE882E714D8D092FDEC51E18407594F6CE318E5AD6942294C |
+
+The proposed ADR travels via the private DEV-575 ticket artifact directory. The Spec PR contains only `specs/DEV-575/`. T019 confirms the ADR at pickup and checks its number, and the Build PR accepts it after delivering the HLS path and removing whole-file conversion. ADR 0050 is retained verbatim.
+
+Ordinary owner Gate 1 remains pending, with no structural owner checkbox. R6 home-cluster E2E targeting and R7 sample IDs and codec/Cues evidence remain Phase B prerequisites for their AC12 targets. T002 runtime proof, Build and integrated acceptance remain pending.
