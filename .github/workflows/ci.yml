@@ -160,6 +160,10 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
 
+      # e2e/fixtures.mjs generates DEV-575 HLS fixtures with ffmpeg; ubuntu-latest does not ship it.
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
       - name: Run e2e smoke
         run: npm run e2e
 
