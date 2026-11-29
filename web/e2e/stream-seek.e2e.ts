@@ -57,7 +57,7 @@ test.describe('stream browser seek', () => {
 
     const streamRequests: { url: string; status: number; range: string | null }[] = [];
     page.on('response', (response) => {
-      if (response.url().includes(`/api/movies/${movieId}/stream`)) {
+      if (new URL(response.url()).pathname === `/api/movies/${movieId}/stream`) {
         streamRequests.push({
           url: response.url(),
           status: response.status(),

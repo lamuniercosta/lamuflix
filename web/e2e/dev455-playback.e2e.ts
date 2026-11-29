@@ -111,7 +111,8 @@ test.describe('DEV-455 browser playback through web nginx', () => {
     const streamResponses: { status: number; range: string | null }[] = [];
     const launchPosts: string[] = [];
     page.on('response', (response) => {
-      if (response.url().includes(`/api/movies/${String(movieId)}/stream`)) {
+      // Exact path: the HLS discovery probe (/stream/hls/index.m3u8) is not a direct-stream response.
+      if (new URL(response.url()).pathname === `/api/movies/${String(movieId)}/stream`) {
         streamResponses.push({
           status: response.status(),
           range: response.request().headers()['range'] ?? null,
