@@ -45,3 +45,11 @@ Ruling: decide at play time. The player requests the HLS playlist first; the ser
 - Existing `GET .../stream` for AC3/E-AC3/DTS returns 409 problem (HLS required); no raw E-AC3, no redirect. Whole-file PrepareAsync/OpenReadAsync removed (Scope 6).
 - Audio track: same selection rule as today; HLS directory keyed by source version + audio ordinal. If a track choice exists today it uses the same parameter; none is added otherwise.
 - needs recon (Keel via Conductor): cold/warm audio probe time on movie 959; whether the player offers an audio track choice today and its parameter.
+
+## Q7 - Player integration (charter 2.3 item 1 covered by Scope 4)
+Ruling: hls.js always for HLS movies; Chrome native HLS is not used in this ticket.
+- Basis: Scope 4 (native only if it meets every AC; ticket evidence is maybe and untried; native gives no 503 retry control for AC9/AC11). Native as a later replacement: noted, no ticket (needs the full AC1-AC12 browser matrix with hls.js disabled on both clusters).
+- media-chrome keeps its video element and controls; hls.js attaches via `attachMedia`/`loadSource`; teardown on unmount and movie change calls `hls.destroy()` and clears src (AC10 silence). The player fetches the playlist itself: 409 direct src, 503 Preparing and re-fetch after 5 s (15 min cap, then Error), 200 hands the URL to hls.js. Fragment/init retry on 503 and timeouts at 5 s delay, about 24 tries; 4xx/500 fatal. maxBufferLength 30, maxMaxBufferLength 60, backBufferLength 90; startPosition from today's resume position if any.
+- hls.js pinned to an exact version at least two weeks old via the lockfile; dynamically imported only after a 200 playlist, so direct play never loads it (AC7, Vitest asserts).
+- States: reuse existing Loading, Playing and Error states and copy; new Preparing state only while the playlist answers 503 (copy per ASSUMPTIONS Q2).
+- needs recon (Keel via Conductor): how the web player authenticates the stream request today (cookie or header).
