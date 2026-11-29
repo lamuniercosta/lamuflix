@@ -310,6 +310,12 @@ const movieThumbnailData = '/9j/4AAQSkZJRg==';
 
 const movieStreamData: Schemas['Stream'] = '';
 
+const hlsPlaylistData = '#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-ENDLIST\n';
+
+const hlsInitData: Schemas['Stream'] = '';
+
+const hlsSegmentData: Schemas['Stream'] = '';
+
 const subtitleTracksData = [
   { id: 'f8a2c1', label: 'English', language: 'en', isDefault: true },
   { id: '9d3e70', label: 'Portuguese', language: 'pt', isDefault: false },
@@ -365,6 +371,9 @@ export const people = Object.freeze(peopleData);
 export const directors = Object.freeze(directorsData);
 export const movieThumbnail = movieThumbnailData;
 export const movieStream = movieStreamData;
+export const hlsPlaylist = hlsPlaylistData;
+export const hlsInit = hlsInitData;
+export const hlsSegment = hlsSegmentData;
 export const subtitleTracks = Object.freeze(subtitleTracksData);
 
 const subtitleLanguagesData = {
@@ -431,6 +440,9 @@ export const success = Object.freeze({
   GetDirectors: directors,
   GetMovieThumbnail: movieThumbnail,
   StreamMovie: movieStream,
+  GetHlsPlaylist: hlsPlaylist,
+  GetHlsInit: hlsInit,
+  GetHlsSegment: hlsSegment,
   ListMovieSubtitleTracks: subtitleTracks,
   ListSubtitleLanguages: subtitleLanguages,
   SearchMovieSubtitles: subtitleSearch,
