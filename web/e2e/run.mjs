@@ -14,8 +14,10 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import {
+  ALL_SEED_MOVIES,
   BASELINE_OUTSIDE_LIBRARY_EVIDENCE,
   DEV571_OUTSIDE_LIBRARY_EVIDENCE,
+  DEV575_HLS_FIXTURES,
   FOR_YOU_CATALOG_MOVIES,
   generateFixtures,
   MANUAL_MATCH_MOVIES,
@@ -290,11 +292,13 @@ const manualMatchMovies = MANUAL_MATCH_MOVIES.map((movie) => ({
 }));
 
 function writeStubResponses(fixture) {
-  const responses = [...SEED_MOVIES, RESERVED_MOVIE, ...FOR_YOU_CATALOG_MOVIES].map((movie) => ({
-    title: movie.title,
-    year: movie.year,
-    body: foundBody(movie),
-  }));
+  const responses = [...ALL_SEED_MOVIES, RESERVED_MOVIE, ...FOR_YOU_CATALOG_MOVIES].map(
+    (movie) => ({
+      title: movie.title,
+      year: movie.year,
+      body: foundBody(movie),
+    }),
+  );
   for (const movie of manualMatchMovies) {
     responses.push({
       title: movie.title,
@@ -342,7 +346,13 @@ function writeContext(fixture) {
     waitBudgetMs: WAIT_BUDGET_MS,
     baseURL: BASE_URL,
     seedTitles: SEED_MOVIES.map((movie) => movie.title),
-    seedMovies: SEED_MOVIES.map((movie) => ({
+    hlsFixtures: DEV575_HLS_FIXTURES.map((fixture) => ({
+      title: fixture.title,
+      codec: fixture.codec,
+      subtitleText: fixture.subtitleText ?? null,
+      relativePath: fixture.relativePath,
+    })),
+    seedMovies: ALL_SEED_MOVIES.map((movie) => ({
       title: movie.title,
       relativePath: movie.relativePath,
     })),
@@ -603,7 +613,7 @@ async function readJson(url, options = {}, timeoutMs = WAIT_BUDGET_MS) {
 }
 
 async function seedMovies() {
-  for (const movie of SEED_MOVIES) {
+  for (const movie of ALL_SEED_MOVIES) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), WAIT_BUDGET_MS);
     try {
@@ -626,7 +636,7 @@ async function seedMovies() {
 }
 
 async function waitForSeededState() {
-  const expectedGenres = SEED_MOVIES.flatMap((movie) =>
+  const expectedGenres = ALL_SEED_MOVIES.flatMap((movie) =>
     movie.genre.split(',').map((name) => name.trim()),
   );
   const deadline = Date.now() + WAIT_BUDGET_MS;
@@ -642,7 +652,7 @@ async function waitForSeededState() {
       readJson(`${BASE_URL}/api/genres`, {}, remaining),
     ]);
     const genreNames = new Set(genres.map((genre) => genre.name));
-    const moviesEnriched = SEED_MOVIES.every((seed) =>
+    const moviesEnriched = ALL_SEED_MOVIES.every((seed) =>
       browse.items.some(
         (movie) => movie.title === seed.title && movie.enrichmentStatus === 'Enriched',
       ),
@@ -1077,9 +1087,11 @@ function selectSpecs() {
   const specs = readdirSync(scriptDir)
     .filter((name) => name.endsWith('.e2e.ts'))
     .sort((left, right) => left.localeCompare(right));
-  return SMOKE_MODE
+  const selected = SMOKE_MODE
     ? specs.filter((name) => name === DEV471_SPEC)
     : specs.filter((name) => name !== DEV471_SPEC);
+  const filter = process.env.E2E_SPEC_FILTER;
+  return filter ? selected.filter((name) => name.includes(filter)) : selected;
 }
 
 async function runPlaywright() {

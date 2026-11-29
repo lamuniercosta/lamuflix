@@ -15,7 +15,8 @@ public interface IProcessRunner
         string executable,
         IReadOnlyList<string> arguments,
         TimeSpan timeout,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        string? workingDirectory = null);
 }
 
 public sealed class SystemProcessRunner : IProcessRunner
@@ -35,10 +36,11 @@ public sealed class SystemProcessRunner : IProcessRunner
         string executable,
         IReadOnlyList<string> arguments,
         TimeSpan timeout,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? workingDirectory = null)
     {
         ValidateRunArguments(executable, arguments, timeout);
-        var startInfo = CreateStartInfo(executable, arguments);
+        var startInfo = CreateStartInfo(executable, arguments, workingDirectory);
 
         using var process = new Process();
         process.StartInfo = startInfo;
@@ -84,7 +86,10 @@ public sealed class SystemProcessRunner : IProcessRunner
         }
     }
 
-    private static ProcessStartInfo CreateStartInfo(string executable, IReadOnlyList<string> arguments)
+    private static ProcessStartInfo CreateStartInfo(
+        string executable,
+        IReadOnlyList<string> arguments,
+        string? workingDirectory)
     {
         var startInfo = new ProcessStartInfo(executable)
         {
@@ -93,6 +98,10 @@ public sealed class SystemProcessRunner : IProcessRunner
             UseShellExecute = false,
             CreateNoWindow = true,
         };
+        if (!string.IsNullOrWhiteSpace(workingDirectory))
+        {
+            startInfo.WorkingDirectory = workingDirectory;
+        }
         foreach (var argument in arguments)
         {
             startInfo.ArgumentList.Add(argument);

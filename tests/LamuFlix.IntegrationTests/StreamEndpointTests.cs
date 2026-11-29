@@ -17,11 +17,13 @@ using LamuFlix.Core.Pipeline;
 using LamuFlix.Core.Ports;
 using LamuFlix.Infrastructure.Playback;
 using LamuFlix.Infrastructure.Streaming;
+using LamuFlix.Infrastructure.Thumbnails;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
@@ -707,6 +709,228 @@ public sealed class StreamEndpointTests(ApiHostFactory factory)
     }
 
     [Fact]
+    public async Task Ac13_RealFfmpeg_Ac3FixtureDeliversPlaylistInitSegmentsAndCatalogProblems()
+    {
+        // arrange
+        await Dev575Ac13Support.EnsureToolsAvailableAsync();
+        var ct = TestContext.Current.CancellationToken;
+        using var library = new Ac13LibraryFile("ac3-cues-30s.mkv");
+        using var scratch = new TemporaryHlsScratch();
+        DetailsReturning(KnownDetails("mkv"));
+        scanner.ResolvePrimaryVideo(Arg.Any<LibraryPath>())
+            .Returns(new PrimaryVideo(new LibraryPath(library.Path), new MediaFormat("mkv")));
+        var reader = new RecordingReader(library.Path);
+        await using var host = CreateRealHlsHost(scratch.Path, reader);
+        using var client = host.CreateClient();
+
+        // act
+        var playlist = await client.GetAsync(HlsPlaylistRoute(KnownId), ct);
+        var playlistBody = await playlist.Content.ReadAsStringAsync(ct);
+        var first = await client.GetAsync(HlsSegmentRoute(KnownId, 0), ct);
+        var firstBytes = await first.Content.ReadAsByteArrayAsync(ct);
+        var reused = await client.GetAsync(HlsSegmentRoute(KnownId, 12), ct);
+        var reusedBytes = await reused.Content.ReadAsByteArrayAsync(ct);
+        var init = await client.GetAsync(HlsInitRoute(KnownId), ct);
+        var initBytes = await init.Content.ReadAsByteArrayAsync(ct);
+        var outside = await client.GetAsync(HlsSegmentRoute(KnownId, 15), ct);
+        var outsideBody = await outside.Content.ReadAsStringAsync(ct);
+        var stream = await client.GetAsync(StreamRoute(KnownId), ct);
+        var streamBody = await stream.Content.ReadAsStringAsync(ct);
+
+        // assert
+        playlist.StatusCode.ShouldBe(HttpStatusCode.OK);
+        playlist.Content.Headers.ContentType.ShouldNotBeNull().MediaType.ShouldBe(HlsPlaylistMediaType);
+        playlistBody.ShouldContain("#EXTM3U");
+        playlistBody.ShouldContain("#EXT-X-PLAYLIST-TYPE:VOD");
+        playlistBody.ShouldContain("#EXT-X-ENDLIST");
+        (playlistBody.Split("#EXTINF").Length - 1).ShouldBeGreaterThanOrEqualTo(8);
+        first.StatusCode.ShouldBe(HttpStatusCode.OK);
+        first.Content.Headers.ContentType.ShouldNotBeNull().MediaType.ShouldBe(HlsSegmentMediaType);
+        firstBytes.Length.ShouldBeGreaterThan(0);
+        reused.StatusCode.ShouldBe(HttpStatusCode.OK);
+        reused.Content.Headers.ContentType.ShouldNotBeNull().MediaType.ShouldBe(HlsSegmentMediaType);
+        reusedBytes.Length.ShouldBeGreaterThan(0);
+        init.StatusCode.ShouldBe(HttpStatusCode.OK);
+        init.Content.Headers.ContentType.ShouldNotBeNull().MediaType.ShouldBe(HlsInitMediaType);
+        initBytes.Length.ShouldBeGreaterThan(0);
+        AssertStreamProblem(outside, outsideBody, HttpStatusCode.NotFound, NotFoundType, "Stream not found");
+        AssertStreamProblem(stream, streamBody, HttpStatusCode.Conflict, HlsRequiredType, "HLS required");
+        reader.FolderAuthorizations.Count.ShouldBe(6);
+        var mediaFiles = Directory.GetFiles(Path.Combine(scratch.Path, "hls"), "*", SearchOption.AllDirectories);
+        mediaFiles.ShouldNotBeEmpty();
+        mediaFiles.ShouldAllBe(path => Path.GetFileName(path) == "init.mp4"
+            || (Path.GetFileName(path).StartsWith("seg-", StringComparison.Ordinal)
+                && Path.GetFileName(path).EndsWith(".m4s", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task Ac13_RealFfprobe_AacFixture_PlaylistReturnsDirectPlayProblemWithoutAnFfmpegRun()
+    {
+        // arrange
+        await Dev575Ac13Support.EnsureToolsAvailableAsync();
+        var ct = TestContext.Current.CancellationToken;
+        using var library = new Ac13LibraryFile("aac-cues-30s.mkv");
+        using var scratch = new TemporaryHlsScratch();
+        using var runner = new HangProcessRunner();
+        DetailsReturning(KnownDetails("mkv"));
+        scanner.ResolvePrimaryVideo(Arg.Any<LibraryPath>())
+            .Returns(new PrimaryVideo(new LibraryPath(library.Path), new MediaFormat("mkv")));
+        await using var host = CreateRealHlsHost(scratch.Path, new RecordingReader(library.Path), runner);
+        using var client = host.CreateClient();
+
+        // act
+        var response = await client.GetAsync(HlsPlaylistRoute(KnownId), ct);
+        var body = await response.Content.ReadAsStringAsync(ct);
+
+        // assert
+        AssertStreamProblem(response, body, HttpStatusCode.Conflict, DirectPlayType, "Direct play");
+        runner.Invocations.ShouldAllBe(executable => executable == "ffprobe");
+        Directory.GetFiles(Path.Combine(scratch.Path, "hls"), "*", SearchOption.AllDirectories).ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("/api/movies/7/stream/hls/index.m3u8")]
+    [InlineData("/api/movies/7/stream/hls/init.mp4")]
+    [InlineData("/api/movies/7/stream/hls/seg-3.m4s")]
+    public async Task Ac13_HiddenAndGuessedMovies_ShareNotFoundWithoutStartingAProcess(string route)
+    {
+        // arrange
+        await Dev575Ac13Support.EnsureToolsAvailableAsync();
+        var ct = TestContext.Current.CancellationToken;
+        using var library = new Ac13LibraryFile("ac3-cues-30s.mkv");
+        using var scratch = new TemporaryHlsScratch();
+        using var runner = new HangProcessRunner();
+        DetailsReturning(KnownDetails("mkv"));
+        scanner.ResolvePrimaryVideo(Arg.Any<LibraryPath>())
+            .Returns(new PrimaryVideo(new LibraryPath(library.Path), new MediaFormat("mkv")));
+        var reader = new RecordingReader(library.Path)
+        {
+            FolderFailure = new LibraryFileAccessDeniedException(),
+        };
+        await using var host = CreateRealHlsHost(scratch.Path, reader, runner);
+        using var client = host.CreateClient();
+        var sidecar = Path.Combine(scratch.Path, "hls-sidecars", "guessed.json");
+        // ReSharper disable once NullableWarningSuppressionIsUsed
+        Directory.CreateDirectory(Path.GetDirectoryName(sidecar)!);
+        await File.WriteAllBytesAsync(sidecar, new byte[] { 9, 9, 9 }, ct);
+        var temporary = Path.Combine(scratch.Path, "hls", "init.mp4.tmp");
+        // ReSharper disable once NullableWarningSuppressionIsUsed
+        Directory.CreateDirectory(Path.GetDirectoryName(temporary)!);
+        await File.WriteAllBytesAsync(temporary, [8, 8, 8], ct);
+
+        // act
+        var hidden = await client.GetAsync(route, ct);
+        var hiddenBody = await hidden.Content.ReadAsStringAsync(ct);
+        var guessed = await client.GetAsync(
+            route.Replace("/movies/7/", "/movies/99999/", StringComparison.Ordinal), ct);
+        var guessedBody = await guessed.Content.ReadAsStringAsync(ct);
+
+        // assert
+        AssertStreamProblem(hidden, hiddenBody, HttpStatusCode.NotFound, NotFoundType, "Stream not found");
+        AssertStreamProblem(guessed, guessedBody, HttpStatusCode.NotFound, NotFoundType, "Stream not found");
+        JsonDocument.Parse(hiddenBody).RootElement.GetProperty("traceId").GetString()
+            .ShouldNotBeNullOrWhiteSpace();
+        JsonDocument.Parse(guessedBody).RootElement.GetProperty("traceId").GetString()
+            .ShouldNotBeNullOrWhiteSpace();
+        runner.Invocations.ShouldBeEmpty();
+        (await File.ReadAllBytesAsync(sidecar, ct)).ShouldBe(new byte[] { 9, 9, 9 });
+        (await File.ReadAllBytesAsync(temporary, ct)).ShouldBe(new byte[] { 8, 8, 8 });
+        reader.FolderAuthorizations.ShouldHaveSingleItem().ShouldBe(MovieFolder);
+    }
+
+    [Fact]
+    public async Task Ac13_ForcedHang_SilenceStopsRealChildAndIdleWipesOldWriterOutput()
+    {
+        // arrange
+        await Dev575Ac13Support.EnsureToolsAvailableAsync();
+        var ct = TestContext.Current.CancellationToken;
+        using var library = new Ac13LibraryFile("ac3-cues-30s.mkv");
+        using var scratch = new TemporaryHlsScratch();
+        using var runner = new HangProcessRunner();
+        var clock = new ManualTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+        DetailsReturning(KnownDetails("mkv"));
+        scanner.ResolvePrimaryVideo(Arg.Any<LibraryPath>())
+            .Returns(new PrimaryVideo(new LibraryPath(library.Path), new MediaFormat("mkv")));
+        await using var host = CreateRealHlsHost(scratch.Path, new RecordingReader(library.Path), runner, clock);
+        using var client = host.CreateClient();
+        using var requestAbort = new CancellationTokenSource();
+
+        // act
+        var pending = client.GetAsync(HlsSegmentRoute(KnownId, 5), requestAbort.Token);
+        var identity = await runner.Started.WaitAsync(TimeSpan.FromSeconds(30), ct);
+        identity.IsAlive.ShouldBeTrue();
+        await requestAbort.CancelAsync();
+        _ = await Record.ExceptionAsync(async () => await pending);
+        clock.Advance(TimeSpan.FromSeconds(16));
+        var service = (StreamConversionService)host.Services.GetRequiredService<IStreamConversionService>();
+        await service.CleanupAsync(ct);
+        await runner.Exited.WaitAsync(TimeSpan.FromSeconds(30), ct);
+        await Dev575Ac13Support.WaitForRunCompletionAsync(service, ct);
+
+        // assert
+        identity.IsAlive.ShouldBeFalse();
+        Directory.GetFiles(Path.Combine(scratch.Path, "hls"), "*.part", SearchOption.AllDirectories).ShouldBeEmpty();
+        Directory.GetDirectories(Path.Combine(scratch.Path, "hls")).ShouldNotBeEmpty();
+        var sidecar = Path.Combine(scratch.Path, "hls-sidecars", "kept.json");
+        File.WriteAllBytes(sidecar, [4, 2]);
+        clock.Advance(TimeSpan.FromMinutes(61));
+        await service.CleanupAsync(ct);
+
+        // assert: media tree gone, sidecar excluded by path
+        Directory.GetFiles(Path.Combine(scratch.Path, "hls"), "*", SearchOption.AllDirectories).ShouldBeEmpty();
+        Directory.GetDirectories(Path.Combine(scratch.Path, "hls"))
+            .SelectMany(version => Directory.GetDirectories(version)).ShouldBeEmpty();
+        (await File.ReadAllBytesAsync(sidecar, ct)).ShouldBe(new byte[] { 4, 2 });
+
+        // act/assert: a restarted writer cannot serve the old writer output
+        Directory.CreateDirectory(Path.Combine(scratch.Path, "hls", "old-writer", "1"));
+        await File.WriteAllBytesAsync(
+            Path.Combine(scratch.Path, "hls", "old-writer", "1", "seg-99.m4s"), [7, 7, 7], ct);
+        await using var restarted = CreateRealHlsHost(scratch.Path, new RecordingReader(library.Path), runner, clock);
+        using var restartedClient = restarted.CreateClient();
+        var replay = await restartedClient.GetAsync(HlsSegmentRoute(KnownId, 99), ct);
+        var replayBody = await replay.Content.ReadAsStringAsync(ct);
+        AssertStreamProblem(replay, replayBody, HttpStatusCode.NotFound, NotFoundType, "Stream not found");
+        File.Exists(Path.Combine(scratch.Path, "hls", "old-writer", "1", "seg-99.m4s")).ShouldBeFalse();
+        (await File.ReadAllBytesAsync(sidecar, ct)).ShouldBe(new byte[] { 4, 2 });
+    }
+
+    [Fact]
+    public async Task Ac13_SourceVersionChange_RevalidatesHashThroughTheHttpSurface()
+    {
+        // arrange
+        await Dev575Ac13Support.EnsureToolsAvailableAsync();
+        var ct = TestContext.Current.CancellationToken;
+        using var library = new Ac13LibraryFile("ac3-cues-30s.mkv");
+        using var scratch = new TemporaryHlsScratch();
+        DetailsReturning(KnownDetails("mkv"));
+        scanner.ResolvePrimaryVideo(Arg.Any<LibraryPath>())
+            .Returns(new PrimaryVideo(new LibraryPath(library.Path), new MediaFormat("mkv")));
+        await using var host = CreateRealHlsHost(scratch.Path, new RecordingReader(library.Path));
+        using var client = host.CreateClient();
+        var mediaRoot = Path.Combine(scratch.Path, "hls");
+
+        // act
+        (await client.GetAsync(HlsSegmentRoute(KnownId, 0), ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        var first = Directory.GetDirectories(mediaRoot).Single();
+        await using (var append = new FileStream(library.Path, FileMode.Append, FileAccess.Write))
+        {
+            append.WriteByte(42);
+        }
+
+        File.SetLastWriteTimeUtc(library.Path, TimeProvider.System.GetUtcNow().UtcDateTime);
+        (await client.GetAsync(HlsSegmentRoute(KnownId, 0), ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        // assert
+        var versions = Directory.GetDirectories(mediaRoot);
+        versions.Length.ShouldBe(2);
+        versions.ShouldContain(first);
+        versions.Count(path => path != first).ShouldBe(1);
+        versions.ShouldAllBe(path => Path.GetFileName(path).Length == 64);
+        Directory.GetFiles(mediaRoot, "*.tmp", SearchOption.AllDirectories).ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Get_ConversionCodec_Returns409HlsRequiredWithoutStartingWholeFileConversion()
     {
         // arrange
@@ -1006,6 +1230,31 @@ public sealed class StreamEndpointTests(ApiHostFactory factory)
         // assert
         AssertStreamProblem(response, body, HttpStatusCode.ServiceUnavailable, BusyType, "Stream busy", retryAfter: true);
     }
+
+    private WebApplicationFactory<Program> CreateRealHlsHost(
+        string scratch,
+        RecordingReader reader,
+        IProcessRunner? runner = null,
+        TimeProvider? clock = null) =>
+        new ApiHostFactory(
+                retainSweeper: false,
+                additionalSettings: new Dictionary<string, string?>
+                {
+                    [$"{StreamConversionOptions.SectionName}:{nameof(StreamConversionOptions.ScratchDirectory)}"] = scratch,
+                    ["Features:LocalPlay"] = "false",
+                },
+                timeProvider: clock)
+            .WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            {
+                services.AddSingleton(catalog);
+                services.AddSingleton(scanner);
+                services.AddSingleton<ILibraryFileReader>(reader);
+                if (runner is not null)
+                {
+                    services.RemoveAll<IProcessRunner>();
+                    services.AddSingleton(runner);
+                }
+            }));
 
     private static string StreamRoute(int id) => $"/api/movies/{id}/stream";
 

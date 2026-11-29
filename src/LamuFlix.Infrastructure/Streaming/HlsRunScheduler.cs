@@ -450,7 +450,8 @@ internal sealed class HlsRunScheduler(
                 ffmpegPath,
                 BuildArguments(run, sourcePath, staging),
                 Timeout.InfiniteTimeSpan,
-                run.LinkedToken).ConfigureAwait(false);
+                run.LinkedToken,
+                staging).ConfigureAwait(false);
             if (!result.Success)
             {
                 run.Failed = true;

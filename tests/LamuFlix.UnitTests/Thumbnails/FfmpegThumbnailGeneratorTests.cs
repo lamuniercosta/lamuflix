@@ -446,7 +446,8 @@ public sealed class FfmpegThumbnailGeneratorTests
             string executable,
             IReadOnlyList<string> arguments,
             TimeSpan timeout,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            string? workingDirectory = null)
         {
             Invocations.Add(new Invocation(executable, arguments, timeout));
             return Task.FromResult(Responder(executable, arguments));
