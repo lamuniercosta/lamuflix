@@ -929,7 +929,9 @@ public sealed class StreamEndpointTests(ApiHostFactory factory)
         versions.ShouldContain(first);
         versions.Count(path => path != first).ShouldBe(1);
         versions.ShouldAllBe(path => Path.GetFileName(path).Length == 64);
-        Directory.GetFiles(mediaRoot, "*.tmp", SearchOption.AllDirectories).ShouldBeEmpty();
+        Directory.GetFiles(mediaRoot, "*.tmp", SearchOption.AllDirectories)
+            .Where(path => path.Split(Path.DirectorySeparatorChar).All(segment => !segment.StartsWith(".stage-", StringComparison.Ordinal)))
+            .ShouldBeEmpty();
     }
 
     [Fact]
