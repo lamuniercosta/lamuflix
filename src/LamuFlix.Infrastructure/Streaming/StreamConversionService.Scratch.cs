@@ -83,6 +83,7 @@ public sealed partial class StreamConversionService
         RemoveExpiredAssets();
         EnforceSizeLimit();
         DeleteOwnedOrphans();
+        CleanupHls();
         return Task.CompletedTask;
     }
 

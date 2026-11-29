@@ -1,3 +1,5 @@
+// ReSharper disable NotAccessedPositionalProperty.Global
+// Targeted test/API-contract suppressions: null-forgiving assertions, captured scripted state, and Phase 4 DTO fields.
 using System;
 using System.IO;
 using System.Threading;
@@ -15,7 +17,23 @@ public interface IStreamConversionService
     Task<StreamReaderLease> OpenReadAsync(
         StreamConversionResult prepared,
         CancellationToken cancellationToken = default);
+
+    // Additive HLS members: Phase 4 migrates the API callers, T015 removes the whole-file members above.
+    Task<HlsPlaylistResult> GetHlsPlaylistAsync(
+        int movieId,
+        string sourcePath,
+        CancellationToken cancellationToken = default);
+
+    Task<StreamReaderLease> OpenHlsMediaAsync(
+        int movieId,
+        string sourcePath,
+        int audioOrdinal,
+        string fileName,
+        int segmentIndex,
+        CancellationToken cancellationToken = default);
 }
+
+public sealed record HlsPlaylistResult(string Content, string ContentType, string SourceVersion);
 
 public sealed record StreamConversionResult(string Path, bool Converted);
 
