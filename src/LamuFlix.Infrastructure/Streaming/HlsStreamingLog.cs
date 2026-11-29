@@ -96,4 +96,10 @@ internal static partial class HlsStreamingLog
         string sourceVersion,
         int audioOrdinal,
         int segment);
+
+    [LoggerMessage(
+        EventId = 575013,
+        Level = LogLevel.Warning,
+        Message = "HLS cleanup pass failed reason={Reason}")]
+    internal static partial void CleanupFailed(ILogger logger, string reason);
 }
