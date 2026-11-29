@@ -68,3 +68,13 @@ Ruling: runs are per movie, one per active position; each run takes a gate slot,
 - Playlist, init once written, and on-disk segments need no slot. A third movie with a full gate gets its playlist (Cues or sidecar) at once; init/segments answer 503 and the player shows the existing Loading state (Preparing stays playlist-only, Q2); the retry budget ends in Error (AC11).
 - Risk recorded in the spec, not a defect: no queue, so a third concurrent movie may wait until a slot frees; no AC requires three concurrent movies.
 - Tests: unit tests for rules a-e with fake gate and runner; integration test (AC13) stays single-viewer.
+
+## Q10 - Test fixtures and CI (charter 2.3 item 6)
+Ruling: AC13 integration test is required in CI and never skipped on a missing binary; reuse the DEV-572 AC3 fixture if it is MKV with Cues and at least 4 keyframes over at least 20 s, else add one generated fixture.
+- Basis: AC13, AC12, AC4, CLAUDE.md (a skipped gate is not a pass).
+- New fixture if needed: 30 s, 320x180 lavfi testsrc + sine, H.264 with 2 s keyframes, AC3 stereo, MKV with Cues, under 1 MB (cap 2 MB), synthetic so under the repo licence; generation command kept beside it. Bad/missing Cues covered by synthetic EBML byte arrays.
+- If CI lacks ffmpeg/ffprobe, the plan adds an install step to the workflow that runs the integration tests: item 6 edit forced by AC13. Missing binary at run time fails with a clear message.
+- Cleanup proved with `FakeTimeProvider` and real ffmpeg, awaiting the run's completion signal (timeout only as hang guard), no sleeps or polling; asserts no child process, no `*.tmp`/pre-roll files, then directory gone after 61 min; a failed run leaves no partial files.
+- AC12: existing Playwright e2e harness against home cluster and Compose via the test portal; `webkitAudioDecodedByteCount > 0` and video frames > 0 (Web Audio analyser fallback), seeks and +/-10 s within 5 s, duration at start, subtitles visible, currentTime advancing across 3 joins. AC5 listening check is manual at the four positions, recorded in acceptance evidence.
+- Unit test list per Keel A10 item 5 (EBML, playlist builder, codec routing, scan fallback, run scheduler) plus the Q1/Q2 cases.
+- needs recon (Keel via Conductor, R4-R7): DEV-572 AC3 fixture facts; CI ffmpeg availability and workflow file; Playwright harness location and targeting; library ids of one AC3 and one DTS MKV with usable Cues and one AAC baseline movie.
