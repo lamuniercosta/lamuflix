@@ -38,4 +38,47 @@ Follow-ups: none filed. Noted, no ticket: the missing `v0.1.0` git tag.
 - The ticket (Wanted 2 and 4, brief Q1 and Q2) explicitly moves the narrative, C4 and operations sections (including the trace screenshot via `docs/operations/observability.md`) to `docs/`, leaving links and the quick start. Ticket text is approved, so Patron judges the departure necessary and keeps it. The ADR links and the compose quick start stay in the README; the narrative, C4, trace screenshot, full compose section and gate commands become links.
 - `plan.md:55` cited a CONCLUSIONS ruling that did not exist. This section is now that ruling. Keel re-points the plan row to it and changes its verdict from PASS to `departure, owner checkbox`.
 
+**Owner answer:** approved. The owner ticked the checkbox on draft PR #526 (task note DEV-559 line 16, 2026-11-28). The structural block is cleared. Ordinary Gate 1, the merge of the Spec Kit PR, is still pending.
+
 Owner checkbox text: `- [ ] DEV-559 departs from constitution Documentation Rules (constitution.md:1072-1073): README links to the modernisation narrative, C4 diagram, trace screenshot, full compose and gate instructions in docs/ instead of carrying them. Approve the departure, and amend the rule to README MUST carry or link to these items (amendment is a separate owner act, not part of DEV-559).`
+## Plan challenge rulings (step 6)
+
+Keel adjudicated Sentry (4 Medium, 3 Low), Ledger (2 High, 3 Medium, 2 Low) and Compass (0 findings). Keel verified each accepted finding at file:line. Patron ruled P1-P5 on 2026-11-28. None of them changes the ticket text, and none needs an owner checkbox. Follow-ups: none.
+
+| P | Finding | Ruling | Basis |
+|---|---|---|---|
+| P1 | Ledger H1 | ACCEPT. Retarget `tests/LamuFlix.UnitTests/ProviderKeyDocumentationTests.cs` in the T002 commit, using the Q9 rule. The path becomes `Path.Combine` segments to `docs/operations/docker-compose.md`. Only README-named identifiers and messages are renamed (constant, `ReadReadme` → `ReadComposeDoc`, `readme` local, `Readme_` → `ComposeDoc_`, failure message). Assertions stay unchanged. The three .NET gates run on both `.cs` files. The T001 sweep for README readers stays; a new hit stops Build for a ruling. | Gate-forced edit (the named T002 move turns `dotnet test` red), §2.3 item 6 carve-out; Q9/Q10 precedent |
+| P2 | Ledger H2 | ACCEPT, no departure. The one-line `docs/adr/` link below the README top block carries the exact `constitution.md:650` phrase: "ports and adapters, feature-organised core, explicit handlers with decorators". Add an FR and T009 acceptance for it. The plan's Principle I row becomes PASS-with-condition. | `constitution.md:650`; brief Decisions already plans the line |
+| P3 | Ledger M5 | ACCEPT. In the T002 commit, re-point the one sentence at `src/LamuFlix.AppHost/README.md:33` to `../../docs/operations/library-relative-upgrade.md`. ADR history (ADR-0001:21, 0040:27) stays untouched. T013 adds a prose sweep for README section-name references. | Done-when "one click away / no text lost"; Q1; re-point, not rewrite (§2.3 item 6) |
+| P4 | Ledger M3 | ACCEPT. Q6 amended: mutation is reported as `SKIPPED (scope-empty)`, with the reason "no production C# under src/ changed". Web gates other than `check:vocabulary` are also reported scope-empty. Never N/A, never PASS. | `AGENTS.md:125,133-134`; Q6 intent unchanged |
+| P5 | Ledger L6 | ACCEPT. T006 reconciles the inline C4 with `docs/architecture/c4-container.md`: the worker folds into the API container as consumer + sweeper, and TMDb is added. The README:37 and README:59 text gets the same currency fix as it moves to `modernization.md`. | Wanted 3; Q2; Q7; ADR 0021 |
+
+Keel-adjudicated without a Patron ruling, all within the brief. Keel amended the brief:
+
+- **Sentry F1 (Medium), ACCEPT.** After the move, T013 searches `README.md` for `ApiKey` and records the output in the PR body as a negative receipt.
+- **Sentry F2 (Medium), ACCEPT.**
+  - T001 re-derives the vocabulary mapping as phrase → destination file. Line numbers are not pinned.
+  - T005, T006 and T009 each carry the explicit vocabulary re-point line.
+  - T002, T003 and the P1/P3 edits land in one commit.
+- **Sentry F3 (Medium), ACCEPT.** T001 records the count of relative links and images next to the before inventory. T013 records the after count and pastes the check output, or the manual checklist with counts, into the PR body.
+- **Sentry F4 (Medium), ACCEPT.** The Keel and Quill spec edits are committed before Gate 1. T000 names that commit.
+- **Sentry F5 (Low), PARTIAL.**
+  - Accepted: T011 runs after T008, so the screenshot reflects the currency-passed Compose commands.
+  - Rejected: making T012 independent of T011. They are a sequential pair for one Build lane, and there is no gain in loosening the round-1 order.
+- **Sentry F6 (Low), PARTIAL.** Q7 pins the DEV-572 check at Phase B start, so no re-check is added at T009. At the pre-PR rebase, T013 re-checks DEV-572. If DEV-572 is merged and rebased in, the Q7 wording applies, because the docs describe HEAD.
+- **Sentry F7 (Low), ACCEPT.**
+  - T011 seeds against an isolated stand-in library root, such as the default `./docker/sample-library` or a temp root, never a real-media `Library:RootPath`. It confirms that no real paths are visible before the capture.
+  - T008 records any volumes left after teardown without `-v`.
+- **Ledger M4 (Medium), ACCEPT.**
+  - T013 names `./scripts/run-roslyn-analyzers.ps1`, `./scripts/run-cyclomatic-complexity.ps1` and `./scripts/run-jetbrains-inspectcode.ps1`, each with `-Files` for both changed `.cs` files.
+  - It reports exit codes with PASS/FAIL/SKIPPED/Could not run semantics.
+  - The complexity threshold is cited as the harness default rather than restated.
+- **Ledger L7 (Low), ACCEPT.**
+  - Path segments are `private const string`.
+  - The tests keep the AAA headers only and get no new comments.
+  - The renames follow `Method_Condition_Expected`.
+  - Each retargeted test is run before and after its move commit, to show the assertions still hold.
+
+## Phase 2 step 7 gate1 ruling (Patron, 2026-11-28)
+
+- **gate1: provisional.** Basis: /speckit-analyze round 3 CLEAN (DEV-559:20); plan challenge adjudicated and all 14 plan-challenge-fixes.md items verified, package FROZEN (DEV-559:24,27); constitution.md:1072-1073 departure owner-approved on PR #526 (DEV-559:16); checklists/requirements.md User-Visible Outcome items ticked.
