@@ -89,3 +89,50 @@ Ruling: T001 is a throwaway proof on movie 959 (home cluster, real ffmpeg in the
 - Task order: T001 proof -> keyframe index and playlist builder with codec routing -> segment store and scheduler -> routes, contracts, OpenAPI -> types.ts -> web player -> removal and settings keys -> integration test and CI ffmpeg step -> deployment check -> integrated acceptance on both environments.
 
 ## Grill closed by Patron after 11 of 12 questions; no structural block raised.
+
+## Phase 2 step 6 — Plan challenge adjudication (2026-11-28)
+
+Challenged branch feature/575-spec at ec078575 with the current Spec Kit drafts and proposed ADR 0056. Reviewed findings-DEV-575-Sentry, findings-DEV-575-Ledger and findings-DEV-575-Compass. Decisions are recorded in brief.md C1–C9. Dispositions below describe the ruling. Draft integration and readback remain open.
+
+| Finding | Disposition | Ruling and basis |
+|---|---|---|
+| Sentry F1 (High) | Accept | Require ambient same-origin credentials on discovery and hls.js media requests, successful authorized delivery and a fatal authorization-failure test. R3, Scope 5, AC11/AC12 and Q7 → C1. |
+| Sentry F2 (High) | Accept in part | Require async cancellable waits and no extra waiter slot. Keep the ruled 5 s cadence with bounded retry budgets, shared scans and gate admission under Q2/Q3/Q7/Q9 and AC2/AC9 → C2. |
+| Sentry F3 (High) | Accept in part | Require owned tree termination, forceful escalation, actual exit, forced-hang evidence and pre-traffic startup cleanup. Select platform-appropriate stop primitives behind IProcessRunner during Build. Q3/Q4/Q9/Q10, AC10 and Principle VII → C3. |
+| Sentry F4 (High) | Accept | Full stable hash, version revalidation and no unsafe/cross-movie file delivery. Q2/Q4, Scope 5 and D1 → C1/C4. |
+| Sentry F5 (Medium) | Accept | Single in-flight scan with waiter isolation and concurrent coverage. Q2/Q9 → C2. |
+| Sentry F6 (Medium) | Accept | Global scratch accounting and serialized output reservations with concurrent coverage. Q4, Scope 7 and AC10 → C4. |
+| Sentry F7 (Medium) | Accept in part | Validate each run's init before publishing its media; deliver the ruled complete playlist first, with 500 for failed dependents and a clean retry boundary. Q3/Q4/Q6, AC3 and AC11 → C5. |
+| Sentry F8 (Medium) | Accept in part | Observe finalized media, keep stale progress from advancing the frontier, and exercise rapid seek churn. Preserve the existing scheduler order and AC2 responsiveness without adding a debounce. Q3/Q9 and AC2 → C5. |
+| Sentry F9 (Medium) | Accept | Record reproducible P1/P2/P5 measurements and scripted AC5 listening evidence. Q10/Q11 and AC5/AC6 → C6. |
+| Sentry F10 (Medium) | Accept | Record movie 959's actual codec/profile during T002 and verify R7 codec/Cues at pickup. D5 and Q11 → C6. R6/R7 stay pending for T021 targeting. |
+| Sentry F11 (Low) | Accept in part | Clear idle state, test sidecar exclusion, preserve structured operands and bound/redact logs. Retain old-key compatibility without requiring new config inspection, and keep the complete VOD playlist without a new size rejection. Q3/Q4/Q8, AC3 and Principle VII → C3/C4/C9. |
+| Ledger M1 (Medium) | Accept | Approved by Patron under charter §2.3 item 4 (ruling below): stable root-relative RFC 7807 `type` catalog, `traceId`, `Retry-After: 5` on 503, shared 404, generated `ProblemDetails`, client branches on `type` + `status` + request context. Q2/Q3/Q4/Q6/Q7/Q9, D1, Scope 5 and Principle V. |
+| Ledger M2 (Medium) | Accept | Internal sealed collaborators are allowed within the existing adapter; no new boundary or interface per part. Principle I, D2 and complexity gates → C7. |
+| Ledger M3 (Medium) | Accept in part | Ratified by Patron under charter §2.3 item 6 (ruling below): retain historical ADR 0050 verbatim; proposed ADR 0056 names the superseded whole-file portions and becomes accepted in Build. Scope 6, Q11 and Documentation Rules → C8. |
+| Ledger M4 (Medium) | Accept | Use the concrete ADR path and recheck number conflicts at pickup and Build rebase. D4 and recon ADR-number entry → C8. |
+| Ledger M5 (Medium) | Accept in part | Use Q8's structured logs with fixed events and a bounded redacted stderr tail. Additional metrics/spans are outside the current plan. Principle VI and Q8 → C9. |
+| Ledger L1 (Low) | Accept | Give Infrastructure and API distinct event ownership. Q8 and Principle VI → C9. |
+| Ledger L2 (Low) | Accept | State repository test conventions and verify existing FakeTimeProvider support at pickup. Q10, Principles VII/IX and charter item 1 → C9. |
+| Ledger L3 (Low) | Accept | Require invariant numeric formatting and a non-invariant-culture test. Q3 and AC13 → C9. |
+| Ledger L4 (Low) | Accept | Require mutation-safe EBML/scheduler initialization. AGENTS.md mutation rule and Q1/Q8 → C9. |
+| Ledger L5 (Low) | Accept | Put generation in the fixture helper and keep the vocabulary gate. Q10, D3 and AGENTS.md comment rule → C9. |
+| Compass Medium (T007/T009/T015) | Accept | Stage the port migration so the Phase 3 checkpoint builds; remove old members and types only in T015. Scope 6, FR-012, D2 and Q11 → C7. |
+| Compass Low (T019) | Accept | T019 confirms the proposed draft; acceptance happens in Build. D4 and ADR 0056 front matter → C8. |
+| Compass Low (checklists) | Accept | Update checklist references to proof task T002 and the claimed ADR. D4/D6 and T002/T019. |
+
+### Patron rulings — Phase 2 step 6 (2026-11-28)
+
+#### 1. Ledger M1 — Stream RFC 7807 problem-type catalog (charter §2.3 item 4)
+Ruling: approve stable root-relative RFC 7807 `type` URIs `/problems/stream-direct-play` (`409`, `Direct play`), `/problems/stream-hls-required` (`409`, `HLS required`), `/problems/stream-preparing` (`503`, `Preparing`), `/problems/stream-busy` (`503`, `Stream busy`), `/problems/stream-generation-failed` (`500`, `Stream generation failed`), and `/problems/stream-not-found` (`404`, `Stream not found`).
+- Surface and scope: introduces no new route, DTO field, or HTTP status code beyond the approved `/api/movies/{id}/stream` group and ruled status outcomes (DEV-575 Scope 5; `CONCLUSIONS.md` Q2, Q3, Q4, Q6, Q7, Q9; `brief.md` D1; `specs/PRODUCT.md` §5 item 4).
+- Error mapping and headers: every non-2xx answer is RFC 7807 `ProblemDetails` with existing `traceId` via `AddProblemDetails()` and any exception mapping stays solely in the single `IExceptionHandler`; both `503` types carry `Retry-After: 5`; hidden (folder-unauthorized) and out-of-range segment requests return the same `404` (`/problems/stream-not-found`) without leaking visibility (Constitution Principle V; DEV-575 Scope 5; `CONCLUSIONS.md` Q2, Q3, Q4; `brief.md` D1).
+- Contract chain and client branching: `ProblemDetails` flows C# → `web/src/api/openapi.json` → generated `web/src/api/types.ts` with no hand-rolled duplicate; the player reads `200` playlist responses as text, parses non-2xx JSON against generated `ProblemDetails`, and branches on `type` + `status` + request context, never `title` or detail text (`CONCLUSIONS.md` Q6, Q7; Constitution API and Contract Rules; `brief.md` D3 for any new `CONTEXT.md` terms).
+
+#### 2. Ledger M3 — Retain historical ADR 0050 verbatim (charter §2.3 item 6)
+Ruling: retain `docs/adr/0050-browser-stream-audio-conversion-port.md` verbatim with no edit; `docs/adr/0056-progressive-hls-audio-conversion.md` explicitly identifies the superseded portions and transitions from `proposed` to `accepted` in the Build PR.
+- File scope: neither DEV-575 Scope 6, AC1–AC13, nor any repository gate forces editing `docs/adr/0050-browser-stream-audio-conversion-port.md`, an unnamed tracked file outside the ticket's scope (`specs/PRODUCT.md` §5 item 6; Charter §2.3 item 6).
+- Partial supersession: ADR 0050 remains the historical record for the retained `IStreamConversionService` port name, audio probe, Infrastructure adapter placement, and `IProcessRunner` boundary, while ADR 0056 line 7 explicitly records replacement of whole-file completed-MP4 delivery (DEV-575 Scope 6; `CONCLUSIONS.md` Q11; Constitution Documentation Rules and v1.16.0 ADR-0038/0041 partial-supersession precedent).
+- Lifecycle: ADR 0056 is carried outside the specs-only Spec Kit PR as `status: proposed`, rechecked for ADR number collisions at pickup and Build pre-PR rebase (`recon-DEV-575`), and marked `status: accepted` in the Build PR that removes whole-file conversion (`brief.md` D4, C8; Constitution Documentation Rules).
+
+**Freeze pending draft integration.** 17 accepted and 7 accepted in part across 24 findings; Patron rulings recorded, no ticket-scope or constitution departure identified. Keel/Quill still fold the contract ruling into `brief.md` and the consolidated Spec Kit / ADR drafts and verify before marking the plan frozen.
