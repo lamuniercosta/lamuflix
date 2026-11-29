@@ -254,6 +254,49 @@ public sealed class KeyframeSourceTests
     }
 
     [Fact]
+    public async Task TryGetAsync_ConcurrentDifferentVersions_ScansIndependently()
+    {
+        // arrange
+        using var root = new HlsTempRoot();
+        var first = root.WriteSource("first.mkv");
+        var second = root.WriteSource("second.mkv", "other");
+        var gate = new FakeConcurrencyGate(2);
+        var runner = new HlsScriptedRunner
+        {
+            Responder = (invocation, _) =>
+            {
+                var duration = invocation.Arguments[^1].EndsWith("first.mkv", StringComparison.Ordinal) ? "6" : "8";
+                return Task.FromResult(new ProcessResult(
+                    true,
+                    0,
+                    "{\"frames\":[{\"best_effort_timestamp_time\":\"0\"},{\"best_effort_timestamp_time\":\"2\"},{\"best_effort_timestamp_time\":\"4\"}],\"format\":{\"duration\":\"" + duration + "\"}}",
+                    string.Empty,
+                    null));
+            },
+        };
+        var keyframes = new KeyframeSource(
+            root.Path,
+            runner,
+            new HlsRecordingLogger(),
+            new ManualTimeProvider(StartedAt),
+            gate,
+            "ffprobe");
+
+        // act
+        var pending = new[]
+        {
+            keyframes.TryGetAsync(42, first, TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken),
+            keyframes.TryGetAsync(43, second, TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken),
+        };
+        var indexes = await Task.WhenAll(pending);
+
+        // assert
+        indexes[0]!.Duration.ShouldBe(6, tolerance: 0.000001);
+        indexes[1]!.Duration.ShouldBe(8, tolerance: 0.000001);
+        runner.Snapshot().Count.ShouldBe(2);
+    }
+
+    [Fact]
     public async Task TryGetAsync_UsableCues_DoesNotStartFfprobeScan()
     {
         // arrange

@@ -50,7 +50,7 @@ public sealed class HlsSegmentStoreTests
         // assert
         Directory.Exists(store.Directory(First)).ShouldBeFalse();
         File.Exists(sidecar).ShouldBeTrue();
-        store.TotalBytes.ShouldBe(0);
+        store.TotalBytes.ShouldBe(new FileInfo(sidecar).Length);
         store.Keys.ShouldBeEmpty();
     }
 
@@ -207,6 +207,47 @@ public sealed class HlsSegmentStoreTests
         Directory.GetFiles(store.Directory(First)).Select(Path.GetFileName).Order().ShouldBe(
             ["init.mp4", "seg-4.m4s", "seg-5.m4s"]);
         store.TotalBytes.ShouldBe(21);
+    }
+
+    [Fact]
+    public void TotalBytes_IncludesSidecarsInScratchAccounting()
+    {
+        // arrange
+        using var root = new HlsTempRoot();
+        var store = new HlsSegmentStore(root.Path, new ManualTimeProvider(StartedAt));
+        store.WriteFinal(First, "seg-0.m4s", new byte[10]);
+        var sidecar = Path.Combine(store.SidecarRoot, "version.json");
+        File.WriteAllText(sidecar, new string('x', 7));
+
+        // act
+        var total = store.TotalBytes;
+
+        // assert
+        total.ShouldBe(17);
+    }
+
+    [Fact]
+    public void OldestSidecar_PrefersLeastRecentlyWrittenSidecar()
+    {
+        // arrange
+        using var root = new HlsTempRoot();
+        var store = new HlsSegmentStore(root.Path, new ManualTimeProvider(StartedAt));
+        var older = Path.Combine(store.SidecarRoot, "older.json");
+        var newer = Path.Combine(store.SidecarRoot, "newer.json");
+        File.WriteAllText(newer, "{}");
+        File.SetLastWriteTimeUtc(newer, StartedAt.UtcDateTime.AddMinutes(2));
+        File.WriteAllText(older, "{}");
+        File.SetLastWriteTimeUtc(older, StartedAt.UtcDateTime.AddMinutes(1));
+
+        // act
+        var victim = store.OldestSidecar();
+
+        // assert
+        victim.ShouldBe(older);
+        HlsSegmentStore.DeleteSidecar(victim!);
+        File.Exists(older).ShouldBeFalse();
+        File.Exists(newer).ShouldBeTrue();
+        store.OldestSidecar().ShouldBe(newer);
     }
 
     [Fact]

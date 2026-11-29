@@ -121,6 +121,23 @@ public sealed class HlsKeyframeReaderTests
     }
 
     [Fact]
+    public void TryRead_NaNDuration_ReturnsUnusable()
+    {
+        // arrange
+        var info = Info(1_000_000, double.NaN);
+        var tracks = Tracks();
+        var cues = Cues(1, 0, 2, 4);
+        var head = CuesSeekHead(info, tracks);
+        var bytes = FileWith(info, tracks, [.. head, .. cues]);
+
+        // act
+        var result = MatroskaCuesReader.TryRead(new EbmlMemorySource(bytes));
+
+        // assert
+        result.Status.ShouldBe(CuesReadStatus.UnusableBounds);
+    }
+
+    [Fact]
     public void TryRead_TailGapOverTwentySeconds_ReturnsUnusable()
     {
         // arrange

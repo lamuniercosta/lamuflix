@@ -24,6 +24,8 @@ public interface IStreamConversionService
         string fileName,
         int segmentIndex,
         CancellationToken cancellationToken = default);
+
+    Task CleanupAsync(CancellationToken cancellationToken = default);
 }
 
 public sealed record HlsPlaylistResult(

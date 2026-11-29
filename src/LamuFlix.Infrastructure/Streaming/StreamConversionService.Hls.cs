@@ -148,7 +148,26 @@ public sealed partial class StreamConversionService
             }
 
             hlsStore.DeleteDirectory(victim.Value);
-            hlsKeyframes?.Invalidate(victim.Value.VersionHash);
+        }
+
+        while (hlsScheduler is not null && hlsStore.TotalBytes > options.ScratchSizeLimitBytes)
+        {
+            if (!hlsScheduler.TrimActiveAhead())
+            {
+                break;
+            }
+        }
+
+        while (hlsStore.TotalBytes > options.ScratchSizeLimitBytes)
+        {
+            var sidecar = hlsStore.OldestSidecar();
+            if (sidecar is null)
+            {
+                break;
+            }
+
+            HlsSegmentStore.DeleteSidecar(sidecar);
+            hlsKeyframes?.Invalidate(Path.GetFileNameWithoutExtension(sidecar));
         }
     }
 

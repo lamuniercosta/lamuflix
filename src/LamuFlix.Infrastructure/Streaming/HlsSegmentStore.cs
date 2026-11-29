@@ -53,7 +53,54 @@ internal sealed class HlsSegmentStore
         {
             lock (gate)
             {
-                return directories.Values.Sum(state => state.FinalBytes + state.TempBytes + state.ReservedBytes);
+                return directories.Values.Sum(state => state.FinalBytes + state.TempBytes + state.ReservedBytes)
+                    + SidecarBytes;
+            }
+        }
+    }
+
+    public string? OldestSidecar()
+    {
+        try
+        {
+            return IoDirectory.Exists(SidecarRoot)
+                ? IoDirectory.EnumerateFiles(SidecarRoot)
+                    .OrderBy(path => new FileInfo(path).LastWriteTimeUtc)
+                    .ThenBy(path => path, StringComparer.Ordinal)
+                    .FirstOrDefault()
+                : null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    public static void DeleteSidecar(string sidecarPath)
+    {
+        try
+        {
+            File.Delete(sidecarPath);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // A locked sidecar is retried on the next cleanup pass.
+        }
+    }
+
+    private long SidecarBytes
+    {
+        get
+        {
+            try
+            {
+                return IoDirectory.Exists(SidecarRoot)
+                    ? IoDirectory.EnumerateFiles(SidecarRoot).Sum(path => new FileInfo(path).Length)
+                    : 0;
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                return 0;
             }
         }
     }

@@ -29,6 +29,7 @@ public static class StreamingServiceCollectionExtensions
                 provider.GetRequiredService<IHostEnvironment>(),
                 provider.GetRequiredService<ILogger<StreamConversionService>>(),
                 provider.GetService<TimeProvider>()));
+        services.AddHostedService<HlsCleanupService>();
 
         return services;
     }

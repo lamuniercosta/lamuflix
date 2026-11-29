@@ -20,7 +20,7 @@ internal sealed class KeyframeSource(
     string ffprobePath)
 {
     private readonly ConcurrentDictionary<string, KeyframeIndex> cueCache = new();
-    private readonly SharedScan<KeyframeIndex> scans = new();
+    private readonly ConcurrentDictionary<string, SharedScan<KeyframeIndex>> scans = new();
 
     internal string SidecarRoot => Path.Combine(scratchRoot, "hls-sidecars");
 
@@ -99,7 +99,8 @@ internal sealed class KeyframeSource(
             return sidecar;
         }
 
-        var scan = scans.GetOrStartAsync(token => ScanAsync(movieId, version, fullPath, token));
+        var scan = scans.GetOrAdd(version, _ => new SharedScan<KeyframeIndex>())
+            .GetOrStartAsync(token => ScanAsync(movieId, version, fullPath, token));
         var (timedOut, index) = await HlsWait
             .WaitWithTimeoutAsync(scan, maxWait, timeProvider, cancellationToken)
             .ConfigureAwait(false);

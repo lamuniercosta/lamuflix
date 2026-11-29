@@ -55,6 +55,22 @@ public sealed class StreamingServiceCollectionExtensionsTests
     }
 
     [Fact]
+    public void AddLamuFlixStreaming_RegistersHlsCleanupHostedService()
+    {
+        // arrange
+        using var temporary = new TemporaryDirectory();
+        var services = NewServices(temporary.Path);
+        services.AddLamuFlixStreaming();
+        services.AddSingleton(TimeProvider.System);
+
+        // act
+        using var provider = services.BuildServiceProvider();
+
+        // assert
+        provider.GetServices<IHostedService>().ShouldContain(service => service is HlsCleanupService);
+    }
+
+    [Fact]
     public void StreamConversionOptionsValidator_RejectsNonPositiveLimitsAndBlankScratch()
     {
         // arrange

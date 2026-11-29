@@ -293,7 +293,7 @@ public sealed class StreamConversionServiceTests
         var assembly = port.Assembly;
 
         // assert
-        names.ShouldBe(["NeedsHlsAsync", "GetHlsPlaylistAsync", "OpenHlsMediaAsync"], ignoreOrder: true);
+        names.ShouldBe(["NeedsHlsAsync", "GetHlsPlaylistAsync", "OpenHlsMediaAsync", "CleanupAsync"], ignoreOrder: true);
         assembly.GetType("LamuFlix.Core.Ports.StreamConversionResult").ShouldBeNull();
         assembly.GetType("LamuFlix.Core.Ports.StreamReaderLease").ShouldBeNull();
         assembly.GetType("LamuFlix.Core.Ports.HlsMediaLease").ShouldNotBeNull();
