@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -23,6 +24,60 @@ export const SEED_MOVIES = [
     rating: '7.6',
   },
 ];
+
+// DEV-575 AC12: 30 s MKVs with Cues, 2 s keyframes and ambient same-origin playback.
+// Generated into the Compose library so the seeded movies exercise real ffmpeg conversion.
+export const DEV575_HLS_FIXTURES = [
+  {
+    title: 'DEV575 AC3 Conversion',
+    year: 2008,
+    imdbId: 'tt2008002',
+    genre: 'Animation, Comedy',
+    runtimeMinutes: 1,
+    rating: '8.2',
+    relativePath: 'hls/DEV575 AC3 Conversion (2008)',
+    codec: 'ac3',
+    subtitleText: 'DEV-575 AC3 subtitle cue.',
+    audio: ['-c:a', 'ac3', '-b:a', '96k', '-ac', '2'],
+  },
+  {
+    title: 'DEV575 DTS Conversion',
+    year: 2008,
+    imdbId: 'tt2008003',
+    genre: 'Animation, Comedy',
+    runtimeMinutes: 1,
+    rating: '8.3',
+    relativePath: 'hls/DEV575 DTS Conversion (2008)',
+    codec: 'dts',
+    audio: [
+      '-strict',
+      '-2',
+      '-c:a',
+      'dca',
+      '-b:a',
+      '1411k',
+      '-sample_fmt',
+      's32',
+      '-ac',
+      '2',
+      '-ar',
+      '48000',
+    ],
+  },
+  {
+    title: 'DEV575 AAC Direct',
+    year: 2008,
+    imdbId: 'tt2008004',
+    genre: 'Animation, Comedy',
+    runtimeMinutes: 1,
+    rating: '8.4',
+    relativePath: 'hls/DEV575 AAC Direct (2008)',
+    codec: 'aac',
+    audio: ['-c:a', 'aac', '-b:a', '96k', '-ac', '2'],
+  },
+];
+
+export const ALL_SEED_MOVIES = [...SEED_MOVIES, ...DEV575_HLS_FIXTURES];
 
 export const FOR_YOU_CATALOG_MOVIES = Array.from({ length: 26 }, (_, index) => {
   const ordinal = String(index + 1).padStart(2, '0');
@@ -222,7 +277,67 @@ function copyMovie({ sampleLibraryDir, libraryDir, relativePath, source, filenam
   copyFileSync(path.join(sampleLibraryDir, source), path.join(destination, filename));
 }
 
+function generateDev575Fixtures(libraryDir) {
+  for (const fixture of DEV575_HLS_FIXTURES) {
+    const directory = path.join(libraryDir, fixture.relativePath);
+    mkdirSync(directory, { recursive: true });
+    const movie = path.join(directory, `${fixture.title} (${fixture.year}).mkv`);
+    execFileSync(
+      'ffmpeg',
+      [
+        '-y',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        'testsrc2=size=320x180:rate=25:duration=30',
+        '-f',
+        'lavfi',
+        '-i',
+        'sine=frequency=440:sample_rate=48000:duration=30',
+        '-map',
+        '0:v:0',
+        '-map',
+        '1:a:0',
+        '-c:v',
+        'libx264',
+        '-preset',
+        'veryfast',
+        '-pix_fmt',
+        'yuv420p',
+        '-b:v',
+        '120k',
+        '-maxrate',
+        '160k',
+        '-bufsize',
+        '320k',
+        '-g',
+        '50',
+        '-keyint_min',
+        '50',
+        '-sc_threshold',
+        '0',
+        ...fixture.audio,
+        '-f',
+        'matroska',
+        movie,
+      ],
+      { stdio: 'pipe', windowsHide: true },
+    );
+    if (fixture.subtitleText) {
+      writeFileSync(
+        path.join(directory, `${fixture.title} (${fixture.year}).srt`),
+        `1\n00:00:00,000 --> 00:00:59,000\n${fixture.subtitleText}\n`,
+        'utf8',
+      );
+    }
+  }
+}
+
 export function generateFixtures({ sampleLibraryDir, libraryDir }) {
+  generateDev575Fixtures(libraryDir);
   for (const movie of [...SEED_MOVIES, ...MANUAL_MATCH_MOVIES]) {
     copyMovie({
       sampleLibraryDir,

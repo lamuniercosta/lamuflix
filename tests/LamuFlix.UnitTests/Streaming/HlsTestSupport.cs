@@ -61,7 +61,8 @@ internal sealed class HlsScriptedRunner : IProcessRunner
         string executable,
         IReadOnlyList<string> arguments,
         TimeSpan timeout,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? workingDirectory = null)
     {
         var invocation = new HlsProcessInvocation(executable, [.. arguments], timeout);
         lock (gate)

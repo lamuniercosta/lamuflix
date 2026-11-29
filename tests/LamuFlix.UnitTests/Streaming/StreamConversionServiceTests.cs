@@ -350,7 +350,8 @@ public sealed class StreamConversionServiceTests
             string executable,
             IReadOnlyList<string> arguments,
             TimeSpan timeout,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            string? workingDirectory = null)
         {
             var invocation = new Invocation(executable, [.. arguments], timeout);
             lock (gate)
