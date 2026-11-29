@@ -23,3 +23,10 @@ Ruling: one continuous ffmpeg run per movie (source version + audio track), star
 - Seek joins: new run starts one keyframe early as pre-roll and discards that segment; audible artifact at joins revisits pre-roll length, not the run model.
 - Stop/start: one run per movie, shared by viewers, one gate slot (as a scan). Restart at a requested segment more than 30 s of film ahead of the frontier or before run start; stop when 300 s of film ahead of highest request; restart at frontier when a request comes within 120 s and no run is active; stop after 15 s with no playlist/segment request (AC10). All ffmpeg via `IProcessRunner`.
 - API (item 4): segment GET waits at most 20 s; if not ready or gate full, 503 with `Retry-After` (same contract as Q2); failed run returns the standard problem response and the player shows the error (AC9, AC11).
+
+## Q4 - Segment retention and reuse (charter 2.3 item 4)
+Ruling: keep complete segments and reuse them on any later request including seek back; delete a movie's segment directory 60 min after its last request with no active run; wipe the HLS media tree on API start; evict least-recently-requested directories first at 20 GiB, never one with an active run.
+- Basis: Scope 7 (limits unchanged, nothing in library), ticket Open question 4, AC9, AC10, Q3 (a segment on disk is served without a run).
+- Layout: `<configured scratch>/hls/<hashed source version>/<audio ordinal>/init.mp4, seg-<n>.m4s`; only a final-named file is served, `*.tmp` and the discarded pre-roll segment never are. Idle is per directory from the last playlist/init/segment request (in memory). Scan sidecars survive idle cleanup and restart, and go on source version change or last in eviction.
+- Over limit with only active runs left: stop the run furthest ahead of its highest request and delete its segments beyond the requested range; never exceed the limit by more than one in-flight segment.
+- API (item 4): a listed but missing segment or init goes through the Q3 start/wait/503 rule, never 404. 404 only for an index outside the playlist or a movie/track the caller may not see (Scope 5 folder authorization).
