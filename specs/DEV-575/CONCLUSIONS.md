@@ -30,3 +30,10 @@ Ruling: keep complete segments and reuse them on any later request including see
 - Layout: `<configured scratch>/hls/<hashed source version>/<audio ordinal>/init.mp4, seg-<n>.m4s`; only a final-named file is served, `*.tmp` and the discarded pre-roll segment never are. Idle is per directory from the last playlist/init/segment request (in memory). Scan sidecars survive idle cleanup and restart, and go on source version change or last in eviction.
 - Over limit with only active runs left: stop the run furthest ahead of its highest request and delete its segments beyond the requested range; never exceed the limit by more than one in-flight segment.
 - API (item 4): a listed but missing segment or init goes through the Q3 start/wait/503 rule, never 404. 404 only for an index outside the playlist or a movie/track the caller may not see (Scope 5 folder authorization).
+
+## Q5 - Subtitle timing vs HLS timestamps (charter 2.3 item 4 not touched)
+Ruling: subtitles stay outside HLS on their current path, unchanged; no EXT-X-MEDIA subtitle renditions, no new route or DTO field. HLS timeline equals source time so the player applies no offset.
+- Basis: AC8, Scope 4 (keep current controls), Scope 5 (only playlist and segment routes approved), PRODUCT 2.
+- Playlist segment 0 always starts at 0 (EXTINF = kf_1), absorbing any non-zero source start time; segment n starts at kf_n; all runs use `-copyts`, so seeks and run joins cannot shift subtitles. Proof task measures currentTime at a known fixture cue from 0 and after a seek, within one video frame of the raw path.
+- Tests: playlist builder unit test with a non-zero first keyframe; web test that subtitle delay survives a seek on the hls.js path; AC12 browser check of sync and delay at start, middle, last 10 min and after a seek.
+- needs recon (Keel to route via Conductor before plan freeze): how web/ loads and renders subtitles today and where subtitle delay is applied. If subtitles turn out to ride in the stream response, Q5 reopens.
