@@ -447,7 +447,8 @@ test.describe('DEV-471 compose smoke', () => {
     // Acceptance scenario 4: in-page browser playback through shipped nginx.
     const streamStatuses: number[] = [];
     page.on('response', (response) => {
-      if (response.url().includes(`/api/movies/${movieId}/stream`)) {
+      // Exact path: the HLS discovery probe (/stream/hls/index.m3u8) is not a direct-stream response.
+      if (new URL(response.url()).pathname === `/api/movies/${movieId}/stream`) {
         streamStatuses.push(response.status());
       }
     });

@@ -2758,6 +2758,9 @@ describe('BrowserPlayer Phase 4 remediation regressions', () => {
     audio = installAudioStubs();
     audio.failSource();
     renderPlayer();
+    // Let the initial load finish its play() before recording calls; otherwise a late initial
+    // play() lands after the clear and reads as a play on the swapped-in element.
+    await settlePlayback();
     const oldElement = video();
     const continuity: PlaybackContinuity = {
       time: 42,
