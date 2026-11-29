@@ -53,3 +53,10 @@ Ruling: hls.js always for HLS movies; Chrome native HLS is not used in this tick
 - hls.js pinned to an exact version at least two weeks old via the lockfile; dynamically imported only after a 200 playlist, so direct play never loads it (AC7, Vitest asserts).
 - States: reuse existing Loading, Playing and Error states and copy; new Preparing state only while the playlist answers 503 (copy per ASSUMPTIONS Q2).
 - needs recon (Keel via Conductor): how the web player authenticates the stream request today (cookie or header).
+
+## Q8 - Configuration, deployment, observability (charter 2.3 item 6)
+Ruling: reuse the existing conversion options section, keys and defaults (scratch path, 2 concurrent, 60 min idle, 20 GiB); concurrency now counts runs plus scans. New Q1-Q4 numbers stay internal constants driven in tests by an injected `TimeProvider`. No deployment file change expected.
+- Basis: Scope 7 (limits stay), Scope intro (time-limit changes need owner approval, so no operator knobs), PRODUCT 2.
+- Options used only by whole-file conversion are removed (Scope 6); where a removed key appears in a tracked settings file (`appsettings*.json`, `docker/api.settings.example.json`) that file is edited to drop it - forced by Scope 6, consistent with the DEV-572 Phase 5 treatment. Binding must tolerate the old key in a deployed config.
+- nginx, home cluster manifests and Compose unchanged: requests answer within 20 s, under the 360 s limit; scratch volume and ffmpeg already present. Any deployment file change found necessary later needs a new item 6 ruling citing the failing AC.
+- Observability: existing ILogger structured logging and OpenTelemetry wiring, no new dependency; events for index read, scan, run start/stop with reason, segment wait, gate full, eviction, idle cleanup, startup wipe, with movie id, source-version key, audio ordinal; ffmpeg failures log exit code and last stderr lines without paths beyond the scratch key or secrets.
