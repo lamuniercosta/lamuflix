@@ -60,3 +60,11 @@ Ruling: reuse the existing conversion options section, keys and defaults (scratc
 - Options used only by whole-file conversion are removed (Scope 6); where a removed key appears in a tracked settings file (`appsettings*.json`, `docker/api.settings.example.json`) that file is edited to drop it - forced by Scope 6, consistent with the DEV-572 Phase 5 treatment. Binding must tolerate the old key in a deployed config.
 - nginx, home cluster manifests and Compose unchanged: requests answer within 20 s, under the 360 s limit; scratch volume and ffmpeg already present. Any deployment file change found necessary later needs a new item 6 ruling citing the failing AC.
 - Observability: existing ILogger structured logging and OpenTelemetry wiring, no new dependency; events for index read, scan, run start/stop with reason, segment wait, gate full, eviction, idle cleanup, startup wipe, with movie id, source-version key, audio ordinal; ffmpeg failures log exit code and last stderr lines without paths beyond the scratch key or secrets.
+
+## Q9 - Concurrent viewers and a full gate (refines Q3)
+Ruling: runs are per movie, one per active position; each run takes a gate slot, global cap stays 2. Segment request rule: (a) on disk, serve with no gate; (b) covered by a run of this movie (start <= s, within 30 s of its frontier), wait up to 20 s; (c) free slot, start a run at s with pre-roll; (d) this movie holds a run, replace its least-recently-requested run; (e) else 503 + Retry-After 5.
+- Basis: Scope 7 (cap 2), AC2/AC10 measured one viewer at a time on an empty cache; Q3 single-viewer behaviour is preserved by (d).
+- Silence (15 s) and ahead (300 s) stops apply per run; a slot frees when ffmpeg exits. Ahead restarts take only a free slot and never preempt another movie.
+- Playlist, init once written, and on-disk segments need no slot. A third movie with a full gate gets its playlist (Cues or sidecar) at once; init/segments answer 503 and the player shows the existing Loading state (Preparing stays playlist-only, Q2); the retry budget ends in Error (AC11).
+- Risk recorded in the spec, not a defect: no queue, so a third concurrent movie may wait until a slot frees; no AC requires three concurrent movies.
+- Tests: unit tests for rules a-e with fake gate and runner; integration test (AC13) stays single-viewer.
