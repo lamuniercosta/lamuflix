@@ -37,6 +37,7 @@ const SMALL_VIEWPORT = { width: 375, height: 800 };
 const EVIDENCE_INPUT_ITEMS = 3;
 const DESKTOP_EVIDENCE_LINES = 2;
 const SMALL_EVIDENCE_LINES = 1;
+const MORE_FOR_YOU_ROW = 'More for you';
 
 const FOR_YOU_TAKE = 10;
 const REQUIRED_BASELINE_CANDIDATES = 2 * FOR_YOU_TAKE + 2;
@@ -44,7 +45,6 @@ const REQUIRED_UNSEEN_AFTER_EXCLUSION = 2;
 const REQUIRED_STABLE_READS = 3;
 const STABILITY_INTERVAL_MS = 750;
 const RELOAD_MARKER = '__dev517NoReload';
-const MORE_FOR_YOU_ROW = 'More for you';
 
 async function readBrowse(request: APIRequestContext): Promise<BrowseResponse> {
   const response = await request.get(
@@ -205,8 +205,12 @@ test.describe('for-you review ranking', () => {
       timeout: context.waitBudgetMs,
     });
 
-    const row = moreForYouRow(page);
-    await expect(row.getByRole('heading', { name: MORE_FOR_YOU_ROW, exact: true })).toBeVisible({
+    // The similar movie joins the seed row for the liked movie once that row has two or more
+    // members (the DEV-575 fixtures share the seed), so it is not necessarily folded into More for you.
+    const row = forYouRowWith(page, RECOMMENDED_TITLE);
+    await expect(
+      row.getByRole('heading', { name: `Because you liked ${SEED_TITLE}`, exact: true }),
+    ).toBeVisible({
       timeout: context.waitBudgetMs,
     });
     const card = recommendationCard(row, RECOMMENDED_TITLE);
@@ -497,6 +501,12 @@ async function waitForSettledRanking(request: APIRequestContext): Promise<ForYou
 
 function forYouPage(page: Page): Locator {
   return page.locator('section.for-you-page');
+}
+
+function forYouRowWith(page: Page, title: string): Locator {
+  return page
+    .locator('section.for-you-row')
+    .filter({ has: page.getByRole('link', { name: title, exact: true }) });
 }
 
 function moreForYouRow(page: Page): Locator {
