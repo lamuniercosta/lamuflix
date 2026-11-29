@@ -13,9 +13,18 @@ import {
   PLAYBACK_SPEEDS,
   type PlaybackSpeed,
 } from './playerCopy';
+import { attachHlsPlaylist, type HlsAttachment } from './hlsAdapter';
+import { discoverHlsPlaylist, prepareDeadlineReached } from './hlsDiscovery';
 
 export type PlayerStatus =
-  'loading' | 'playing' | 'paused' | 'buffering' | 'autoplay-blocked' | 'ended' | 'error';
+  | 'loading'
+  | 'playing'
+  | 'paused'
+  | 'buffering'
+  | 'preparing'
+  | 'autoplay-blocked'
+  | 'ended'
+  | 'error';
 
 export interface MediaDiagnostic {
   mediaErrorCode: number | null;
@@ -342,6 +351,11 @@ export function useBrowserPlayer({
     pendingRecoveryRef.current = null;
     generationRef.current += 1;
     const generation = generationRef.current;
+    const controller = new AbortController();
+    let cancelled = false;
+    let hls: HlsAttachment | null = null;
+    let retryTimer: number | null = null;
+    let preparingSince = 0;
     detachingRef.current = false;
     setStatus('loading');
     const snapshot = continuityRef.current;
@@ -355,24 +369,9 @@ export function useBrowserPlayer({
     const pending = pendingContinuityRef.current;
     pendingContinuityRef.current = null;
     const continuity = pending && pending.movieId === movieId ? pending.continuity : undefined;
-    video.setAttribute('src', streamUrl);
-    video.load();
-    if (continuity?.canSeek) {
-      pendingSeekRef.current = { time: continuity.time, generation };
-    } else {
-      pendingSeekRef.current = null;
-      video.currentTime = 0;
-    }
-    if (continuity) {
-      video.volume = continuity.volume;
-      video.muted = continuity.muted;
-      video.playbackRate = continuity.rate;
-    }
-    if (continuity?.paused) {
-      setStatus('paused');
-    } else {
-      requestPlay(video);
-    }
+
+    const isCurrent = () => !cancelled && generation === generationRef.current;
+
     const onMetadata = () => {
       if (generation !== generationRef.current) return;
       const pendingSeek = pendingSeekRef.current;
@@ -397,8 +396,87 @@ export function useBrowserPlayer({
         return;
       }
     };
-    video.addEventListener('loadedmetadata', onMetadata);
+
+    const startDirectPlayback = () => {
+      if (!isCurrent()) return;
+      video.setAttribute('src', streamUrl);
+      video.load();
+      if (continuity?.canSeek) {
+        pendingSeekRef.current = { time: continuity.time, generation };
+      } else {
+        pendingSeekRef.current = null;
+        video.currentTime = 0;
+      }
+      if (continuity) {
+        video.volume = continuity.volume;
+        video.muted = continuity.muted;
+        video.playbackRate = continuity.rate;
+      }
+      video.addEventListener('loadedmetadata', onMetadata);
+      if (continuity?.paused) {
+        setStatus('paused');
+      } else {
+        requestPlay(video);
+      }
+    };
+
+    const startHlsPlayback = async (playlistUrl: string) => {
+      if (!isCurrent()) return;
+      const attached = await attachHlsPlaylist({
+        video,
+        playlistUrl,
+        startPosition: continuity?.canSeek ? continuity.time : 0,
+        onRetry: () => {
+          if (isCurrent()) setStatus('loading');
+        },
+        onFatal: () => fail(video, generation),
+      });
+      if (!isCurrent()) {
+        attached.destroy();
+        return;
+      }
+      hls = attached;
+      requestPlay(video);
+    };
+
+    const discover = async (): Promise<void> => {
+      if (!isCurrent()) return;
+      try {
+        const result = await discoverHlsPlaylist(streamUrl, { signal: controller.signal });
+        if (!isCurrent()) return;
+        switch (result.kind) {
+          case 'hls':
+            await startHlsPlayback(result.playlistUrl);
+            return;
+          case 'direct':
+            startDirectPlayback();
+            return;
+          case 'preparing': {
+            setStatus('preparing');
+            if (preparingSince === 0) preparingSince = Date.now();
+            if (prepareDeadlineReached(preparingSince, Date.now())) {
+              fail(video, generation);
+              return;
+            }
+            retryTimer = window.setTimeout(() => void discover(), result.retryAfterMs);
+            return;
+          }
+          case 'error':
+            fail(video, generation);
+            return;
+        }
+      } catch {
+        if (!isCurrent()) return;
+        fail(video, generation);
+      }
+    };
+
+    void discover();
     return () => {
+      cancelled = true;
+      controller.abort();
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
+      hls?.destroy();
       detachingRef.current = true;
       video.removeEventListener('loadedmetadata', onMetadata);
       if (pendingSeekRef.current?.generation === generation) pendingSeekRef.current = null;
@@ -409,7 +487,7 @@ export function useBrowserPlayer({
       video.removeAttribute('src');
       video.load();
     };
-  }, [streamUrl, attempt, elementKey, requestPlay, movieId]);
+  }, [streamUrl, attempt, elementKey, requestPlay, movieId, fail]);
 
   const activateBoost = useCallback(
     (requested?: number) => {

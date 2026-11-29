@@ -29,6 +29,7 @@ import {
   LOADING_COPY,
   OPEN_LOCAL_COPY,
   PLAYBACK_RATE_OPTIONS,
+  PREPARING_COPY,
   RESET_BOOST_COPY,
   RETRY_COPY,
   SETTINGS_LABEL,
@@ -614,6 +615,7 @@ export default function BrowserPlayer({
         {(status === 'loading' || status === 'buffering') && (
           <p className="browser-player-state-line">{LOADING_COPY}</p>
         )}
+        {status === 'preparing' && <p className="browser-player-state-line">{PREPARING_COPY}</p>}
         {status === 'autoplay-blocked' && (
           <p className="browser-player-state-line">{AUTOPLAY_BLOCKED_COPY}</p>
         )}

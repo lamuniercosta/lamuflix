@@ -320,3 +320,27 @@ _Avoid_: confidence score, quality rating, similarity percentage
 The server-reported acquisition write capability and its safe reason, separate from free
 language search and from playing an existing local subtitle track.
 _Avoid_: download quota, provider status, save permission
+
+**HLS Playlist Discovery**
+The player's play-time `GET` of the movie's complete VOD HLS playlist, before any hls.js import. A 200 playlist text hands off to hls.js; `/problems/stream-direct-play` 409 selects the direct stream source; `/problems/stream-preparing` 503 shows Preparing and re-fetches on the ruled cadence; every other catalog answer is an Error.
+_Avoid_: codec sniffing in the browser, importing hls.js before a 200 playlist, treating the stream route as the discovery probe
+
+**HLS Required**
+The `/problems/stream-hls-required` 409 answer from the direct stream route for an AC3, E-AC3 or DTS movie. It is a problem type, not the player's discovery signal.
+_Avoid_: HLS unavailable, conversion needed (as a player state)
+
+**Direct Play**
+The `/problems/stream-direct-play` 409 answer from the HLS playlist route for a supported-audio movie, which selects the existing `streamSource` path. It is distinct from an HLS playlist 200.
+_Avoid_: fallback stream, native HLS
+
+**Preparing**
+The player state for an HLS movie whose keyframe index is not ready yet, shown with the ruled copy while the playlist is re-fetched every 5 s for at most 15 min. Distinct from Loading, from the subtitle **Preparation** operation, and from a fragment retry.
+_Avoid_: buffering forever, converting spinner, preparation (for this player state)
+
+**Source Version**
+The server's stable identity for one primary video and selected audio: resolved path, size, UTC mtime and audio ordinal. It keys the HLS scratch tree, sidecar and generated media, and is never a client-supplied path.
+_Avoid_: movie id as cache key, client file path, cache-busting query
+
+**Problem Type**
+The stable `/problems/stream-*` URI in an RFC 7807 body that the player branches on together with HTTP status and request context. Titles and detail are display-only.
+_Avoid_: error title as a switch, status code alone, message substring matching

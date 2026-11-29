@@ -1,4 +1,5 @@
 export const LOADING_COPY = 'Loading player…';
+export const PREPARING_COPY = 'Preparing this movie. This can take a minute.';
 export const ERROR_COPY = "Couldn't play this movie. Check your connection and try again.";
 export const AUTOPLAY_BLOCKED_COPY = 'Playback is ready. Choose Play to start watching.';
 export const ENDED_ANNOUNCEMENT = 'Playback finished.';

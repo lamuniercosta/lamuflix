@@ -75,6 +75,11 @@ function renderPlayer(props: Partial<ComponentProps<typeof BrowserPlayer>> = {})
   return render(<BrowserPlayer title="Dune" movieId={1} streamUrl={STREAM} {...props} />);
 }
 
+async function settlePlayback(source = STREAM): Promise<void> {
+  await waitFor(() => expect(media.calls).toContain(`src:${source}`));
+  await waitFor(() => expect(media.calls).toContain('play'));
+}
+
 function ccTrigger(title = 'Dune'): HTMLElement {
   return within(region(title)).getByRole('button', { name: SUBTITLES_LABEL });
 }
@@ -180,6 +185,7 @@ describe('BrowserPlayer region', () => {
 
   it('requests the stream and reflects native playing state', async () => {
     renderPlayer();
+    await settlePlayback();
 
     expect(media.calls).toContain(`src:${STREAM}`);
     await act(async () => {
@@ -191,6 +197,7 @@ describe('BrowserPlayer region', () => {
 
   it('does not treat buffering as a terminal failure', async () => {
     renderPlayer();
+    await settlePlayback();
 
     await act(async () => {
       video().dispatchEvent(new Event('waiting'));
@@ -205,6 +212,7 @@ describe('BrowserPlayer autoplay denial', () => {
   it('keeps an explicit in-bar Play control and shows no terminal error', async () => {
     const play = media.deferNextPlay();
     renderPlayer();
+    await settlePlayback();
 
     await act(async () => {
       play.reject(autoplayDenial());
@@ -223,6 +231,7 @@ describe('BrowserPlayer autoplay denial', () => {
 describe('BrowserPlayer terminal failure', () => {
   it('shows generic copy and retries the same source from the beginning', async () => {
     renderPlayer();
+    await settlePlayback();
 
     await act(async () => {
       const element = video();
@@ -262,6 +271,7 @@ describe('BrowserPlayer terminal failure', () => {
   it('offers the explicit local action only when capability is true and never invokes it', async () => {
     const onOpenLocal = vi.fn();
     const first = renderPlayer({ localPlayEnabled: true, onOpenLocal });
+    await settlePlayback();
 
     await act(async () => {
       video().dispatchEvent(new Event('error'));
@@ -276,6 +286,7 @@ describe('BrowserPlayer terminal failure', () => {
 
     first.unmount();
     renderPlayer({ localPlayEnabled: false, onOpenLocal });
+    await settlePlayback();
     await act(async () => {
       video().dispatchEvent(new Event('error'));
     });
@@ -306,7 +317,10 @@ describe('BrowserPlayer source lifecycle', () => {
     });
     media.calls.length = 0;
 
-    rerender(<BrowserPlayer title="Heat" movieId={2} streamUrl="/api/movies/2/stream" />);
+    await act(async () => {
+      rerender(<BrowserPlayer title="Heat" movieId={2} streamUrl="/api/movies/2/stream" />);
+    });
+    await settlePlayback('/api/movies/2/stream');
 
     expect(media.calls).toEqual([
       'pause',
@@ -322,8 +336,12 @@ describe('BrowserPlayer source lifecycle', () => {
   it('ignores stale play rejections from the replaced source', async () => {
     const play = media.deferNextPlay();
     const { rerender } = renderPlayer();
+    await waitFor(() => expect(media.calls).toContain('play'));
 
-    rerender(<BrowserPlayer title="Heat" movieId={2} streamUrl="/api/movies/2/stream" />);
+    await act(async () => {
+      rerender(<BrowserPlayer title="Heat" movieId={2} streamUrl="/api/movies/2/stream" />);
+    });
+    await settlePlayback('/api/movies/2/stream');
     await act(async () => {
       play.reject(autoplayDenial());
     });
@@ -402,6 +420,7 @@ describe('BrowserPlayer control bar composition', () => {
 describe('BrowserPlayer seeking', () => {
   it('ignores seeks until valid seekable bounds exist', async () => {
     renderPlayer();
+    await settlePlayback();
 
     fireEvent.keyDown(region(), { key: 'ArrowRight' });
     expect(video().currentTime).toBe(0);
@@ -468,6 +487,7 @@ describe('BrowserPlayer keyboard scope', () => {
 
   it('toggles exactly once when K is pressed on a focused control', async () => {
     renderPlayer();
+    await settlePlayback();
     await act(async () => {
       video().dispatchEvent(new Event('playing'));
     });
@@ -559,6 +579,7 @@ describe('BrowserPlayer keyboard scope', () => {
 describe('BrowserPlayer terminal states', () => {
   it('announces the ended state politely and offers replay from the beginning', async () => {
     renderPlayer();
+    await settlePlayback();
 
     await act(async () => {
       video().dispatchEvent(new Event('ended'));
@@ -2044,8 +2065,9 @@ describe('BrowserPlayer Phase 2 volume boost', () => {
     expect(audio.contexts[0].compressors[0].ratio.value).toBe(12);
   });
 
-  it('keeps native playback with no boost control when Web Audio is missing', () => {
+  it('keeps native playback with no boost control when Web Audio is missing', async () => {
     renderPlayer();
+    await settlePlayback();
 
     expect(screen.queryByRole('slider', { name: VOLUME_BOOST_LABEL })).toBeNull();
     expect(screen.queryByRole('button', { name: RESET_BOOST_COPY })).toBeNull();
@@ -2058,9 +2080,10 @@ describe('BrowserPlayer Phase 2 volume boost', () => {
     ['an indirect blob source', 'blob:http://localhost:3000/9f2d'],
     ['a matching URL with an unverified delivery query', UNVERIFIED_MATCHING_STREAM],
     ['a segmented path outside the verified class', '/api/movies/1/stream/segments/1.m4s'],
-  ])('hides boost and leaves native playback for %s', (_label, streamUrl) => {
+  ])('hides boost and leaves native playback for %s', async (_label, streamUrl) => {
     audio = installAudioStubs();
     renderPlayer({ streamUrl });
+    await settlePlayback(streamUrl);
 
     expect(screen.queryByRole('slider', { name: VOLUME_BOOST_LABEL })).toBeNull();
     expect(screen.queryByRole('button', { name: RESET_BOOST_COPY })).toBeNull();
@@ -2073,6 +2096,7 @@ describe('BrowserPlayer Phase 2 volume boost', () => {
   it('does not activate on focus or keydown alone and keeps focused range keys native', async () => {
     audio = installAudioStubs();
     renderPlayer();
+    await settlePlayback();
 
     const slider = boostSlider();
     slider.focus();
@@ -2271,6 +2295,7 @@ describe('BrowserPlayer Phase 2 volume boost', () => {
     audio = installAudioStubs();
     audio.failSource();
     renderPlayer();
+    await settlePlayback();
     const oldElement = video();
     const continuity: PlaybackContinuity = {
       time: 42,
@@ -2366,11 +2391,12 @@ function rememberBoost(percent: number | string): void {
 }
 
 describe('BrowserPlayer Phase 3 remembered volume boost', () => {
-  it('restores a valid remembered boost with native playback and a pending indication', () => {
+  it('restores a valid remembered boost with native playback and a pending indication', async () => {
     audio = installAudioStubs();
     rememberBoost(150);
 
     renderPlayer();
+    await settlePlayback();
 
     expect(boostSlider()).toHaveValue('150');
     expect(within(region()).getByText('150%')).toBeInTheDocument();
@@ -2445,11 +2471,12 @@ describe('BrowserPlayer Phase 3 remembered volume boost', () => {
     ['a value below range', '99'],
     ['a value above range', '301'],
     ['a negative value', '-150'],
-  ])('defaults %s to 100 percent with native playback', (_label, raw) => {
+  ])('defaults %s to 100 percent with native playback', async (_label, raw) => {
     audio = installAudioStubs();
     if (raw !== null) window.localStorage.setItem(BOOST_STORAGE_KEY, raw);
 
     renderPlayer();
+    await settlePlayback();
 
     expect(boostSlider()).toHaveValue('100');
     expect(within(region()).queryByText(/saved.*activate/i)).toBeNull();
@@ -2521,11 +2548,12 @@ describe('BrowserPlayer Phase 3 remembered volume boost', () => {
     expect(media.calls).toContain('play');
   });
 
-  it('keeps a remembered boost unapplied and hidden when delivery is unverified', () => {
+  it('keeps a remembered boost unapplied and hidden when delivery is unverified', async () => {
     audio = installAudioStubs();
     rememberBoost(150);
 
     renderPlayer({ streamUrl: UNVERIFIED_MATCHING_STREAM });
+    await settlePlayback(UNVERIFIED_MATCHING_STREAM);
 
     expect(screen.queryByRole('slider', { name: VOLUME_BOOST_LABEL })).toBeNull();
     expect(within(region()).queryByText(/saved.*activate/i)).toBeNull();
@@ -2552,7 +2580,10 @@ describe('BrowserPlayer Phase 4 persistence and eligibility interaction', () => 
       expect(audio.contexts).toHaveLength(0);
       expect(audio.sources).toHaveLength(0);
 
-      rerender(<BrowserPlayer title="Dune" movieId={1} streamUrl={ineligibleStream} />);
+      await act(async () => {
+        rerender(<BrowserPlayer title="Dune" movieId={1} streamUrl={ineligibleStream} />);
+      });
+      await settlePlayback(ineligibleStream);
 
       expect(screen.queryByRole('slider', { name: VOLUME_BOOST_LABEL })).toBeNull();
       expect(within(region()).queryByText(/saved.*activate/i)).toBeNull();
@@ -2560,7 +2591,10 @@ describe('BrowserPlayer Phase 4 persistence and eligibility interaction', () => 
       expect(audio.contexts).toHaveLength(0);
       expect(audio.sources).toHaveLength(0);
 
-      rerender(<BrowserPlayer title="Dune" movieId={1} streamUrl={STREAM} />);
+      await act(async () => {
+        rerender(<BrowserPlayer title="Dune" movieId={1} streamUrl={STREAM} />);
+      });
+      await settlePlayback();
 
       expect(boostSlider()).toHaveValue('220');
       expect(within(region()).getByText(/220%.*activate/i)).toBeInTheDocument();
@@ -2579,6 +2613,7 @@ describe('BrowserPlayer Phase 4 persistence and eligibility interaction', () => 
     const pending = audio.deferResume();
     rememberBoost(155);
     renderPlayer();
+    await settlePlayback();
     const element = video();
 
     fireEvent.click(boostSlider());
@@ -2621,6 +2656,7 @@ describe('BrowserPlayer Phase 4 persistence and eligibility interaction', () => 
     audio.failSource();
     rememberBoost(165);
     renderPlayer();
+    await settlePlayback();
     const oldElement = video();
     const continuity: PlaybackContinuity = {
       time: 37,
@@ -2743,6 +2779,7 @@ describe('BrowserPlayer Phase 4 remediation regressions', () => {
     audio = installAudioStubs();
     audio.failSource();
     renderPlayer();
+    await settlePlayback();
     const oldElement = video();
     setPlaybackContinuity(oldElement, {
       time: 200,
@@ -2772,6 +2809,7 @@ describe('BrowserPlayer Phase 4 remediation regressions', () => {
     audio = installAudioStubs();
     audio.failSource();
     renderPlayer();
+    await settlePlayback();
     const oldElement = video();
     const continuity: PlaybackContinuity = {
       time: 42,
@@ -2804,6 +2842,7 @@ describe('BrowserPlayer Phase 4 remediation regressions', () => {
     audio = installAudioStubs();
     audio.failSource();
     renderPlayer();
+    await settlePlayback();
     const oldElement = video();
     setPlaybackContinuity(oldElement, {
       time: 42,
