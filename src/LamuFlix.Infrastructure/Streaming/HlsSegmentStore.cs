@@ -396,23 +396,31 @@ internal sealed class HlsSegmentStore
         }
 
         long removed = 0;
-        foreach (var file in IoDirectory.EnumerateFiles(path))
+        try
         {
-            var name = Path.GetFileName(file);
-            if (!TryParseSegment(name, out var segment) || (segment >= keepFrom && segment <= keepThrough))
+            foreach (var file in IoDirectory.EnumerateFiles(path))
             {
-                continue;
-            }
+                var name = Path.GetFileName(file);
+                if (!TryParseSegment(name, out var segment) || (segment >= keepFrom && segment <= keepThrough))
+                {
+                    continue;
+                }
 
-            removed += new FileInfo(file).Length;
-            try
-            {
-                File.Delete(file);
+                try
+                {
+                    var length = new FileInfo(file).Length;
+                    File.Delete(file);
+                    removed += length;
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    // A locked segment is retried on the next cleanup pass.
+                }
             }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                // A locked segment is retried on the next cleanup pass.
-            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // A concurrent delete invalidates the enumeration; the next pass retries.
         }
 
         lock (gate)
