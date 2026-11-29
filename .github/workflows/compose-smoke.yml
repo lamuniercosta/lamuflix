@@ -106,6 +106,10 @@ jobs:
         working-directory: web
         run: npx playwright install --with-deps chromium
 
+      # The stubbed full-flow phase runs web/e2e, whose DEV-575 fixtures call ffmpeg on the runner.
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
       - name: Run required Compose smoke
         id: smoke
         shell: pwsh
