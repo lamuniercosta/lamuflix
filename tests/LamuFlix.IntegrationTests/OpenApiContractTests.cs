@@ -45,6 +45,9 @@ public sealed class OpenApiContractTests(ApiHostFactory factory) : IClassFixture
         "GET /api/movies/{id}",
         "GET /api/movies/{id}/thumbnail",
         "GET /api/movies/{id}/stream",
+        "GET /api/movies/{id}/stream/hls/index.m3u8",
+        "GET /api/movies/{id}/stream/hls/init.mp4",
+        "GET /api/movies/{id}/stream/hls/seg-{segment}.m4s",
         "GET /api/subtitles/languages",
         "GET /api/movies/{id}/subtitles",
         "GET /api/movies/{id}/subtitles/search",
@@ -213,6 +216,58 @@ public sealed class OpenApiContractTests(ApiHostFactory factory) : IClassFixture
             var problemSchema = responses.GetProperty(status).GetProperty("content")
                 .GetProperty("application/problem+json").GetProperty("schema");
             problemSchema.GetProperty("$ref").GetString().ShouldBe("#/components/schemas/ProblemDetails");
+        }
+    }
+
+    [Fact]
+    public async Task Document_HlsRoutes_DocumentTheFrozenProblemCatalogAndContentTypes()
+    {
+        // arrange
+        await using var development = CreateDevelopmentHost();
+        using var client = development.CreateClient();
+
+        // act
+        var document = await GenerateDocumentAsync(client);
+        using var parsed = JsonDocument.Parse(document);
+        var paths = parsed.RootElement.GetProperty("paths");
+
+        // assert
+        var expected = new Dictionary<string, (string OperationId, string ContentType)>
+        {
+            ["/api/movies/{id}/stream/hls/index.m3u8"] = ("GetHlsPlaylist", "application/vnd.apple.mpegurl"),
+            ["/api/movies/{id}/stream/hls/init.mp4"] = ("GetHlsInit", "video/mp4"),
+            ["/api/movies/{id}/stream/hls/seg-{segment}.m4s"] = ("GetHlsSegment", "video/iso.segment"),
+        };
+        foreach (var (path, (operationId, contentType)) in expected)
+        {
+            var operation = paths.GetProperty(path).GetProperty("get");
+            operation.GetProperty("operationId").GetString().ShouldBe(operationId);
+            var success = operation.GetProperty("responses").GetProperty("200").GetProperty("content");
+            success.TryGetProperty(contentType, out _).ShouldBeTrue($"{path} must document {contentType}.");
+        }
+
+        var descriptions = new List<string>();
+        foreach (var path in expected.Keys)
+        {
+            descriptions.AddRange(paths.GetProperty(path).GetProperty("get").GetProperty("responses")
+                .EnumerateObject()
+                .Select(response => response.Value.GetProperty("description").GetString() ?? string.Empty));
+        }
+
+        descriptions.AddRange(paths.GetProperty("/api/movies/{id}/stream").GetProperty("get")
+            .GetProperty("responses").EnumerateObject()
+            .Select(response => response.Value.GetProperty("description").GetString() ?? string.Empty));
+        foreach (var type in new[]
+        {
+            "/problems/stream-direct-play",
+            "/problems/stream-hls-required",
+            "/problems/stream-preparing",
+            "/problems/stream-busy",
+            "/problems/stream-generation-failed",
+            "/problems/stream-not-found",
+        })
+        {
+            descriptions.ShouldContain(description => description.Contains(type, StringComparison.Ordinal));
         }
     }
 

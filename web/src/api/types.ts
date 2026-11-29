@@ -26,6 +26,18 @@ export interface paths {
     /** Stream the primary video file of a movie. */
     get: operations["StreamMovie"];
   };
+  "/api/movies/{id}/stream/hls/index.m3u8": {
+    /** Get the complete VOD HLS playlist for a movie. */
+    get: operations["GetHlsPlaylist"];
+  };
+  "/api/movies/{id}/stream/hls/init.mp4": {
+    /** Get the canonical fMP4 init segment for an HLS movie. */
+    get: operations["GetHlsInit"];
+  };
+  "/api/movies/{id}/stream/hls/seg-{segment}.m4s": {
+    /** Get a stream-copied fMP4 HLS segment for a movie. */
+    get: operations["GetHlsSegment"];
+  };
   "/api/subtitles/languages": {
     /** List the supported subtitle languages with the configured preferences first. */
     get: operations["ListSubtitleLanguages"];
@@ -555,7 +567,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["ProblemDetails"];
         };
       };
-      /** @description Conflict */
+      /** @description HLS required (/problems/stream-hls-required) */
       409: {
         content: {
           "application/problem+json": components["schemas"]["ProblemDetails"];
@@ -567,6 +579,115 @@ export interface operations {
       };
       /** @description Internal Server Error */
       500: {
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
+        };
+      };
+    };
+  };
+  /** Get the complete VOD HLS playlist for a movie. */
+  GetHlsPlaylist: {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        content: {
+          "application/vnd.apple.mpegurl": string;
+        };
+      };
+      /** @description Stream not found (/problems/stream-not-found) */
+      404: {
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
+        };
+      };
+      /** @description Direct play (/problems/stream-direct-play) */
+      409: {
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
+        };
+      };
+      /** @description Stream generation failed (/problems/stream-generation-failed) */
+      500: {
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
+        };
+      };
+      /** @description Preparing (/problems/stream-preparing) */
+      503: {
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
+        };
+      };
+    };
+  };
+  /** Get the canonical fMP4 init segment for an HLS movie. */
+  GetHlsInit: {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        content: {
+          "video/mp4": components["schemas"]["Stream"];
+        };
+      };
+      /** @description Stream not found (/problems/stream-not-found) */
+      404: {
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
+        };
+      };
+      /** @description Stream generation failed (/problems/stream-generation-failed) */
+      500: {
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
+        };
+      };
+      /** @description Stream busy (/problems/stream-busy) */
+      503: {
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
+        };
+      };
+    };
+  };
+  /** Get a stream-copied fMP4 HLS segment for a movie. */
+  GetHlsSegment: {
+    parameters: {
+      path: {
+        id: number;
+        segment: number;
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        content: {
+          "video/iso.segment": components["schemas"]["Stream"];
+        };
+      };
+      /** @description Stream not found (/problems/stream-not-found) */
+      404: {
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
+        };
+      };
+      /** @description Stream generation failed (/problems/stream-generation-failed) */
+      500: {
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
+        };
+      };
+      /** @description Stream busy (/problems/stream-busy) */
+      503: {
         content: {
           "application/problem+json": components["schemas"]["ProblemDetails"];
         };

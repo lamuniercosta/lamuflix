@@ -36,6 +36,18 @@ public sealed partial class StreamConversionService
             thumbnailOptions.FfmpegPath);
     }
 
+    public async Task<bool> NeedsHlsAsync(
+        int movieId,
+        string sourcePath,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourcePath);
+        var fullPath = Path.GetFullPath(sourcePath);
+        var version = GetVersion(fullPath);
+        var selection = await ProbeAsync(movieId, version, fullPath, cancellationToken).ConfigureAwait(false);
+        return HlsCodecRouting.For(selection.Codec) == HlsCodecRoute.Hls;
+    }
+
     public async Task<HlsPlaylistResult> GetHlsPlaylistAsync(
         int movieId,
         string sourcePath,
@@ -58,7 +70,9 @@ public sealed partial class StreamConversionService
         return new HlsPlaylistResult(
             HlsPlaylistBuilder.Build(index),
             "application/vnd.apple.mpegurl",
-            version);
+            version,
+            selection.AudioOrdinal,
+            index.Count);
     }
 
     public async Task<StreamReaderLease> OpenHlsMediaAsync(

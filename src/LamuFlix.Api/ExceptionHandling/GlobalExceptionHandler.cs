@@ -7,6 +7,7 @@ using LamuFlix.Core.Domain;
 using LamuFlix.Core.Features.Subtitles;
 using LamuFlix.Core.Pipeline;
 using LamuFlix.Core.Ports;
+using LamuFlix.Infrastructure.Streaming;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -62,6 +63,12 @@ public sealed class GlobalExceptionHandler(IProblemDetailsService problemDetails
         SubtitleStaleCandidateException => true,
         SubtitleReadOnlyLibraryException => true,
         SubtitleDownloadQuotaExhaustedException => true,
+        HlsDirectPlayException => true,
+        HlsMediaNotFoundException => true,
+        HlsPreparingException => true,
+        HlsBusyException => true,
+        HlsGenerationFailedException => true,
+        HlsRequiredException => true,
         _ => false,
     };
 
@@ -163,6 +170,36 @@ public sealed class GlobalExceptionHandler(IProblemDetailsService problemDetails
                 status = StatusCodes.Status409Conflict;
                 problem = CreateConflictProblem();
                 return true;
+            case HlsDirectPlayException:
+                status = StatusCodes.Status409Conflict;
+                problem = CreateStreamProblem(
+                    status, StreamProblemCatalog.DirectPlayTitle, StreamProblemCatalog.DirectPlayType);
+                return true;
+            case HlsRequiredException:
+                status = StatusCodes.Status409Conflict;
+                problem = CreateStreamProblem(
+                    status, StreamProblemCatalog.HlsRequiredTitle, StreamProblemCatalog.HlsRequiredType);
+                return true;
+            case HlsPreparingException:
+                status = StatusCodes.Status503ServiceUnavailable;
+                problem = CreateStreamProblem(
+                    status, StreamProblemCatalog.PreparingTitle, StreamProblemCatalog.PreparingType);
+                return true;
+            case HlsBusyException:
+                status = StatusCodes.Status503ServiceUnavailable;
+                problem = CreateStreamProblem(
+                    status, StreamProblemCatalog.BusyTitle, StreamProblemCatalog.BusyType);
+                return true;
+            case HlsGenerationFailedException:
+                status = StatusCodes.Status500InternalServerError;
+                problem = CreateStreamProblem(
+                    status, StreamProblemCatalog.GenerationFailedTitle, StreamProblemCatalog.GenerationFailedType);
+                return true;
+            case HlsMediaNotFoundException:
+                status = StatusCodes.Status404NotFound;
+                problem = CreateStreamProblem(
+                    status, StreamProblemCatalog.NotFoundTitle, StreamProblemCatalog.NotFoundType);
+                return true;
             default:
                 status = 0;
                 // ReSharper disable once NullableWarningSuppressionIsUsed // out value unread when returning false
@@ -184,6 +221,12 @@ public sealed class GlobalExceptionHandler(IProblemDetailsService problemDetails
     private async ValueTask<bool> WriteAsync(HttpContext httpContext, int statusCode, ProblemDetails problem)
     {
         httpContext.Response.StatusCode = statusCode;
+        if (statusCode == StatusCodes.Status503ServiceUnavailable
+            && problem.Type is StreamProblemCatalog.PreparingType or StreamProblemCatalog.BusyType)
+        {
+            httpContext.Response.Headers.RetryAfter = StreamProblemCatalog.RetryAfterSeconds;
+        }
+
         return await problemDetailsService.TryWriteAsync(new ProblemDetailsContext
         {
             HttpContext = httpContext,
@@ -332,4 +375,7 @@ public sealed class GlobalExceptionHandler(IProblemDetailsService problemDetails
             Title = title,
             Type = type,
         };
+
+    private static ProblemDetails CreateStreamProblem(int status, string title, string type) =>
+        StreamProblemCatalog.Create(status, title, type);
 }
