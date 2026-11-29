@@ -52,6 +52,7 @@ public sealed partial class StreamConversionService : IStreamConversionService
         conversionSlots = new SemaphoreSlim(this.options.MaxConcurrentConversions, this.options.MaxConcurrentConversions);
         Directory.CreateDirectory(scratchRoot);
         DeleteOwnedOrphans();
+        InitializeHls();
     }
 
     public async Task<StreamConversionResult> PrepareAsync(
