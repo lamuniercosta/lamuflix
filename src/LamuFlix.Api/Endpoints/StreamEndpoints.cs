@@ -1,11 +1,13 @@
 using System;
 using System.IO;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using LamuFlix.Core.Domain;
 using LamuFlix.Core.Features.Library;
 using LamuFlix.Core.Pipeline;
 using LamuFlix.Core.Ports;
+using LamuFlix.Infrastructure.Streaming;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -20,6 +22,8 @@ internal static class StreamEndpoints
     private const string NoSniffValue = "nosniff";
     private const string BinaryContentType = "application/octet-stream";
     private const string Mp4ContentType = "video/mp4";
+    private const string HlsPlaylistContentType = "application/vnd.apple.mpegurl";
+    private const string HlsSegmentContentType = "video/iso.segment";
     private const string ForbiddenTitle = "Forbidden";
     private const string ForbiddenType = "https://tools.ietf.org/html/rfc9110#section-15.5.4";
     private const string LoggerCategory = "LamuFlix.Api.Endpoints.StreamEndpoints";
@@ -37,6 +41,31 @@ internal static class StreamEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status500InternalServerError);
+
+        api.MapGet("/movies/{id:int}/stream/hls/index.m3u8", HlsPlaylistAsync)
+            .WithName("GetHlsPlaylist")
+            .WithSummary("Get the complete VOD HLS playlist for a movie.")
+            .Produces(StatusCodes.Status200OK, typeof(string), HlsPlaylistContentType)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status500InternalServerError)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
+        api.MapGet("/movies/{id:int}/stream/hls/init.mp4", HlsInitAsync)
+            .WithName("GetHlsInit")
+            .WithSummary("Get the canonical fMP4 init segment for an HLS movie.")
+            .Produces(StatusCodes.Status200OK, typeof(Stream), Mp4ContentType)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status500InternalServerError)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
+        api.MapGet("/movies/{id:int}/stream/hls/seg-{segment:int}.m4s", HlsSegmentAsync)
+            .WithName("GetHlsSegment")
+            .WithSummary("Get a stream-copied fMP4 HLS segment for a movie.")
+            .Produces(StatusCodes.Status200OK, typeof(Stream), HlsSegmentContentType)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status500InternalServerError)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
         return api;
     }
@@ -64,6 +93,15 @@ internal static class StreamEndpoints
             var details = await handler.HandleAsync(new GetMovieDetailsQuery(movieId), cancellationToken);
             reader.AuthorizeFolder(details.Path);
             var primary = scanner.ResolvePrimaryVideo(details.Path);
+            if (await conversionService.NeedsHlsAsync(movieId.Value, primary.Path.Value, cancellationToken)
+                    .ConfigureAwait(false))
+            {
+                return StreamProblem(
+                    StatusCodes.Status409Conflict,
+                    StreamProblemCatalog.HlsRequiredTitle,
+                    StreamProblemCatalog.HlsRequiredType);
+            }
+
             var contentType = ResolveContentType(contentTypeProvider, primary.Format);
             var raw = reader.OpenRead(primary.Path);
             StreamReaderLease? lease = null;
@@ -135,6 +173,196 @@ internal static class StreamEndpoints
             throw;
         }
     }
+
+    private static async Task<IResult> HlsPlaylistAsync(
+        int id,
+        IQueryHandler<GetMovieDetailsQuery, MovieDetails> handler,
+        IMediaLibraryScanner scanner,
+        ILibraryFileReader reader,
+        IStreamConversionService conversionService,
+        ILoggerFactory loggerFactory,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        if (!MovieId.TryCreate(id, out var movieId))
+        {
+            return HlsNotFoundProblem();
+        }
+
+        var logger = loggerFactory.CreateLogger(LoggerCategory);
+        try
+        {
+            var primary = await ResolveHlsSourceAsync(handler, reader, scanner, movieId, cancellationToken)
+                .ConfigureAwait(false);
+            var playlist = await conversionService
+                .GetHlsPlaylistAsync(movieId.Value, primary.Path.Value, cancellationToken)
+                .ConfigureAwait(false);
+            StreamEndpointLog.Served(
+                logger, movieId.Value, playlist.SourceVersion, playlist.AudioOrdinal, "index.m3u8");
+            httpContext.Response.OnStarting(AddNoSniffOnBinarySuccessAsync, httpContext);
+            return TypedResults.Bytes(Encoding.UTF8.GetBytes(playlist.Content), playlist.ContentType);
+        }
+        catch (Exception exception) when (exception is LibraryFileAccessDeniedException or NotFoundException)
+        {
+            StreamEndpointLog.AuthorizationDenied(logger, movieId.Value, "index.m3u8");
+            return HlsNotFoundProblem();
+        }
+        catch (Exception exception) when (exception is HlsPreparingException or HlsBusyException)
+        {
+            StreamEndpointLog.Waiting(logger, movieId.Value, string.Empty, -1, exception.GetType().Name);
+            throw;
+        }
+        catch (Exception exception) when (!IsCatalogException(exception) && exception is not OperationCanceledException)
+        {
+            logger.LogError(exception, "HLS playlist request failed for movie {MovieId}.", movieId.Value);
+            return HlsGenerationFailedProblem();
+        }
+    }
+
+    private static async Task<IResult> HlsInitAsync(
+        int id,
+        IQueryHandler<GetMovieDetailsQuery, MovieDetails> handler,
+        IMediaLibraryScanner scanner,
+        ILibraryFileReader reader,
+        IStreamConversionService conversionService,
+        ILoggerFactory loggerFactory,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        await HlsMediaAsync(
+            id,
+            handler,
+            scanner,
+            reader,
+            conversionService,
+            loggerFactory,
+            httpContext,
+            "init.mp4",
+            -1,
+            Mp4ContentType,
+            cancellationToken).ConfigureAwait(false);
+
+    private static async Task<IResult> HlsSegmentAsync(
+        int id,
+        int segment,
+        IQueryHandler<GetMovieDetailsQuery, MovieDetails> handler,
+        IMediaLibraryScanner scanner,
+        ILibraryFileReader reader,
+        IStreamConversionService conversionService,
+        ILoggerFactory loggerFactory,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        await HlsMediaAsync(
+            id,
+            handler,
+            scanner,
+            reader,
+            conversionService,
+            loggerFactory,
+            httpContext,
+            "seg-" + segment.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".m4s",
+            segment,
+            HlsSegmentContentType,
+            cancellationToken).ConfigureAwait(false);
+
+    private static async Task<IResult> HlsMediaAsync(
+        int id,
+        IQueryHandler<GetMovieDetailsQuery, MovieDetails> handler,
+        IMediaLibraryScanner scanner,
+        ILibraryFileReader reader,
+        IStreamConversionService conversionService,
+        ILoggerFactory loggerFactory,
+        HttpContext httpContext,
+        string fileName,
+        int segment,
+        string contentType,
+        CancellationToken cancellationToken)
+    {
+        if (!MovieId.TryCreate(id, out var movieId))
+        {
+            return HlsNotFoundProblem();
+        }
+
+        var logger = loggerFactory.CreateLogger(LoggerCategory);
+        StreamReaderLease? lease = null;
+        var delivered = false;
+        try
+        {
+            var primary = await ResolveHlsSourceAsync(handler, reader, scanner, movieId, cancellationToken)
+                .ConfigureAwait(false);
+            var playlist = await conversionService
+                .GetHlsPlaylistAsync(movieId.Value, primary.Path.Value, cancellationToken)
+                .ConfigureAwait(false);
+            if (segment >= playlist.SegmentCount)
+            {
+                return HlsNotFoundProblem();
+            }
+
+            lease = await conversionService
+                .OpenHlsMediaAsync(
+                    movieId.Value,
+                    primary.Path.Value,
+                    playlist.AudioOrdinal,
+                    fileName,
+                    segment,
+                    cancellationToken)
+                .ConfigureAwait(false);
+            StreamEndpointLog.Served(
+                logger, movieId.Value, playlist.SourceVersion, playlist.AudioOrdinal, fileName);
+            httpContext.Response.OnStarting(AddNoSniffOnBinarySuccessAsync, httpContext);
+            delivered = true;
+            return TypedResults.Stream(lease.Stream, contentType, enableRangeProcessing: false);
+        }
+        catch (Exception exception) when (exception is LibraryFileAccessDeniedException or NotFoundException)
+        {
+            StreamEndpointLog.AuthorizationDenied(logger, movieId.Value, fileName);
+            return HlsNotFoundProblem();
+        }
+        catch (Exception exception) when (exception is HlsPreparingException or HlsBusyException)
+        {
+            StreamEndpointLog.Waiting(logger, movieId.Value, string.Empty, -1, exception.GetType().Name);
+            throw;
+        }
+        catch (Exception exception) when (!IsCatalogException(exception) && exception is not OperationCanceledException)
+        {
+            logger.LogError(exception, "HLS media request failed for movie {MovieId}.", movieId.Value);
+            return HlsGenerationFailedProblem();
+        }
+        finally
+        {
+            if (!delivered)
+            {
+                lease?.Dispose();
+            }
+        }
+    }
+
+    private static async Task<PrimaryVideo> ResolveHlsSourceAsync(
+        IQueryHandler<GetMovieDetailsQuery, MovieDetails> handler,
+        ILibraryFileReader reader,
+        IMediaLibraryScanner scanner,
+        MovieId movieId,
+        CancellationToken cancellationToken)
+    {
+        var details = await handler.HandleAsync(new GetMovieDetailsQuery(movieId), cancellationToken)
+            .ConfigureAwait(false);
+        reader.AuthorizeFolder(details.Path);
+        return scanner.ResolvePrimaryVideo(details.Path);
+    }
+
+    private static bool IsCatalogException(Exception exception) => exception is
+        HlsDirectPlayException or HlsRequiredException or HlsPreparingException or HlsBusyException
+        or HlsGenerationFailedException or HlsMediaNotFoundException;
+
+    private static IResult HlsNotFoundProblem() => StreamProblem(
+        StatusCodes.Status404NotFound, StreamProblemCatalog.NotFoundTitle, StreamProblemCatalog.NotFoundType);
+
+    private static IResult HlsGenerationFailedProblem() => StreamProblem(
+        StatusCodes.Status500InternalServerError,
+        StreamProblemCatalog.GenerationFailedTitle,
+        StreamProblemCatalog.GenerationFailedType);
+
+    private static IResult StreamProblem(int status, string title, string type) =>
+        TypedResults.Problem(title: title, type: type, statusCode: status);
 
     private static Task AddNoSniffOnBinarySuccessAsync(object state)
     {

@@ -46,6 +46,9 @@ public sealed class ApiHostCompositionTests(ApiHostFactory factory) : IClassFixt
     private const string DeleteMovieRoute = "/api/movies/{id:int}";
     private const string ThumbnailRoute = "/api/movies/{id:int}/thumbnail";
     private const string StreamMovieRoute = "/api/movies/{id:int}/stream";
+    private const string HlsPlaylistRoute = "/api/movies/{id:int}/stream/hls/index.m3u8";
+    private const string HlsInitRoute = "/api/movies/{id:int}/stream/hls/init.mp4";
+    private const string HlsSegmentRoute = "/api/movies/{id:int}/stream/hls/seg-{segment:int}.m4s";
     private const string SubtitleLanguagesRoute = "/api/subtitles/languages";
     private const string SubtitleTracksRoute = "/api/movies/{id:int}/subtitles";
     private const string SubtitleSearchRoute = "/api/movies/{id:int}/subtitles/search";
@@ -297,6 +300,9 @@ public sealed class ApiHostCompositionTests(ApiHostFactory factory) : IClassFixt
                     DeleteMovieRoute,
                     ThumbnailRoute,
                     StreamMovieRoute,
+                    HlsPlaylistRoute,
+                    HlsInitRoute,
+                    HlsSegmentRoute,
                     SubtitleLanguagesRoute,
                     SubtitleSearchRoute,
                     SubtitleTracksRoute,
