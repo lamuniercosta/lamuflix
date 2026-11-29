@@ -28,6 +28,18 @@ interface MediaState {
   frames: number;
 }
 
+interface MediaDiagnostics {
+  readyState: number;
+  networkState: number;
+  errorCode: number | null;
+  errorMessage: string | null;
+  currentSrc: string;
+  buffered: { start: number; end: number }[];
+}
+
+// Page console output and uncaught page errors, kept so a media timeout can report them.
+const pageLog: string[] = [];
+
 function loadContext(): E2EContext {
   const file = process.env.E2E_CONTEXT_FILE;
   if (!file) {
@@ -89,6 +101,60 @@ async function probe(page: Page): Promise<MediaState> {
   });
 }
 
+async function mediaDiagnostics(page: Page): Promise<MediaDiagnostics | string> {
+  try {
+    return await playerVideo(page).evaluate((element) => {
+      const video = element as HTMLVideoElement;
+      const buffered = Array.from({ length: video.buffered.length }, (_, index) => ({
+        start: video.buffered.start(index),
+        end: video.buffered.end(index),
+      }));
+      return {
+        readyState: video.readyState,
+        networkState: video.networkState,
+        errorCode: video.error?.code ?? null,
+        errorMessage: video.error?.message ?? null,
+        currentSrc: video.currentSrc,
+        buffered,
+      };
+    });
+  } catch (error) {
+    return `diagnostics unavailable: ${String(error)}`;
+  }
+}
+
+function attachPageLog(page: Page): void {
+  page.on('console', (message) => {
+    if (message.type() === 'error' || message.type() === 'warning') {
+      pageLog.push(`console.${message.type()}: ${message.text()}`);
+    }
+  });
+  page.on('pageerror', (error) => {
+    pageLog.push(`pageerror: ${error.message}`);
+  });
+}
+
+async function withMediaDiagnostics<T>(
+  page: Page,
+  label: string,
+  action: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await action();
+  } catch (error) {
+    const diagnostics = await mediaDiagnostics(page);
+    const lines = [
+      `${label} timed out`,
+      `video: ${JSON.stringify(diagnostics)}`,
+      `page log (${String(pageLog.length)} entries):`,
+      ...pageLog.slice(-40),
+    ];
+    throw new Error([...lines, error instanceof Error ? error.message : String(error)].join('\n'), {
+      cause: error,
+    });
+  }
+}
+
 async function installAudioAnalyser(page: Page): Promise<void> {
   await playerVideo(page).evaluate((element) => {
     const browser = window as ProbeWindow;
@@ -141,6 +207,7 @@ async function startPlayback(page: Page): Promise<void> {
 }
 
 async function openPlayer(page: Page, request: APIRequestContext, title: string): Promise<number> {
+  attachPageLog(page);
   const movieId = await movieIdFor(request, title);
   await page.goto(`${context.baseURL}/movies/${String(movieId)}`);
   await page
@@ -169,19 +236,23 @@ async function enableSubtitleTrack(page: Page, title: string): Promise<void> {
 }
 
 async function assertDecodedMedia(page: Page): Promise<MediaState> {
-  await expect
-    .poll(async () => (await probe(page)).duration, { timeout: 10_000 })
-    .toBeGreaterThan(25);
-  await expect
-    .poll(
-      async () => {
-        const state = await probe(page);
-        return Math.max(state.audioBytes, state.audioEnergy);
-      },
-      { timeout: 10_000 },
-    )
-    .toBeGreaterThan(0);
-  await expect.poll(async () => (await probe(page)).frames, { timeout: 10_000 }).toBeGreaterThan(0);
+  await withMediaDiagnostics(page, 'duration > 25s', () =>
+    expect.poll(async () => (await probe(page)).duration, { timeout: 10_000 }).toBeGreaterThan(25),
+  );
+  await withMediaDiagnostics(page, 'audio decoding', () =>
+    expect
+      .poll(
+        async () => {
+          const state = await probe(page);
+          return Math.max(state.audioBytes, state.audioEnergy);
+        },
+        { timeout: 10_000 },
+      )
+      .toBeGreaterThan(0),
+  );
+  await withMediaDiagnostics(page, 'video frames decoded', () =>
+    expect.poll(async () => (await probe(page)).frames, { timeout: 10_000 }).toBeGreaterThan(0),
+  );
   return probe(page);
 }
 
