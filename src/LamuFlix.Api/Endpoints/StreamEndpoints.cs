@@ -104,39 +104,22 @@ internal static class StreamEndpoints
 
             var contentType = ResolveContentType(contentTypeProvider, primary.Format);
             var raw = reader.OpenRead(primary.Path);
-            StreamReaderLease? lease = null;
             StreamDelivery? delivery = null;
             try
             {
-                var prepared = await conversionService.PrepareAsync(
-                    movieId.Value,
-                    primary.Path.Value,
-                    cancellationToken).ConfigureAwait(false);
-                if (prepared.Converted)
-                {
-                    lease = await conversionService.OpenReadAsync(prepared, cancellationToken).ConfigureAwait(false);
-                    await raw.DisposeAsync();
-                    delivery = new StreamDelivery(lease.Stream, movieId.Value, logger, lease);
-                    contentType = Mp4ContentType;
-                }
-                else
-                {
-                    delivery = new StreamDelivery(raw, movieId.Value, logger);
-                }
-
+                delivery = new StreamDelivery(raw, movieId.Value, logger);
                 httpContext.Response.OnStarting(AddNoSniffOnBinarySuccessAsync, httpContext);
                 return TypedResults.Stream(delivery, contentType, enableRangeProcessing: true);
             }
             catch
             {
-                if (delivery is not null)
+                if (delivery is null)
                 {
-                    await delivery.DisposeAsync();
+                    await raw.DisposeAsync();
                 }
                 else
                 {
-                    lease?.Dispose();
-                    await raw.DisposeAsync();
+                    await delivery.DisposeAsync();
                 }
 
                 throw;
@@ -168,7 +151,7 @@ internal static class StreamEndpoints
         {
             logger.LogError(
                 exception,
-                "Stream conversion for movie {MovieId} failed before the response started.",
+                "Stream request for movie {MovieId} failed before the response started.",
                 movieId.Value);
             throw;
         }
@@ -283,7 +266,7 @@ internal static class StreamEndpoints
         }
 
         var logger = loggerFactory.CreateLogger(LoggerCategory);
-        StreamReaderLease? lease = null;
+        HlsMediaLease? lease = null;
         var delivered = false;
         try
         {
@@ -378,7 +361,7 @@ internal static class StreamEndpoints
     private static string ResolveContentType(FileExtensionContentTypeProvider provider, MediaFormat format) =>
         provider.TryGetContentType("." + format.Extension, out var contentType) ? contentType : BinaryContentType;
 
-    private sealed class StreamDelivery(Stream inner, int movieId, ILogger logger, IDisposable? owned = null) : Stream
+    private sealed class StreamDelivery(Stream inner, int movieId, ILogger logger) : Stream
     {
         public override bool CanRead => inner.CanRead;
 
@@ -445,14 +428,7 @@ internal static class StreamEndpoints
         {
             if (disposing)
             {
-                try
-                {
-                    inner.Dispose();
-                }
-                finally
-                {
-                    owned?.Dispose();
-                }
+                inner.Dispose();
             }
 
             base.Dispose(disposing);

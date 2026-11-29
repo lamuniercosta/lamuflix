@@ -132,8 +132,8 @@ Ordering per brief Task ordering and Q11. No dependency cycle. Do not start Phas
 **Independent Test**: Whole-file Prepare/OpenRead gone; removed-key binding still tolerates old config; replaced tests cover live behaviour.
 **Order**: After Phases 3–5 green.
 
-- [ ] T015 [US6] **Build lane**. After T014 and T020 and Phases 3–5 green: Remove the old whole-file port members (`PrepareAsync`/`OpenReadAsync`), result/lease types, and convert/publish/reattach/grace/wall-clock implementation from `IStreamConversionService` / `StreamConversionService` (+ partials); replace obsolete unit tests (`StreamConversionServiceTests` conversion/cancel/grace cases) with HLS equivalents where behaviour lives on; keep probe/selection tests. Mark ADR 0056 `accepted` in this Build PR trajectory (do not edit ADR 0050) (Q11; Scope 6; brief C7, C8).
-- [ ] T016 [US6] **Build lane**. After T015: Drop whole-file-only keys from tracked `appsettings*.json` and `docker/api.settings.example.json`; ensure options binding tolerates an old key still present in a deployed config; add a unit test proving that options binding tolerates a removed whole-file key still present in config (Q8; C9).
+- [X] T015 [US6] **Build lane**. After T014 and T020 and Phases 3–5 green: Remove the old whole-file port members (`PrepareAsync`/`OpenReadAsync`), result/lease types, and convert/publish/reattach/grace/wall-clock implementation from `IStreamConversionService` / `StreamConversionService` (+ partials); replace obsolete unit tests (`StreamConversionServiceTests` conversion/cancel/grace cases) with HLS equivalents where behaviour lives on; keep probe/selection tests. Mark ADR 0056 `accepted` in this Build PR trajectory (do not edit ADR 0050) (Q11; Scope 6; brief C7, C8).
+- [X] T016 [US6] **Build lane**. After T015: Drop whole-file-only keys from tracked `appsettings*.json` and `docker/api.settings.example.json`; ensure options binding tolerates an old key still present in a deployed config; add a unit test proving that options binding tolerates a removed whole-file key still present in config (Q8; C9).
 
 **Checkpoint**: No dual delivery path; Scope 6 satisfied in the same PR trajectory.
 
