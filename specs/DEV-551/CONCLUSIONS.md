@@ -166,3 +166,7 @@ Ledger's two mention-only observations require no fix. The phase and dependency 
 - `/speckit-analyze` clean after fix rounds 1–5, and plan challenge rounds 1–2 adjudicated and closed (dispositions above; Phase 2 freeze; DEV-551:60–62).
 - `checklists/requirements.md` User-Visible Outcome items ticked; spec says "Nothing visible" with reason (`ui:none`, DEV-552 owns the picker).
 - No `blocked: structural` item: spec Owner question records no ticket contradiction or constitution departure. ADR 0052 stays Proposed until Accepted first in delivery (Q11). Owner Gate 1 remains the spec PR merge.
+
+## Owner Gate 1 merge receipt
+
+Spec Kit PR #520 (DEV-551: spec) was verified MERGED on 2026-11-29 at 07:00:02 UTC, merge commit `3ed4282987126ab607eba3be311d9be005ac07c6`. This closes T000 at the owner Gate 1. Evidence: `recon-DEV-551:38`.
