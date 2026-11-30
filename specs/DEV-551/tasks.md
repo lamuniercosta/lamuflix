@@ -47,7 +47,7 @@ Ordering per `brief.md` Approach: Gate 1 separate; ADR Accept first in delivery 
 **Purpose**: Produce/open the Spec Kit PR, then confirm ordinary owner Gate 1 merge before delivery tasks. Gate 1 is separate from ADR acceptance.
 **Checkpoint**: Spec PR opened by Rigger under Bernstein coordination; verified user-merge receipt in `CONCLUSIONS.md`, or stop. No delivery/Build tasks before that receipt.
 
-- [ ] T000 **Bernstein** coordinates and **Rigger** prepares/opens the DEV-551 Spec Kit PR for ordinary owner Gate 1; only the user merges. After merge, **Keel** records the verified Gate 1 Spec Kit PR merge receipt for DEV-551 in `specs/DEV-551/CONCLUSIONS.md`. Receipt only. T030–T032 MUST NOT proceed without verified merge (`brief.md` Approach; no structural owner checkbox on this ticket). ADR 0052 may remain Proposed on Spec PR; Accept is first in the delivery task sequence after Gate 1 (T030; Q11; brief.md:19).
+- [X] T000 **Bernstein** coordinates and **Rigger** prepares/opens the DEV-551 Spec Kit PR for ordinary owner Gate 1; only the user merges. After merge, **Keel** records the verified Gate 1 Spec Kit PR merge receipt for DEV-551 in `specs/DEV-551/CONCLUSIONS.md`. Receipt only. T030–T032 MUST NOT proceed without verified merge (`brief.md` Approach; no structural owner checkbox on this ticket). ADR 0052 may remain Proposed on Spec PR; Accept is first in the delivery task sequence after Gate 1 (T030; Q11; brief.md:19).
 
 ---
 
@@ -57,7 +57,7 @@ Ordering per `brief.md` Approach: Gate 1 separate; ADR Accept first in delivery 
 **Checkpoint**: ADR 0052 status Accepted; ADR 0041 intact with precedence in 0052.
 **Order**: After T000. Before T001 and all Build tasks.
 
-- [ ] T030 **Build lane / Keel**. After Gate 1 (T000) and **before** pickup/Build (T001+): Record ADR 0052 **Accepted** (Keel-owned file); leave ADR 0041 intact with precedence documented in 0052 (FR-014; Q10–Q11; brief.md:19 — ADR acceptance first in delivery task sequence after separate Gate 1; before-deliverable-merge bar retained). Spec PR may have carried Proposed only. This task does not substitute for Gate 1 and is not deferred to final polish.
+- [X] T030 **Build lane / Keel**. After Gate 1 (T000) and **before** pickup/Build (T001+): Record ADR 0052 **Accepted** (Keel-owned file); leave ADR 0041 intact with precedence documented in 0052 (FR-014; Q10–Q11; brief.md:19 — ADR acceptance first in delivery task sequence after separate Gate 1; before-deliverable-merge bar retained). Spec PR may have carried Proposed only. This task does not substitute for Gate 1 and is not deferred to final polish.
 
 **Checkpoint**: ADR Accepted; unlocks T001 (DEV-525 verify + pickup) then Build.
 

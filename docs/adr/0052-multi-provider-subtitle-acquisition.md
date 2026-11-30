@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Multi-provider subtitle acquisition
