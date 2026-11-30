@@ -1,0 +1,10 @@
+{
+          "Response": "True",
+          "Type": "movie",
+          "Title": "{{SeedTitle}}",
+          "Year": "{{ExpectedYear}}",
+          "Runtime": "{{ExpectedRuntime}} min",
+          "Plot": "{{ExpectedSynopsis}}",
+          "Genre": "Drama",
+          "imdbID": "{{ExpectedImdbId}}"
+        }

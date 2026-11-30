@@ -25,18 +25,7 @@ namespace LamuFlix.IntegrationTests;
 public sealed class MetadataProviderTelemetryTests(MetadataProviderProbe probe)
     : IClassFixture<MetadataProviderProbe>, IAsyncLifetime
 {
-    private const string FoundBody = """
-        {
-          "Response": "True",
-          "Type": "movie",
-          "Title": "Blade Runner",
-          "Year": "1982",
-          "Runtime": "117 min",
-          "Plot": "A blade runner must pursue and terminate four replicants.",
-          "imdbRating": "8.1",
-          "imdbID": "tt0083658"
-        }
-        """;
+    private static readonly string FoundBody = LoopbackWireMock.Body("omdb", "blade-runner-telemetry");
 
     private const string ApplicationMeterName = "LamuFlix";
     private const string DurationInstrumentName = "lamuflix.enrichment.duration";

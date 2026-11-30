@@ -26,59 +26,18 @@ namespace LamuFlix.IntegrationTests;
 [Collection(MetadataProviderCollection.Name)]
 public sealed class MetadataProviderLookupTests(MetadataProviderProbe probe) : IClassFixture<MetadataProviderProbe>, IAsyncLifetime
 {
-    private const string FullBody = """
-        {
-          "Response": "True",
-          "Title": "Blade Runner",
-          "Year": "1982",
-          "Type": "movie",
-          "Runtime": "117 min",
-          "Plot": "A blade runner must pursue and terminate four replicants.",
-          "imdbRating": "8.1",
-          "imdbID": "tt0083658",
-          "Poster": "https://example.test/blade-runner.jpg"
-        }
-        """;
+    private static readonly string FullBody = LoopbackWireMock.Body("omdb", "blade-runner-full");
 
     private const string RichPlot =
         "A blade runner must pursue and terminate four replicants who stole a ship in space and have returned to Earth.";
 
-    private const string RichBody = $$"""
-        {
-          "Response": "True",
-          "Title": "Blade Runner",
-          "Year": "1982",
-          "Type": "movie",
-          "Runtime": "117 min",
-          "Plot": "{{RichPlot}}",
-          "Genre": "Sci-Fi, Thriller",
-          "Director": "Ridley Scott",
-          "Writer": "Hampton Fancher, David Webb Peoples",
-          "Actors": "Harrison Ford, Rutger Hauer, Sean Young",
-          "Metascore": "89",
-          "imdbRating": "8.1",
-          "imdbID": "tt0083658",
-          "Poster": "https://example.test/blade-runner.jpg"
-        }
-        """;
+    private static readonly string RichBody = LoopbackWireMock.Body("omdb", "blade-runner-rich", ("RichPlot", RichPlot));
 
-    private const string SparseBody = """
-        {
-          "Response": "True",
-          "Title": "Solaris",
-          "Type": "movie",
-          "Director": "Andrei Tarkovsky",
-          "Plot": "N/A"
-        }
-        """;
+    private static readonly string SparseBody = LoopbackWireMock.Body("omdb", "solaris-sparse");
 
-    private const string NotFoundBody = """
-        { "Response": "False", "Error": "Movie not found!" }
-        """;
+    private static readonly string NotFoundBody = LoopbackWireMock.Body("omdb", "not-found-inline");
 
-    private const string OtherErrorBody = """
-        { "Response": "False", "Error": "Invalid API key!" }
-        """;
+    private static readonly string OtherErrorBody = LoopbackWireMock.Body("omdb", "invalid-api-key");
 
     private const string ApplicationMeterName = "LamuFlix";
     private const string DurationInstrumentName = "lamuflix.enrichment.duration";
@@ -153,7 +112,7 @@ public sealed class MetadataProviderLookupTests(MetadataProviderProbe probe) : I
     public async Task FindAsync_MissingOptionalCollections_ProducesEmptyCollectionsAndSucceeds()
     {
         // arrange
-        StubBody(200, """{ "Response": "True", "Title": "Solaris", "Type": "movie", "imdbRating": "8.1" }""");
+        StubBody(200, LoopbackWireMock.Body("omdb", "solaris-minimal"));
         var services = probe.BuildServices();
 
         // act
@@ -174,7 +133,7 @@ public sealed class MetadataProviderLookupTests(MetadataProviderProbe probe) : I
         // arrange
         StubBody(
             200,
-            """{ "Response": "True", "Title": "Solaris", "Type": "movie", "Runtime": "117 min", "Genre": "", "Director": "N/A", "Writer": "   ", "Actors": "," }""");
+            LoopbackWireMock.Body("omdb", "solaris-blank-collections"));
         var services = probe.BuildServices();
 
         // act
@@ -194,7 +153,7 @@ public sealed class MetadataProviderLookupTests(MetadataProviderProbe probe) : I
         // arrange
         StubBody(
             200,
-            """{ "Response": "True", "Title": "Solaris", "Type": "movie", "Runtime": "117 min", "Genre": " Sci-Fi , thriller , SCI-FI ,  Thriller " }""");
+            LoopbackWireMock.Body("omdb", "solaris-genre-list"));
         var services = probe.BuildServices();
 
         // act
@@ -210,7 +169,7 @@ public sealed class MetadataProviderLookupTests(MetadataProviderProbe probe) : I
         // arrange
         StubBody(
             200,
-            """{ "Response": "True", "Title": "Dune", "Type": "movie", "Runtime": "137 min", "Writer": "Frank Herbert (novel), David Lynch (screenplay)" }""");
+            LoopbackWireMock.Body("omdb", "dune-writer"));
         var services = probe.BuildServices();
 
         // act
@@ -227,7 +186,7 @@ public sealed class MetadataProviderLookupTests(MetadataProviderProbe probe) : I
     public async Task FindAsync_InRangeMetaScore_MapsToScore(string metaScore, int expected)
     {
         // arrange
-        StubBody(200, $$"""{ "Response": "True", "Title": "Solaris", "Type": "movie", "Runtime": "117 min", "Metascore": "{{metaScore}}" }""");
+        StubBody(200, LoopbackWireMock.Body("omdb", "solaris-metascore", ("metaScore", metaScore)));
         var services = probe.BuildServices();
 
         // act
@@ -248,7 +207,7 @@ public sealed class MetadataProviderLookupTests(MetadataProviderProbe probe) : I
     public async Task FindAsync_InvalidMetaScore_NullsTheScoreWithoutFailing(string metaScore)
     {
         // arrange
-        StubBody(200, $$"""{ "Response": "True", "Title": "Solaris", "Type": "movie", "Runtime": "117 min", "Metascore": "{{metaScore}}" }""");
+        StubBody(200, LoopbackWireMock.Body("omdb", "solaris-metascore", ("metaScore", metaScore)));
         var services = probe.BuildServices();
 
         // act
@@ -270,7 +229,7 @@ public sealed class MetadataProviderLookupTests(MetadataProviderProbe probe) : I
     public async Task FindAsync_PosterVariant_MapsToExpectedValue(string posterFragment, string? expected)
     {
         // arrange
-        StubBody(200, $$"""{ "Response": "True", "Title": "Solaris", "Type": "movie", "Runtime": "117 min", {{posterFragment}} }""");
+        StubBody(200, LoopbackWireMock.Body("omdb", "solaris-poster", ("posterFragment", posterFragment)));
         var services = probe.BuildServices();
 
         // act
@@ -417,7 +376,7 @@ public sealed class MetadataProviderLookupTests(MetadataProviderProbe probe) : I
     public async Task FindAsync_MissingTitle_ReturnsFailedInvalidResponse()
     {
         // arrange
-        StubBody(200, """{ "Response": "True", "Year": "1972" }""");
+        StubBody(200, LoopbackWireMock.Body("omdb", "year-only-found"));
         var services = probe.BuildServices();
 
         // act
@@ -445,7 +404,7 @@ public sealed class MetadataProviderLookupTests(MetadataProviderProbe probe) : I
     public async Task FindAsync_DtoIncompatibleJson_ReturnsFailedInvalidResponse()
     {
         // arrange
-        StubBody(200, """{ "Response": "True", "Title": "Solaris", "Year": 1972 }""");
+        StubBody(200, LoopbackWireMock.Body("omdb", "numeric-year-found"));
         var services = probe.BuildServices();
 
         // act
@@ -1037,9 +996,7 @@ public sealed class MetadataProviderLookupTests(MetadataProviderProbe probe) : I
         FoundBodyRaw("Solaris", year, runtime, rating, imdbId);
 
     private static string FoundBodyRaw(string title, string year = "1972", string runtime = "167 min", string rating = "8.0", string imdbId = "tt0069293") =>
-        $$"""
-          { "Response": "True", "Title": "{{title}}", "Year": "{{year}}", "Type": "movie", "Runtime": "{{runtime}}", "Plot": "A psychologist...", "imdbRating": "{{rating}}", "imdbID": "{{imdbId}}" }
-          """;
+        LoopbackWireMock.Body("omdb", "found-body", ("title", title), ("year", year), ("runtime", runtime), ("rating", rating), ("imdbId", imdbId));
 
     private static MovieMetadata Metadata(MetadataLookupResult result) =>
         result.ShouldBeOfType<MetadataLookupResult.Found>().Metadata;

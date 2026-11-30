@@ -24,18 +24,7 @@ namespace LamuFlix.IntegrationTests;
 [Collection(nameof(PostgresCollection))]
 public sealed class OmdbQuotaDeferralCompositionTests(PostgresFixture fixture) : IAsyncLifetime
 {
-    private const string FoundBody = """
-        {
-          "Response": "True",
-          "Type": "movie",
-          "Title": "Solaris",
-          "Year": "1972",
-          "Runtime": "167 min",
-          "Plot": "A psychologist...",
-          "imdbRating": "8.0",
-          "imdbID": "tt0069293"
-        }
-        """;
+    private static readonly string FoundBody = LoopbackWireMock.Body("omdb", "solaris-found-runtime");
 
     private static readonly DateTimeOffset BeforeMidnight = new(2026, 9, 30, 23, 59, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset NextUtcMidnight = new(2026, 10, 1, 0, 0, 0, TimeSpan.Zero);

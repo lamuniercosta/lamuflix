@@ -1,0 +1,12 @@
+{
+  "method": "GET",
+  "path": "/",
+  "query": {
+    "t": "Movie not found!"
+  },
+  "status": 200,
+  "headers": {
+    "Content-Type": "application/json"
+  },
+  "bodyFileName": "bodies/not-found-inline.json"
+}

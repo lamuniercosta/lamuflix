@@ -51,23 +51,7 @@ public sealed class ApiEndToEndImportTests(ApiEndToEndFixture fixture) : ApiEndT
     private static readonly TimeSpan TraceAncestryTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan TracePollInterval = TimeSpan.FromMilliseconds(50);
 
-    private static readonly string OmdbBody = $$"""
-        {
-          "Response": "True",
-          "Type": "movie",
-          "Title": "{{FolderTitle}}",
-          "Year": "{{ExpectedYear}}",
-          "Runtime": "{{ExpectedRuntime}} min",
-          "Plot": "{{ExpectedSynopsis}}",
-          "Genre": "Sci-Fi, Thriller",
-          "Director": "{{ExpectedDirector}}",
-          "Writer": "{{ExpectedWriter}}",
-          "Actors": "{{ExpectedActors}}",
-          "Metascore": "{{ExpectedMetaScore}}",
-          "imdbRating": "{{ExpectedImdbRating.ToString(CultureInfo.InvariantCulture)}}",
-          "imdbID": "{{ExpectedImdbId}}"
-        }
-        """;
+    private static readonly string OmdbBody = LoopbackWireMock.Body("omdb", "api-import-found", ("FolderTitle", FolderTitle), ("ExpectedYear", ExpectedYear.ToString(CultureInfo.InvariantCulture)), ("ExpectedRuntime", ExpectedRuntime.ToString(CultureInfo.InvariantCulture)), ("ExpectedSynopsis", ExpectedSynopsis), ("ExpectedDirector", ExpectedDirector), ("ExpectedWriter", ExpectedWriter), ("ExpectedActors", ExpectedActors), ("ExpectedMetaScore", ExpectedMetaScore.ToString(CultureInfo.InvariantCulture)), ("ExpectedImdbRating_ToString_CultureInfo_InvariantCulture_", ExpectedImdbRating.ToString(CultureInfo.InvariantCulture)), ("ExpectedImdbId", ExpectedImdbId));
 
     private string? ownedTempRoot;
 

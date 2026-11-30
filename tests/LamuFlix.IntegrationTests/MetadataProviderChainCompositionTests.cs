@@ -34,33 +34,13 @@ public sealed class MetadataProviderChainCompositionTests(SecondaryMetadataProvi
     private const string SecondaryPathPrefix = "/3";
     private const string PrimaryPath = "/";
 
-    private const string OmdbFoundBody = """
-        {
-          "Response": "True",
-          "Title": "Solaris",
-          "Year": "1972",
-          "Type": "movie",
-          "Runtime": "167 min",
-          "Plot": "A psychologist...",
-          "imdbRating": "8.0",
-          "imdbID": "tt0069293"
-        }
-        """;
+    private static readonly string OmdbFoundBody = LoopbackWireMock.Body("omdb", "solaris-found");
 
-    private const string OmdbSyntheticSearchBody = """
-        { "Response": "True", "Search": [ { "Title": "The Matrix", "Year": "1999", "imdbID": "tt0069293", "Type": "movie" } ] }
-        """;
+    private static readonly string OmdbSyntheticSearchBody = LoopbackWireMock.Body("omdb", "matrix-search");
 
-    private const string OmdbSyntheticEpisodeBody = """
-        { "Response": "True", "Title": "The Matrix", "Year": "1999", "Type": "episode", "Runtime": "136 min", "imdbID": "tt0069293" }
-        """;
+    private static readonly string OmdbSyntheticEpisodeBody = LoopbackWireMock.Body("omdb", "matrix-episode");
 
-    private const string OmdbNotFoundBody = """
-        {
-          "Response": "False",
-          "Error": "Movie not found!"
-        }
-        """;
+    private static readonly string OmdbNotFoundBody = LoopbackWireMock.Body("omdb", "not-found");
 
     private const string KeywordBody = """
         {

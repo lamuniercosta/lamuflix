@@ -1,0 +1,12 @@
+{
+  "method": "GET",
+  "path": "/",
+  "query": {
+    "t": "Heat"
+  },
+  "status": 200,
+  "headers": {
+    "Content-Type": "application/json"
+  },
+  "bodyFileName": "bodies/api-playback-found-heat.json"
+}

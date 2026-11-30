@@ -1,0 +1,16 @@
+{
+          "Response": "True",
+          "Type": "movie",
+          "Title": "{{SeedTitle}}",
+          "Year": "{{ExpectedYear}}",
+          "Runtime": "{{ExpectedRuntime}} min",
+          "Plot": "{{ExpectedSynopsis}}",
+          "Genre": "Drama, War",
+          "Director": "{{ExpectedDirector}}",
+          "Writer": "{{ExpectedWriter}}",
+          "Actors": "{{ExpectedActors}}",
+          "Metascore": "{{ExpectedMetaScore}}",
+          "imdbRating": "{{ExpectedImdbRating_ToString_CultureInfo_InvariantCulture_}}",
+          "imdbID": "{{ExpectedImdbId}}",
+          "Poster": "{{ExpectedPoster}}"
+        }

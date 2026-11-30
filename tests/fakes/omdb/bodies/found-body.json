@@ -1,0 +1,1 @@
+{ "Response": "True", "Title": "{{title}}", "Year": "{{year}}", "Type": "movie", "Runtime": "{{runtime}}", "Plot": "A psychologist...", "imdbRating": "{{rating}}", "imdbID": "{{imdbId}}" }

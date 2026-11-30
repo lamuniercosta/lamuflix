@@ -38,24 +38,7 @@ public sealed class ApiEndToEndEnrichmentTests(ApiEndToEndFixture fixture) : Api
     private const string ExpectedWriter = "John Gay";
     private const string ExpectedActors = "Clark Gable, Burt Lancaster";
 
-    private static readonly string OmdbBody = $$"""
-        {
-          "Response": "True",
-          "Type": "movie",
-          "Title": "{{SeedTitle}}",
-          "Year": "{{ExpectedYear}}",
-          "Runtime": "{{ExpectedRuntime}} min",
-          "Plot": "{{ExpectedSynopsis}}",
-          "Genre": "Drama, War",
-          "Director": "{{ExpectedDirector}}",
-          "Writer": "{{ExpectedWriter}}",
-          "Actors": "{{ExpectedActors}}",
-          "Metascore": "{{ExpectedMetaScore}}",
-          "imdbRating": "{{ExpectedImdbRating.ToString(CultureInfo.InvariantCulture)}}",
-          "imdbID": "{{ExpectedImdbId}}",
-          "Poster": "{{ExpectedPoster}}"
-        }
-        """;
+    private static readonly string OmdbBody = LoopbackWireMock.Body("omdb", "api-enrichment-found", ("SeedTitle", SeedTitle), ("ExpectedYear", ExpectedYear.ToString(CultureInfo.InvariantCulture)), ("ExpectedRuntime", ExpectedRuntime.ToString(CultureInfo.InvariantCulture)), ("ExpectedSynopsis", ExpectedSynopsis), ("ExpectedDirector", ExpectedDirector), ("ExpectedWriter", ExpectedWriter), ("ExpectedActors", ExpectedActors), ("ExpectedMetaScore", ExpectedMetaScore.ToString(CultureInfo.InvariantCulture)), ("ExpectedImdbRating_ToString_CultureInfo_InvariantCulture_", ExpectedImdbRating.ToString(CultureInfo.InvariantCulture)), ("ExpectedImdbId", ExpectedImdbId), ("ExpectedPoster", ExpectedPoster));
 
     [Fact]
     public async Task RequestEnrichment_RetryEligibleFailedMovie_ReachesEnrichedWithMeasuredOmdbEvidence()

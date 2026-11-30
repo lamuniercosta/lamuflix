@@ -21,35 +21,11 @@ namespace LamuFlix.IntegrationTests;
 [Collection(MetadataProviderCollection.Name)]
 public sealed class MetadataProviderResilienceTests(MetadataProviderProbe probe) : IClassFixture<MetadataProviderProbe>, IAsyncLifetime
 {
-    private const string FoundBody = """
-        {
-          "Response": "True",
-          "Type": "movie",
-          "Title": "Solaris",
-          "Year": "1972",
-          "Runtime": "167 min",
-          "Plot": "A psychologist...",
-          "imdbRating": "8.0",
-          "imdbID": "tt0069293"
-        }
-        """;
+    private static readonly string FoundBody = LoopbackWireMock.Body("omdb", "solaris-found-runtime");
 
     private const int MaxRetryAttempts = 3;
-    private const string NotFoundBody = """
-        {
-          "Response": "False",
-          "Error": "Movie not found!"
-        }
-        """;
-    private const string SearchBody = """
-        {
-          "Response": "True",
-          "Search": [
-            { "Title": "Solaris", "Year": "1972", "Type": "movie", "imdbID": "tt0069293" }
-          ],
-          "totalResults": "1"
-        }
-        """;
+    private static readonly string NotFoundBody = LoopbackWireMock.Body("omdb", "not-found");
+    private static readonly string SearchBody = LoopbackWireMock.Body("omdb", "solaris-search");
     private static readonly TimeSpan Tolerance = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan RetryAfterDelay = TimeSpan.FromSeconds(1);
 

@@ -1,0 +1,12 @@
+{
+  "method": "GET",
+  "path": "/",
+  "query": {
+    "t": "Blade Runner"
+  },
+  "status": 200,
+  "headers": {
+    "Content-Type": "application/json"
+  },
+  "bodyFileName": "bodies/blade-runner-full.json"
+}

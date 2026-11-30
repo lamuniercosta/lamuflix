@@ -130,9 +130,7 @@ public sealed class EfRecommendationCandidateSourceBudgetTests(PostgresFixture f
             HttpStatusCode.OK,
             """{ "imdb_id": "tt0111161" }""",
             HttpStatusCode.OK,
-            """
-            { "Response": "True", "Title": "Candidate", "Type": "movie", "imdbID": "tt0111161", "imdbRating": "8.1", "imdbVotes": "25000" }
-            """);
+            LoopbackWireMock.Body("omdb", "candidate-found"));
 
         // act
         await using (var first = fixture.CreateMigratedContext())

@@ -67,18 +67,7 @@ public sealed class ServiceDefaultsTelemetryTests(PostgresFixture postgres, Rabb
     private const string ImportVideoFileName = "blade runner.mkv";
     private static readonly byte[] ImportVideoBytes = [0x1A, 0x45, 0xDF, 0xA3];
     private static readonly HttpClient ProbeClient = new();
-    private const string FoundBody = """
-        {
-          "Response": "True",
-          "Type": "movie",
-          "Title": "Blade Runner",
-          "Year": "1982",
-          "Runtime": "117 min",
-          "Plot": "A blade runner must pursue and terminate four replicants.",
-          "imdbRating": "8.1",
-          "imdbID": "tt0083658"
-        }
-        """;
+    private static readonly string FoundBody = LoopbackWireMock.Body("omdb", "blade-runner-telemetry");
 
     public async ValueTask InitializeAsync()
     {

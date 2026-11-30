@@ -104,24 +104,9 @@ public sealed class MetadataProviderTmdbSignalTests(SecondaryMetadataProviderPro
         { "success": false, "status_code": 11, "status_message": "Invalid request" }
         """;
 
-    private const string OmdbFoundBody = """
-        {
-          "Response": "True",
-          "Type": "movie",
-          "Title": "Solaris",
-          "Year": "1972",
-          "Plot": "A psychologist...",
-          "imdbRating": "8.0",
-          "imdbID": "tt0069293"
-        }
-        """;
+    private static readonly string OmdbFoundBody = LoopbackWireMock.Body("omdb", "solaris-signal-found");
 
-    private const string OmdbNotFoundBody = """
-        {
-          "Response": "False",
-          "Error": "Movie not found!"
-        }
-        """;
+    private static readonly string OmdbNotFoundBody = LoopbackWireMock.Body("omdb", "not-found");
 
     public ValueTask InitializeAsync()
     {

@@ -1,0 +1,16 @@
+{
+          "Response": "True",
+          "Title": "Blade Runner",
+          "Year": "1982",
+          "Type": "movie",
+          "Runtime": "117 min",
+          "Plot": "{{RichPlot}}",
+          "Genre": "Sci-Fi, Thriller",
+          "Director": "Ridley Scott",
+          "Writer": "Hampton Fancher, David Webb Peoples",
+          "Actors": "Harrison Ford, Rutger Hauer, Sean Young",
+          "Metascore": "89",
+          "imdbRating": "8.1",
+          "imdbID": "tt0083658",
+          "Poster": "https://example.test/blade-runner.jpg"
+        }
