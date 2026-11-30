@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Reflection;
@@ -15,6 +16,7 @@ using LamuFlix.Core.Pipeline;
 using LamuFlix.Core.Ports;
 using LamuFlix.Infrastructure.Persistence;
 using LamuFlix.Infrastructure.Pipeline;
+using LamuFlix.ServiceDefaults;
 using NetArchTest.Rules;
 using Xunit;
 using ArchitectureResult = NetArchTest.Rules.TestResult;
@@ -30,6 +32,32 @@ public sealed class ArchitectureTests
     private const string PortWhitelistPattern =
         "^(IMovieRepository|IMovieCatalog|IMetadataProvider|IEnrichmentQueue|IMediaLibraryScanner|ILibraryFolderDiscovery|IMovieFolderImporter|IMediaPlayerLauncher|IRecommendationCandidateSource|IRecommendationProfileSource|IPlaybackHistory|IMovieFeaturesRepository|IEnrichmentOutbox|IEnrichmentStatusNotifier|IOmdbRequestGate|IThumbnailGenerator|ILibraryFileReader|ISubtitleProvider|ISubtitleSidecarStore|IStreamConversionService)$";
 
+    private const string HelperNamespacePattern =
+        @"(^|[.])(Util|Utils|Utility|Common|Helper|Helpers|Misc)([.]|$)";
+
+    private const string ProductionPersistenceRoot = "LamuFlix.Infrastructure.Persistence";
+
+    private const string FixturePersistenceRoot =
+        "LamuFlix.ArchitectureTests.Fixtures.Valid.Infrastructure.Persistence";
+
+    private static readonly string[] EfDependencyNames =
+    [
+        "Microsoft.EntityFrameworkCore",
+        "Npgsql.EntityFrameworkCore",
+    ];
+
+    private static readonly string[] ProductionEfExceptions =
+    [
+        "LamuFlix.Infrastructure.Enrichment.OutboxRelayHostedService",
+        "Program",
+    ];
+
+    private static readonly string[] FixtureEfExceptions =
+    [
+        "LamuFlix.ArchitectureTests.Fixtures.Valid.Enrichment.OutboxRelayHostedService",
+        "LamuFlix.ArchitectureTests.Fixtures.Valid.Program",
+    ];
+
     [Fact]
     public void Core_must_not_reference_entity_framework_core()
     {
@@ -37,6 +65,87 @@ public sealed class ArchitectureTests
         _ = CoreAssembly.Categories;
         AssertNoDependency(Core, "Microsoft.EntityFrameworkCore");
         AssertNoDependency(Core, "EntityFrameworkCore");
+    }
+
+    [Fact]
+    public void Production_applications_must_not_use_helper_namespace_segments()
+    {
+        var violations = ProductionApplicationAssemblies()
+            .SelectMany(FindHelperNamespaceViolations)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+        Assert.Empty(violations);
+    }
+
+    [Fact]
+    public void Helper_namespace_rule_accepts_partial_names_and_rejects_exact_segments()
+    {
+        var violations = FindHelperNamespaceViolations(Fixtures);
+        string[] exactSegments =
+        [
+            "LamuFlix.ArchitectureTests.Fixtures.Violating.HelperNamespaces.Util.UtilFixture",
+            "LamuFlix.ArchitectureTests.Fixtures.Violating.HelperNamespaces.Utils.UtilsFixture",
+            "LamuFlix.ArchitectureTests.Fixtures.Violating.HelperNamespaces.Utility.UtilityFixture",
+            "LamuFlix.ArchitectureTests.Fixtures.Violating.HelperNamespaces.Common.CommonFixture",
+            "LamuFlix.ArchitectureTests.Fixtures.Violating.HelperNamespaces.Helper.HelperFixture",
+            "LamuFlix.ArchitectureTests.Fixtures.Violating.HelperNamespaces.Helpers.HelpersFixture",
+            "LamuFlix.ArchitectureTests.Fixtures.Violating.HelperNamespaces.Misc.MiscFixture",
+        ];
+        string[] partialNames =
+        [
+            "LamuFlix.ArchitectureTests.Fixtures.Valid.PartialNamespaces.Utilities.UtilitiesFixture",
+            "LamuFlix.ArchitectureTests.Fixtures.Valid.PartialNamespaces.UtilsSuffix.UtilsSuffixFixture",
+            "LamuFlix.ArchitectureTests.Fixtures.Valid.PartialNamespaces.UtilityFactory.UtilityFactoryFixture",
+            "LamuFlix.ArchitectureTests.Fixtures.Valid.PartialNamespaces.Commonality.CommonalityFixture",
+            "LamuFlix.ArchitectureTests.Fixtures.Valid.PartialNamespaces.HelperMethods.HelperMethodsFixture",
+            "LamuFlix.ArchitectureTests.Fixtures.Valid.PartialNamespaces.HelpersRegistry.HelpersRegistryFixture",
+            "LamuFlix.ArchitectureTests.Fixtures.Valid.PartialNamespaces.Miscellany.MiscellanyFixture",
+        ];
+
+        Assert.All(exactSegments, name => Assert.Contains(name, violations));
+        Assert.All(partialNames, name => Assert.DoesNotContain(name, violations));
+    }
+
+    [Fact]
+    public void Ef_core_dependencies_must_stay_in_persistence_or_exact_allowed_types()
+    {
+        Assert.NotNull(typeof(GlobalExceptionHandler).Assembly.GetType("Program", throwOnError: false));
+        Assert.NotNull(typeof(MovieLibraryPathMigrationGate).Assembly.GetType(
+            "LamuFlix.Infrastructure.Enrichment.OutboxRelayHostedService",
+            throwOnError: false));
+
+        var violations = ProductionApplicationAssemblies()
+            .SelectMany(assembly => FindEfPlacementViolations(
+                assembly,
+                ProductionPersistenceRoot,
+                ProductionEfExceptions))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+        Assert.Empty(violations);
+    }
+
+    [Fact]
+    public void Ef_placement_rule_accepts_persistence_and_exact_exceptions_only()
+    {
+        var violations = FindEfPlacementViolations(Fixtures, FixturePersistenceRoot, FixtureEfExceptions);
+        var withProductionExceptions = FindEfPlacementViolations(
+            Fixtures,
+            FixturePersistenceRoot,
+            ProductionEfExceptions);
+
+        Assert.DoesNotContain(
+            "LamuFlix.ArchitectureTests.Fixtures.Valid.Infrastructure.Persistence.EfInsidePersistenceFixture",
+            violations);
+        Assert.All(FixtureEfExceptions, name => Assert.DoesNotContain(name, violations));
+        Assert.Contains(
+            "LamuFlix.ArchitectureTests.Fixtures.Violating.EfOutsidePersistenceMethodBodyFixture",
+            violations);
+        Assert.Contains(
+            "LamuFlix.ArchitectureTests.Fixtures.Violating.EfNearMatchOutsidePersistenceFixture",
+            violations);
+        Assert.All(FixtureEfExceptions, name => Assert.Contains(name, withProductionExceptions));
     }
 
     [Fact]
@@ -454,6 +563,86 @@ public sealed class ArchitectureTests
         type.GetMethod("<Clone>$", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic) is not null;
 
     private readonly record struct HandlerShapeViolation(string HandlerName, string Reason);
+
+    private static IReadOnlyList<Assembly> ProductionApplicationAssemblies()
+    {
+        var outputDirectory = new DirectoryInfo(AppContext.BaseDirectory);
+        var solutionRoot = FindSolutionRoot(outputDirectory)
+            ?? throw new FileNotFoundException("LamuFlix.sln was not found above the test output directory.");
+        var appHostPath = Path.Combine(
+            solutionRoot.FullName,
+            "src",
+            "LamuFlix.AppHost",
+            "bin",
+            outputDirectory.Parent?.Name ?? "Debug",
+            outputDirectory.Name,
+            "LamuFlix.AppHost.dll");
+        if (!File.Exists(appHostPath))
+        {
+            throw new FileNotFoundException("LamuFlix.AppHost.dll was not built.", appHostPath);
+        }
+
+        return
+        [
+            Core,
+            typeof(GlobalExceptionHandler).Assembly,
+            Assembly.LoadFrom(appHostPath),
+            typeof(MovieLibraryPathMigrationGate).Assembly,
+            typeof(ServiceDefaultsExtensions).Assembly,
+        ];
+    }
+
+    private static DirectoryInfo? FindSolutionRoot(DirectoryInfo directory)
+    {
+        for (var current = directory; current is not null; current = current.Parent)
+        {
+            if (File.Exists(Path.Combine(current.FullName, "LamuFlix.sln")))
+            {
+                return current;
+            }
+        }
+
+        return null;
+    }
+
+    private static IReadOnlyList<string> FindHelperNamespaceViolations(Assembly assembly)
+    {
+        return
+        [
+            .. Types.InAssembly(assembly)
+                .That()
+                .ResideInNamespaceMatching(HelperNamespacePattern)
+                .GetTypes()
+                .Select(FullNameOf)
+                .OrderBy(name => name, StringComparer.Ordinal),
+        ];
+    }
+
+    private static IReadOnlyList<string> FindEfPlacementViolations(
+        Assembly assembly,
+        string persistenceRoot,
+        IReadOnlyCollection<string> allowedFullTypeNames)
+    {
+        var allowed = allowedFullTypeNames.ToHashSet(StringComparer.Ordinal);
+        return
+        [
+            .. Types.InAssembly(assembly)
+                .That()
+                .HaveDependencyOnAny(EfDependencyNames)
+                .GetTypes()
+                .Where(type => !ResidesUnder(type.Namespace, persistenceRoot)
+                    && !allowed.Contains(FullNameOf(type)))
+                .Select(FullNameOf)
+                .OrderBy(name => name, StringComparer.Ordinal),
+        ];
+    }
+
+    private static bool ResidesUnder(string? @namespace, string root) =>
+        @namespace is not null
+        && (@namespace.Equals(root, StringComparison.Ordinal)
+            || @namespace.StartsWith(root + ".", StringComparison.Ordinal));
+
+    private static string FullNameOf(Type type) => type.FullName ?? type.Name;
 
     private static string Describe(ArchitectureResult result)
     {
