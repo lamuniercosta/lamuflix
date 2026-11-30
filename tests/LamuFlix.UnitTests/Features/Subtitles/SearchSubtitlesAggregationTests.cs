@@ -201,10 +201,12 @@ public sealed class SearchSubtitlesAggregationTests
     {
         // arrange
         using var cancellation = new CancellationTokenSource();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var alpha = new StubProvider("Alpha", SubtitleSearchCapabilities.All)
         {
             Search = async (_, token) =>
             {
+                started.TrySetResult();
                 await Task.Delay(Timeout.InfiniteTimeSpan, token);
                 return new SubtitleSearchResult([], SubtitleQuota.Unknown);
             },
@@ -214,15 +216,18 @@ public sealed class SearchSubtitlesAggregationTests
             Search = (_, _) => Task.FromResult(new SubtitleSearchResult([], SubtitleQuota.Unknown)),
         };
         Arrange(withIdentifiers: true);
-        var handler = CreateHandler(CreateLookup(alpha, beta));
+        var lookup = CreateLookup(alpha, beta);
+        var handler = CreateHandler(lookup);
 
         // act
         var pending = handler.HandleAsync(SearchQuery(), cancellation.Token);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
         await cancellation.CancelAsync();
         var act = async () => await pending;
 
         // assert
         await Should.ThrowAsync<OperationCanceledException>(act);
+        lookup.LastObservation("Alpha").ShouldBeNull();
     }
 
     [Fact]

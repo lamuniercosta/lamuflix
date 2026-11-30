@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using LamuFlix.Core.Features.Subtitles;
 using LamuFlix.Core.Options;
 using LamuFlix.Core.Pipeline;
+using LamuFlix.Core.Ports;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 
@@ -11,8 +13,18 @@ namespace LamuFlix.Infrastructure.Adapters;
 
 internal sealed class SubtitleProviderHealthCheck(
     IOptions<SubtitlesOptions> subtitlesOptions,
-    IOptions<SubtitleProviderOptions> providerOptions) : IHealthCheck
+    IOptions<SubtitleProviderOptions> providerOptions,
+    SubtitleProviderLookup lookup) : IHealthCheck
 {
+    internal const string ProvidersDataKey = "lamuflix.subtitle.providers";
+    internal const string ProviderIdKey = "providerId";
+    internal const string EnabledKey = "enabled";
+    internal const string ConfiguredKey = "configured";
+    internal const string LastStateKey = "lastState";
+    internal const string LastReasonKey = "lastReason";
+    internal const string LastObservedAtUtcKey = "lastObservedAtUtc";
+    internal const string UnobservedCode = "unobserved";
+
     private const string ReadyDescription =
         "Subtitle acquisition settings are present; provider reachability is not asserted.";
 
@@ -28,16 +40,47 @@ internal sealed class SubtitleProviderHealthCheck(
         var ready = IsReady();
         var state = ready ? TelemetryConstants.SubtitleReadyState : TelemetryConstants.SubtitleDisabledOrUnconfiguredState;
         var description = ready ? ReadyDescription : DisabledOrUnconfiguredDescription;
-        return Task.FromResult(HealthCheckResult.Healthy(
-            description,
-            new Dictionary<string, object>(StringComparer.Ordinal)
-            {
-                [TelemetryConstants.SubtitleAcquisitionStateTagName] = state,
-            }));
+        var data = new Dictionary<string, object>(StringComparer.Ordinal)
+        {
+            [TelemetryConstants.SubtitleAcquisitionStateTagName] = state,
+            [ProvidersDataKey] = BuildProviderRows(),
+        };
+        return Task.FromResult(HealthCheckResult.Healthy(description, data));
     }
 
-    private bool IsReady() =>
-        HasSubtitlesConfigured(subtitlesOptions.Value) && HasProviderConfigured(providerOptions.Value);
+    private IReadOnlyList<IReadOnlyDictionary<string, object>> BuildProviderRows()
+    {
+        var rows = new List<IReadOnlyDictionary<string, object>>(lookup.Providers.Count);
+        foreach (var registration in lookup.Providers)
+        {
+            var observation = registration.LastObservation;
+            var outcome = observation?.Outcome;
+            rows.Add(new Dictionary<string, object>(StringComparer.Ordinal)
+            {
+                [ProviderIdKey] = registration.ProviderId,
+                [EnabledKey] = registration.Availability.Enabled,
+                [ConfiguredKey] = registration.Availability.Configured,
+                [LastStateKey] = outcome is null ? UnobservedCode : SubtitleProviderOutcomeNames.State(outcome.State),
+                [LastReasonKey] = outcome is null ? UnobservedCode : SubtitleProviderOutcomeNames.Reason(outcome.Reason),
+                [LastObservedAtUtcKey] = observation?.AtUtc.ToString("O", System.Globalization.CultureInfo.InvariantCulture)
+                    ?? UnobservedCode,
+            });
+        }
+
+        return rows;
+    }
+
+    private bool IsReady()
+    {
+        try
+        {
+            return HasSubtitlesConfigured(subtitlesOptions.Value) && HasProviderConfigured(providerOptions.Value);
+        }
+        catch (OptionsValidationException)
+        {
+            return false;
+        }
+    }
 
     private static bool HasSubtitlesConfigured(SubtitlesOptions subtitles) =>
         subtitles.SaveEnabled && subtitles.PreferredLanguages.Length > 0;
