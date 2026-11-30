@@ -14,6 +14,10 @@ public sealed record SubtitlePreparationTarget(
     string PrimaryFileName,
     string Title)
 {
+    public string? ImdbId { get; init; }
+
+    public int? TmdbId { get; init; }
+
     public static async Task<SubtitlePreparationTarget> ResolveAsync(
         IMovieCatalog catalog,
         IMediaLibraryScanner scanner,
@@ -37,7 +41,11 @@ public sealed record SubtitlePreparationTarget(
             details.Path,
             primary.Path,
             Path.GetFileName(primary.Path.Value),
-            details.Title);
+            details.Title)
+        {
+            ImdbId = details.Metadata?.ImdbId?.Value,
+            TmdbId = details.Metadata is { TmdbId: > 0 } metadata ? metadata.TmdbId : null,
+        };
     }
 
     private static PrimaryVideo ResolvePrimaryVideo(IMediaLibraryScanner scanner, LibraryPath folder)

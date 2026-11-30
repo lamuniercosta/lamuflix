@@ -144,9 +144,11 @@ internal static class SubtitleEndpoints
                 candidate.Language,
                 candidate.ReleaseName,
                 candidate.MatchPercent,
-                candidate.DownloadCount))],
+                candidate.DownloadCount,
+                candidate.ProviderId))],
             new SubtitleQuotaDto(result.Quota.RemainingDownloads, result.Quota.ResetAtUtc),
-            new SubtitleDownloadAvailabilityDto(result.DownloadEnabled, result.DownloadReason)));
+            new SubtitleDownloadAvailabilityDto(result.DownloadEnabled, result.DownloadReason),
+            SubtitleProviderOutcomeWire.Map(result.ProviderOutcomes)));
     }
 
     private static async Task<Ok<SubtitleTrackDto[]>> ListSubtitleTracksAsync(

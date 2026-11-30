@@ -32,4 +32,8 @@ public sealed record SubtitleSearch(
     public string ProviderId { get; init; } = string.Empty;
 
     public IReadOnlyList<SubtitleSearchInputKind> Capabilities { get; init; } = SubtitleSearchCapabilities.None;
+
+    public string? ImdbId { get; init; }
+
+    public int? TmdbId { get; init; }
 }

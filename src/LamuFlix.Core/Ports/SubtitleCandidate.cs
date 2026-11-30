@@ -43,6 +43,34 @@ public sealed record SubtitleCandidate(
     public string FileReference { get; init; } = string.Empty;
 }
 
+public static class SubtitleProviderOutcomeNames
+{
+    public static string State(SubtitleProviderState state) => state switch
+    {
+        SubtitleProviderState.Off => "off",
+        SubtitleProviderState.Unusable => "unusable",
+        SubtitleProviderState.Ok => "ok",
+        SubtitleProviderState.Quota => "quota",
+        SubtitleProviderState.Timeout => "timeout",
+        SubtitleProviderState.Failed => "failed",
+        _ => "failed",
+    };
+
+    public static string Reason(SubtitleProviderReason reason) => reason switch
+    {
+        SubtitleProviderReason.Off => "off",
+        SubtitleProviderReason.UnsafeBaseUrl => "unsafe_base_url",
+        SubtitleProviderReason.ProviderNotConfigured => "provider_not_configured",
+        SubtitleProviderReason.Ok => "ok",
+        SubtitleProviderReason.Empty => "empty",
+        SubtitleProviderReason.SearchRateLimited => "search_rate_limited",
+        SubtitleProviderReason.ProviderTimeout => "provider_timeout",
+        SubtitleProviderReason.ProviderUnavailable => "provider_unavailable",
+        SubtitleProviderReason.NoSearchInput => "no_search_input",
+        _ => "provider_unavailable",
+    };
+}
+
 public sealed record SubtitleQuota(int? RemainingDownloads, System.DateTimeOffset? ResetAtUtc)
 {
     public static readonly SubtitleQuota Unknown = new(RemainingDownloads: null, ResetAtUtc: null);
