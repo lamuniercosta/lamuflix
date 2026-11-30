@@ -160,6 +160,19 @@ public sealed class TestEgressGuardTests
             FailureFragment: nameof(TestEgressGuardHandler.MaxRedirectHops),
             Mode: "always"),
         new RedirectCase(
+            Name: "302 changed origin then 307 keeps downgraded method without auth",
+            StartUrl: "http://127.0.0.1:5000/start",
+            Method: "POST",
+            Status: 302,
+            Location: "http://127.0.0.1:5001/moved",
+            ExpectedTarget: "http://127.0.0.1:5001/final",
+            ExpectedMethod: "GET",
+            KeepAuthorization: false,
+            ExpectedSends: 3,
+            Mode: "mixed-chain",
+            SecondStatus: 307,
+            SecondLocation: "/final"),
+        new RedirectCase(
             Name: "redirect to real host sends nothing to that host",
             StartUrl: "http://127.0.0.1:5000/start",
             Method: "GET",
@@ -183,7 +196,9 @@ public sealed class TestEgressGuardTests
         bool KeepAuthorization,
         int ExpectedSends,
         string? FailureFragment = null,
-        string Mode = "once");
+        string Mode = "once",
+        int? SecondStatus = null,
+        string? SecondLocation = null);
 
     [Theory]
     [InlineData("https://api.themoviedb.org/3/configuration")]
@@ -263,6 +278,10 @@ public sealed class TestEgressGuardTests
             {
                 final.Body.ShouldBe("payload");
             }
+            else
+            {
+                final.Body.ShouldBeNull();
+            }
         }
     }
 
@@ -302,6 +321,25 @@ public sealed class TestEgressGuardTests
         failure.Message.ShouldBe(TestEgressGuardHandler.BlockedRequestMessagePrefix + RealHost);
         transport.Requests.ShouldBeEmpty();
         HandlerChain(client).ShouldContain(handler => handler is TestEgressGuardHandler);
+    }
+
+    [Fact]
+    public async Task Guard_CancelDuringContentCapture_ReleasesSend()
+    {
+        // arrange
+        using var gate = new CancellationTokenSource();
+        var transport = new RecordingHandler();
+        using var client = GuardedHttpClientFactory.Create(transport);
+        using var request = new HttpRequestMessage(HttpMethod.Post, "http://127.0.0.1:5000/upload");
+        request.Content = new PendingContent();
+
+        // act
+        var send = client.SendAsync(request, gate.Token);
+        await gate.CancelAsync();
+
+        // assert
+        await Should.ThrowAsync<OperationCanceledException>(() => send);
+        transport.Requests.ShouldBeEmpty();
     }
 
     [Theory]
@@ -414,6 +452,7 @@ public sealed class TestEgressGuardTests
             {
                 "always" => true,
                 "chain" => Requests.Count < 3,
+                "mixed-chain" => Requests.Count <= 2,
                 _ => Requests.Count == 1,
             };
             return shouldRedirect
@@ -423,8 +462,16 @@ public sealed class TestEgressGuardTests
 
         private HttpResponseMessage Redirect(RedirectCase redirect)
         {
-            var location = redirect.Mode == "chain" && Requests.Count == 2 ? "/finish" : redirect.Location;
-            var response = new HttpResponseMessage((HttpStatusCode)redirect.Status)
+            var location = redirect.Mode switch
+            {
+                "chain" when Requests.Count == 2 => "/finish",
+                "mixed-chain" when Requests.Count == 2 => redirect.SecondLocation ?? "/final",
+                _ => redirect.Location,
+            };
+            var status = redirect.Mode == "mixed-chain" && Requests.Count == 2
+                ? redirect.SecondStatus ?? redirect.Status
+                : redirect.Status;
+            var response = new HttpResponseMessage((HttpStatusCode)status)
             {
                 Headers = { Location = new Uri(location, UriKind.RelativeOrAbsolute) },
             };
@@ -437,4 +484,24 @@ public sealed class TestEgressGuardTests
         Uri Uri,
         string? Authorization,
         string? Body);
+
+    private sealed class PendingContent : HttpContent
+    {
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
+            Task.Delay(Timeout.InfiniteTimeSpan);
+
+        protected override async Task SerializeToStreamAsync(
+            Stream stream,
+            TransportContext? context,
+            CancellationToken cancellationToken)
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
+        }
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
+    }
 }

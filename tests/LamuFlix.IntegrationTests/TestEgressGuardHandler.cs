@@ -66,7 +66,7 @@ internal sealed class TestEgressGuardHandler : DelegatingHandler
             return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
         }
 
-        var snapshot = RequestSnapshot.Capture(request);
+        var snapshot = await RequestSnapshot.CaptureAsync(request, cancellationToken).ConfigureAwait(false);
         var response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
         if (!IsRedirect(response.StatusCode)
             || response.Headers.Location is not { } location
@@ -110,7 +110,8 @@ internal sealed class TestEgressGuardHandler : DelegatingHandler
         var status = response.StatusCode;
         response.Dispose();
         var method = NextMethod(snapshot.Method, status);
-        using var next = snapshot.Create(target, method, keepAuthorization: origin.Matches(target));
+        var redirect = snapshot.CreateRedirect(target, method, keepAuthorization: origin.Matches(target));
+        using var next = redirect.Request;
         var nextResponse = await base.SendAsync(next, cancellationToken).ConfigureAwait(false);
         if (!IsRedirect(nextResponse.StatusCode) || nextResponse.Headers.Location is not { } nextLocation)
         {
@@ -119,7 +120,7 @@ internal sealed class TestEgressGuardHandler : DelegatingHandler
 
         return await FollowAsync(
                 GuardOrigin.Of(target),
-                snapshot,
+                redirect.Snapshot,
                 nextResponse,
                 nextLocation,
                 hops + 1,
@@ -184,20 +185,25 @@ internal sealed class TestEgressGuardHandler : DelegatingHandler
 
         public HttpMethod Method { get; }
 
-        public static RequestSnapshot Capture(HttpRequestMessage request)
-        {
-            var headers = request.Headers
+        private static List<KeyValuePair<string, string>> ReadHeaders(HttpRequestMessage request) =>
+            [.. request.Headers
                 .SelectMany(header => header.Value.Select(value =>
-                    new KeyValuePair<string, string>(header.Key, value)))
-                .ToList();
-            var content = request.Content?.ReadAsByteArrayAsync().GetAwaiter().GetResult();
+                    new KeyValuePair<string, string>(header.Key, value)))];
+
+        public static async Task<RequestSnapshot> CaptureAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var headers = ReadHeaders(request);
+            var content = request.Content is null
+                ? null
+                : await request.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
             var contentType = request.Content?.Headers.ContentType?.ToString();
             return new RequestSnapshot(request.Method, headers, content, contentType);
         }
 
-        public HttpRequestMessage Create(Uri target, HttpMethod method, bool keepAuthorization)
+        public (HttpRequestMessage Request, RequestSnapshot Snapshot) CreateRedirect(Uri target, HttpMethod method, bool keepAuthorization)
         {
             var next = new HttpRequestMessage(method, target);
+            var nextHeaders = new List<KeyValuePair<string, string>>(headers.Count);
             foreach (var header in headers)
             {
                 if (!keepAuthorization
@@ -207,18 +213,23 @@ internal sealed class TestEgressGuardHandler : DelegatingHandler
                 }
 
                 next.Headers.TryAddWithoutValidation(header.Key, header.Value);
+                nextHeaders.Add(header);
             }
 
+            byte[]? nextContent = null;
+            string? nextContentType = null;
             if (content is not null && method == Method)
             {
-                next.Content = new ByteArrayContent(content);
-                if (contentType is not null)
+                nextContent = content;
+                nextContentType = contentType;
+                next.Content = new ByteArrayContent(nextContent);
+                if (nextContentType is not null)
                 {
-                    next.Content.Headers.TryAddWithoutValidation("Content-Type", contentType);
+                    next.Content.Headers.TryAddWithoutValidation("Content-Type", nextContentType);
                 }
             }
 
-            return next;
+            return (next, new RequestSnapshot(method, nextHeaders, nextContent, nextContentType));
         }
     }
 }
