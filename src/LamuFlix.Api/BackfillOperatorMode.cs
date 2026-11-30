@@ -9,7 +9,6 @@ using LamuFlix.Core.Features.Enrichment;
 using LamuFlix.Core.Options;
 using LamuFlix.Core.Pipeline;
 using LamuFlix.Infrastructure.Persistence;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -88,7 +87,7 @@ public static class BackfillOperatorMode
         {
             await using var scope = services.CreateAsyncScope();
             var database = scope.ServiceProvider.GetRequiredService<LamuFlixDbContext>();
-            var pending = await database.Database.GetPendingMigrationsAsync(cancellationToken);
+            var pending = await DatabaseMigrationPreflight.GetPendingMigrationsAsync(database, cancellationToken);
             return pending.Any();
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
