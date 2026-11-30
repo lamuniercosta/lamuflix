@@ -19,6 +19,7 @@ public static class MetadataProviderServiceCollectionExtensions
     public static IServiceCollection AddMetadataProvider(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddOutboundHttpClientGuard();
 
         var omdbClient = services
             .AddHttpClient<OmdbMetadataProvider>((provider, client) =>

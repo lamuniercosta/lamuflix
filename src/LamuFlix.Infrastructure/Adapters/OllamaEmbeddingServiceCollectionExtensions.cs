@@ -21,6 +21,7 @@ public static class OllamaEmbeddingServiceCollectionExtensions
     public static IServiceCollection AddOllamaEmbeddingGenerator(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddOutboundHttpClientGuard();
 
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<OllamaEmbeddingModelState>();
