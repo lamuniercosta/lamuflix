@@ -120,10 +120,15 @@ public sealed class SearchSubtitlesQueryHandler(
             return lookup.Providers;
         }
 
-        SubtitleProviderOptions options;
+        var options = ReadLegacyOptions();
+        return [BuildLegacyRegistration(options)];
+    }
+
+    private SubtitleProviderOptions ReadLegacyOptions()
+    {
         try
         {
-            options = providerOptions.Value;
+            return providerOptions.Value;
         }
         catch (OptionsValidationException exception)
         {
@@ -133,28 +138,28 @@ public sealed class SearchSubtitlesQueryHandler(
             Attach(failure, [ClassifyOffline(ProviderId(), options: null)]);
             throw failure;
         }
+    }
 
+    private SubtitleProviderRegistration BuildLegacyRegistration(SubtitleProviderOptions options)
+    {
         var configured = IsConfigured(options);
         var state = configured ? SubtitleProviderState.Ok : SubtitleProviderState.Off;
         var reason = configured ? SubtitleProviderReason.Ok : SubtitleProviderReason.ProviderNotConfigured;
-        return
-        [
-            new SubtitleProviderRegistration(
-                provider,
-                new SubtitleProviderAvailability(
-                    ProviderId(),
-                    Enabled: true,
-                    configured,
-                    UnsafeBaseUrl: false,
-                    provider.DeclaredCapabilities.Count == 0
-                        ? SubtitleSearchCapabilities.All
-                        : provider.DeclaredCapabilities,
-                    options.MinimumRequestGap < TimeSpan.Zero ? TimeSpan.Zero : options.MinimumRequestGap,
-                    options.RequestTimeout,
-                    state,
-                    reason),
-                timeProvider ?? TimeProvider.System),
-        ];
+        return new SubtitleProviderRegistration(
+            provider,
+            new SubtitleProviderAvailability(
+                ProviderId(),
+                Enabled: true,
+                configured,
+                UnsafeBaseUrl: false,
+                provider.DeclaredCapabilities.Count == 0
+                    ? SubtitleSearchCapabilities.All
+                    : provider.DeclaredCapabilities,
+                options.MinimumRequestGap < TimeSpan.Zero ? TimeSpan.Zero : options.MinimumRequestGap,
+                options.RequestTimeout,
+                state,
+                reason),
+            timeProvider ?? TimeProvider.System);
     }
 
     private string ProviderId() =>
@@ -165,11 +170,16 @@ public sealed class SearchSubtitlesQueryHandler(
     private const string OpenSubtitlesProviderId = "OpenSubtitles";
 
     private static bool IsConfigured(SubtitleProviderOptions options) =>
+        HasIdentity(options) && HasValidLimits(options);
+
+    private static bool HasIdentity(SubtitleProviderOptions options) =>
         !string.IsNullOrWhiteSpace(options.ApiKey)
         && !string.IsNullOrWhiteSpace(options.UserAgent)
         && !string.IsNullOrWhiteSpace(options.BaseUrl)
-        && options.DownloadAllowedHosts.Length > 0
-        && options.MaxDownloadBytes > 0
+        && options.DownloadAllowedHosts.Length > 0;
+
+    private static bool HasValidLimits(SubtitleProviderOptions options) =>
+        options.MaxDownloadBytes > 0
         && options.RequestTimeout > TimeSpan.Zero
         && options.MinimumRequestGap >= TimeSpan.Zero;
 
@@ -357,30 +367,61 @@ public sealed class SearchSubtitlesQueryHandler(
         MovieHashLookup hash)
     {
         var inputs = new List<SearchInput>(4);
+        TryAddHash(inputs, capabilities, hash);
+        TryAddImdb(inputs, capabilities, target, hash);
+        TryAddTmdb(inputs, capabilities, target, hash);
+        TryAddTitle(inputs, capabilities, target, hash);
+        return inputs;
+    }
+
+    private static void TryAddHash(
+        List<SearchInput> inputs,
+        IReadOnlyList<SubtitleSearchInputKind> capabilities,
+        MovieHashLookup hash)
+    {
         if (capabilities.Contains(SubtitleSearchInputKind.MovieHash)
             && !string.IsNullOrWhiteSpace(hash.MovieHash))
         {
             inputs.Add(new SearchInput(hash.MovieHash, hash.FileLength, null, null, null));
         }
+    }
 
+    private static void TryAddImdb(
+        List<SearchInput> inputs,
+        IReadOnlyList<SubtitleSearchInputKind> capabilities,
+        SubtitlePreparationTarget target,
+        MovieHashLookup hash)
+    {
         if (capabilities.Contains(SubtitleSearchInputKind.ImdbId)
             && !string.IsNullOrWhiteSpace(target.ImdbId))
         {
             inputs.Add(new SearchInput(null, hash.FileLength, null, target.ImdbId, null));
         }
+    }
 
+    private static void TryAddTmdb(
+        List<SearchInput> inputs,
+        IReadOnlyList<SubtitleSearchInputKind> capabilities,
+        SubtitlePreparationTarget target,
+        MovieHashLookup hash)
+    {
         if (capabilities.Contains(SubtitleSearchInputKind.TmdbId) && target.TmdbId is > 0)
         {
             inputs.Add(new SearchInput(null, hash.FileLength, null, null, target.TmdbId));
         }
+    }
 
+    private static void TryAddTitle(
+        List<SearchInput> inputs,
+        IReadOnlyList<SubtitleSearchInputKind> capabilities,
+        SubtitlePreparationTarget target,
+        MovieHashLookup hash)
+    {
         if (capabilities.Contains(SubtitleSearchInputKind.TitleAndYear)
             && !string.IsNullOrWhiteSpace(target.Title))
         {
             inputs.Add(new SearchInput(null, hash.FileLength, target.Title, null, null));
         }
-
-        return inputs;
     }
 
     private static async Task<SubtitleSearchResult> SendSearchAsync(

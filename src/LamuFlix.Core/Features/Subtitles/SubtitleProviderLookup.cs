@@ -226,28 +226,47 @@ public sealed class SubtitleProviderLookup
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var name in providerOrder)
         {
-            if (string.IsNullOrWhiteSpace(name))
-            {
-                logger.LogWarning("Subtitle provider order ignored blank_provider_order");
-                continue;
-            }
-
-            if (!seen.Add(name))
-            {
-                logger.LogWarning("Subtitle provider order ignored duplicate_provider_order {ProviderId}", name);
-                continue;
-            }
-
-            if (registrations.TryGetValue(name, out var registration))
-            {
-                ordered.Add(registration);
-            }
-            else
-            {
-                logger.LogWarning("Subtitle provider order ignored unknown_provider_order {ProviderId}", name);
-            }
+            TryAppendOrdered(ordered, seen, registrations, name, logger);
         }
 
+        AppendUnlisted(ordered, seen, registrations);
+        return ordered;
+    }
+
+    private static void TryAppendOrdered(
+        List<SubtitleProviderRegistration> ordered,
+        HashSet<string> seen,
+        IReadOnlyDictionary<string, SubtitleProviderRegistration> registrations,
+        string name,
+        ILogger<SubtitleProviderLookup> logger)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            logger.LogWarning("Subtitle provider order ignored blank_provider_order");
+            return;
+        }
+
+        if (!seen.Add(name))
+        {
+            logger.LogWarning("Subtitle provider order ignored duplicate_provider_order {ProviderId}", name);
+            return;
+        }
+
+        if (registrations.TryGetValue(name, out var registration))
+        {
+            ordered.Add(registration);
+        }
+        else
+        {
+            logger.LogWarning("Subtitle provider order ignored unknown_provider_order {ProviderId}", name);
+        }
+    }
+
+    private static void AppendUnlisted(
+        List<SubtitleProviderRegistration> ordered,
+        HashSet<string> seen,
+        IReadOnlyDictionary<string, SubtitleProviderRegistration> registrations)
+    {
         foreach (var registration in registrations)
         {
             if (!seen.Contains(registration.Key))
@@ -255,7 +274,5 @@ public sealed class SubtitleProviderLookup
                 ordered.Add(registration.Value);
             }
         }
-
-        return ordered;
     }
 }
