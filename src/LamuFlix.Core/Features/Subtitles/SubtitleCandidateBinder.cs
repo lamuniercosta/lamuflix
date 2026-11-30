@@ -120,11 +120,7 @@ public sealed class SubtitleCandidateBinder
     {
         ArgumentNullException.ThrowIfNull(movieId);
         ArgumentException.ThrowIfNullOrWhiteSpace(language);
-        ArgumentNullException.ThrowIfNull(rankedRows);
-        foreach (var row in rankedRows)
-        {
-            ArgumentNullException.ThrowIfNull(row.Candidate);
-        }
+        ValidateRows(rankedRows);
 
         lock (gate)
         {
@@ -132,34 +128,9 @@ public sealed class SubtitleCandidateBinder
             PurgeExpired(now);
 
             var limit = Math.Max(1, maxEntries());
-            var issueCount = Math.Min(rankedRows.Count, limit);
-            var truncatedCount = rankedRows.Count - issueCount;
-            if (truncatedCount > 0)
-            {
-                logger.LogWarning("Subtitle candidate batch truncated {TruncatedCount}", truncatedCount);
-            }
-
+            var issueCount = PlanIssueCount(rankedRows.Count, limit);
             EvictDownTo(limit - issueCount);
-            var expiresAt = now.Add(TokenTtl());
-            var issued = new List<SubtitleCandidateBinding>(issueCount);
-            for (var index = 0; index < issueCount; index++)
-            {
-                var row = rankedRows[index];
-                var candidateId = MintToken();
-                var binding = new SubtitleCandidateBinding(
-                    candidateId,
-                    movieId,
-                    language,
-                    row.Candidate,
-                    row.ReleaseName ?? string.Empty,
-                    expiresAt,
-                    ++sequence,
-                    row.LastKnownQuota ?? lastKnownQuota ?? SubtitleQuota.Unknown);
-                bindings[candidateId] = binding;
-                issued.Add(binding);
-            }
-
-            return issued;
+            return MintBatch(movieId, language, rankedRows, issueCount, now.Add(TokenTtl()), lastKnownQuota);
         }
     }
 
@@ -240,19 +211,68 @@ public sealed class SubtitleCandidateBinder
         }
     }
 
+    private static void ValidateRows(IReadOnlyList<SubtitleCandidateBindingRequest> rankedRows)
+    {
+        ArgumentNullException.ThrowIfNull(rankedRows);
+        foreach (var row in rankedRows)
+        {
+            ArgumentNullException.ThrowIfNull(row.Candidate);
+        }
+    }
+
+    private int PlanIssueCount(int rowCount, int limit)
+    {
+        var issueCount = Math.Min(rowCount, limit);
+        var truncatedCount = rowCount - issueCount;
+        if (truncatedCount > 0)
+        {
+            logger.LogWarning("Subtitle candidate batch truncated {TruncatedCount}", truncatedCount);
+        }
+
+        return issueCount;
+    }
+
+    private List<SubtitleCandidateBinding> MintBatch(
+        MovieId movieId,
+        string language,
+        IReadOnlyList<SubtitleCandidateBindingRequest> rankedRows,
+        int issueCount,
+        DateTimeOffset expiresAt,
+        SubtitleQuota? lastKnownQuota)
+    {
+        var issued = new List<SubtitleCandidateBinding>(issueCount);
+        for (var index = 0; index < issueCount; index++)
+        {
+            issued.Add(MintBinding(movieId, language, rankedRows[index], expiresAt, lastKnownQuota));
+        }
+
+        return issued;
+    }
+
+    private SubtitleCandidateBinding MintBinding(
+        MovieId movieId,
+        string language,
+        SubtitleCandidateBindingRequest row,
+        DateTimeOffset expiresAt,
+        SubtitleQuota? lastKnownQuota)
+    {
+        var candidateId = MintToken();
+        var binding = new SubtitleCandidateBinding(
+            candidateId,
+            movieId,
+            language,
+            row.Candidate,
+            row.ReleaseName ?? string.Empty,
+            expiresAt,
+            ++sequence,
+            row.LastKnownQuota ?? lastKnownQuota ?? SubtitleQuota.Unknown);
+        bindings[candidateId] = binding;
+        return binding;
+    }
+
     private void EnsureCapacity()
     {
-        var limit = Math.Max(1, maxEntries());
-        while (bindings.Count >= limit)
-        {
-            var victim = FindEvictionVictim();
-            if (victim is null)
-            {
-                return;
-            }
-
-            bindings.Remove(victim);
-        }
+        EvictDownTo(Math.Max(1, maxEntries()) - 1);
     }
 
     private void EvictDownTo(int targetCount)
