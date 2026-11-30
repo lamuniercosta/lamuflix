@@ -1,0 +1,12 @@
+{
+  "link": "https://{{linkHost}}:{{tlsPort}}/download/{{token}}/subfile/{{fileName}}",
+  "file_name": "{{release}}.srt",
+  "requests": 1,
+  "remaining": 99,
+  "message": "You have 99 downloads remaining of your 100 daily allowance.",
+  "reset_time": "17 hours and 9 minutes",
+  "reset_time_utc": "{{resetTimeUtc}}",
+  "uk": "x",
+  "uid": 1,
+  "ts": 1
+}

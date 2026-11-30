@@ -1,0 +1,9 @@
+{
+  "method": "POST",
+  "path": "/api/embed",
+  "status": 200,
+  "headers": {
+    "Content-Type": "application/json"
+  },
+  "bodyFileName": "bodies/embed.json"
+}

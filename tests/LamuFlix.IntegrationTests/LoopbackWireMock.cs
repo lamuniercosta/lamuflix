@@ -43,35 +43,30 @@ public static class LoopbackWireMock
     public static string Body(string service, string name, params (string Token, string Value)[] replacements)
     {
         var path = Path.Combine(MappingFolder(service, null, "bodies"), string.Concat(name, ".json"));
-        var body = File.ReadAllText(path);
-        foreach (var (token, value) in replacements)
-        {
-            body = body.Replace(string.Concat("{{", token, "}}"), value, StringComparison.Ordinal);
-        }
-
-        if (body.Contains("{{", StringComparison.Ordinal))
-        {
-            throw new InvalidOperationException(string.Concat("Unresolved body token in ", path));
-        }
-
-        return body;
+        return ApplyReplacements(File.ReadAllText(path), path, replacements);
     }
 
-    public static IReadOnlyList<SharedMapping> ReadMappings(string service, string? fixtureRoot = null)
+    public static IReadOnlyList<SharedMapping> ReadMappings(
+        string service,
+        string? fixtureRoot = null,
+        params (string Token, string Value)[] replacements)
     {
         var mappings = new List<SharedMapping>();
         foreach (var file in Directory.GetFiles(MappingFolder(service, fixtureRoot, "mappings"), "*.json").Order())
         {
             using var document = JsonDocument.Parse(File.ReadAllText(file));
-            mappings.Add(ParseMapping(document.RootElement, file, service, fixtureRoot));
+            mappings.Add(ParseMapping(document.RootElement, file, service, fixtureRoot, replacements));
         }
 
         return mappings;
     }
 
-    public static void ApplyMappings(WireMockServer server, string service)
+    public static void ApplyMappings(
+        WireMockServer server,
+        string service,
+        params (string Token, string Value)[] replacements)
     {
-        foreach (var mapping in ReadMappings(service))
+        foreach (var mapping in ReadMappings(service, null, replacements))
         {
             var request = Request.Create().WithPath(mapping.Path).UsingMethod(mapping.Method);
             foreach (var (name, value) in mapping.Query)
@@ -89,7 +84,12 @@ public static class LoopbackWireMock
         }
     }
 
-    private static SharedMapping ParseMapping(JsonElement element, string file, string service, string? fixtureRoot)
+    private static SharedMapping ParseMapping(
+        JsonElement element,
+        string file,
+        string service,
+        string? fixtureRoot,
+        (string Token, string Value)[] replacements)
     {
         ValidateFields(element, file);
         var method = RequiredString(element, "method", file);
@@ -101,7 +101,7 @@ public static class LoopbackWireMock
         var status = element.TryGetProperty("status", out var statusValue) && statusValue.TryGetInt32(out var code)
             ? code
             : throw new InvalidOperationException(string.Concat("Mapping has no numeric status: ", file));
-        var body = ReadBody(element, file, service, fixtureRoot);
+        var body = ReadBody(element, file, service, fixtureRoot, replacements);
         return new SharedMapping(method, path, ReadQuery(element, file, service), status, ReadHeaders(element, file), body);
     }
 
@@ -117,7 +117,12 @@ public static class LoopbackWireMock
         }
     }
 
-    private static string ReadBody(JsonElement element, string file, string service, string? fixtureRoot)
+    private static string ReadBody(
+        JsonElement element,
+        string file,
+        string service,
+        string? fixtureRoot,
+        (string Token, string Value)[] replacements)
     {
         if (element.TryGetProperty("jsonBody", out var inline))
         {
@@ -137,7 +142,26 @@ public static class LoopbackWireMock
             throw new InvalidOperationException(string.Concat("Invalid bodyFileName in ", file));
         }
 
-        return File.ReadAllText(Path.Combine(MappingFolder(service, fixtureRoot: fixtureRoot), name));
+        var path = Path.Combine(MappingFolder(service, fixtureRoot: fixtureRoot), name);
+        return ApplyReplacements(File.ReadAllText(path), path, replacements);
+    }
+
+    private static string ApplyReplacements(
+        string body,
+        string path,
+        (string Token, string Value)[] replacements)
+    {
+        foreach (var (token, value) in replacements)
+        {
+            body = body.Replace(string.Concat("{{", token, "}}"), value, StringComparison.Ordinal);
+        }
+
+        if (body.Contains("{{", StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(string.Concat("Unresolved body token in ", path));
+        }
+
+        return body;
     }
 
     private static IReadOnlyDictionary<string, string> ReadQuery(JsonElement element, string file, string service)

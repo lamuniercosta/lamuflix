@@ -3,6 +3,7 @@ services:
     environment:
       Ollama__Endpoint: http://127.0.0.1:${E2E_STUB_PORT}/
       Tmdb__Enabled: 'true'
+      Subtitles__OpenSubtitles__BaseUrl: 'https://127.0.0.1:${E2E_STUB_TLS_PORT}/'
       SSL_CERT_FILE: /e2e/tls/cert.pem
     volumes:
       - ${LIBRARY_PATH}:/media/library
@@ -37,7 +38,7 @@ services:
     volumes:
       - ${E2E_STUB_SCRIPT}:/e2e/stub.mjs:ro
       - ${E2E_STUB_RESPONSES_FILE}:/e2e/responses.json:ro
-      - ../../tests/fakes:/e2e/fakes:ro
+      - ./tests/fakes:/e2e/fakes:ro
       - type: bind
         source: ${E2E_STUB_TLS_CERT_FILE}
         target: /e2e/tls/cert.pem
