@@ -1,7 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using LamuFlix.Core.Ports;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.OpenApi;
+using Microsoft.OpenApi;
 
 namespace LamuFlix.Api.Endpoints;
 
@@ -30,6 +35,61 @@ internal sealed record SubtitleSearchResponse(
     SubtitleDownloadAvailabilityDto DownloadAvailability,
     SubtitleProviderOutcomeDto[] Providers);
 // ReSharper restore NotAccessedPositionalProperty.Global
+
+internal sealed class SubtitleProviderProblemDetailsSchemaTransformer : IOpenApiSchemaTransformer
+{
+    private const string ProvidersPropertyName = "providers";
+
+    public Task TransformAsync(
+        OpenApiSchema schema,
+        OpenApiSchemaTransformerContext context,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(schema);
+        ArgumentNullException.ThrowIfNull(context);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (context.JsonTypeInfo.Type != typeof(ProblemDetails))
+        {
+            return Task.CompletedTask;
+        }
+
+        schema.Properties ??= new Dictionary<string, IOpenApiSchema>(StringComparer.Ordinal);
+        schema.Properties[ProvidersPropertyName] = new OpenApiSchema
+        {
+            Type = JsonSchemaType.Array,
+            Items = CreateProviderOutcomeSchema(),
+        };
+        return Task.CompletedTask;
+    }
+
+    private static OpenApiSchema CreateProviderOutcomeSchema() => new()
+    {
+        Type = JsonSchemaType.Object,
+        Properties = new Dictionary<string, IOpenApiSchema>(StringComparer.Ordinal)
+        {
+            ["providerId"] = new OpenApiSchema { Type = JsonSchemaType.String },
+            ["state"] = new OpenApiSchema { Type = JsonSchemaType.String },
+            ["reason"] = new OpenApiSchema { Type = JsonSchemaType.String },
+            ["quota"] = new OpenApiSchema
+            {
+                AnyOf =
+                [
+                    new OpenApiSchema
+                    {
+                        Type = JsonSchemaType.Object,
+                        Properties = new Dictionary<string, IOpenApiSchema>(StringComparer.Ordinal)
+                        {
+                            ["remainingDownloads"] = new OpenApiSchema { Type = JsonSchemaType.Integer },
+                            ["resetAtUtc"] = new OpenApiSchema { Type = JsonSchemaType.String, Format = "date-time" },
+                        },
+                    },
+                    new OpenApiSchema { Type = JsonSchemaType.Null },
+                ],
+            },
+        },
+    };
+}
 
 internal static class SubtitleProviderOutcomeWire
 {

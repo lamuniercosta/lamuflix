@@ -310,6 +310,16 @@ export interface components {
       status?: null | number | string;
       detail?: null | string;
       instance?: null | string;
+      providers?: ({
+          providerId?: string;
+          state?: string;
+          reason?: string;
+          quota?: {
+            remainingDownloads?: number;
+            /** Format: date-time */
+            resetAtUtc?: string;
+          } | null;
+        })[];
       reason?: string;
       traceId?: string;
     };
@@ -411,6 +421,12 @@ export interface components {
       defaultLanguage: null | string;
       languages: components["schemas"]["SubtitleLanguageOptionDto"][];
     };
+    SubtitleProviderOutcomeDto: {
+      providerId: string;
+      state: string;
+      reason: string;
+      quota: null | components["schemas"]["SubtitleQuotaDto"];
+    };
     SubtitleQuotaDto: {
       /** Format: int32 */
       remainingDownloads: null | number | string;
@@ -425,11 +441,13 @@ export interface components {
       matchPercent: number | string;
       /** Format: int32 */
       downloadCount: number | string;
+      providerId: string;
     };
     SubtitleSearchResponse: {
       candidates: components["schemas"]["SubtitleSearchCandidateDto"][];
       quota: components["schemas"]["SubtitleQuotaDto"];
       downloadAvailability: components["schemas"]["SubtitleDownloadAvailabilityDto"];
+      providers: components["schemas"]["SubtitleProviderOutcomeDto"][];
     };
     SubtitleTrackDto: {
       id: string;

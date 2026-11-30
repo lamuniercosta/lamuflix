@@ -394,10 +394,19 @@ const subtitleSearchData = {
       releaseName: 'Heat.1995.1080p.BluRay.x264-GROUP',
       matchPercent: 100,
       downloadCount: 42,
+      providerId: 'OpenSubtitles',
     },
   ],
   quota: { remainingDownloads: 17, resetAtUtc: '2026-03-04T05:06:07+00:00' },
   downloadAvailability: { enabled: true, reason: '' },
+  providers: [
+    {
+      providerId: 'OpenSubtitles',
+      state: 'ok',
+      reason: 'ok',
+      quota: { remainingDownloads: 17, resetAtUtc: '2026-03-04T05:06:07+00:00' },
+    },
+  ],
 } satisfies Schemas['SubtitleSearchResponse'];
 
 export const subtitleSearch = Object.freeze(subtitleSearchData);

@@ -3157,6 +3157,42 @@
               "string"
             ]
           },
+          "providers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "providerId": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "quota": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "remainingDownloads": {
+                          "type": "integer"
+                        },
+                        "resetAtUtc": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          },
           "reason": {
             "type": "string"
           },
@@ -3590,6 +3626,36 @@
           }
         }
       },
+      "SubtitleProviderOutcomeDto": {
+        "required": [
+          "providerId",
+          "state",
+          "reason",
+          "quota"
+        ],
+        "type": "object",
+        "properties": {
+          "providerId": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "quota": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SubtitleQuotaDto"
+              }
+            ]
+          }
+        }
+      },
       "SubtitleQuotaDto": {
         "required": [
           "remainingDownloads",
@@ -3621,7 +3687,8 @@
           "language",
           "releaseName",
           "matchPercent",
-          "downloadCount"
+          "downloadCount",
+          "providerId"
         ],
         "type": "object",
         "properties": {
@@ -3649,6 +3716,9 @@
               "string"
             ],
             "format": "int32"
+          },
+          "providerId": {
+            "type": "string"
           }
         }
       },
@@ -3656,7 +3726,8 @@
         "required": [
           "candidates",
           "quota",
-          "downloadAvailability"
+          "downloadAvailability",
+          "providers"
         ],
         "type": "object",
         "properties": {
@@ -3671,6 +3742,12 @@
           },
           "downloadAvailability": {
             "$ref": "#/components/schemas/SubtitleDownloadAvailabilityDto"
+          },
+          "providers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubtitleProviderOutcomeDto"
+            }
           }
         }
       },

@@ -62,6 +62,7 @@ const SEARCH: SubtitleSearchResponse = {
       releaseName: 'Dune.2021.1080p.BluRay.x264-GROUP',
       matchPercent: 96,
       downloadCount: 1204,
+      providerId: 'OpenSubtitles',
     },
     {
       candidateId: 'cand-82',
@@ -69,6 +70,7 @@ const SEARCH: SubtitleSearchResponse = {
       releaseName: 'Dune.2021.WEB-DL.H264-OTHER',
       matchPercent: 82,
       downloadCount: 860,
+      providerId: 'OpenSubtitles',
     },
     {
       candidateId: 'cand-41',
@@ -76,10 +78,19 @@ const SEARCH: SubtitleSearchResponse = {
       releaseName: 'Dune.2021.HDCAM-LOW',
       matchPercent: 41,
       downloadCount: 12,
+      providerId: 'OpenSubtitles',
     },
   ],
   quota: { remainingDownloads: 98, resetAtUtc: '2026-03-04T14:32:00+00:00' },
   downloadAvailability: { enabled: true, reason: '' },
+  providers: [
+    {
+      providerId: 'OpenSubtitles',
+      state: 'ok',
+      reason: 'ok',
+      quota: { remainingDownloads: 98, resetAtUtc: '2026-03-04T14:32:00+00:00' },
+    },
+  ],
 };
 
 const DOWNLOADED: SubtitleDownloadResponse = {
