@@ -152,6 +152,19 @@ public sealed class SubtitlesOptionsValidatorTests
         result.ShouldBe(ValidateOptionsResult.Success);
     }
 
+    [Fact]
+    public void Validate_ProviderOrder_IsAcceptedWithoutStartupFailure()
+    {
+        // act
+        var result = Validate(new SubtitlesOptions
+        {
+            ProviderOrder = ["opensubtitles", "unknown-name", "opensubtitles"],
+        });
+
+        // assert
+        result.ShouldBe(ValidateOptionsResult.Success);
+    }
+
     private static ValidateOptionsResult Validate(SubtitlesOptions options) =>
         new SubtitlesOptionsValidator().Validate(global::Microsoft.Extensions.Options.Options.DefaultName, options);
 

@@ -26,6 +26,8 @@ public sealed partial class OpenSubtitlesSubtitleProvider(
     SubtitleLinkHostRefusals refusals,
     ILogger<OpenSubtitlesSubtitleProvider> logger) : ISubtitleProvider
 {
+    public const string ProviderName = "OpenSubtitles";
+
     private const string SearchPath = "api/v1/subtitles";
     private const string DownloadPath = "api/v1/download";
     private const string ApiKeyHeader = "Api-Key";
@@ -47,6 +49,19 @@ public sealed partial class OpenSubtitlesSubtitleProvider(
 
     private SubtitleProviderOptions Options => optionsProvider.Value;
 
+    public string ProviderId => ProviderName;
+
+    public IReadOnlyList<SubtitleSearchInputKind> DeclaredCapabilities => SubtitleSearchCapabilities.All;
+
+    private SubtitleRequestPolicy Policy => new(
+        ProviderId,
+        Options.DownloadAllowedHosts,
+        AllowsPlainHttp: false,
+        Options.AllowPlainHttp,
+        UsesCredentials: true,
+        HasCredentialConfiguration: !string.IsNullOrWhiteSpace(Options.ApiKey),
+        IsHttpsOnly: true);
+
     private long MaxDownloadBytes => Math.Min(
         Options.MaxDownloadBytes > 0 ? Options.MaxDownloadBytes : SubtitlesOptions.DefaultMaxSubtitleDownloadBytes,
         subtitlesOptions.Value.MaxSubtitleDownloadBytes);
@@ -57,7 +72,6 @@ public sealed partial class OpenSubtitlesSubtitleProvider(
 
         var endpoint = EnsurePermitted(
             SubtitleRequestUriPolicy.TryBuildEndpoint(Options.BaseUrl, SearchPath),
-            Options.DownloadAllowedHosts,
             "The configured subtitle provider search endpoint is not an allowed https host.");
         var searchEndpoint = BuildSearchUri(endpoint, search);
 
@@ -66,7 +80,8 @@ public sealed partial class OpenSubtitlesSubtitleProvider(
             cancellationToken);
         EnsureAccepted(response, "The subtitle provider rejected the search request.");
         var candidates = await ReadCandidatesAsync(response, search.MovieHash is not null, cancellationToken);
-        return new SubtitleSearchResult(candidates, SubtitleQuota.Unknown);
+        var result = new SubtitleSearchResult(candidates, SubtitleQuota.Unknown) { ProviderId = ProviderId };
+        return result with { ProviderOutcomes = [result.Outcome] };
     }
 
     public async Task<SubtitleDownload> DownloadAsync(SubtitleCandidate candidate, CancellationToken cancellationToken)
@@ -75,7 +90,6 @@ public sealed partial class OpenSubtitlesSubtitleProvider(
 
         var endpoint = EnsurePermitted(
             SubtitleRequestUriPolicy.TryBuildEndpoint(Options.BaseUrl, DownloadPath),
-            Options.DownloadAllowedHosts,
             "The configured subtitle provider download endpoint is not an allowed https host.");
 
         using var response = await SendAsync(
@@ -91,7 +105,10 @@ public sealed partial class OpenSubtitlesSubtitleProvider(
 
         using var payload = await SendAsync(() => new HttpRequestMessage(HttpMethod.Get, link), cancellationToken);
         EnsureAccepted(payload, "The subtitle provider returned an unusable subtitle download.");
-        return new SubtitleDownload(await ReadBoundedContentAsync(payload, cancellationToken), quota);
+        return new SubtitleDownload(await ReadBoundedContentAsync(payload, cancellationToken), quota)
+        {
+            ProviderId = ProviderId,
+        };
     }
 
     private async Task<HttpResponseMessage> SendAsync(
@@ -163,7 +180,11 @@ public sealed partial class OpenSubtitlesSubtitleProvider(
             attributes.Language,
             attributes.DownloadCount ?? 0,
             attributes.MovieHashMatch ?? hashSearch,
-            ReleaseName(attributes));
+            ReleaseName(attributes))
+        {
+            ProviderId = ProviderName,
+            FileReference = string.Concat(ProviderName, ":file:", fileId.Value),
+        };
     }
 
     private static string? ReleaseName(SearchAttributes attributes)
@@ -307,9 +328,9 @@ public sealed partial class OpenSubtitlesSubtitleProvider(
         return null;
     }
 
-    private static Uri EnsurePermitted(Uri? uri, IReadOnlyList<string> allowedHosts, string message)
+    private Uri EnsurePermitted(Uri? uri, string message)
     {
-        if (uri is null || !SubtitleRequestUriPolicy.IsPermitted(uri, allowedHosts))
+        if (uri is null || !Policy.IsPermitted(uri))
         {
             throw new SubtitleProviderFailureException(message);
         }
@@ -326,7 +347,7 @@ public sealed partial class OpenSubtitlesSubtitleProvider(
             throw new SubtitleProviderFailureException("The subtitle provider returned an unusable download link.");
         }
 
-        if (SubtitleRequestUriPolicy.IsPermitted(link, Options.DownloadAllowedHosts))
+        if (Policy.IsPermitted(link))
         {
             return link;
         }

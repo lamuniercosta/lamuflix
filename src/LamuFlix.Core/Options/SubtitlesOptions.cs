@@ -19,6 +19,10 @@ public sealed record SubtitlesOptions
     public string[] PreferredLanguages { get; init; } = [];
 #pragma warning restore CA1819
 
+#pragma warning disable CA1819 // Configuration-bound array; the options binder requires a settable array
+    public string[] ProviderOrder { get; init; } = [];
+#pragma warning restore CA1819
+
     public System.TimeSpan CandidateTokenTtl { get; init; } = DefaultCandidateTokenTtl;
 
     public int CandidateStoreMaxEntries { get; init; } = DefaultCandidateStoreMaxEntries;
