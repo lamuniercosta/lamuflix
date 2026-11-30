@@ -2,3 +2,20 @@ title = "LamuFlix gitleaks config"
 
 [extend]
 useDefault = true
+
+# HlsRunSchedulerTests.cs passes a segment file name next to an argument named
+# Key, which the default generic-api-key rule reads as a credential. It is not
+# one. A .gitleaksignore fingerprint cannot cover this: it names a commit SHA,
+# and a rebase merge gives the commit a new SHA on main.
+#
+# Keep this under rules.allowlists: the gitleaks 8.24.3 that CI runs does not
+# read a top-level [[allowlists]] table.
+[[rules]]
+id = "generic-api-key"
+
+[[rules.allowlists]]
+description = "HLS segment file name passed to TempPath in HlsRunSchedulerTests"
+condition = "AND"
+paths = ['''^tests/LamuFlix\.UnitTests/Streaming/HlsRunSchedulerTests\.cs$''']
+regexTarget = "line"
+regexes = ['''store\.TempPath\(Key, "seg-\d+\.m4s\.part"\)''']
