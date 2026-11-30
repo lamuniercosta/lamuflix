@@ -23,7 +23,8 @@ public sealed class DownloadSubtitleCommandHandler(
     IOptions<SubtitleProviderOptions> providerOptions,
     IOptions<LibraryOptions> libraryOptions,
     ILogger<DownloadSubtitleCommandHandler> logger,
-    SubtitleLinkHostRefusals refusals)
+    SubtitleLinkHostRefusals refusals,
+    SubtitleProviderLookup? lookup = null)
     : ICommandHandler<DownloadSubtitleCommand, DownloadSubtitleResult>
 {
     private const string SubsFilePrefix = "Subs/";
@@ -69,7 +70,7 @@ public sealed class DownloadSubtitleCommandHandler(
         var binding = ResolveBinding(command);
         var settings = subtitlesOptions.Value;
         EnsureWritable(settings);
-        EnsureProviderConfigured();
+        var boundProvider = await ResolveBoundProviderAsync(binding, cancellationToken);
 
         reader.AuthorizeFolder(details.Path);
         var target = ResolveTarget(details);
@@ -80,7 +81,7 @@ public sealed class DownloadSubtitleCommandHandler(
             throw new SubtitleDownloadQuotaExhaustedException(binding.LastKnownQuota);
         }
 
-        var download = await provider.DownloadAsync(binding.Candidate, cancellationToken);
+        var download = await boundProvider.DownloadAsync(binding.Candidate, cancellationToken);
         if (download.Content.Length == 0 || download.Content.Length > settings.MaxSubtitleDownloadBytes)
         {
             throw new SubtitleProviderFailureException(
@@ -142,7 +143,38 @@ public sealed class DownloadSubtitleCommandHandler(
         }
     }
 
-    private void EnsureProviderConfigured()
+    private async Task<ISubtitleProvider> ResolveBoundProviderAsync(
+        SubtitleCandidateBinding binding,
+        CancellationToken cancellationToken)
+    {
+        if (lookup is null)
+        {
+            EnsureLegacyProviderConfigured();
+            EnsureNoRefusedHost();
+            return provider;
+        }
+
+        var providerId = string.IsNullOrWhiteSpace(binding.ProviderId)
+            ? provider.ProviderId
+            : binding.ProviderId;
+        if (!lookup.TryGet(providerId, out var registration) || !registration.Availability.IsUsable)
+        {
+            throw new SubtitleProviderNotConfiguredException(
+                "The subtitle provider acquisition settings are missing or invalid.");
+        }
+
+        if (!string.Equals(registration.Provider.ProviderId, providerId, StringComparison.Ordinal))
+        {
+            throw new SubtitleStaleCandidateException(
+                "The selected subtitle candidate expired or does not belong to this movie.");
+        }
+
+        EnsureNoRefusedHost();
+        await registration.ReserveAsync(cancellationToken);
+        return registration.Provider;
+    }
+
+    private void EnsureLegacyProviderConfigured()
     {
         try
         {
@@ -154,7 +186,10 @@ public sealed class DownloadSubtitleCommandHandler(
                 "The subtitle provider acquisition settings are missing or invalid.",
                 exception);
         }
+    }
 
+    private void EnsureNoRefusedHost()
+    {
         if (refusals.TryGetRefused(out var host))
         {
             throw new SubtitleProviderNotConfiguredException(

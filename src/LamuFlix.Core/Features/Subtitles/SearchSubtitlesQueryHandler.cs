@@ -483,23 +483,31 @@ public sealed class SearchSubtitlesQueryHandler(
             {
                 var releaseName = candidate.ReleaseName ?? string.Empty;
                 entries.Add(new RankedCandidate(
-                    binder.Issue(
-                        movieId,
-                        languageCode,
-                        candidate,
-                        releaseName,
-                        settlement.Quota),
                     candidate,
                     releaseName,
                     SubtitleMatchScorer.Score(videoStem, releaseName, candidate.MatchesMovieHash),
                     orderById[candidate.ProviderId],
-                    candidate.ProviderId));
+                    candidate.ProviderId,
+                    settlement.Quota,
+                    entries.Count));
             }
         }
 
         entries.Sort(CompareRanked);
-        return [.. entries.Select(entry => new SubtitleSearchCandidate(
-            entry.CandidateId,
+        if (entries.Count == 0)
+        {
+            return [];
+        }
+
+        var issued = binder.IssueRankedBatch(
+            movieId,
+            languageCode,
+            [.. entries.Select(entry => new SubtitleCandidateBindingRequest(
+                entry.Candidate,
+                entry.ReleaseName,
+                entry.Quota))]);
+        return [.. entries.Zip(issued, (entry, binding) => new SubtitleSearchCandidate(
+            binding.CandidateId,
             languageCode,
             entry.ReleaseName,
             entry.MatchPercent,
@@ -524,11 +532,8 @@ public sealed class SearchSubtitlesQueryHandler(
             return first.ProviderIndex.CompareTo(second.ProviderIndex);
         }
 
-        return SubtitleMatchScorer.Compare(
-            first.ReleaseName,
-            first.CandidateId,
-            second.ReleaseName,
-            second.CandidateId);
+        var release = string.CompareOrdinal(first.ReleaseName, second.ReleaseName);
+        return release != 0 ? release : first.InputIndex.CompareTo(second.InputIndex);
     }
 
     private readonly record struct SearchInput(
@@ -547,10 +552,11 @@ public sealed class SearchSubtitlesQueryHandler(
     }
 
     private readonly record struct RankedCandidate(
-        string CandidateId,
         SubtitleCandidate Candidate,
         string ReleaseName,
         int MatchPercent,
         int ProviderIndex,
-        string ProviderId);
+        string ProviderId,
+        SubtitleQuota Quota,
+        int InputIndex);
 }

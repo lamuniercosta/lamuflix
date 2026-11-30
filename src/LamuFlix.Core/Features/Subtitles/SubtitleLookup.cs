@@ -15,6 +15,25 @@ public sealed record SubtitleLookupRequest(
 public static class SubtitleLookup
 {
     public static async Task<SubtitleCandidate?> FindAsync(
+        SubtitleProviderLookup lookup,
+        string providerId,
+        SubtitleLookupRequest request,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(lookup);
+        ArgumentException.ThrowIfNullOrWhiteSpace(providerId);
+
+        if (!lookup.TryGet(providerId, out var registration) || !registration.Availability.IsUsable)
+        {
+            throw new SubtitleProviderNotConfiguredException(
+                "The subtitle provider acquisition settings are missing or invalid.");
+        }
+
+        await registration.ReserveAsync(cancellationToken);
+        return await FindAsync(registration.Provider, request, cancellationToken);
+    }
+
+    public static async Task<SubtitleCandidate?> FindAsync(
         ISubtitleProvider provider,
         SubtitleLookupRequest request,
         CancellationToken cancellationToken)

@@ -689,6 +689,166 @@ public sealed class DownloadSubtitleCommandHandlerTests
         ambient.GetTagItem(TelemetryConstants.MovieId).ShouldBe(424242);
     }
 
+    [Fact]
+    public async Task HandleAsync_CandidateBoundToBeta_UsesOnlyBetaThroughTheLookup()
+    {
+        // arrange
+        Arrange();
+        ArrangePublication();
+        var alpha = Provider("Alpha");
+        var beta = Provider("Beta");
+        var candidateId = binder.Issue(
+            new MovieId(MovieIdValue),
+            "en",
+            Candidate() with { ProviderId = "Beta", FileReference = "shared-reference" },
+            ReleaseName);
+        var handler = CreateHandler(lookup: Lookup(alpha, beta));
+
+        // act
+        await handler.HandleAsync(
+            new DownloadSubtitleCommand(new MovieId(MovieIdValue), candidateId),
+            CancellationToken.None);
+
+        // assert
+        await beta.Received(1).DownloadAsync(
+            Arg.Is<SubtitleCandidate>(candidate =>
+                candidate.ProviderId == "Beta" && candidate.FileReference == "shared-reference"),
+            Arg.Any<CancellationToken>());
+        await alpha.DidNotReceiveWithAnyArgs().DownloadAsync(
+            Arg.Any<SubtitleCandidate>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task HandleAsync_IdenticalReferencesFromTwoProviders_StayBoundToTheirIssuer()
+    {
+        // arrange
+        Arrange();
+        ArrangePublication();
+        var alpha = Provider("Alpha");
+        var beta = Provider("Beta");
+        var lookup = Lookup(alpha, beta);
+        var shared = Candidate() with { FileReference = "the-same-file-reference" };
+        var alphaId = binder.Issue(
+            new MovieId(MovieIdValue), "en", shared with { ProviderId = "Alpha" }, ReleaseName);
+        var betaId = binder.Issue(
+            new MovieId(MovieIdValue), "en", shared with { ProviderId = "Beta" }, ReleaseName);
+        var handler = CreateHandler(lookup: lookup);
+
+        // act
+        await handler.HandleAsync(
+            new DownloadSubtitleCommand(new MovieId(MovieIdValue), betaId),
+            CancellationToken.None);
+        await handler.HandleAsync(
+            new DownloadSubtitleCommand(new MovieId(MovieIdValue), alphaId),
+            CancellationToken.None);
+
+        // assert
+        await alpha.Received(1).DownloadAsync(
+            Arg.Is<SubtitleCandidate>(candidate => candidate.ProviderId == "Alpha"),
+            Arg.Any<CancellationToken>());
+        await beta.Received(1).DownloadAsync(
+            Arg.Is<SubtitleCandidate>(candidate => candidate.ProviderId == "Beta"),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task HandleAsync_CandidateBoundToAnUnknownProvider_DoesNotDownload()
+    {
+        // arrange
+        Arrange();
+        var alpha = Provider("Alpha");
+        var beta = Provider("Beta");
+        var candidateId = binder.Issue(
+            new MovieId(MovieIdValue),
+            "en",
+            Candidate() with { ProviderId = "Gamma" },
+            ReleaseName);
+        var handler = CreateHandler(lookup: Lookup(alpha, beta));
+
+        // act
+        var act = () => handler.HandleAsync(
+            new DownloadSubtitleCommand(new MovieId(MovieIdValue), candidateId),
+            CancellationToken.None);
+
+        // assert
+        await Should.ThrowAsync<SubtitleProviderNotConfiguredException>(act);
+        await alpha.DidNotReceiveWithAnyArgs().DownloadAsync(
+            Arg.Any<SubtitleCandidate>(), Arg.Any<CancellationToken>());
+        await beta.DidNotReceiveWithAnyArgs().DownloadAsync(
+            Arg.Any<SubtitleCandidate>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HandleAsync_BoundProviderNotConfiguredOrUnusable_RefusesDespiteUsableSibling(
+        bool unsafeProvider)
+    {
+        // arrange
+        Arrange();
+        var alpha = Provider("Alpha");
+        var beta = Provider("Beta");
+        var broken = unsafeProvider
+            ? SubtitleProviderConfiguration.Unsafe("Alpha", SubtitleSearchCapabilities.All)
+            : new SubtitleProviderConfiguration(
+                "Alpha",
+                Enabled: true,
+                Configured: false,
+                UnsafeBaseUrl: false,
+                SubtitleSearchCapabilities.All,
+                TimeSpan.Zero);
+        var candidateId = binder.Issue(
+            new MovieId(MovieIdValue),
+            "en",
+            Candidate() with { ProviderId = "Alpha" },
+            ReleaseName);
+        var handler = CreateHandler(lookup: Lookup(alpha, beta, broken));
+
+        // act
+        var act = () => handler.HandleAsync(
+            new DownloadSubtitleCommand(new MovieId(MovieIdValue), candidateId),
+            CancellationToken.None);
+
+        // assert
+        await Should.ThrowAsync<SubtitleProviderNotConfiguredException>(act);
+        await alpha.DidNotReceiveWithAnyArgs().DownloadAsync(
+            Arg.Any<SubtitleCandidate>(), Arg.Any<CancellationToken>());
+        await beta.DidNotReceiveWithAnyArgs().DownloadAsync(
+            Arg.Any<SubtitleCandidate>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task HandleAsync_EarlierTokenEvictedByLaterBatch_IsStaleWithoutPaidCall()
+    {
+        // arrange
+        Arrange();
+        var alpha = Provider("Alpha");
+        var beta = Provider("Beta");
+        var tinyBinder = new SubtitleCandidateBinder(TimeProvider.System, new Random(31), () => TimeSpan.FromMinutes(5), () => 1);
+        var earlier = tinyBinder.Issue(
+            new MovieId(MovieIdValue),
+            "en",
+            Candidate() with { ProviderId = "Alpha" },
+            ReleaseName);
+        tinyBinder.IssueRankedBatch(
+            new MovieId(MovieIdValue),
+            "en",
+            [new SubtitleCandidateBindingRequest(Candidate() with { ProviderId = "Beta" }, ReleaseName)]);
+        var handler = CreateHandler(candidateBinder: tinyBinder, lookup: Lookup(alpha, beta));
+
+        // act
+        var act = () => handler.HandleAsync(
+            new DownloadSubtitleCommand(new MovieId(MovieIdValue), earlier),
+            CancellationToken.None);
+
+        // assert
+        await Should.ThrowAsync<SubtitleStaleCandidateException>(act);
+        await alpha.DidNotReceiveWithAnyArgs().DownloadAsync(
+            Arg.Any<SubtitleCandidate>(), Arg.Any<CancellationToken>());
+        await beta.DidNotReceiveWithAnyArgs().DownloadAsync(
+            Arg.Any<SubtitleCandidate>(), Arg.Any<CancellationToken>());
+    }
+
     private static Activity StartActivity() => new Activity("test").Start();
 
     private static List<Activity> CaptureStoppedActivities(string operationName, int movieId)
@@ -761,6 +921,41 @@ public sealed class DownloadSubtitleCommandHandlerTests
     private string IssueCandidate(SubtitleQuota? quota = null) =>
         binder.Issue(new MovieId(MovieIdValue), "en", Candidate(), ReleaseName, quota ?? SubtitleQuota.Unknown);
 
+    private void ArrangePublication() =>
+        store.PublishToSubsAsync(
+                Arg.Any<LibraryPath>(),
+                Arg.Any<string>(),
+                Arg.Any<string>(),
+                Arg.Any<ReadOnlyMemory<byte>>(),
+                Arg.Any<int>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(SubtitlePublishResult.Published("Heat.1995.1080p-en.srt")));
+
+    private static ISubtitleProvider Provider(string providerId)
+    {
+        var stub = Substitute.For<ISubtitleProvider>();
+        stub.ProviderId.Returns(providerId);
+        stub.DownloadAsync(Arg.Any<SubtitleCandidate>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new SubtitleDownload(SidcarPayload, SubtitleQuota.Unknown)));
+        return stub;
+    }
+
+    private static SubtitleProviderLookup Lookup(
+        ISubtitleProvider alpha,
+        ISubtitleProvider beta,
+        SubtitleProviderConfiguration? alphaConfiguration = null) =>
+        new(
+            [alpha, beta],
+            [
+                alphaConfiguration ?? SubtitleProviderConfiguration.Usable(
+                    "Alpha", SubtitleSearchCapabilities.All, TimeSpan.Zero),
+                SubtitleProviderConfiguration.Usable(
+                    "Beta", SubtitleSearchCapabilities.All, TimeSpan.Zero),
+            ],
+            ["Alpha", "Beta"],
+            TimeProvider.System,
+            NullLogger<SubtitleProviderLookup>.Instance);
+
     private DownloadSubtitleCommandHandler CreateHandler(
         SubtitleCandidateBinder? candidateBinder = null,
         bool saveEnabled = true,
@@ -768,7 +963,8 @@ public sealed class DownloadSubtitleCommandHandlerTests
         long maxDownloadBytes = SubtitlesOptions.DefaultMaxSubtitleDownloadBytes,
         int maxAttempts = SubtitlesOptions.DefaultMaxSubtitlePublicationAttempts,
         ILogger<DownloadSubtitleCommandHandler>? logger = null,
-        SubtitleLinkHostRefusals? refusals = null) =>
+        SubtitleLinkHostRefusals? refusals = null,
+        SubtitleProviderLookup? lookup = null) =>
         new(
             catalog,
             scanner,
@@ -792,7 +988,8 @@ public sealed class DownloadSubtitleCommandHandlerTests
                 MaxSubtitleOutputBytes = 33554432,
             }),
             logger ?? NullLogger<DownloadSubtitleCommandHandler>.Instance,
-            refusals ?? new SubtitleLinkHostRefusals());
+            refusals ?? new SubtitleLinkHostRefusals(),
+            lookup);
 
     private static Microsoft.Extensions.Options.IOptions<SubtitleProviderOptions> UnconfiguredProviderOptions()
     {
