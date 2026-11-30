@@ -178,6 +178,11 @@ function validateProviderSettings(settings) {
   if (settings.Subtitles?.OpenSubtitles?.DownloadLinkHost !== 'localhost') {
     throw new Error('Subtitles:OpenSubtitles:DownloadLinkHost must be the e2e link host localhost');
   }
+  if (settings.Subtitles?.OpenSubtitles?.AllowPrivateAddresses !== true) {
+    throw new Error(
+      'Subtitles:OpenSubtitles:AllowPrivateAddresses must be true so the outbound guard lets the subtitle client reach the 127.0.0.1 stub',
+    );
+  }
 }
 
 function writeSettings(settings) {
@@ -245,6 +250,7 @@ function buildSettings() {
         DownloadLinkHost: 'localhost',
         MaxDownloadBytes: 1048576,
         RequestTimeout: '00:00:15',
+        AllowPrivateAddresses: true,
       },
     },
   };
