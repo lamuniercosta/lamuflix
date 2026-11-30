@@ -19,7 +19,7 @@ public sealed class OllamaFixture : IAsyncLifetime
     private const string ModelName = "all-minilm";
 
     private const string Image =
-        "ollama/ollama:0.40.8@sha256:2b8eecdb85aa6ea67c381c8ecffec04b2658496cf2821a8f88b0485bdff198e8";
+        "ollama/ollama:0.40.13@sha256:b2f0122c476bc9fe7ce679d8bb4bd555351e25e2554eefb156f61cb0a89cf429";
 
     private const int OllamaPort = 11434;
 
