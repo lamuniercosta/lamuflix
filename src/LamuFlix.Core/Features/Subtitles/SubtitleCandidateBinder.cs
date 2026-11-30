@@ -23,7 +23,10 @@ public sealed record SubtitleCandidateBinding(
     public string FileReference => Candidate.FileReference;
 }
 
-public readonly record struct SubtitleCandidateBindingRequest(SubtitleCandidate Candidate, string ReleaseName);
+public readonly record struct SubtitleCandidateBindingRequest(
+    SubtitleCandidate Candidate,
+    string ReleaseName,
+    SubtitleQuota? LastKnownQuota = null);
 
 public sealed class SubtitleCandidateBinder
 {
@@ -151,7 +154,7 @@ public sealed class SubtitleCandidateBinder
                     row.ReleaseName ?? string.Empty,
                     expiresAt,
                     ++sequence,
-                    lastKnownQuota ?? SubtitleQuota.Unknown);
+                    row.LastKnownQuota ?? lastKnownQuota ?? SubtitleQuota.Unknown);
                 bindings[candidateId] = binding;
                 issued.Add(binding);
             }

@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using LamuFlix.Core.Features.Subtitles;
 using LamuFlix.Core.Ports;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LamuFlix.UnitTests.Features.Subtitles;
 
@@ -196,6 +197,94 @@ public sealed class SubtitleLookupTests
 
         // assert
         await Should.ThrowAsync<ArgumentNullException>(act);
+    }
+
+    [Fact]
+    public async Task FindAsync_ThroughLookup_RoutesOnlyToTheBoundProvider()
+    {
+        // arrange
+        var alpha = new IdentifiedProvider("Alpha", new RecordingProvider([]));
+        var betaResults = new Dictionary<string, IReadOnlyList<SubtitleCandidate>>(StringComparer.Ordinal)
+        {
+            [Hash] = [new(1, "en", DownloadCount: 3, MatchesMovieHash: true)],
+        };
+        var beta = new IdentifiedProvider("Beta", new RecordingProvider(betaResults));
+        var lookup = Lookup(alpha, beta);
+
+        // act
+        var selected = await SubtitleLookup.FindAsync(
+            lookup,
+            "Beta",
+            new SubtitleLookupRequest(Hash, FileSize, PrimaryTitle, EnglishThenPortuguese),
+            TestContext.Current.CancellationToken);
+
+        // assert
+        selected.ShouldNotBeNull().FileId.ShouldBe(1);
+        beta.Searches.Count.ShouldBe(1);
+        alpha.Searches.Count.ShouldBe(0);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FindAsync_ThroughLookup_UnknownOrUnusableProvider_ThrowsBeforeAnySearch(bool unknown)
+    {
+        // arrange
+        var alpha = new IdentifiedProvider("Alpha", new RecordingProvider([]));
+        var beta = new IdentifiedProvider("Beta", new RecordingProvider([]));
+        var configuration = unknown
+            ? SubtitleProviderConfiguration.Usable("Beta", SubtitleSearchCapabilities.All, TimeSpan.Zero)
+            : SubtitleProviderConfiguration.Unsafe("Beta", SubtitleSearchCapabilities.All);
+        var lookup = new SubtitleProviderLookup(
+            [alpha, beta],
+            [SubtitleProviderConfiguration.Usable("Alpha", SubtitleSearchCapabilities.All, TimeSpan.Zero), configuration],
+            ["Alpha", "Beta"],
+            TimeProvider.System,
+            NullLogger<SubtitleProviderLookup>.Instance);
+
+        // act
+        var act = () => SubtitleLookup.FindAsync(
+            lookup,
+            unknown ? "Missing" : "Beta",
+            new SubtitleLookupRequest(Hash, FileSize, PrimaryTitle, EnglishThenPortuguese),
+            TestContext.Current.CancellationToken);
+
+        // assert
+        await Should.ThrowAsync<SubtitleProviderNotConfiguredException>(act);
+        alpha.Searches.Count.ShouldBe(0);
+        beta.Searches.Count.ShouldBe(0);
+    }
+
+    private static SubtitleProviderLookup Lookup(
+        ISubtitleProvider alpha,
+        ISubtitleProvider beta) =>
+        new(
+            [alpha, beta],
+            [
+                SubtitleProviderConfiguration.Usable("Alpha", SubtitleSearchCapabilities.All, TimeSpan.Zero),
+                SubtitleProviderConfiguration.Usable("Beta", SubtitleSearchCapabilities.All, TimeSpan.Zero),
+            ],
+            ["Alpha", "Beta"],
+            TimeProvider.System,
+            NullLogger<SubtitleProviderLookup>.Instance);
+
+    private sealed class IdentifiedProvider(string providerId, RecordingProvider inner) : ISubtitleProvider
+    {
+        public string ProviderId => providerId;
+
+        public IReadOnlyList<SubtitleSearchInputKind> DeclaredCapabilities => SubtitleSearchCapabilities.All;
+
+        public List<SubtitleSearch> Searches => inner.Searches;
+
+        public Task<SubtitleSearchResult> SearchAsync(
+            SubtitleSearch search,
+            CancellationToken cancellationToken) =>
+            inner.SearchAsync(search, cancellationToken);
+
+        public Task<SubtitleDownload> DownloadAsync(
+            SubtitleCandidate candidate,
+            CancellationToken cancellationToken) =>
+            inner.DownloadAsync(candidate, cancellationToken);
     }
 
     private sealed class RecordingProvider(Dictionary<string, IReadOnlyList<SubtitleCandidate>> results) : ISubtitleProvider

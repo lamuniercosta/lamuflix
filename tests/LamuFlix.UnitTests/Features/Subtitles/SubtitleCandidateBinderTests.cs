@@ -522,6 +522,77 @@ public sealed class SubtitleCandidateBinderTests
         }
     }
 
+    [Fact]
+    public void IssueRankedBatch_AcrossProvidersAndPreferredLanguagesAtFullCapacity_KeepsHighestRankedBoundRows()
+    {
+        // arrange
+        var binder = new SubtitleCandidateBinder(new MutableTimeProvider(Now), new Random(37), () => Ttl, () => 3);
+
+        // act
+        var english = binder.IssueRankedBatch(
+            Movie,
+            "en",
+            [Row(1, "provider-a"), Row(2, "provider-b")]);
+        var portuguese = binder.IssueRankedBatch(
+            Movie,
+            "pt-BR",
+            [
+                Row(3, "provider-a"), Row(4, "provider-b"), Row(5, "provider-a"),
+                Row(6, "provider-b"), Row(7, "provider-a"),
+            ]);
+
+        // assert
+        english.Count.ShouldBe(2);
+        portuguese.Count.ShouldBe(3);
+        binder.Count.ShouldBe(3);
+        foreach (var binding in english)
+        {
+            binder.TryResolve(binding.CandidateId, Movie, out _).ShouldBeFalse();
+        }
+
+        foreach (var binding in portuguese)
+        {
+            binder.TryResolve(binding.CandidateId, Movie, binding.ProviderId, out var resolved).ShouldBeTrue();
+            resolved.ShouldNotBeNull().ProviderId.ShouldBe(binding.ProviderId);
+            resolved.FileReference.ShouldBe(binding.FileReference);
+            resolved.Language.ShouldBe("pt-BR");
+        }
+
+        portuguese.Select(binding => binding.Candidate.FileId).ShouldBe([3, 4, 5]);
+    }
+
+    [Fact]
+    public void IssueRankedBatch_WithDeterministicRandomness_ProducesTheSameOpaqueToken()
+    {
+        // arrange
+        var first = new SubtitleCandidateBinder(new MutableTimeProvider(Now), new Random(41), () => Ttl, () => 2);
+        var second = new SubtitleCandidateBinder(new MutableTimeProvider(Now), new Random(41), () => Ttl, () => 2);
+
+        // act
+        var firstBinding = first.Issue(Movie, "pt-BR", Candidate(), "Dune.2021.1080p");
+        var secondBinding = second.Issue(Movie, "pt-BR", Candidate(), "Dune.2021.1080p");
+
+        // assert
+        secondBinding.ShouldBe(firstBinding);
+    }
+
+    [Fact]
+    public void IssueRankedBatch_KeepsPerRowLastKnownQuota()
+    {
+        // arrange
+        var binder = new SubtitleCandidateBinder(new MutableTimeProvider(Now), new Random(43), () => Ttl, () => 2);
+        var row = new SubtitleCandidateBindingRequest(
+            Candidate(),
+            "Dune.2021.1080p",
+            new SubtitleQuota(0, null));
+
+        // act
+        var issued = binder.IssueRankedBatch(Movie, "pt-BR", [row]);
+
+        // assert
+        issued.ShouldHaveSingleItem().LastKnownQuota.IsExhausted.ShouldBeTrue();
+    }
+
     private static SubtitleCandidateBinder CreateBinder(TimeProvider? clock = null) =>
         new(clock ?? new MutableTimeProvider(Now), new Random(3), () => Ttl, () => SubtitlesCapacity);
 
