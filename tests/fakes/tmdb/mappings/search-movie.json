@@ -1,0 +1,9 @@
+{
+  "method": "GET",
+  "path": "/search/movie",
+  "status": 200,
+  "headers": {
+    "Content-Type": "application/json"
+  },
+  "bodyFileName": "bodies/search-movie.json"
+}

@@ -82,21 +82,30 @@ function loadFixture() {
   return { responses: parsed.responses, subtitleProvider: parsed.subtitleProvider ?? null };
 }
 
-function loadSharedBody(service, name, values = {}) {
-  const path = join(FIXTURES_DIR, service, 'bodies', name);
-  const text = readFileSync(path, 'utf8').replace(/\{\{(\w+)\}\}/g, (_, key) => values[key] ?? '');
-  return JSON.parse(text);
+function applyBodyTokens(text, values, path) {
+  return text.replace(/\{\{(\w+)\}\}/g, (_, key) => {
+    if (values[key] === undefined) {
+      throw new Error(`Unresolved body token '{{${key}}}' in ${path}`);
+    }
+
+    return String(values[key]);
+  });
 }
 
-export function loadSharedMappings(service) {
+function loadSharedBody(service, name, values = {}) {
+  const path = join(FIXTURES_DIR, service, 'bodies', name);
+  return JSON.parse(applyBodyTokens(readFileSync(path, 'utf8'), values, path));
+}
+
+export function loadSharedMappings(service, values = {}) {
   const folder = join(FIXTURES_DIR, service, 'mappings');
   return readdirSync(folder)
     .filter((file) => file.endsWith('.json'))
     .sort()
-    .map((file) => parseSharedMapping(join(folder, file), service));
+    .map((file) => parseSharedMapping(join(folder, file), service, values));
 }
 
-function parseSharedMapping(file, service) {
+function parseSharedMapping(file, service, values) {
   const document = JSON.parse(readFileSync(file, 'utf8'));
   for (const field of Object.keys(document)) {
     if (!SUPPORTED_MAPPING_FIELDS.has(field)) {
@@ -142,8 +151,8 @@ function parseSharedMapping(file, service) {
   }
 
   const body = hasInline
-    ? document.jsonBody
-    : loadSharedBodyFromMapping(service, document.bodyFileName, file);
+    ? JSON.parse(applyBodyTokens(JSON.stringify(document.jsonBody), values, file))
+    : loadSharedBodyFromMapping(service, document.bodyFileName, file, values);
   return {
     method: document.method.toUpperCase(),
     path: document.path ?? document.urlPath,
@@ -154,16 +163,17 @@ function parseSharedMapping(file, service) {
   };
 }
 
-function loadSharedBodyFromMapping(service, name, file) {
+function loadSharedBodyFromMapping(service, name, file, values) {
   if (typeof name !== 'string' || name.includes('..') || name.startsWith('/')) {
     throw new Error(`Invalid bodyFileName in ${file}`);
   }
 
-  return JSON.parse(readFileSync(join(FIXTURES_DIR, service, name), 'utf8'));
+  const path = join(FIXTURES_DIR, service, name);
+  return JSON.parse(applyBodyTokens(readFileSync(path, 'utf8'), values, path));
 }
 
-export function matchesSharedMapping(mapping, url, method) {
-  if (mapping.method !== method.toUpperCase() || mapping.path !== url.pathname) {
+export function matchesSharedMapping(mapping, url, method, pathname = url.pathname) {
+  if (mapping.method !== method.toUpperCase() || mapping.path !== pathname) {
     return false;
   }
 
@@ -345,9 +355,17 @@ function isTmdbPath(pathname) {
   );
 }
 
-function handleTmdb(request, response, url) {
+function handleTmdb(request, response, url, sharedMappings) {
   if (request.method !== 'GET') {
     rejectUnexpected(response, null, null, 'tmdb-method');
+    return;
+  }
+
+  const shared = sharedMappings.find((mapping) =>
+    matchesSharedMapping(mapping, url, request.method),
+  );
+  if (shared) {
+    sendJson(response, shared.status, shared.body);
     return;
   }
 
@@ -373,16 +391,25 @@ function handleTmdb(request, response, url) {
   });
 }
 
-function embedVector() {
-  return Array.from({ length: 384 }, () => 0.5);
-}
-
-async function handleEmbed(request, response) {
+async function handleEmbed(request, response, url) {
   const body = await readBody(request);
+  const model = typeof body.model === 'string' ? body.model : 'all-minilm';
+  const shared = loadSharedMappings('ollama', { model }).find((mapping) =>
+    matchesSharedMapping(mapping, url, request.method),
+  );
+  if (!shared) {
+    throw new Error('Missing shared /api/embed mapping');
+  }
+
+  const vector = shared.body.embeddings?.[0];
+  if (!Array.isArray(vector)) {
+    throw new Error('Shared /api/embed body has no embedding vector');
+  }
+
   const inputs = Array.isArray(body.input) ? body.input : [body.input];
-  sendJson(response, 200, {
-    model: typeof body.model === 'string' ? body.model : 'all-minilm',
-    embeddings: inputs.map(() => embedVector()),
+  sendJson(response, shared.status, {
+    ...shared.body,
+    embeddings: inputs.map(() => vector),
   });
 }
 
@@ -699,7 +726,40 @@ function subtitleDownloadBody(subtitle) {
   };
 }
 
-function handleSubtitleSearch(request, response, url, subtitle) {
+function subtitleBodyValues(subtitle) {
+  return {
+    fileId: subtitle.fileId,
+    decoyFileId: subtitle.fileId + 1,
+    language: subtitle.language,
+    downloadCount: subtitle.downloadCount,
+    year: yearFrom(subtitle.release) ?? 0,
+    movieTitle: subtitle.movieTitle,
+    release: subtitle.release,
+    linkHost: LINK_HOST,
+    tlsPort: TLS_PORT,
+    token: subtitleDownloadToken(subtitle),
+    fileName: subtitleDownloadName(subtitle),
+    resetTimeUtc: new Date(Date.now() + SUBTITLE_RESET_AFTER_MS).toISOString(),
+  };
+}
+
+function filterSharedSearchBody(body, type) {
+  if (type !== 'movie') {
+    return body;
+  }
+
+  const data = body.data.filter(
+    (entry) => entry.attributes.feature_details.feature_type === 'Movie',
+  );
+  return {
+    ...body,
+    data,
+    total_count: data.length,
+    total_pages: data.length > 0 ? 1 : 0,
+  };
+}
+
+function handleSubtitleSearch(request, response, url, subtitle, sharedMappings, apiPath) {
   const languages = (url.searchParams.get('languages') ?? '')
     .split(',')
     .map((language) => language.trim().toLowerCase())
@@ -721,6 +781,19 @@ function handleSubtitleSearch(request, response, url, subtitle) {
   }
 
   if (query && query.toLowerCase().includes(subtitle.movieTitle.toLowerCase())) {
+    const shared = sharedMappings.find((mapping) =>
+      matchesSharedMapping(mapping, url, request.method, apiPath),
+    );
+    if (shared) {
+      recordSubtitleRequest(request, url, 'search-candidates-returned');
+      sendApi(
+        response,
+        shared.status,
+        filterSharedSearchBody(shared.body, url.searchParams.get('type')),
+      );
+      return;
+    }
+
     recordSubtitleRequest(request, url, 'search-candidates-returned');
     sendApi(response, 200, subtitleSearchBody(subtitle, url.searchParams.get('type')));
     return;
@@ -730,7 +803,7 @@ function handleSubtitleSearch(request, response, url, subtitle) {
   sendApi(response, 200, emptySearchBody());
 }
 
-async function handleSubtitleDownload(request, response, url, subtitle) {
+async function handleSubtitleDownload(request, response, url, subtitle, sharedMappings, apiPath) {
   if (request.method !== 'POST') {
     recordSubtitleRequest(request, url, 'download-method-rejected');
     sendJson(response, 405, { status: 405, error: 'Method Not Allowed' });
@@ -749,6 +822,15 @@ async function handleSubtitleDownload(request, response, url, subtitle) {
     recordSubtitleRequest(request, url, 'download-unknown-file-id');
     recordUnexpected(null, null, 'subtitle-download-file-id');
     sendJson(response, 406, { message: 'Invalid file_id' });
+    return;
+  }
+
+  const shared = sharedMappings.find((mapping) =>
+    matchesSharedMapping(mapping, url, request.method, apiPath),
+  );
+  if (shared) {
+    recordSubtitleRequest(request, url, 'download-accepted');
+    sendApi(response, shared.status, shared.body);
     return;
   }
 
@@ -800,6 +882,8 @@ async function handleSubtitleProvider(request, response, url, subtitle) {
     }
   }
 
+  const sharedMappings = loadSharedMappings('opensubtitles', subtitleBodyValues(subtitle));
+
   if (apiPath === SEARCH_PATH || apiPath === DOWNLOAD_PATH) {
     const failure = apiAuthFailure(request);
     if (failure) {
@@ -817,12 +901,12 @@ async function handleSubtitleProvider(request, response, url, subtitle) {
       return;
     }
 
-    handleSubtitleSearch(request, response, url, subtitle);
+    handleSubtitleSearch(request, response, url, subtitle, sharedMappings, apiPath);
     return;
   }
 
   if (apiPath === DOWNLOAD_PATH) {
-    await handleSubtitleDownload(request, response, url, subtitle);
+    await handleSubtitleDownload(request, response, url, subtitle, sharedMappings, apiPath);
     return;
   }
 
@@ -834,14 +918,15 @@ async function handleSubtitleProvider(request, response, url, subtitle) {
 function serve() {
   const fixture = loadFixture();
   const sharedMappings = loadSharedMappings('omdb');
+  const tmdbMappings = loadSharedMappings('tmdb');
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? '/', `http://${HOST}:${PORT}`);
     const handler = url.pathname.startsWith(CONTROL_PREFIX)
       ? handleControl(request, response, url, fixture)
       : url.pathname === '/api/embed' && request.method === 'POST'
-        ? handleEmbed(request, response)
+        ? handleEmbed(request, response, url)
         : isTmdbPath(url.pathname)
-          ? handleTmdb(request, response, url)
+          ? handleTmdb(request, response, url, tmdbMappings)
           : handleProvider(request, response, url, fixture.responses, sharedMappings);
 
     Promise.resolve(handler).catch((error) => {

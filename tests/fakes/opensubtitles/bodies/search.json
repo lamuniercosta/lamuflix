@@ -1,0 +1,58 @@
+{
+  "total_pages": 1,
+  "total_count": 2,
+  "per_page": 50,
+  "page": 1,
+  "data": [
+    {
+      "id": "{{fileId}}",
+      "type": "subtitle",
+      "attributes": {
+        "subtitle_id": "{{fileId}}",
+        "language": "{{language}}",
+        "download_count": {{downloadCount}},
+        "hd": true,
+        "fps": 23.976,
+        "release": "{{release}}",
+        "feature_details": {
+          "feature_type": "Movie",
+          "title": "{{movieTitle}}",
+          "year": {{year}}
+        },
+        "url": "https://www.opensubtitles.com/en/subtitles/{{fileId}}",
+        "files": [
+          {
+            "file_id": {{fileId}},
+            "cd_number": 1,
+            "file_name": "{{release}}.srt"
+          }
+        ]
+      }
+    },
+    {
+      "id": "{{decoyFileId}}",
+      "type": "subtitle",
+      "attributes": {
+        "subtitle_id": "{{decoyFileId}}",
+        "language": "{{language}}",
+        "download_count": 77,
+        "hd": false,
+        "fps": 25,
+        "release": "{{movieTitle}} S01E01 720p DEV525-EPISODE-DECOY",
+        "feature_details": {
+          "feature_type": "Episode",
+          "title": "{{movieTitle}}",
+          "year": {{year}}
+        },
+        "url": "https://www.opensubtitles.com/en/subtitles/{{decoyFileId}}",
+        "files": [
+          {
+            "file_id": {{decoyFileId}},
+            "cd_number": 1,
+            "file_name": "{{movieTitle}} S01E01 720p DEV525-EPISODE-DECOY.srt"
+          }
+        ]
+      }
+    }
+  ]
+}

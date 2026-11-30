@@ -1,0 +1,9 @@
+{
+  "method": "GET",
+  "path": "/api/v1/search",
+  "status": 200,
+  "headers": {
+    "Content-Type": "application/json; charset=utf-8"
+  },
+  "bodyFileName": "bodies/search.json"
+}
