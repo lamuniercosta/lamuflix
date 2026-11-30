@@ -249,13 +249,10 @@ public sealed class SubtitleProviderHealthTests(ApiHostFactory factory) : IDispo
 
         public int DownloadCalls => Volatile.Read(ref downloadCalls);
 
-        public Func<SubtitleSearch, CancellationToken, Task<SubtitleSearchResult>> OnSearch { get; set; } =
-            (_, _) => Task.FromResult(new SubtitleSearchResult([], SubtitleQuota.Unknown));
-
         public Task<SubtitleSearchResult> SearchAsync(SubtitleSearch search, CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref searchCalls);
-            return OnSearch(search, cancellationToken);
+            return Task.FromResult(new SubtitleSearchResult([], SubtitleQuota.Unknown));
         }
 
         public Task<SubtitleDownload> DownloadAsync(
