@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -53,7 +52,7 @@ public sealed class SubtitleSearchAggregationEndpointTests(ApiHostFactory factor
         using var client = host.CreateClient();
 
         // act
-        using var document = await SearchAsync(client, alpha);
+        using var document = await SearchAsync(client);
 
         // assert
         var root = document.RootElement;
@@ -77,7 +76,7 @@ public sealed class SubtitleSearchAggregationEndpointTests(ApiHostFactory factor
         using var client = host.CreateClient();
 
         // act
-        using var document = await SearchAsync(client, alpha);
+        using var document = await SearchAsync(client);
 
         // assert
         var availability = document.RootElement.GetProperty("downloadAvailability");
@@ -94,7 +93,7 @@ public sealed class SubtitleSearchAggregationEndpointTests(ApiHostFactory factor
         using var client = host.CreateClient();
 
         // act
-        using var document = await SearchAsync(client, alpha);
+        using var document = await SearchAsync(client);
 
         // assert
         var root = document.RootElement;
@@ -173,7 +172,7 @@ public sealed class SubtitleSearchAggregationEndpointTests(ApiHostFactory factor
         using var client = host.CreateClient();
 
         // act
-        using var document = await SearchAsync(client, alpha, beta);
+        using var document = await SearchAsync(client);
 
         // assert
         alpha.Calls.ShouldBe(1);
@@ -194,7 +193,7 @@ public sealed class SubtitleSearchAggregationEndpointTests(ApiHostFactory factor
         using var client = host.CreateClient();
 
         // act
-        using var document = await SearchAsync(client, alpha, beta);
+        using var document = await SearchAsync(client);
 
         // assert
         AssertProviders(document.RootElement, ("Alpha", "ok", "empty"), ("Beta", "off", "off"));
@@ -212,7 +211,7 @@ public sealed class SubtitleSearchAggregationEndpointTests(ApiHostFactory factor
         using var client = host.CreateClient();
 
         // act
-        using var document = await SearchAsync(client, alpha, beta);
+        using var document = await SearchAsync(client);
 
         // assert
         AssertProviders(document.RootElement,
@@ -284,7 +283,7 @@ public sealed class SubtitleSearchAggregationEndpointTests(ApiHostFactory factor
         using var client = host.CreateClient();
 
         // act
-        using var document = await SearchAsync(client, alpha, beta);
+        using var document = await SearchAsync(client);
 
         // assert
         document.RootElement.GetProperty("candidates").GetArrayLength().ShouldBe(0);
@@ -318,7 +317,7 @@ public sealed class SubtitleSearchAggregationEndpointTests(ApiHostFactory factor
         using var client = host.CreateClient();
 
         // act
-        using var document = await SearchAsync(client, alpha, beta);
+        using var document = await SearchAsync(client);
 
         // assert
         var expected = scenario switch
@@ -339,7 +338,7 @@ public sealed class SubtitleSearchAggregationEndpointTests(ApiHostFactory factor
         // arrange
         var alpha = Usable("OpenSubtitles");
         catalog.GetDetailsAsync(Arg.Any<MovieId>(), Arg.Any<CancellationToken>())
-            .Returns(language is null ? (MovieDetails?)null : KnownDetails(false));
+            .Returns(language is null ? null : KnownDetails(false));
         await using var host = CreateHost([alpha], configureCatalog: false);
         using var client = host.CreateClient();
 
@@ -385,7 +384,7 @@ public sealed class SubtitleSearchAggregationEndpointTests(ApiHostFactory factor
         using var client = host.CreateClient();
 
         // act
-        using var document = await SearchAsync(client, alpha, beta);
+        using var document = await SearchAsync(client);
 
         // assert
         document.RootElement.GetProperty("candidates").GetArrayLength().ShouldBe(0);
@@ -407,9 +406,7 @@ public sealed class SubtitleSearchAggregationEndpointTests(ApiHostFactory factor
 
     private static string SearchRoute() => $"/api/movies/{KnownId}/subtitles/search?language=en";
 
-    private static async Task<JsonDocument> SearchAsync(
-        HttpClient client,
-        params StandIn[] providers)
+    private static async Task<JsonDocument> SearchAsync(HttpClient client)
     {
         var response = await client.GetAsync(SearchRoute(), TestContext.Current.CancellationToken);
         var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
@@ -482,7 +479,7 @@ public sealed class SubtitleSearchAggregationEndpointTests(ApiHostFactory factor
             builder.ConfigureTestServices(services =>
             {
                 services.RemoveAll<ISubtitleProvider>();
-                services.AddSingleton<IMovieCatalog>(catalog);
+                services.AddSingleton(catalog);
                 foreach (var provider in registered)
                 {
                     services.AddSingleton<ISubtitleProvider>(provider);

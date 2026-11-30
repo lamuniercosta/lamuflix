@@ -29,9 +29,11 @@ public sealed record SubtitleSearch(
     string? Title,
     IReadOnlyList<string> PreferredLanguages)
 {
+    // ReSharper disable UnusedAutoPropertyAccessor.Global - Port contract populated for provider implementations selecting behavior from the request.
     public string ProviderId { get; init; } = string.Empty;
 
     public IReadOnlyList<SubtitleSearchInputKind> Capabilities { get; init; } = SubtitleSearchCapabilities.None;
+    // ReSharper restore UnusedAutoPropertyAccessor.Global
 
     public string? ImdbId { get; init; }
 

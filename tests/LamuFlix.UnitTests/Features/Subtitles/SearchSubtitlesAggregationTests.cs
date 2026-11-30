@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -8,13 +7,9 @@ using System.Threading.Tasks;
 using LamuFlix.Core.Domain;
 using LamuFlix.Core.Features.Subtitles;
 using LamuFlix.Core.Options;
-using LamuFlix.Core.Pipeline;
 using LamuFlix.Core.Ports;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using NSubstitute;
-using Shouldly;
-using Xunit;
 using OptionsFactory = Microsoft.Extensions.Options.Options;
 
 namespace LamuFlix.UnitTests.Features.Subtitles;
@@ -37,7 +32,7 @@ public sealed class SearchSubtitlesAggregationTests
         var alpha = new StubProvider("Alpha",
             [SubtitleSearchInputKind.ImdbId, SubtitleSearchInputKind.TitleAndYear])
         {
-            Search = (search, _) => Task.FromResult(new SubtitleSearchResult([], SubtitleQuota.Unknown)),
+            Search = (_, _) => Task.FromResult(new SubtitleSearchResult([], SubtitleQuota.Unknown)),
         };
         Arrange(withIdentifiers: false);
         var handler = CreateHandler(CreateLookup(alpha));
@@ -239,7 +234,7 @@ public sealed class SearchSubtitlesAggregationTests
         {
             Search = async (_, _) =>
             {
-                await gate.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                await gate.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
                 return CandidateResult(1, "Alpha release");
             },
         };

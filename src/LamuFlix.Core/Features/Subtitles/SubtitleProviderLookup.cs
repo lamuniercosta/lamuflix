@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
+using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using System.Threading.Tasks;
 using LamuFlix.Core.Ports;
@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 
 namespace LamuFlix.Core.Features.Subtitles;
 
+// ReSharper disable NotAccessedPositionalProperty.Global - Snapshot records retain classification inputs for diagnostics; operability reads via IsUsable, State, and Reason.
 public sealed record SubtitleProviderConfiguration(
     string ProviderId,
     bool Enabled,
@@ -44,7 +45,9 @@ public sealed record SubtitleProviderAvailability(
     public bool IsUsable => State == SubtitleProviderState.Ok;
 }
 
+// ReSharper disable once NotAccessedPositionalProperty.Global - Observation timestamp retained for diagnostics; LastObservation exposes the whole observation.
 public readonly record struct SubtitleProviderObservation(SubtitleProviderOutcome Outcome, DateTimeOffset AtUtc);
+// ReSharper restore NotAccessedPositionalProperty.Global
 
 public sealed class SubtitleProviderRegistration(
     ISubtitleProvider provider,
@@ -155,8 +158,8 @@ public sealed class SubtitleProviderLookup
 
     public IReadOnlyList<SubtitleProviderRegistration> Providers => ordered;
 
-    public bool TryGet(string providerId, out SubtitleProviderRegistration registration) =>
-        byId.TryGetValue(providerId, out registration!);
+    public bool TryGet(string providerId, [NotNullWhen(true)] out SubtitleProviderRegistration? registration) =>
+        byId.TryGetValue(providerId, out registration);
 
     public Task ReserveAsync(string providerId, CancellationToken cancellationToken)
     {

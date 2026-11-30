@@ -52,7 +52,6 @@ public static class SubtitleProviderOutcomeNames
         SubtitleProviderState.Ok => "ok",
         SubtitleProviderState.Quota => "quota",
         SubtitleProviderState.Timeout => "timeout",
-        SubtitleProviderState.Failed => "failed",
         _ => "failed",
     };
 
@@ -65,7 +64,6 @@ public static class SubtitleProviderOutcomeNames
         SubtitleProviderReason.Empty => "empty",
         SubtitleProviderReason.SearchRateLimited => "search_rate_limited",
         SubtitleProviderReason.ProviderTimeout => "provider_timeout",
-        SubtitleProviderReason.ProviderUnavailable => "provider_unavailable",
         SubtitleProviderReason.NoSearchInput => "no_search_input",
         _ => "provider_unavailable",
     };
@@ -79,7 +77,7 @@ public sealed record SubtitleQuota(int? RemainingDownloads, System.DateTimeOffse
 }
 
 public sealed record SubtitleSearchResult(
-    System.Collections.Generic.IReadOnlyList<SubtitleCandidate> Candidates,
+    IReadOnlyList<SubtitleCandidate> Candidates,
     SubtitleQuota Quota)
 {
     public string ProviderId { get; init; } = string.Empty;

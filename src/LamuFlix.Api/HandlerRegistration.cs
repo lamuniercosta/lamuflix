@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO.Abstractions;
-using System.Linq;
 using FluentValidation;
 using LamuFlix.Api.Endpoints;
 using LamuFlix.Core.Domain;
