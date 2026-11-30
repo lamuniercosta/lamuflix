@@ -14,7 +14,7 @@ internal sealed record SubtitleSearchCandidateDto(
     int DownloadCount,
     string ProviderId);
 
-internal sealed record SubtitleQuotaDto(int? RemainingDownloads, System.DateTimeOffset? ResetAtUtc);
+internal sealed record SubtitleQuotaDto(int? RemainingDownloads, DateTimeOffset? ResetAtUtc);
 
 internal sealed record SubtitleDownloadAvailabilityDto(bool Enabled, string Reason);
 

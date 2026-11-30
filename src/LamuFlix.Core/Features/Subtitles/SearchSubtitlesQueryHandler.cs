@@ -285,7 +285,7 @@ public sealed class SearchSubtitlesQueryHandler(
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(
                 cancellationToken, timeout?.Token ?? CancellationToken.None);
             var settlement = await SearchInputsAsync(
-                registration, target, hash, languageCode, linked?.Token ?? cancellationToken);
+                registration, target, hash, languageCode, linked.Token);
             Observe(registration.ProviderId, settlement.Outcome);
             return settlement;
         }
@@ -334,11 +334,13 @@ public sealed class SearchSubtitlesQueryHandler(
                 SubtitleQuota.Unknown);
         }
 
-        SubtitleSearchResult? last = null;
+        SubtitleSearchResult? last;
+        var quota = SubtitleQuota.Unknown;
         foreach (var input in inputs)
         {
             await registration.ReserveAsync(cancellationToken);
             last = await SendSearchAsync(registration, input, languageCode, cancellationToken);
+            quota = last.Quota;
             var candidates = Normalize(last.Candidates, registration.ProviderId);
             if (candidates.Count > 0)
             {
@@ -346,7 +348,7 @@ public sealed class SearchSubtitlesQueryHandler(
             }
         }
 
-        return SettleSuccess(registration, [], last!.Quota, SubtitleProviderReason.Empty);
+        return SettleSuccess(registration, [], quota, SubtitleProviderReason.Empty);
     }
 
     private static IReadOnlyList<SearchInput> BuildInputs(
@@ -444,7 +446,7 @@ public sealed class SearchSubtitlesQueryHandler(
         var permitsDownload = registrations.Any(registration => registration.Availability.IsUsable);
         var downloadEnabled = saveEnabled && permitsDownload;
         var quota = ordered
-            .Where((settlement, index) => registrations[index].Availability.IsUsable)
+            .Where((_, index) => registrations[index].Availability.IsUsable)
             .Select(settlement => settlement.Quota)
             .FirstOrDefault() ?? SubtitleQuota.Unknown;
 

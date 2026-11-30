@@ -14,9 +14,9 @@ public sealed record SubtitlePreparationTarget(
     string PrimaryFileName,
     string Title)
 {
-    public string? ImdbId { get; init; }
+    public string? ImdbId { get; private init; }
 
-    public int? TmdbId { get; init; }
+    public int? TmdbId { get; private init; }
 
     public static async Task<SubtitlePreparationTarget> ResolveAsync(
         IMovieCatalog catalog,
