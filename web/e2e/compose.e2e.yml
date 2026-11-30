@@ -29,6 +29,7 @@ services:
       E2E_STUB_PORT: ${E2E_STUB_PORT}
       E2E_STUB_TLS_PORT: ${E2E_STUB_TLS_PORT}
       E2E_STUB_RESPONSES_FILE: /e2e/responses.json
+      E2E_STUB_FIXTURES_DIR: /e2e/fakes
       E2E_STUB_TLS_CERT_FILE: /e2e/tls/cert.pem
       E2E_STUB_TLS_KEY_FILE: /e2e/tls/key.pem
       E2E_STUB_SUBTITLE_API_KEY: ${E2E_STUB_SUBTITLE_API_KEY}
@@ -36,6 +37,7 @@ services:
     volumes:
       - ${E2E_STUB_SCRIPT}:/e2e/stub.mjs:ro
       - ${E2E_STUB_RESPONSES_FILE}:/e2e/responses.json:ro
+      - ../../tests/fakes:/e2e/fakes:ro
       - type: bind
         source: ${E2E_STUB_TLS_CERT_FILE}
         target: /e2e/tls/cert.pem

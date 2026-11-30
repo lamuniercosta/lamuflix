@@ -23,18 +23,7 @@ namespace LamuFlix.IntegrationTests;
 [Collection(MetadataProviderCollection.Name)]
 public sealed class MetadataProviderCompositionTests(MetadataProviderProbe probe) : IClassFixture<MetadataProviderProbe>, IAsyncLifetime
 {
-    private const string FoundBody = """
-        {
-          "Response": "True",
-          "Type": "movie",
-          "Title": "Solaris",
-          "Year": "1972",
-          "Runtime": "167 min",
-          "Plot": "A psychologist...",
-          "imdbRating": "8.0",
-          "imdbID": "tt0069293"
-        }
-        """;
+    private static readonly string FoundBody = LoopbackWireMock.Body("omdb", "solaris-found-runtime");
 
     private const string KeyAdvice = "Check the OMDb API key configuration.";
 

@@ -1,0 +1,12 @@
+{
+  "method": "GET",
+  "path": "/",
+  "query": {
+    "t": "Solaris"
+  },
+  "status": 200,
+  "headers": {
+    "Content-Type": "application/json"
+  },
+  "bodyFileName": "bodies/solaris-found.json"
+}

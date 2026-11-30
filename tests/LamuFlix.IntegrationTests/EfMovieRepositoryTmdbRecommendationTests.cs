@@ -29,17 +29,7 @@ public sealed class EfMovieRepositoryTmdbRecommendationTests(PostgresFixture fix
 
     private static readonly DateTimeOffset Now = new(2026, 11, 22, 12, 0, 0, TimeSpan.Zero);
 
-    private const string OmdbFoundBody = """
-        {
-          "Response": "True",
-          "Type": "movie",
-          "Title": "Solaris",
-          "Year": "1972",
-          "Plot": "A psychologist...",
-          "imdbRating": "8.0",
-          "imdbID": "tt0069293"
-        }
-        """;
+    private static readonly string OmdbFoundBody = LoopbackWireMock.Body("omdb", "solaris-found-short");
 
     private const string FirstPageBody = """
         {

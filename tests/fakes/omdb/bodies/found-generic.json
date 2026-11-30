@@ -1,0 +1,17 @@
+{
+  "Response": "True",
+  "Title": "{{title}}",
+  "Type": "movie",
+  "Year": "{{year}}",
+  "Runtime": "90 min",
+  "Plot": "{{title}} reserved import fixture.",
+  "Rated": "N/A",
+  "imdbRating": "7.0",
+  "imdbID": "tt2010001",
+  "Poster": "N/A",
+  "Genre": "Animation",
+  "Director": "Smoke Fixture",
+  "Writer": "Smoke Fixture",
+  "Actors": "Smoke Fixture",
+  "Metascore": "N/A"
+}

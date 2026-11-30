@@ -1,0 +1,12 @@
+{
+  "method": "GET",
+  "path": "/",
+  "query": {
+    "s": "The Matrix"
+  },
+  "status": 200,
+  "headers": {
+    "Content-Type": "application/json"
+  },
+  "bodyFileName": "bodies/matrix-search.json"
+}

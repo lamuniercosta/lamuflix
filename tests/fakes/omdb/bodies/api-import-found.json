@@ -1,0 +1,15 @@
+{
+          "Response": "True",
+          "Type": "movie",
+          "Title": "{{FolderTitle}}",
+          "Year": "{{ExpectedYear}}",
+          "Runtime": "{{ExpectedRuntime}} min",
+          "Plot": "{{ExpectedSynopsis}}",
+          "Genre": "Sci-Fi, Thriller",
+          "Director": "{{ExpectedDirector}}",
+          "Writer": "{{ExpectedWriter}}",
+          "Actors": "{{ExpectedActors}}",
+          "Metascore": "{{ExpectedMetaScore}}",
+          "imdbRating": "{{ExpectedImdbRating_ToString_CultureInfo_InvariantCulture_}}",
+          "imdbID": "{{ExpectedImdbId}}"
+        }

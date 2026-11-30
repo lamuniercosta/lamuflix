@@ -1,17 +1,36 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { createServer, request as httpRequest } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
-import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.E2E_STUB_PORT ?? '18080');
 const TLS_PORT = Number(process.env.E2E_STUB_TLS_PORT ?? '18443');
 const WAIT_BUDGET_MS = Number(process.env.E2E_WAIT_BUDGET_MS ?? '120000');
 const RESPONSES_FILE = process.env.E2E_STUB_RESPONSES_FILE;
+const FIXTURES_DIR =
+  process.env.E2E_STUB_FIXTURES_DIR ??
+  resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'tests', 'fakes');
 const TLS_CERT_FILE = process.env.E2E_STUB_TLS_CERT_FILE;
 const TLS_KEY_FILE = process.env.E2E_STUB_TLS_KEY_FILE;
 const CONTROL_PREFIX = '/__e2e/';
+const SUPPORTED_MAPPING_FIELDS = new Set([
+  'method',
+  'path',
+  'urlPath',
+  'query',
+  'status',
+  'headers',
+  'jsonBody',
+  'bodyFileName',
+]);
+const CREDENTIAL_QUERY_PARAMETERS = {
+  omdb: ['apikey'],
+  tmdb: ['api_key'],
+  opensubtitles: [],
+  ollama: [],
+};
 const SEARCH_PATH = '/api/v1/subtitles';
 const DOWNLOAD_PATH = '/api/v1/download';
 const SUBTITLE_DOWNLOAD_PREFIX = '/download/';
@@ -63,24 +82,104 @@ function loadFixture() {
   return { responses: parsed.responses, subtitleProvider: parsed.subtitleProvider ?? null };
 }
 
-function foundBody(title, year) {
+function loadSharedBody(service, name, values = {}) {
+  const path = join(FIXTURES_DIR, service, 'bodies', name);
+  const text = readFileSync(path, 'utf8').replace(/\{\{(\w+)\}\}/g, (_, key) => values[key] ?? '');
+  return JSON.parse(text);
+}
+
+export function loadSharedMappings(service) {
+  const folder = join(FIXTURES_DIR, service, 'mappings');
+  return readdirSync(folder)
+    .filter((file) => file.endsWith('.json'))
+    .sort()
+    .map((file) => parseSharedMapping(join(folder, file), service));
+}
+
+function parseSharedMapping(file, service) {
+  const document = JSON.parse(readFileSync(file, 'utf8'));
+  for (const field of Object.keys(document)) {
+    if (!SUPPORTED_MAPPING_FIELDS.has(field)) {
+      throw new Error(`Unsupported mapping field '${field}' in ${file}`);
+    }
+  }
+
+  if (
+    typeof document.method !== 'string' ||
+    (document.path === undefined) === (document.urlPath === undefined)
+  ) {
+    throw new Error(`Mapping must have one method and exactly one path form: ${file}`);
+  }
+
+  if (!Number.isInteger(document.status)) {
+    throw new Error(`Mapping must have an integer status: ${file}`);
+  }
+
+  const hasInline = document.jsonBody !== undefined;
+  const hasFile = document.bodyFileName !== undefined;
+  if (hasInline === hasFile) {
+    throw new Error(`Mapping must have exactly one of jsonBody and bodyFileName: ${file}`);
+  }
+
+  const excluded = new Set(CREDENTIAL_QUERY_PARAMETERS[service] ?? []);
+  const query = {};
+  for (const [name, value] of Object.entries(document.query ?? {})) {
+    if (excluded.has(name)) {
+      continue;
+    }
+
+    if (typeof value !== 'string') {
+      throw new Error(`Unsupported query matcher on '${name}' in ${file}`);
+    }
+
+    query[name] = value;
+  }
+
+  for (const [name, value] of Object.entries(document.headers ?? {})) {
+    if (typeof value !== 'string') {
+      throw new Error(`Unsupported header value on '${name}' in ${file}`);
+    }
+  }
+
+  const body = hasInline
+    ? document.jsonBody
+    : loadSharedBodyFromMapping(service, document.bodyFileName, file);
   return {
-    Response: 'True',
-    Title: title,
-    Type: 'movie',
-    Year: String(year ?? ''),
-    Runtime: '90 min',
-    Plot: `${title} reserved import fixture.`,
-    Rated: 'N/A',
-    imdbRating: '7.0',
-    imdbID: 'tt2010001',
-    Poster: 'N/A',
-    Genre: 'Animation',
-    Director: 'Smoke Fixture',
-    Writer: 'Smoke Fixture',
-    Actors: 'Smoke Fixture',
-    Metascore: 'N/A',
+    method: document.method.toUpperCase(),
+    path: document.path ?? document.urlPath,
+    query,
+    status: document.status,
+    headers: document.headers ?? {},
+    body,
   };
+}
+
+function loadSharedBodyFromMapping(service, name, file) {
+  if (typeof name !== 'string' || name.includes('..') || name.startsWith('/')) {
+    throw new Error(`Invalid bodyFileName in ${file}`);
+  }
+
+  return JSON.parse(readFileSync(join(FIXTURES_DIR, service, name), 'utf8'));
+}
+
+export function matchesSharedMapping(mapping, url, method) {
+  if (mapping.method !== method.toUpperCase() || mapping.path !== url.pathname) {
+    return false;
+  }
+
+  return Object.entries(mapping.query).every(
+    ([name, value]) => url.searchParams.get(name) === value,
+  );
+}
+
+function foundBody(title, year) {
+  const template = loadSharedBody('omdb', 'found-generic.json', {
+    title: String(title ?? ''),
+    year: String(year ?? ''),
+  });
+  template.Title = String(title ?? '');
+  template.Year = String(year ?? '');
+  return template;
 }
 
 function responseFor(responses, title, year) {
@@ -183,9 +282,17 @@ async function drainHolds() {
   }
 }
 
-async function handleProvider(request, response, url, responses) {
+async function handleProvider(request, response, url, responses, sharedMappings) {
   if (url.pathname !== '/' && url.pathname !== '') {
     rejectUnexpected(response, null, null, 'request-path');
+    return;
+  }
+
+  const shared = sharedMappings.find((mapping) =>
+    matchesSharedMapping(mapping, url, request.method),
+  );
+  if (shared) {
+    sendJson(response, shared.status, shared.body);
     return;
   }
 
@@ -726,6 +833,7 @@ async function handleSubtitleProvider(request, response, url, subtitle) {
 
 function serve() {
   const fixture = loadFixture();
+  const sharedMappings = loadSharedMappings('omdb');
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? '/', `http://${HOST}:${PORT}`);
     const handler = url.pathname.startsWith(CONTROL_PREFIX)
@@ -734,7 +842,7 @@ function serve() {
         ? handleEmbed(request, response)
         : isTmdbPath(url.pathname)
           ? handleTmdb(request, response, url)
-          : handleProvider(request, response, url, fixture.responses);
+          : handleProvider(request, response, url, fixture.responses, sharedMappings);
 
     Promise.resolve(handler).catch((error) => {
       log('request-error', { message: error.message });

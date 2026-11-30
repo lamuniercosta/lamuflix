@@ -46,18 +46,7 @@ public sealed class ApiEndToEndFeaturesTests(ApiEndToEndFixture fixture) : ApiEn
     private static readonly TimeSpan TraceTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(50);
 
-    private static readonly string OmdbBody = $$"""
-        {
-          "Response": "True",
-          "Type": "movie",
-          "Title": "{{SeedTitle}}",
-          "Year": "{{ExpectedYear}}",
-          "Runtime": "{{ExpectedRuntime}} min",
-          "Plot": "{{ExpectedSynopsis}}",
-          "Genre": "Drama",
-          "imdbID": "{{ExpectedImdbId}}"
-        }
-        """;
+    private static readonly string OmdbBody = LoopbackWireMock.Body("omdb", "api-features-found", ("SeedTitle", SeedTitle), ("ExpectedYear", ExpectedYear.ToString(CultureInfo.InvariantCulture)), ("ExpectedRuntime", ExpectedRuntime.ToString(CultureInfo.InvariantCulture)), ("ExpectedSynopsis", ExpectedSynopsis), ("ExpectedImdbId", ExpectedImdbId));
 
     [Fact]
     public async Task EnrichmentThroughFeaturesRequested_PersistsOneFeaturesRowOnOneTraceAndKeepsMetadataState()

@@ -37,23 +37,7 @@ public sealed class ApiEndToEndPlaybackTests(ApiEndToEndFixture fixture) : ApiEn
 
     private static readonly byte[] VideoBytes = [0x1A, 0x45, 0xDF, 0xA3];
 
-    private static readonly string OmdbBody = """
-        {
-          "Response": "True",
-          "Type": "movie",
-          "Title": "Heat",
-          "Year": "1995",
-          "Runtime": "170 min",
-          "Plot": "A crew of thieves is hunted by a detective.",
-          "Genre": "Crime, Drama",
-          "Director": "Michael Mann",
-          "Writer": "Michael Mann",
-          "Actors": "Al Pacino, Robert De Niro",
-          "Metascore": "76",
-          "imdbRating": "8.3",
-          "imdbID": "tt0113277"
-        }
-        """;
+    private static readonly string OmdbBody = LoopbackWireMock.Body("omdb", "api-playback-found-heat");
 
     private string? ownedTempRoot;
 
