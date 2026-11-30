@@ -179,6 +179,45 @@ public sealed class OutboundHttpClientGuardRegistrationTests
         timeouts.ShouldAllBe(timeout => timeout == System.Threading.Timeout.InfiniteTimeSpan);
     }
 
+    [Fact]
+    public void SubtitleGuard_WithoutAllowPrivateAddressesSetting_KeepsPrivateDenialsEnforced()
+    {
+        // arrange
+        var settings = new Dictionary<string, string?>(StringComparer.Ordinal);
+
+        // act
+        var guard = ResolveGuardOptions(settings);
+
+        // assert
+        guard.RelaxSubtitlePrivateAddressDenials.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void SubtitleGuard_WithAllowPrivateAddressesTrue_RelaxesSubtitlePrivateAddressDenials()
+    {
+        // arrange
+        var settings = new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            [$"{SubtitleProviderOptions.SectionName}:{nameof(SubtitleProviderOptions.AllowPrivateAddresses)}"] = "true",
+        };
+
+        // act
+        var guard = ResolveGuardOptions(settings);
+
+        // assert
+        guard.RelaxSubtitlePrivateAddressDenials.ShouldBeTrue();
+    }
+
+    private static OutboundHttpGuardOptions ResolveGuardOptions(Dictionary<string, string?> settings)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(settings).Build());
+        services.AddSubtitleProvider();
+        using var provider = services.BuildServiceProvider();
+        return provider.GetRequiredService<OutboundHttpGuardOptions>();
+    }
+
     private static ServiceCollection BuildComposition()
     {
         var services = new ServiceCollection();
