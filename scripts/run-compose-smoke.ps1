@@ -656,7 +656,9 @@ function Invoke-PlainPhase {
 
     $failure = $null
     $teardownFailure = $null
+    $previousLibraryPath = $env:LIBRARY_PATH
     try {
+        $env:LIBRARY_PATH = (Join-Path $context.Root 'docker/sample-library').Replace('\', '/')
         $result = Invoke-PlainStartup -Context $context -Project $project -EvidencePath $evidencePath -Budgets $Budgets -PhaseName $phaseName
 
         $receipt.prerequisites = [ordered]@{
@@ -732,6 +734,9 @@ function Invoke-PlainPhase {
             if ($null -eq $receipt.exit) { $receipt.exit = [ordered]@{ apiContainerExitCode = 'unknown'; smokeExitCode = 1 } }
             else { $receipt.exit.smokeExitCode = 1 }
             $receipt.teardownFailure = Protect-Text ('teardown failure: {0}' -f $teardownFailure)
+        }
+        finally {
+            $env:LIBRARY_PATH = $previousLibraryPath
         }
     }
 
