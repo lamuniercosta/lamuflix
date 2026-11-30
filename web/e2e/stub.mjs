@@ -1,10 +1,11 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { createServer, request as httpRequest } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const HOST = '127.0.0.1';
+const HOST = process.env.E2E_STUB_BIND_HOST ?? '127.0.0.1';
+const CONTROL_HOST = process.env.E2E_STUB_CONTROL_HOST ?? '127.0.0.1';
 const PORT = Number(process.env.E2E_STUB_PORT ?? '18080');
 const TLS_PORT = Number(process.env.E2E_STUB_TLS_PORT ?? '18443');
 const WAIT_BUDGET_MS = Number(process.env.E2E_WAIT_BUDGET_MS ?? '120000');
@@ -35,8 +36,70 @@ const SEARCH_PATH = '/api/v1/subtitles';
 const DOWNLOAD_PATH = '/api/v1/download';
 const SUBTITLE_DOWNLOAD_PREFIX = '/download/';
 const SUBTITLE_RESET_AFTER_MS = (17 * 60 + 9) * 60 * 1000;
-const SUBTITLE_API_KEY = process.env.E2E_STUB_SUBTITLE_API_KEY ?? '';
-const LINK_HOST = 'localhost';
+let subtitleApiKey = process.env.E2E_STUB_SUBTITLE_API_KEY ?? '';
+const LINK_BASE_URL = process.env.E2E_STUB_LINK_BASE_URL
+  ? new URL(process.env.E2E_STUB_LINK_BASE_URL)
+  : null;
+const LINK_HOST = LINK_BASE_URL?.hostname ?? process.env.E2E_STUB_LINK_HOST ?? 'localhost';
+const LINK_PORT = Number(process.env.E2E_STUB_LINK_PORT ?? LINK_BASE_URL?.port ?? TLS_PORT);
+const FAKE_SETTINGS_FILE = process.env.E2E_FAKE_SETTINGS_FILE;
+const FAKE_MODE = process.env.E2E_STUB_FAKE_MODE === 'true';
+const FAKE_ENDPOINT_HOST = process.env.E2E_STUB_FAKE_HOST ?? '127.0.0.1';
+const FAKE_ENDPOINT_HTTP_PORT = Number(process.env.E2E_STUB_FAKE_HTTP_PORT ?? PORT);
+const FAKE_ENDPOINT_HTTPS_PORT = Number(process.env.E2E_STUB_FAKE_HTTPS_PORT ?? TLS_PORT);
+const FAKE_ENDPOINT_SCHEME = process.env.E2E_STUB_FAKE_SCHEME ?? 'http';
+const FAKE_PROVIDER_ENV_OVERRIDES = [
+  'Omdb__BaseUrl',
+  'Omdb__ApiKey',
+  'Tmdb__BaseUrl',
+  'Tmdb__ApiKey',
+  'Subtitles__OpenSubtitles__BaseUrl',
+  'Subtitles__OpenSubtitles__ApiKey',
+  'Ollama__Endpoint',
+];
+const FAKE_PROVIDER_ENDPOINTS = [
+  {
+    service: 'omdb',
+    label: 'Omdb',
+    section: 'Omdb',
+    field: 'BaseUrl',
+    port: FAKE_ENDPOINT_HTTP_PORT,
+    secure: FAKE_ENDPOINT_SCHEME === 'https',
+  },
+  {
+    service: 'tmdb',
+    label: 'Tmdb',
+    section: 'Tmdb',
+    field: 'BaseUrl',
+    port: FAKE_ENDPOINT_HTTP_PORT,
+    secure: FAKE_ENDPOINT_SCHEME === 'https',
+  },
+  {
+    service: 'opensubtitles',
+    label: 'OpenSubtitles',
+    section: 'Subtitles.OpenSubtitles',
+    field: 'BaseUrl',
+    port: FAKE_ENDPOINT_HTTPS_PORT,
+    secure: true,
+  },
+  {
+    service: 'ollama',
+    label: 'Ollama',
+    section: 'Ollama',
+    field: 'Endpoint',
+    port: FAKE_ENDPOINT_HTTP_PORT,
+    secure: FAKE_ENDPOINT_SCHEME === 'https',
+  },
+];
+const FAKE_SUBTITLE_PROVIDER = {
+  movieTitle: 'Solaris',
+  language: 'en',
+  fileId: 549001,
+  release: 'Solaris 1972 1080p DEV549-FAKE',
+  downloadCount: 549,
+  cueText: 'Fake subtitle served in fake mode.',
+  srt: '1\n00:00:01,000 --> 00:00:03,000\nFake subtitle served in fake mode.\n',
+};
 const API_RATE_LIMIT_HEADERS = {
   'RateLimit-Limit': '5',
   'RateLimit-Remaining': '4',
@@ -80,6 +143,119 @@ function loadFixture() {
   }
 
   return { responses: parsed.responses, subtitleProvider: parsed.subtitleProvider ?? null };
+}
+
+function settingValue(settings, dottedPath) {
+  return dottedPath
+    .split('.')
+    .reduce(
+      (value, part) => (value === null || value === undefined ? undefined : value[part]),
+      settings,
+    );
+}
+
+function readFakeSettings() {
+  if (!FAKE_SETTINGS_FILE) {
+    throw new Error('fakes preflight failed on service-fakes: E2E_FAKE_SETTINGS_FILE is required');
+  }
+
+  if (!basename(FAKE_SETTINGS_FILE).includes('fakes')) {
+    throw new Error(
+      `fakes preflight failed on service-fakes: ${FAKE_SETTINGS_FILE} is not fake settings`,
+    );
+  }
+
+  let settings;
+  try {
+    settings = JSON.parse(readFileSync(FAKE_SETTINGS_FILE, 'utf8'));
+  } catch (error) {
+    throw new Error(
+      `fakes preflight failed on service-fakes: cannot read ${FAKE_SETTINGS_FILE} (${error.code ?? error.message})`,
+      { cause: error },
+    );
+  }
+
+  return settings;
+}
+
+export function runFakePreflight() {
+  const settings = readFakeSettings();
+  const overridden = FAKE_PROVIDER_ENV_OVERRIDES.filter((name) => process.env[name] !== undefined);
+  if (overridden.length > 0) {
+    throw new Error(
+      `fakes preflight failed on service-fakes: provider env override ${overridden.join(', ')}`,
+    );
+  }
+
+  for (const endpoint of FAKE_PROVIDER_ENDPOINTS) {
+    const value = settingValue(settings, `${endpoint.section}.${endpoint.field}`);
+    if (typeof value !== 'string' || value.length === 0) {
+      throw new Error(
+        `fakes preflight failed for provider ${endpoint.label} on service-fakes: ${endpoint.section}:${endpoint.field} is missing`,
+      );
+    }
+
+    let url;
+    try {
+      url = new URL(value);
+    } catch {
+      throw new Error(
+        `fakes preflight failed for provider ${endpoint.label} on service-fakes: ${endpoint.section}:${endpoint.field} is not a URL`,
+      );
+    }
+
+    const expected = `${endpoint.secure ? 'https' : 'http'}://${FAKE_ENDPOINT_HOST}:${endpoint.port}/`;
+    if (
+      url.protocol !== `${endpoint.secure ? 'https' : 'http'}:` ||
+      url.hostname !== FAKE_ENDPOINT_HOST ||
+      url.port !== String(endpoint.port) ||
+      url.pathname !== '/'
+    ) {
+      throw new Error(
+        `fakes preflight failed for provider ${endpoint.label} on service-fakes: expected ${expected}, found ${value}`,
+      );
+    }
+
+    if (endpoint.service !== 'ollama') {
+      const key = settingValue(settings, `${endpoint.section}.ApiKey`);
+      if (key !== 'fake-key') {
+        throw new Error(
+          `fakes preflight failed for provider ${endpoint.label} on service-fakes: ApiKey must be the fake-key placeholder`,
+        );
+      }
+    }
+  }
+
+  for (const endpoint of FAKE_PROVIDER_ENDPOINTS) {
+    let mappings;
+    try {
+      mappings = loadSharedMappings(
+        endpoint.service,
+        endpoint.service === 'opensubtitles'
+          ? subtitleBodyValues(FAKE_SUBTITLE_PROVIDER)
+          : endpoint.service === 'ollama'
+            ? { model: 'all-minilm' }
+            : {},
+      );
+    } catch (error) {
+      throw new Error(
+        `fakes preflight failed for provider ${endpoint.label} on service-fakes: ${error.message}`,
+        { cause: error },
+      );
+    }
+
+    if (mappings.length === 0) {
+      throw new Error(
+        `fakes preflight failed for provider ${endpoint.label} on service-fakes: no mappings in tests/fakes/${endpoint.service}`,
+      );
+    }
+  }
+
+  if (FAKE_SETTINGS_FILE) {
+    subtitleApiKey = settingValue(settings, 'Subtitles.OpenSubtitles.ApiKey') ?? '';
+  }
+
+  log('fakes-preflight', { status: 'ok', settings: FAKE_SETTINGS_FILE });
 }
 
 function applyBodyTokens(text, values, path) {
@@ -606,7 +782,7 @@ function apiAuthFailure(request) {
     };
   }
 
-  if (SUBTITLE_API_KEY.length === 0 || request.headers['api-key'] !== SUBTITLE_API_KEY) {
+  if (subtitleApiKey.length === 0 || request.headers['api-key'] !== subtitleApiKey) {
     return {
       reason: 'subtitle-api-key-rejected',
       outcome: 'auth-api-key-rejected',
@@ -708,7 +884,7 @@ function subtitleLinkPath(subtitle) {
 // The link lives on another authority (localhost) than the API BaseUrl (127.0.0.1),
 // matching the real www host, and the adapter therefore sends no Api-Key to it.
 function subtitleDownloadLink(subtitle) {
-  return `https://${LINK_HOST}:${TLS_PORT}${subtitleLinkPath(subtitle)}`;
+  return `https://${LINK_HOST}:${LINK_PORT}${subtitleLinkPath(subtitle)}`;
 }
 
 function subtitleDownloadBody(subtitle) {
@@ -736,7 +912,7 @@ function subtitleBodyValues(subtitle) {
     movieTitle: subtitle.movieTitle,
     release: subtitle.release,
     linkHost: LINK_HOST,
-    tlsPort: TLS_PORT,
+    tlsPort: LINK_PORT,
     token: subtitleDownloadToken(subtitle),
     fileName: subtitleDownloadName(subtitle),
     resetTimeUtc: new Date(Date.now() + SUBTITLE_RESET_AFTER_MS).toISOString(),
@@ -839,6 +1015,7 @@ async function handleSubtitleDownload(request, response, url, subtitle, sharedMa
 }
 
 function handleSubtitleLink(request, response, url, subtitle) {
+  log('subtitle-download-link-served', { host: LINK_HOST, port: LINK_PORT, path: url.pathname });
   if (request.method !== 'GET') {
     recordSubtitleRequest(request, url, 'download-payload-method-rejected');
     sendJson(response, 405, { status: 405, error: 'Method Not Allowed' });
@@ -915,25 +1092,48 @@ async function handleSubtitleProvider(request, response, url, subtitle) {
   sendJson(response, 404, { status: 404, error: 'Not Found' });
 }
 
-function serve() {
-  const fixture = loadFixture();
-  const sharedMappings = loadSharedMappings('omdb');
-  const tmdbMappings = loadSharedMappings('tmdb');
-  const server = createServer((request, response) => {
-    const url = new URL(request.url ?? '/', `http://${HOST}:${PORT}`);
+function isSubtitlePath(pathname) {
+  return (
+    pathname === SEARCH_PATH ||
+    pathname === DOWNLOAD_PATH ||
+    pathname.startsWith(SUBTITLE_DOWNLOAD_PREFIX)
+  );
+}
+
+function createDispatchHandler(fixture, sharedMappings, tmdbMappings, baseUrl) {
+  return (request, response) => {
+    const url = new URL(request.url ?? '/', baseUrl);
     const handler = url.pathname.startsWith(CONTROL_PREFIX)
       ? handleControl(request, response, url, fixture)
       : url.pathname === '/api/embed' && request.method === 'POST'
         ? handleEmbed(request, response, url)
         : isTmdbPath(url.pathname)
           ? handleTmdb(request, response, url, tmdbMappings)
-          : handleProvider(request, response, url, fixture.responses, sharedMappings);
+          : isSubtitlePath(url.pathname)
+            ? handleSubtitleProvider(request, response, url, fixture.subtitleProvider)
+            : handleProvider(request, response, url, fixture.responses, sharedMappings);
 
     Promise.resolve(handler).catch((error) => {
       log('request-error', { message: error.message });
       sendJson(response, 500, { error: error.message });
     });
-  });
+  };
+}
+
+function serve() {
+  if (FAKE_SETTINGS_FILE) {
+    runFakePreflight();
+  }
+
+  const fixture =
+    FAKE_SETTINGS_FILE || FAKE_MODE
+      ? { responses: [], subtitleProvider: FAKE_SUBTITLE_PROVIDER }
+      : loadFixture();
+  const sharedMappings = loadSharedMappings('omdb');
+  const tmdbMappings = loadSharedMappings('tmdb');
+  const server = createServer(
+    createDispatchHandler(fixture, sharedMappings, tmdbMappings, `http://${HOST}:${PORT}`),
+  );
 
   server.requestTimeout = 0;
   server.headersTimeout = 0;
@@ -941,7 +1141,7 @@ function serve() {
     log('stub-listening', { host: HOST, port: PORT });
   });
 
-  const tlsServer = serveSubtitleProvider(fixture.subtitleProvider);
+  const tlsServer = serveSubtitleProvider(fixture, sharedMappings, tmdbMappings);
 
   const stop = () => {
     tlsServer?.close();
@@ -951,20 +1151,14 @@ function serve() {
   process.on('SIGINT', stop);
 }
 
-function serveSubtitleProvider(subtitle) {
-  if (!subtitle || !TLS_CERT_FILE || !TLS_KEY_FILE) {
+function serveSubtitleProvider(fixture, sharedMappings, tmdbMappings) {
+  if (!fixture.subtitleProvider || !TLS_CERT_FILE || !TLS_KEY_FILE) {
     return null;
   }
 
   const server = createHttpsServer(
     { cert: readFileSync(TLS_CERT_FILE), key: readFileSync(TLS_KEY_FILE) },
-    (request, response) => {
-      const url = new URL(request.url ?? '/', `https://${HOST}:${TLS_PORT}`);
-      Promise.resolve(handleSubtitleProvider(request, response, url, subtitle)).catch((error) => {
-        log('subtitle-request-error', { message: error.message });
-        sendJson(response, 500, { error: error.message });
-      });
-    },
+    createDispatchHandler(fixture, sharedMappings, tmdbMappings, `https://${HOST}:${TLS_PORT}`),
   );
 
   server.requestTimeout = 0;
@@ -982,7 +1176,7 @@ function controlRequest(action, payload) {
   return new Promise((resolve, reject) => {
     const request = httpRequest(
       {
-        host: HOST,
+        host: CONTROL_HOST,
         port: PORT,
         path: `${CONTROL_PREFIX}${action}`,
         method,
@@ -1049,6 +1243,29 @@ if (!IS_MAIN) {
     .catch(() => {
       process.exitCode = 1;
     });
+} else if (mode === 'preflight') {
+  try {
+    runFakePreflight();
+  } catch (error) {
+    process.stderr.write(`${error.message}\n`);
+    process.exitCode = 1;
+  }
+} else if (mode === 'ready') {
+  try {
+    runFakePreflight();
+  } catch (error) {
+    process.stderr.write(`${error.message}\n`);
+    process.exitCode = 1;
+  }
+  if (process.exitCode === 0) {
+    controlRequest('health')
+      .then((result) => {
+        process.exitCode = result.statusCode === 200 ? 0 : 1;
+      })
+      .catch(() => {
+        process.exitCode = 1;
+      });
+  }
 } else {
   process.stderr.write(`unknown stub mode: ${mode}\n`);
   process.exitCode = 2;

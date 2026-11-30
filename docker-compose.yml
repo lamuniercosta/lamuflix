@@ -104,5 +104,113 @@ services:
       retries: 3
       start_period: 10s
 
+  api-fakes:
+    container_name: api-fakes
+    profiles: [fakes]
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.api
+      args:
+        LAMUFLIX_COMMIT: ${LAMUFLIX_COMMIT:-unknown}
+    environment:
+      LAMUFLIX_RELEASE: ""
+      SSL_CERT_FILE: /e2e/tls/cert.pem
+    networks:
+      default:
+        aliases:
+          - api
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      service-fakes:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'bash', '-c', 'exec 3<>/dev/tcp/127.0.0.1/8080 || exit 1; printf ''GET /health/ready HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n'' >&3 || exit 1; IFS= read -r -t 5 line <&3 || exit 1; exec 3<&- 3>&-; case $$line in ''HTTP/1.1 200 ''*|''HTTP/1.0 200 ''*) exit 0;; *) exit 1;; esac']
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    volumes:
+      - ${LIBRARY_PATH:-./docker/sample-library}:/media/library
+      - type: bind
+        source: ./docker/api.settings.fakes.json
+        target: /app/appsettings.Production.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${LAMUFLIX_FAKE_TLS_CERT_FILE:-./web/e2e/.runtime/tls/cert.pem}
+        target: /e2e/tls/cert.pem
+        read_only: true
+        bind:
+          create_host_path: false
+
+  service-fakes:
+    container_name: service-fakes
+    profiles: [fakes]
+    image: docker.io/library/node:26.12-alpine
+    environment:
+      E2E_STUB_PORT: '18080'
+      E2E_STUB_TLS_PORT: '18443'
+      E2E_STUB_BIND_HOST: '0.0.0.0'
+      E2E_STUB_FIXTURES_DIR: /e2e/fakes
+      E2E_STUB_TLS_CERT_FILE: /e2e/tls/cert.pem
+      E2E_STUB_TLS_KEY_FILE: /e2e/tls/key.pem
+      E2E_STUB_LINK_HOST: service-fakes
+      E2E_FAKE_SETTINGS_FILE: /e2e/appsettings.fakes.json
+      E2E_STUB_FAKE_HOST: service-fakes
+      E2E_STUB_FAKE_HTTP_PORT: '18443'
+      E2E_STUB_FAKE_HTTPS_PORT: '18443'
+      E2E_STUB_FAKE_SCHEME: https
+      E2E_STUB_SUBTITLE_API_KEY: fake-key
+    volumes:
+      - ./web/e2e/stub.mjs:/e2e/stub.mjs:ro
+      - ./tests/fakes:/e2e/fakes:ro
+      - ./docker/api.settings.fakes.json:/e2e/appsettings.fakes.json:ro
+      - type: bind
+        source: ${LAMUFLIX_FAKE_TLS_CERT_FILE:-./web/e2e/.runtime/tls/cert.pem}
+        target: /e2e/tls/cert.pem
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${LAMUFLIX_FAKE_TLS_KEY_FILE:-./web/e2e/.runtime/tls/key.pem}
+        target: /e2e/tls/key.pem
+        read_only: true
+        bind:
+          create_host_path: false
+    command: ['node', '/e2e/stub.mjs', 'serve']
+    healthcheck:
+      test: ['CMD', 'node', '/e2e/stub.mjs', 'ready']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+    restart: 'no'
+
+  web-fakes:
+    container_name: web-fakes
+    profiles: [fakes]
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.web
+      args:
+        LAMUFLIX_COMMIT: ${LAMUFLIX_COMMIT:-unknown}
+    environment:
+      LAMUFLIX_RELEASE: ""
+    depends_on:
+      api-fakes:
+        condition: service_healthy
+    ports:
+      - "3000:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
 volumes:
   ollama-models:
