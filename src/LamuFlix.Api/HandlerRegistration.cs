@@ -129,7 +129,8 @@ internal static class HandlerRegistration
             serviceProvider.GetRequiredService<TimeProvider>(),
             new Random(),
             () => serviceProvider.GetRequiredService<IOptions<SubtitlesOptions>>().Value.CandidateTokenTtl,
-            () => serviceProvider.GetRequiredService<IOptions<SubtitlesOptions>>().Value.CandidateStoreMaxEntries));
+            () => serviceProvider.GetRequiredService<IOptions<SubtitlesOptions>>().Value.CandidateStoreMaxEntries,
+            serviceProvider.GetRequiredService<ILogger<SubtitleCandidateBinder>>()));
     }
 }
 

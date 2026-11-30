@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using LamuFlix.Core.Domain;
 using LamuFlix.Core.Ports;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LamuFlix.Core.Features.Subtitles;
 
@@ -14,7 +16,14 @@ public sealed record SubtitleCandidateBinding(
     string ReleaseName,
     DateTimeOffset ExpiresAtUtc,
     long IssuedSequence,
-    SubtitleQuota LastKnownQuota);
+    SubtitleQuota LastKnownQuota)
+{
+    public string ProviderId => Candidate.ProviderId;
+
+    public string FileReference => Candidate.FileReference;
+}
+
+public readonly record struct SubtitleCandidateBindingRequest(SubtitleCandidate Candidate, string ReleaseName);
 
 public sealed class SubtitleCandidateBinder
 {
@@ -26,6 +35,7 @@ public sealed class SubtitleCandidateBinder
     private readonly TimeProvider timeProvider;
     private readonly Func<TimeSpan> tokenTtl;
     private readonly Func<int> maxEntries;
+    private readonly ILogger<SubtitleCandidateBinder> logger;
     private long sequence;
 
     public SubtitleCandidateBinder(
@@ -33,16 +43,28 @@ public sealed class SubtitleCandidateBinder
         Random random,
         Func<TimeSpan> tokenTtl,
         Func<int> maxEntries)
+        : this(timeProvider, random, tokenTtl, maxEntries, NullLogger<SubtitleCandidateBinder>.Instance)
+    {
+    }
+
+    public SubtitleCandidateBinder(
+        TimeProvider timeProvider,
+        Random random,
+        Func<TimeSpan> tokenTtl,
+        Func<int> maxEntries,
+        ILogger<SubtitleCandidateBinder> logger)
     {
         ArgumentNullException.ThrowIfNull(timeProvider);
         ArgumentNullException.ThrowIfNull(random);
         ArgumentNullException.ThrowIfNull(tokenTtl);
         ArgumentNullException.ThrowIfNull(maxEntries);
+        ArgumentNullException.ThrowIfNull(logger);
 
         this.timeProvider = timeProvider;
         this.random = random;
         this.tokenTtl = tokenTtl;
         this.maxEntries = maxEntries;
+        this.logger = logger;
     }
 
     public int Count
@@ -87,6 +109,57 @@ public sealed class SubtitleCandidateBinder
         }
     }
 
+    public IReadOnlyList<SubtitleCandidateBinding> IssueRankedBatch(
+        MovieId movieId,
+        string language,
+        IReadOnlyList<SubtitleCandidateBindingRequest> rankedRows,
+        SubtitleQuota? lastKnownQuota = null)
+    {
+        ArgumentNullException.ThrowIfNull(movieId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(language);
+        ArgumentNullException.ThrowIfNull(rankedRows);
+        foreach (var row in rankedRows)
+        {
+            ArgumentNullException.ThrowIfNull(row.Candidate);
+        }
+
+        lock (gate)
+        {
+            var now = timeProvider.GetUtcNow();
+            PurgeExpired(now);
+
+            var limit = Math.Max(1, maxEntries());
+            var issueCount = Math.Min(rankedRows.Count, limit);
+            var truncatedCount = rankedRows.Count - issueCount;
+            if (truncatedCount > 0)
+            {
+                logger.LogWarning("Subtitle candidate batch truncated {TruncatedCount}", truncatedCount);
+            }
+
+            EvictDownTo(limit - issueCount);
+            var expiresAt = now.Add(TokenTtl());
+            var issued = new List<SubtitleCandidateBinding>(issueCount);
+            for (var index = 0; index < issueCount; index++)
+            {
+                var row = rankedRows[index];
+                var candidateId = MintToken();
+                var binding = new SubtitleCandidateBinding(
+                    candidateId,
+                    movieId,
+                    language,
+                    row.Candidate,
+                    row.ReleaseName ?? string.Empty,
+                    expiresAt,
+                    ++sequence,
+                    lastKnownQuota ?? SubtitleQuota.Unknown);
+                bindings[candidateId] = binding;
+                issued.Add(binding);
+            }
+
+            return issued;
+        }
+    }
+
     public bool TryResolve(string? candidateId, MovieId movieId, [NotNullWhen(true)] out SubtitleCandidateBinding? binding)
     {
         ArgumentNullException.ThrowIfNull(movieId);
@@ -117,6 +190,23 @@ public sealed class SubtitleCandidateBinder
             binding = found;
             return true;
         }
+    }
+
+    public bool TryResolve(
+        string? candidateId,
+        MovieId movieId,
+        string providerId,
+        [NotNullWhen(true)] out SubtitleCandidateBinding? binding)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(providerId);
+        if (!TryResolve(candidateId, movieId, out binding)
+            || !string.Equals(binding.ProviderId, providerId, StringComparison.Ordinal))
+        {
+            binding = null;
+            return false;
+        }
+
+        return true;
     }
 
     private TimeSpan TokenTtl()
@@ -151,6 +241,20 @@ public sealed class SubtitleCandidateBinder
     {
         var limit = Math.Max(1, maxEntries());
         while (bindings.Count >= limit)
+        {
+            var victim = FindEvictionVictim();
+            if (victim is null)
+            {
+                return;
+            }
+
+            bindings.Remove(victim);
+        }
+    }
+
+    private void EvictDownTo(int targetCount)
+    {
+        while (bindings.Count > targetCount)
         {
             var victim = FindEvictionVictim();
             if (victim is null)

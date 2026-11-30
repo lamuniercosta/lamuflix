@@ -100,7 +100,7 @@ Ordering per `brief.md` Approach: Gate 1 separate; ADR Accept first in delivery 
 **Independent Test**: Over-capacity highest-ranked-only issuance; every returned token resolves immediately; no self-evicted publish; A/B reference isolation at bind time; bounded/provider-bound property invariant foundation.
 **Order**: After T007. Blocks T008+.
 
-- [ ] T013 [US2] **Build lane**. After T007: Adapt `src/LamuFlix.Core/Features/Subtitles/SubtitleCandidateBinder.cs` for provider-bound opaque file references, A/B collision isolation, ranked batch binding (never publish self-evicted tokens), and over-capacity highest-ranked-only issuance with safe truncation log (FR-008; Q7; US2 scenario 4). **Over-capacity assertion**: every Candidate ID returned by that search resolves immediately (not already stale/evicted by the same search). Keep 1000-entry and five-minute defaults. Must complete before search issues Candidate IDs or claims parity.
+- [X] T013 [US2] **Build lane**. After T007: Adapt `src/LamuFlix.Core/Features/Subtitles/SubtitleCandidateBinder.cs` for provider-bound opaque file references, A/B collision isolation, ranked batch binding (never publish self-evicted tokens), and over-capacity highest-ranked-only issuance with safe truncation log (FR-008; Q7; US2 scenario 4). **Over-capacity assertion**: every Candidate ID returned by that search resolves immediately (not already stale/evicted by the same search). Keep 1000-entry and five-minute defaults. Must complete before search issues Candidate IDs or claims parity.
 
 **Checkpoint**: Binder ready for search issuance.
 

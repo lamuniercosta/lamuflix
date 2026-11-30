@@ -4,6 +4,7 @@ using System.Linq;
 using LamuFlix.Core.Domain;
 using LamuFlix.Core.Features.Subtitles;
 using LamuFlix.Core.Ports;
+using Microsoft.Extensions.Logging;
 
 namespace LamuFlix.UnitTests.Features.Subtitles;
 
@@ -368,6 +369,159 @@ public sealed class SubtitleCandidateBinderTests
         binder.TryResolve(third, Movie, out _).ShouldBeTrue();
     }
 
+    [Fact]
+    public void IssueRankedBatch_OverCapacity_IssuesOnlyHighestRankedRows()
+    {
+        // arrange
+        var binder = new SubtitleCandidateBinder(new MutableTimeProvider(Now), new Random(7), () => Ttl, () => 2);
+        var rows = Enumerable.Range(1, 5).Select(index => Row(index)).ToArray();
+
+        // act
+        var issued = binder.IssueRankedBatch(Movie, "pt-BR", rows);
+
+        // assert
+        issued.Count.ShouldBe(2);
+        issued[0].Candidate.FileId.ShouldBe(1);
+        issued[1].Candidate.FileId.ShouldBe(2);
+        binder.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public void IssueRankedBatch_OverCapacity_EveryIssuedTokenResolvesImmediately()
+    {
+        // arrange
+        var binder = new SubtitleCandidateBinder(new MutableTimeProvider(Now), new Random(11), () => Ttl, () => 2);
+        var rows = Enumerable.Range(1, 5).Select(index => Row(index)).ToArray();
+
+        // act
+        var issued = binder.IssueRankedBatch(Movie, "pt-BR", rows);
+
+        // assert
+        foreach (var binding in issued)
+        {
+            binder.TryResolve(binding.CandidateId, Movie, out _).ShouldBeTrue();
+        }
+
+        binder.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public void IssueRankedBatch_FullStore_EvictsOnlyOlderBindingsBeforeBinding()
+    {
+        // arrange
+        var binder = new SubtitleCandidateBinder(new MutableTimeProvider(Now), new Random(13), () => Ttl, () => 2);
+        var older = Issue(binder, Movie);
+        var newer = Issue(binder, Movie);
+        var rows = Enumerable.Range(1, 2).Select(index => Row(index)).ToArray();
+
+        // act
+        var issued = binder.IssueRankedBatch(Movie, "pt-BR", rows);
+
+        // assert
+        binder.TryResolve(older, Movie, out _).ShouldBeFalse();
+        binder.TryResolve(newer, Movie, out _).ShouldBeFalse();
+        foreach (var binding in issued)
+        {
+            binder.TryResolve(binding.CandidateId, Movie, out _).ShouldBeTrue();
+        }
+
+        binder.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public void IssueRankedBatch_CollidingFileReferences_StayIsolatedByBoundProvider()
+    {
+        // arrange
+        var binder = new SubtitleCandidateBinder(new MutableTimeProvider(Now), new Random(17), () => Ttl, () => 2);
+        var sharedReference = "the-same-opaque-file-reference";
+        SubtitleCandidateBindingRequest[] rows =
+        [
+            Row(1, "provider-a", sharedReference),
+            Row(2, "provider-b", sharedReference),
+        ];
+
+        // act
+        var issued = binder.IssueRankedBatch(Movie, "pt-BR", rows);
+
+        // assert
+        issued[0].CandidateId.ShouldNotBe(issued[1].CandidateId);
+        binder.TryResolve(issued[0].CandidateId, Movie, "provider-a", out var first).ShouldBeTrue();
+        binder.TryResolve(issued[1].CandidateId, Movie, "provider-b", out var second).ShouldBeTrue();
+        first.ShouldNotBeNull().FileReference.ShouldBe(sharedReference);
+        second.ShouldNotBeNull().FileReference.ShouldBe(sharedReference);
+        binder.TryResolve(issued[0].CandidateId, Movie, "provider-b", out _).ShouldBeFalse();
+        binder.TryResolve(issued[1].CandidateId, Movie, "provider-a", out _).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void IssueRankedBatch_OverCapacity_LogsOnlyTruncationCount()
+    {
+        // arrange
+        var logger = new RecordingLogger();
+        var binder = new SubtitleCandidateBinder(new MutableTimeProvider(Now), new Random(19), () => Ttl, () => 2, logger);
+        SubtitleCandidateBindingRequest[] rows =
+        [
+            Row(1, "provider-a", "file-reference-a"),
+            Row(2, "provider-b", "file-reference-b"),
+            Row(3, "provider-a", "file-reference-c"),
+            Row(4, "provider-b", "file-reference-d"),
+        ];
+
+        // act
+        var issued = binder.IssueRankedBatch(Movie, "pt-BR", rows);
+
+        // assert
+        issued.Count.ShouldBe(2);
+        logger.Messages.ShouldHaveSingleItem().ShouldBe("Subtitle candidate batch truncated 2");
+    }
+
+    [Fact]
+    public void IssueRankedBatch_UsesInjectedTimeForExpiry()
+    {
+        // arrange
+        var clock = new MutableTimeProvider(Now);
+        var binder = new SubtitleCandidateBinder(clock, new Random(23), () => Ttl, () => 2);
+        var issued = binder.IssueRankedBatch(Movie, "pt-BR", [Row(1), Row(2)]);
+
+        // act
+        clock.Advance(Ttl + TimeSpan.FromSeconds(1));
+
+        // assert
+        foreach (var binding in issued)
+        {
+            binder.TryResolve(binding.CandidateId, Movie, out _).ShouldBeFalse();
+        }
+
+        binder.Count.ShouldBe(0);
+    }
+
+    [Theory]
+    [InlineData(1, 0)]
+    [InlineData(2, 5)]
+    [InlineData(3, 7)]
+    [InlineData(5, 12)]
+    public void IssueRankedBatch_StaysBoundedAndProviderBound(int capacity, int rowCount)
+    {
+        // arrange
+        var binder = new SubtitleCandidateBinder(new MutableTimeProvider(Now), new Random(29), () => Ttl, () => capacity);
+        var rows = Enumerable.Range(1, rowCount)
+            .Select(index => Row(index, index % 2 == 0 ? "provider-b" : "provider-a", $"file-{index}"))
+            .ToArray();
+
+        // act
+        var issued = binder.IssueRankedBatch(Movie, "pt-BR", rows);
+
+        // assert
+        issued.Count.ShouldBe(Math.Min(capacity, rowCount));
+        binder.Count.ShouldBeLessThanOrEqualTo(capacity);
+        foreach (var binding in issued)
+        {
+            binder.TryResolve(binding.CandidateId, Movie, binding.ProviderId, out var resolved).ShouldBeTrue();
+            resolved.ShouldNotBeNull().FileReference.ShouldBe(binding.FileReference);
+            resolved.ProviderId.ShouldBe(binding.ProviderId);
+        }
+    }
+
     private static SubtitleCandidateBinder CreateBinder(TimeProvider? clock = null) =>
         new(clock ?? new MutableTimeProvider(Now), new Random(3), () => Ttl, () => SubtitlesCapacity);
 
@@ -376,6 +530,37 @@ public sealed class SubtitleCandidateBinderTests
 
     private static SubtitleCandidate Candidate() =>
         new(FileId: 101, Language: "pt-BR", DownloadCount: 12, MatchesMovieHash: true, ReleaseName: "Dune.2021.1080p");
+
+    private static SubtitleCandidateBindingRequest Row(
+        int index,
+        string providerId = "provider-a",
+        string? fileReference = null) =>
+        new(
+            new SubtitleCandidate(index, "pt-BR", index, false, $"Dune.2021.{index}")
+            {
+                ProviderId = providerId,
+                FileReference = fileReference ?? $"file-{index}",
+            },
+            $"Dune.2021.{index}");
+
+    private sealed class RecordingLogger : ILogger<SubtitleCandidateBinder>
+    {
+        public List<string> Messages { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull =>
+            null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter) =>
+            Messages.Add(formatter(state, exception));
+    }
 
     private sealed class MutableTimeProvider(DateTimeOffset start) : TimeProvider
     {
