@@ -22,5 +22,11 @@ public sealed record SubtitleProviderOptions
     public long MaxDownloadBytes { get; init; }
 
     public TimeSpan RequestTimeout { get; init; }
+
+    // Lets subtitle requests reach loopback and private addresses. Off by default; only the
+    // compose fake stack turns it on. Link-local and cloud-metadata addresses stay refused.
+    // The outbound guard reads this straight from configuration, so subtitle option validation
+    // does not run when the guard is built.
+    public bool AllowPrivateAddresses { get; init; }
 }
 // ReSharper restore UnusedAutoPropertyAccessor.Global

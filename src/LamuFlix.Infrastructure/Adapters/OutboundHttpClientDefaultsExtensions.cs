@@ -5,6 +5,8 @@ using System.Net;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
+using LamuFlix.Core.Options;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -28,7 +30,12 @@ internal static class OutboundHttpClientDefaultsExtensions
         }
 
         services.AddSingleton(static _ => new GuardDefaultsMarker());
-        services.TryAddSingleton(static _ => new OutboundHttpGuardOptions());
+        services.TryAddSingleton(static provider => new OutboundHttpGuardOptions
+        {
+            RelaxSubtitlePrivateAddressDenials =
+                provider.GetService<IConfiguration>()?.GetValue<bool>(
+                    $"{SubtitleProviderOptions.SectionName}:{nameof(SubtitleProviderOptions.AllowPrivateAddresses)}") ?? false,
+        });
         services.ConfigureHttpClientDefaults(static builder => builder
             .UseSocketsHttpHandler(ConfigureHandler)
             .ConfigureHttpClient(static client =>

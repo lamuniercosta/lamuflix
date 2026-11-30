@@ -55,7 +55,8 @@
       "DownloadAllowedHosts": ["service-fakes"],
       "DownloadLinkHost": "service-fakes",
       "MaxDownloadBytes": 1048576,
-      "RequestTimeout": "00:00:15"
+      "RequestTimeout": "00:00:15",
+      "AllowPrivateAddresses": true
     }
   }
 }
