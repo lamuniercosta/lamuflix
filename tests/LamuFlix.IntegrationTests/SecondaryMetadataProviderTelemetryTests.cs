@@ -95,10 +95,12 @@ public sealed class SecondaryMetadataProviderTelemetryTests(SecondaryMetadataPro
         probe.StubFoundLookup();
         _ = await FindAsync(services, ct);
 
+        // ReSharper disable once MethodHasAsyncOverloadWithCancellation - setup reset must not consume the measured token.
         probe.Reset();
         probe.StubSearch(string.Empty, statusCode: 401);
         _ = await FindAsync(services, ct);
 
+        // ReSharper disable once MethodHasAsyncOverloadWithCancellation - setup reset must not consume the measured token.
         probe.Reset();
         probe.StubSearch(string.Empty, statusCode: 503);
         _ = await FindAsync(services, ct);
@@ -172,13 +174,12 @@ public sealed class SecondaryMetadataProviderTelemetryTests(SecondaryMetadataPro
         {
             this.elapsedAtBoundary = elapsedAtBoundary;
             this.cancelAtBoundary = cancelAtBoundary;
-            httpClient = new HttpClient(new TransportBoundary(AdvanceAtBoundary)
-            {
-                InnerHandler = new SocketsHttpHandler(),
-            })
-            {
-                BaseAddress = new Uri(string.Concat(probe.ApiBaseUrl, "/")),
-            };
+            httpClient = GuardedHttpClientFactory.Create(
+                new TransportBoundary(AdvanceAtBoundary)
+                {
+                    InnerHandler = new SocketsHttpHandler(),
+                },
+                baseAddress: new Uri(string.Concat(probe.ApiBaseUrl, "/")));
             Provider = new TmdbMetadataProvider(
                 httpClient,
                 Options.Create(new TmdbOptions

@@ -1052,7 +1052,7 @@ public sealed class MetadataProviderLookupTests(MetadataProviderProbe probe) : I
         {
             this.elapsedAtBoundary = elapsedAtBoundary;
             this.cancelAtBoundary = cancelAtBoundary;
-            httpClient = new HttpClient(new TransportBoundary(AdvanceAtBoundary)
+            httpClient = GuardedHttpClientFactory.Create(new TransportBoundary(AdvanceAtBoundary)
             {
                 InnerHandler = new SocketsHttpHandler(),
             });

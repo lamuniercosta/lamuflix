@@ -218,13 +218,13 @@ public sealed class EfRecommendationCandidateSourceBudgetTests(PostgresFixture f
             omdbHandler = new RecordingHandler(omdbStatus, omdbBody);
             tmdbHandler = new RecordingHandler(tmdbStatus, tmdbBody);
             Omdb = new OmdbMetadataProvider(
-                new HttpClient(omdbHandler) { BaseAddress = new Uri("http://localhost:9999/") },
+                GuardedHttpClientFactory.Create(omdbHandler, baseAddress: new Uri("http://localhost:9999/")),
                 Options.Create(new OmdbOptions { ApiKey = "key", BaseUrl = "http://localhost:9999/" }),
                 new FixedTimeProvider(Now),
                 NullLogger<OmdbMetadataProvider>.Instance,
                 new MetadataProviderHealthState());
             Tmdb = new TmdbMetadataProvider(
-                new HttpClient(tmdbHandler) { BaseAddress = new Uri("http://localhost:9999/3/") },
+                GuardedHttpClientFactory.Create(tmdbHandler, baseAddress: new Uri("http://localhost:9999/3/")),
                 Options.Create(new TmdbOptions { Enabled = true, ApiKey = "key" }),
                 Options.Create(new OmdbOptions()),
                 new FixedTimeProvider(Now),

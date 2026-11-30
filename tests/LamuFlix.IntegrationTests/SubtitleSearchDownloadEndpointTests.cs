@@ -1146,14 +1146,14 @@ public sealed class SubtitleSearchDownloadEndpointTests(ApiHostFactory factory)
 
     private static OpenSubtitlesSubtitleProvider CreateTestSubtitleProvider(IServiceProvider services)
     {
-        var client = new HttpClient(new HttpClientHandler
-        {
-            AllowAutoRedirect = false,
-            ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator,
-        })
-        {
-            Timeout = Timeout.InfiniteTimeSpan,
-        };
+        var client = GuardedHttpClientFactory.Create(
+            new HttpClientHandler
+            {
+                AllowAutoRedirect = false,
+                ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator,
+            },
+            followRedirects: false,
+            timeout: Timeout.InfiniteTimeSpan);
         return new OpenSubtitlesSubtitleProvider(
             client,
             services.GetRequiredService<IOptions<SubtitleProviderOptions>>(),

@@ -171,7 +171,7 @@ public sealed class OllamaEmbeddingCompositionTests(OllamaEmbeddingProbe probe)
         await StartAsync(provider);
         var state = provider.GetRequiredService<OllamaEmbeddingModelState>();
         using var handler = new GateHandler();
-        using var httpClient = new HttpClient(handler);
+        using var httpClient = GuardedHttpClientFactory.Create(handler);
         httpClient.BaseAddress = new Uri(OllamaEmbeddingProbe.Endpoint(probe.BaseUrl));
         var options = Options.Create(new OllamaOptions
         {

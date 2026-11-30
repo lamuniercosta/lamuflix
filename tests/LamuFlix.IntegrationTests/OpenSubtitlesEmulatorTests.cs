@@ -18,11 +18,11 @@ public sealed class OpenSubtitlesEmulatorTests
     private const string SearchPath = OpenSubtitlesEmulator.SearchPath;
     private const string DownloadPath = OpenSubtitlesEmulator.DownloadPath;
     private const string JsonAccept = "application/json";
-    private static readonly HttpClient Client = new(new HttpClientHandler
+    private static readonly HttpClient Client = GuardedHttpClientFactory.Create(new HttpClientHandler
     {
         AllowAutoRedirect = false,
         ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator,
-    });
+    }, followRedirects: false);
 
     // Rows from specs/DEV-525/provider-contract.md section 2. Redirected rows map to the canonical form;
     // accepted rows map to themselves.
