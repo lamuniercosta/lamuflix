@@ -1,0 +1,61 @@
+{
+  "Features": {
+    "LocalPlay": false
+  },
+  "ProviderKeys": {
+    "KeySet": "test"
+  },
+  "Database": {
+    "ApplyMigrationsOnStartup": true
+  },
+  "ConnectionStrings": {
+    "DefaultConnection": "Host=postgres;Database=lamuflix;Username=fake;Password=fake"
+  },
+  "RabbitMq": {
+    "HostName": "rabbitmq",
+    "UserName": "fake",
+    "Password": "fake",
+    "RetryDelay": "00:00:30"
+  },
+  "Omdb": {
+    "ApiKey": "fake-key",
+    "BaseUrl": "https://service-fakes:18443/",
+    "Quota": {
+      "DailyLimit": 100
+    }
+  },
+  "Tmdb": {
+    "Enabled": true,
+    "ApiKey": "fake-key",
+    "BaseUrl": "https://service-fakes:18443/"
+  },
+  "Ollama": {
+    "Endpoint": "https://service-fakes:18443/",
+    "ModelName": "all-minilm"
+  },
+  "Enrichment": {
+    "SweepInterval": "00:01:00",
+    "ClaimLease": "00:00:10"
+  },
+  "Library": {
+    "RootPath": "/media/library",
+    "LegacyRootPaths": []
+  },
+  "Thumbnails": {
+    "Enabled": true,
+    "CacheDirectory": "/tmp/thumbnails"
+  },
+  "Subtitles": {
+    "SaveEnabled": true,
+    "PreferredLanguages": ["en"],
+    "OpenSubtitles": {
+      "ApiKey": "fake-key",
+      "BaseUrl": "https://service-fakes:18443/",
+      "UserAgent": "LamuFlix-FakeMode/DEV-549",
+      "DownloadAllowedHosts": ["service-fakes"],
+      "DownloadLinkHost": "service-fakes",
+      "MaxDownloadBytes": 1048576,
+      "RequestTimeout": "00:00:15"
+    }
+  }
+}
