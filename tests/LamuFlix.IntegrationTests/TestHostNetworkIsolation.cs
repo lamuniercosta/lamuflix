@@ -1,14 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Net.Http;
-using System.Threading;
-using System.Threading.Tasks;
 using LamuFlix.Core.Options;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Configuration.Json;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Http;
 
 namespace LamuFlix.IntegrationTests;
 
@@ -22,11 +21,10 @@ namespace LamuFlix.IntegrationTests;
 /// </summary>
 internal static class TestHostNetworkIsolation
 {
-    public const string BlockedRequestMessagePrefix = "Test host blocked a request to a non-loopback host: ";
+    public const string BlockedRequestMessagePrefix = TestEgressGuardHandler.BlockedRequestMessagePrefix;
 
     private const string UserSecretsFileName = "secrets.json";
     private const string UnreachableBaseUrl = "https://example.invalid/";
-    private const string RelativeUriHost = "(relative uri)";
 
     /// <summary>
     /// Provider settings every test host starts from. They override the real URLs in appsettings.json
@@ -66,38 +64,16 @@ internal static class TestHostNetworkIsolation
     }
 
     private static void BlockNonLoopbackHttp(IServiceCollection services) =>
-        services.ConfigureHttpClientDefaults(static client =>
-            client.AddHttpMessageHandler(static () => new LoopbackOnlyHandler()));
+        services.AddSingleton<IHttpMessageHandlerBuilderFilter, TestEgressGuardFilter>();
 
-    private static bool IsLoopback(HttpRequestMessage request) =>
-        request.RequestUri is { IsAbsoluteUri: true, IsLoopback: true };
-
-    private static HttpRequestException Blocked(HttpRequestMessage request) =>
-        new(BlockedRequestMessagePrefix + DescribeHost(request.RequestUri));
-
-    private static string DescribeHost(Uri? uri) =>
-        uri is { IsAbsoluteUri: true } ? uri.Host : RelativeUriHost;
-
-    /// <summary>
-    /// Outermost handler on every factory client: it fails the request before any retry,
-    /// quota or socket code runs, so a blocked request never leaves the machine.
-    /// </summary>
-    private sealed class LoopbackOnlyHandler : DelegatingHandler
+    private sealed class TestEgressGuardFilter : IHttpMessageHandlerBuilderFilter
     {
-        protected override Task<HttpResponseMessage> SendAsync(
-            HttpRequestMessage request,
-            CancellationToken cancellationToken)
-        {
-            ArgumentNullException.ThrowIfNull(request);
-            return IsLoopback(request)
-                ? base.SendAsync(request, cancellationToken)
-                : Task.FromException<HttpResponseMessage>(Blocked(request));
-        }
-
-        protected override HttpResponseMessage Send(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            ArgumentNullException.ThrowIfNull(request);
-            return IsLoopback(request) ? base.Send(request, cancellationToken) : throw Blocked(request);
-        }
+        public Action<HttpMessageHandlerBuilder> Configure(Action<HttpMessageHandlerBuilder> next) =>
+            builder =>
+            {
+                next(builder);
+                var followRedirects = GuardedHttpClientFactory.DisableAutoRedirect(builder.PrimaryHandler);
+                builder.AdditionalHandlers.Insert(0, new TestEgressGuardHandler(followRedirects: followRedirects));
+            };
     }
 }

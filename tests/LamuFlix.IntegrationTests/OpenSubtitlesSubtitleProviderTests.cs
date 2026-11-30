@@ -751,14 +751,14 @@ public sealed class OpenSubtitlesSubtitleProviderTests : IDisposable
             options = configure(options);
         }
 
-        var client = new HttpClient(new HttpClientHandler
-        {
-            AllowAutoRedirect = false,
-            ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator,
-        })
-        {
-            Timeout = Timeout.InfiniteTimeSpan,
-        };
+        var client = GuardedHttpClientFactory.Create(
+            new HttpClientHandler
+            {
+                AllowAutoRedirect = false,
+                ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator,
+            },
+            followRedirects: false,
+            timeout: Timeout.InfiniteTimeSpan);
         disposables.Add(client);
         return new OpenSubtitlesSubtitleProvider(
             client,

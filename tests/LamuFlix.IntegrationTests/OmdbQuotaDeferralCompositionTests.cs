@@ -102,7 +102,7 @@ public sealed class OmdbQuotaDeferralCompositionTests(PostgresFixture fixture) :
         {
             InnerHandler = transport,
         };
-        var httpClient = new HttpClient(handler);
+        var httpClient = GuardedHttpClientFactory.Create(handler);
         var provider = new OmdbMetadataProvider(
             httpClient,
             Options.Create(new OmdbOptions

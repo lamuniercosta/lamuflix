@@ -441,7 +441,7 @@ public sealed class OllamaEmbeddingGeneratorTests(OllamaEmbeddingProbe probe)
     {
         // arrange
         using var handler = new TrackingHandler();
-        using var httpClient = new HttpClient(handler);
+        using var httpClient = GuardedHttpClientFactory.Create(handler);
         httpClient.BaseAddress = new Uri(OllamaEmbeddingProbe.Endpoint(probe.BaseUrl));
         var generator = new OllamaSharpEmbeddingGenerator(
             httpClient,

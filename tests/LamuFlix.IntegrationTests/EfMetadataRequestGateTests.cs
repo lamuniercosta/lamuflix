@@ -210,12 +210,12 @@ public sealed class EfMetadataRequestGateTests(PostgresFixture fixture) : IAsync
         // act
         for (var attempt = 0; attempt < 2; attempt++)
         {
-            await discovery.GetAsync(new Uri("https://example.test/?i=tt9459701"), cancellationToken);
+            await discovery.GetAsync(new Uri("http://localhost/?i=tt9459701"), cancellationToken);
         }
 
-        await enrichment.GetAsync(new Uri("https://example.test/?t=Big%20Buck%20Bunny"), cancellationToken);
+        await enrichment.GetAsync(new Uri("http://localhost/?t=Big%20Buck%20Bunny"), cancellationToken);
         var denial = await Should.ThrowAsync<MetadataQuotaExhaustedException>(
-            () => enrichment.GetAsync(new Uri("https://example.test/?t=Elephants%20Dream"), cancellationToken));
+            () => enrichment.GetAsync(new Uri("http://localhost/?t=Elephants%20Dream"), cancellationToken));
 
         // assert
         denial.InnerException.ShouldBeNull();
@@ -249,7 +249,7 @@ public sealed class EfMetadataRequestGateTests(PostgresFixture fixture) : IAsync
         var services = new ServiceCollection()
             .AddSingleton(gate)
             .BuildServiceProvider();
-        return new HttpClient(new MetadataQuotaHandler(
+        return GuardedHttpClientFactory.Create(new MetadataQuotaHandler(
             services.GetRequiredService<IServiceScopeFactory>())
         { InnerHandler = transport });
     }

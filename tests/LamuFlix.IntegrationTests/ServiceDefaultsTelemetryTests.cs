@@ -459,7 +459,7 @@ public sealed class ServiceDefaultsTelemetryTests(PostgresFixture postgres, Rabb
     private static async Task LookupWithoutHostAsync(string baseUrl, CancellationToken cancellationToken)
     {
         // ReSharper disable once ShortLivedHttpClient - OmdbMetadataProvider owns this client for one lookup and must not share BaseAddress.
-        using (var http = new HttpClient())
+        using (var http = GuardedHttpClientFactory.Create(new HttpClientHandler()))
         {
             http.BaseAddress = new Uri(baseUrl);
             var provider = new OmdbMetadataProvider(
