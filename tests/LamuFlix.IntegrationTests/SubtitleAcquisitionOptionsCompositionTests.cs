@@ -110,7 +110,7 @@ public sealed class SubtitleAcquisitionOptionsCompositionTests(ApiHostFactory fa
     public async Task Unsafe_base_url_marks_the_provider_unusable_and_keeps_the_host_running()
     {
         // arrange
-        using var host = new ApiHostFactory(
+        await using var host = new ApiHostFactory(
             retainSweeper: false,
             retainHealthChecks: true,
             additionalSettings: new Dictionary<string, string?>
@@ -227,7 +227,7 @@ public sealed class SubtitleAcquisitionOptionsCompositionTests(ApiHostFactory fa
             timestamps.Enqueue(TimeProvider.System.GetUtcNow());
             return Task.FromResult(new SubtitleSearchResult([], SubtitleQuota.Unknown));
         };
-        using var host = CreateHost([alpha, Usable("Beta")], order: ["Alpha", "Beta"]);
+        await using var host = CreateHost([alpha, Usable("Beta")], order: ["Alpha", "Beta"]);
         using var client = host.CreateClient();
 
         // act
@@ -262,7 +262,7 @@ public sealed class SubtitleAcquisitionOptionsCompositionTests(ApiHostFactory fa
             requestTimeout: TimeSpan.Zero,
             minimumRequestGap: TimeSpan.FromMilliseconds(-1));
         var sibling = Usable("Beta");
-        using var host = CreateHost([invalid, sibling], order: ["Alpha", "Beta"]);
+        await using var host = CreateHost([invalid, sibling], order: ["Alpha", "Beta"]);
         using var client = host.CreateClient();
 
         // act
@@ -292,7 +292,7 @@ public sealed class SubtitleAcquisitionOptionsCompositionTests(ApiHostFactory fa
         var missingKey = Usable("Alpha");
         missingKey.ApiKey = string.Empty;
         var sibling = Usable("Beta");
-        using var host = CreateHost([missingKey, sibling], order: ["Alpha", "Beta"]);
+        await using var host = CreateHost([missingKey, sibling], order: ["Alpha", "Beta"]);
         using var client = host.CreateClient();
 
         // act
