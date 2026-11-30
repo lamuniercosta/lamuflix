@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using LamuFlix.Core.Domain;
@@ -22,7 +23,9 @@ public sealed class SearchSubtitlesQueryHandler(
     SubtitleCandidateBinder binder,
     IOptions<SubtitlesOptions> subtitlesOptions,
     IOptions<SubtitleProviderOptions> providerOptions,
-    SubtitleLinkHostRefusals refusals)
+    SubtitleLinkHostRefusals refusals,
+    SubtitleProviderLookup? lookup = null,
+    TimeProvider? timeProvider = null)
     : IQueryHandler<SearchSubtitlesQuery, SearchSubtitlesResult>
 {
     public async Task<SearchSubtitlesResult> HandleAsync(
@@ -58,17 +61,25 @@ public sealed class SearchSubtitlesQueryHandler(
     {
         var language = ResolveLanguage(query.Language);
         var target = await ResolveTargetAsync(query.Id, cancellationToken);
-        EnsureProviderConfigured();
+        EnsureRequestInputs();
+        var hash = await MovieHashReader.ReadAsync(reader, target.PrimaryFile, cancellationToken);
+        var registrations = ResolveRegistrations();
 
-        var search = await SearchProviderAsync(target, language.Code, cancellationToken);
-        var candidates = Rank(query.Id, language.Code, search.Candidates, VideoStem(target.PrimaryFileName), search.Quota);
-        var downloadEnabled = subtitlesOptions.Value.SaveEnabled;
+        if (registrations.Count == 0 || registrations.All(registration => !registration.Availability.IsUsable))
+        {
+            throw NoUsableProvider(registrations);
+        }
 
-        return new SearchSubtitlesResult(
-            candidates,
-            search.Quota,
-            downloadEnabled,
-            downloadEnabled ? string.Empty : SubtitleProblemReasons.ReadOnlyLibrary);
+        var clock = timeProvider ?? TimeProvider.System;
+        if (registrations.Count == 1)
+        {
+            return await SearchLegacyAsync(
+                query.Id, registrations[0], target, hash, language.Code, clock, cancellationToken);
+        }
+
+        var settlements = await Task.WhenAll(registrations.Select(registration =>
+            SearchRegistrationAsync(registration, target, hash, language.Code, clock, cancellationToken, settleErrors: true)));
+        return BuildResult(query.Id, target, language.Code, registrations, settlements);
     }
 
     private static string VideoStem(string primaryFileName) => Path.GetFileNameWithoutExtension(primaryFileName);
@@ -93,19 +104,8 @@ public sealed class SearchSubtitlesQueryHandler(
         }
     }
 
-    private void EnsureProviderConfigured()
+    private void EnsureRequestInputs()
     {
-        try
-        {
-            _ = providerOptions.Value;
-        }
-        catch (OptionsValidationException exception)
-        {
-            throw new SubtitleProviderNotConfiguredException(
-                "The subtitle provider acquisition settings are missing or invalid.",
-                exception);
-        }
-
         if (refusals.TryGetRefused(out var host))
         {
             throw new SubtitleProviderNotConfiguredException(
@@ -113,40 +113,295 @@ public sealed class SearchSubtitlesQueryHandler(
         }
     }
 
-    private async Task<SubtitleSearchResult> SearchProviderAsync(
-        SubtitlePreparationTarget target,
-        string languageCode,
-        CancellationToken cancellationToken)
+    private IReadOnlyList<SubtitleProviderRegistration> ResolveRegistrations()
     {
-        var hash = await MovieHashReader.ReadAsync(reader, target.PrimaryFile, cancellationToken);
-        if (!string.IsNullOrWhiteSpace(hash.MovieHash))
+        if (lookup is not null)
         {
-            var hashResult = await SendSearchAsync(
-                new SubtitleSearch(hash.MovieHash, hash.FileLength, Title: null, [languageCode]),
-                cancellationToken);
-            if (hashResult.Candidates.Count > 0)
-            {
-                return hashResult;
-            }
+            return lookup.Providers;
         }
 
-        if (string.IsNullOrWhiteSpace(target.Title))
+        SubtitleProviderOptions options;
+        try
         {
-            return new SubtitleSearchResult([], SubtitleQuota.Unknown);
+            options = providerOptions.Value;
+        }
+        catch (OptionsValidationException exception)
+        {
+            var failure = new SubtitleProviderNotConfiguredException(
+                "The subtitle provider acquisition settings are missing or invalid.",
+                exception);
+            Attach(failure, [ClassifyOffline(ProviderId(), options: null)]);
+            throw failure;
         }
 
-        return await SendSearchAsync(
-            new SubtitleSearch(MovieHash: null, hash.FileLength, target.Title, [languageCode]),
-            cancellationToken);
+        var configured = IsConfigured(options);
+        var state = configured ? SubtitleProviderState.Ok : SubtitleProviderState.Off;
+        var reason = configured ? SubtitleProviderReason.Ok : SubtitleProviderReason.ProviderNotConfigured;
+        return
+        [
+            new SubtitleProviderRegistration(
+                provider,
+                new SubtitleProviderAvailability(
+                    ProviderId(),
+                    Enabled: true,
+                    configured,
+                    UnsafeBaseUrl: false,
+                    provider.DeclaredCapabilities.Count == 0
+                        ? SubtitleSearchCapabilities.All
+                        : provider.DeclaredCapabilities,
+                    options.MinimumRequestGap < TimeSpan.Zero ? TimeSpan.Zero : options.MinimumRequestGap,
+                    options.RequestTimeout,
+                    state,
+                    reason),
+                timeProvider ?? TimeProvider.System),
+        ];
     }
 
-    private async Task<SubtitleSearchResult> SendSearchAsync(
-        SubtitleSearch search,
+    private string ProviderId() =>
+        string.IsNullOrWhiteSpace(provider.ProviderId)
+            ? OpenSubtitlesProviderId
+            : provider.ProviderId;
+
+    private const string OpenSubtitlesProviderId = "OpenSubtitles";
+
+    private static bool IsConfigured(SubtitleProviderOptions options) =>
+        !string.IsNullOrWhiteSpace(options.ApiKey)
+        && !string.IsNullOrWhiteSpace(options.UserAgent)
+        && !string.IsNullOrWhiteSpace(options.BaseUrl)
+        && options.DownloadAllowedHosts.Length > 0
+        && options.MaxDownloadBytes > 0
+        && options.RequestTimeout > TimeSpan.Zero
+        && options.MinimumRequestGap >= TimeSpan.Zero;
+
+    private static SubtitleProviderOutcome ClassifyOffline(
+        string providerId,
+        SubtitleProviderOptions? options)
+    {
+        if (options is { Enabled: false })
+        {
+            return new SubtitleProviderOutcome(providerId, SubtitleProviderState.Off, SubtitleProviderReason.Off);
+        }
+
+        if (options is not null
+            && Uri.TryCreate(options.BaseUrl, UriKind.Absolute, out var parsed)
+            && !parsed.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
+            && !options.AllowPlainHttp)
+        {
+            return new SubtitleProviderOutcome(
+                providerId, SubtitleProviderState.Unusable, SubtitleProviderReason.UnsafeBaseUrl);
+        }
+
+        return new SubtitleProviderOutcome(
+            providerId, SubtitleProviderState.Off, SubtitleProviderReason.ProviderNotConfigured);
+    }
+
+    private static SubtitleProviderNotConfiguredException NoUsableProvider(
+        IReadOnlyList<SubtitleProviderRegistration> registrations)
+    {
+        var rows = registrations.Select(PreSettled).ToArray();
+        var failure = new SubtitleProviderNotConfiguredException(
+            "The subtitle provider acquisition settings are missing or invalid.");
+        Attach(failure, rows);
+        return failure;
+    }
+
+    private static void Attach(
+        Exception exception,
+        IReadOnlyList<SubtitleProviderOutcome> outcomes) =>
+        SubtitleProviderOutcomeCarrier.Attach(exception, outcomes);
+
+    private async Task<SearchSubtitlesResult> SearchLegacyAsync(
+        MovieId movieId,
+        SubtitleProviderRegistration registration,
+        SubtitlePreparationTarget target,
+        MovieHashLookup hash,
+        string languageCode,
+        TimeProvider clock,
         CancellationToken cancellationToken)
     {
         try
         {
-            return await provider.SearchAsync(search, cancellationToken);
+            var settlement = await SearchRegistrationAsync(
+                registration, target, hash, languageCode, clock, cancellationToken, settleErrors: false);
+            return BuildResult(movieId, target, languageCode, [registration], [settlement]);
+        }
+        catch (Exception exception) when (IsProviderFailure(exception))
+        {
+            var outcome = FailureOutcome(registration.ProviderId, exception);
+            Attach(exception, [outcome]);
+            Observe(registration.ProviderId, outcome);
+            throw;
+        }
+    }
+
+    private static bool IsProviderFailure(Exception exception) =>
+        exception is SubtitleSearchRateLimitedException
+            or SubtitleQuotaExceededException
+            or SubtitleProviderTimeoutException
+            or SubtitleProviderFailureException
+            or IOException
+            or HttpRequestException;
+
+    private static SubtitleProviderOutcome FailureOutcome(string providerId, Exception exception) =>
+        exception switch
+        {
+            SubtitleSearchRateLimitedException or SubtitleQuotaExceededException =>
+                new SubtitleProviderOutcome(
+                    providerId, SubtitleProviderState.Quota, SubtitleProviderReason.SearchRateLimited),
+            SubtitleProviderTimeoutException =>
+                new SubtitleProviderOutcome(
+                    providerId, SubtitleProviderState.Timeout, SubtitleProviderReason.ProviderTimeout),
+            _ => new SubtitleProviderOutcome(
+                providerId, SubtitleProviderState.Failed, SubtitleProviderReason.ProviderUnavailable),
+        };
+
+    private static SubtitleProviderOutcome PreSettled(SubtitleProviderRegistration registration) =>
+        new(
+            registration.ProviderId,
+            registration.Availability.State,
+            registration.Availability.Reason);
+
+    private void Observe(string providerId, SubtitleProviderOutcome outcome) => lookup?.Observe(providerId, outcome);
+
+    private async Task<ProviderSettlement> SearchRegistrationAsync(
+        SubtitleProviderRegistration registration,
+        SubtitlePreparationTarget target,
+        MovieHashLookup hash,
+        string languageCode,
+        TimeProvider clock,
+        CancellationToken cancellationToken,
+        bool settleErrors)
+    {
+        if (!registration.Availability.IsUsable)
+        {
+            var preSettled = PreSettled(registration);
+            Observe(registration.ProviderId, preSettled);
+            return new ProviderSettlement(preSettled, [], SubtitleQuota.Unknown);
+        }
+
+        try
+        {
+            using var timeout = NewTimeout(registration.Availability.RequestTimeout, clock);
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(
+                cancellationToken, timeout?.Token ?? CancellationToken.None);
+            var settlement = await SearchInputsAsync(
+                registration, target, hash, languageCode, linked?.Token ?? cancellationToken);
+            Observe(registration.ProviderId, settlement.Outcome);
+            return settlement;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return SettleFailure(registration, new SubtitleProviderTimeoutException(), settleErrors);
+        }
+        catch (Exception exception) when (IsProviderFailure(exception))
+        {
+            return SettleFailure(registration, exception, settleErrors);
+        }
+    }
+
+    private static CancellationTokenSource? NewTimeout(TimeSpan timeout, TimeProvider clock) =>
+        timeout > TimeSpan.Zero ? new CancellationTokenSource(timeout, clock) : null;
+
+    private ProviderSettlement SettleFailure(
+        SubtitleProviderRegistration registration,
+        Exception exception,
+        bool settleErrors)
+    {
+        var outcome = FailureOutcome(registration.ProviderId, exception);
+        Observe(registration.ProviderId, outcome);
+        if (!settleErrors)
+        {
+            throw exception;
+        }
+
+        return new ProviderSettlement(outcome, [], SubtitleQuota.Unknown);
+    }
+
+    private static async Task<ProviderSettlement> SearchInputsAsync(
+        SubtitleProviderRegistration registration,
+        SubtitlePreparationTarget target,
+        MovieHashLookup hash,
+        string languageCode,
+        CancellationToken cancellationToken)
+    {
+        var inputs = BuildInputs(registration.Availability.Capabilities, target, hash);
+        if (inputs.Count == 0)
+        {
+            return new ProviderSettlement(
+                new SubtitleProviderOutcome(
+                    registration.ProviderId, SubtitleProviderState.Failed, SubtitleProviderReason.NoSearchInput),
+                [],
+                SubtitleQuota.Unknown);
+        }
+
+        SubtitleSearchResult? last = null;
+        foreach (var input in inputs)
+        {
+            await registration.ReserveAsync(cancellationToken);
+            last = await SendSearchAsync(registration, input, languageCode, cancellationToken);
+            var candidates = Normalize(last.Candidates, registration.ProviderId);
+            if (candidates.Count > 0)
+            {
+                return SettleSuccess(registration, candidates, last.Quota, SubtitleProviderReason.Ok);
+            }
+        }
+
+        return SettleSuccess(registration, [], last!.Quota, SubtitleProviderReason.Empty);
+    }
+
+    private static IReadOnlyList<SearchInput> BuildInputs(
+        IReadOnlyList<SubtitleSearchInputKind> capabilities,
+        SubtitlePreparationTarget target,
+        MovieHashLookup hash)
+    {
+        var inputs = new List<SearchInput>(4);
+        if (capabilities.Contains(SubtitleSearchInputKind.MovieHash)
+            && !string.IsNullOrWhiteSpace(hash.MovieHash))
+        {
+            inputs.Add(new SearchInput(hash.MovieHash, hash.FileLength, null, null, null));
+        }
+
+        if (capabilities.Contains(SubtitleSearchInputKind.ImdbId)
+            && !string.IsNullOrWhiteSpace(target.ImdbId))
+        {
+            inputs.Add(new SearchInput(null, hash.FileLength, null, target.ImdbId, null));
+        }
+
+        if (capabilities.Contains(SubtitleSearchInputKind.TmdbId) && target.TmdbId is > 0)
+        {
+            inputs.Add(new SearchInput(null, hash.FileLength, null, null, target.TmdbId));
+        }
+
+        if (capabilities.Contains(SubtitleSearchInputKind.TitleAndYear)
+            && !string.IsNullOrWhiteSpace(target.Title))
+        {
+            inputs.Add(new SearchInput(null, hash.FileLength, target.Title, null, null));
+        }
+
+        return inputs;
+    }
+
+    private static async Task<SubtitleSearchResult> SendSearchAsync(
+        SubtitleProviderRegistration registration,
+        SearchInput input,
+        string languageCode,
+        CancellationToken cancellationToken)
+    {
+        var search = new SubtitleSearch(
+            input.MovieHash,
+            input.FileSize,
+            input.Title,
+            [languageCode])
+        {
+            ProviderId = registration.ProviderId,
+            Capabilities = registration.Availability.Capabilities,
+            ImdbId = input.ImdbId,
+            TmdbId = input.TmdbId,
+        };
+
+        try
+        {
+            return await registration.Provider.SearchAsync(search, cancellationToken);
         }
         catch (SubtitleQuotaExceededException exception)
         {
@@ -154,22 +409,90 @@ public sealed class SearchSubtitlesQueryHandler(
         }
     }
 
+    private static IReadOnlyList<SubtitleCandidate> Normalize(
+        IReadOnlyList<SubtitleCandidate> candidates,
+        string providerId) =>
+        [.. candidates.Select(candidate => candidate with
+        {
+            ProviderId = string.IsNullOrWhiteSpace(candidate.ProviderId) ? providerId : candidate.ProviderId,
+        })];
+
+    private static ProviderSettlement SettleSuccess(
+        SubtitleProviderRegistration registration,
+        IReadOnlyList<SubtitleCandidate> candidates,
+        SubtitleQuota quota,
+        SubtitleProviderReason reason) =>
+        new(
+            new SubtitleProviderOutcome(
+                registration.ProviderId,
+                SubtitleProviderState.Ok,
+                reason,
+                quota),
+            candidates,
+            quota);
+
+    private SearchSubtitlesResult BuildResult(
+        MovieId movieId,
+        SubtitlePreparationTarget target,
+        string languageCode,
+        IReadOnlyList<SubtitleProviderRegistration> registrations,
+        IReadOnlyList<ProviderSettlement> settlements)
+    {
+        var ordered = OrderByRegistration(registrations, settlements);
+        var candidates = Rank(movieId, ordered, target, languageCode);
+        var saveEnabled = subtitlesOptions.Value.SaveEnabled;
+        var permitsDownload = registrations.Any(registration => registration.Availability.IsUsable);
+        var downloadEnabled = saveEnabled && permitsDownload;
+        var quota = ordered
+            .Where((settlement, index) => registrations[index].Availability.IsUsable)
+            .Select(settlement => settlement.Quota)
+            .FirstOrDefault() ?? SubtitleQuota.Unknown;
+
+        return new SearchSubtitlesResult(
+            candidates,
+            quota,
+            downloadEnabled,
+            downloadEnabled ? string.Empty : SubtitleProblemReasons.ReadOnlyLibrary,
+            [.. ordered.Select(settlement => settlement.Outcome)]);
+    }
+
+    private static IReadOnlyList<ProviderSettlement> OrderByRegistration(
+        IReadOnlyList<SubtitleProviderRegistration> registrations,
+        IReadOnlyList<ProviderSettlement> settlements)
+    {
+        var byId = settlements.ToDictionary(settlement => settlement.ProviderId, StringComparer.Ordinal);
+        return [.. registrations.Select(registration => byId[registration.ProviderId])];
+    }
+
     private ImmutableArray<SubtitleSearchCandidate> Rank(
         MovieId movieId,
-        string languageCode,
-        IReadOnlyList<SubtitleCandidate> candidates,
-        string videoStem,
-        SubtitleQuota quota)
+        IReadOnlyList<ProviderSettlement> settlements,
+        SubtitlePreparationTarget target,
+        string languageCode)
     {
-        var entries = new List<RankedCandidate>(candidates.Count);
-        foreach (var candidate in candidates)
+        var orderById = settlements
+            .Select((settlement, index) => (settlement.ProviderId, index))
+            .ToDictionary(entry => entry.ProviderId, entry => entry.index, StringComparer.Ordinal);
+        var videoStem = VideoStem(target.PrimaryFileName);
+        var entries = new List<RankedCandidate>();
+        foreach (var settlement in settlements)
         {
-            var releaseName = candidate.ReleaseName ?? string.Empty;
-            entries.Add(new RankedCandidate(
-                binder.Issue(movieId, languageCode, candidate, releaseName, quota),
-                candidate,
-                releaseName,
-                SubtitleMatchScorer.Score(videoStem, releaseName, candidate.MatchesMovieHash)));
+            foreach (var candidate in settlement.Candidates)
+            {
+                var releaseName = candidate.ReleaseName ?? string.Empty;
+                entries.Add(new RankedCandidate(
+                    binder.Issue(
+                        movieId,
+                        languageCode,
+                        candidate,
+                        releaseName,
+                        settlement.Quota),
+                    candidate,
+                    releaseName,
+                    SubtitleMatchScorer.Score(videoStem, releaseName, candidate.MatchesMovieHash),
+                    orderById[candidate.ProviderId],
+                    candidate.ProviderId));
+            }
         }
 
         entries.Sort(CompareRanked);
@@ -178,7 +501,8 @@ public sealed class SearchSubtitlesQueryHandler(
             languageCode,
             entry.ReleaseName,
             entry.MatchPercent,
-            entry.Candidate.DownloadCount))];
+            entry.Candidate.DownloadCount,
+            entry.ProviderId))];
     }
 
     private static int CompareRanked(RankedCandidate first, RankedCandidate second)
@@ -193,6 +517,11 @@ public sealed class SearchSubtitlesQueryHandler(
             return second.Candidate.DownloadCount.CompareTo(first.Candidate.DownloadCount);
         }
 
+        if (first.ProviderIndex != second.ProviderIndex)
+        {
+            return first.ProviderIndex.CompareTo(second.ProviderIndex);
+        }
+
         return SubtitleMatchScorer.Compare(
             first.ReleaseName,
             first.CandidateId,
@@ -200,9 +529,26 @@ public sealed class SearchSubtitlesQueryHandler(
             second.CandidateId);
     }
 
+    private readonly record struct SearchInput(
+        string? MovieHash,
+        long FileSize,
+        string? Title,
+        string? ImdbId,
+        int? TmdbId);
+
+    private sealed record ProviderSettlement(
+        SubtitleProviderOutcome Outcome,
+        IReadOnlyList<SubtitleCandidate> Candidates,
+        SubtitleQuota Quota)
+    {
+        public string ProviderId => Outcome.ProviderId;
+    }
+
     private readonly record struct RankedCandidate(
         string CandidateId,
         SubtitleCandidate Candidate,
         string ReleaseName,
-        int MatchPercent);
+        int MatchPercent,
+        int ProviderIndex,
+        string ProviderId);
 }

@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO.Abstractions;
+using System.Linq;
 using FluentValidation;
+using LamuFlix.Api.Endpoints;
 using LamuFlix.Core.Domain;
 using LamuFlix.Core.Features.Enrichment;
 using LamuFlix.Core.Features.Feedback;
@@ -21,6 +23,8 @@ using LamuFlix.Infrastructure.Import;
 using LamuFlix.Infrastructure.Library;
 using LamuFlix.Infrastructure.Pipeline;
 using LamuFlix.Infrastructure.Recommendations;
+using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -115,8 +119,27 @@ internal static class HandlerRegistration
         services.AddHandler<SetMovieReviewCommandHandler, SetMovieReviewCommand, Unit>();
         AddSubtitleAcquisitionOptions(services);
         services.AddSubtitleProvider();
+        AddSettledProviderProblemDetails(services);
 
         return services;
+    }
+
+    private static void AddSettledProviderProblemDetails(IServiceCollection services)
+    {
+        services.PostConfigure<ProblemDetailsOptions>(options =>
+        {
+            var applyTraceId = options.CustomizeProblemDetails;
+            options.CustomizeProblemDetails = context =>
+            {
+                applyTraceId?.Invoke(context);
+                var error = context.HttpContext.Features.Get<IExceptionHandlerFeature>()?.Error;
+                if (SubtitleProviderOutcomeCarrier.TryRead(error, out var outcomes))
+                {
+                    context.ProblemDetails.Extensions["providers"] =
+                        SubtitleProviderOutcomeWire.Extension(outcomes);
+                }
+            };
+        });
     }
 
     private static void AddSubtitleAcquisitionOptions(IServiceCollection services)

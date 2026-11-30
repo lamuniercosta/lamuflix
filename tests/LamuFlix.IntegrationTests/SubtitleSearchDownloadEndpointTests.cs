@@ -41,7 +41,15 @@ public sealed class SubtitleSearchDownloadEndpointTests(ApiHostFactory factory)
     private const string SentinelKey = "sentinel-subtitle-key";
 
     private readonly IMovieCatalog catalog = Substitute.For<IMovieCatalog>();
-    private readonly ISubtitleProvider provider = Substitute.For<ISubtitleProvider>();
+    private readonly ISubtitleProvider provider = CreateProviderStub();
+
+    private static ISubtitleProvider CreateProviderStub()
+    {
+        var stub = Substitute.For<ISubtitleProvider>();
+        stub.ProviderId.Returns(OpenSubtitlesSubtitleProvider.ProviderName);
+        stub.DeclaredCapabilities.Returns(SubtitleSearchCapabilities.All);
+        return stub;
+    }
 
     private static string SearchRoute(int id, string language) =>
         string.Create(CultureInfo.InvariantCulture, $"/api/movies/{id}/subtitles/search?language={language}");
@@ -134,7 +142,7 @@ public sealed class SubtitleSearchDownloadEndpointTests(ApiHostFactory factory)
         using var document = JsonDocument.Parse(body);
         var root = document.RootElement;
         root.EnumerateObject().Select(property => property.Name)
-            .ShouldBe(["candidates", "quota", "downloadAvailability"], ignoreOrder: true);
+            .ShouldBe(["candidates", "quota", "downloadAvailability", "providers"], ignoreOrder: true);
         var candidates = root.GetProperty("candidates").EnumerateArray().ToArray();
         candidates.Select(candidate => candidate.GetProperty("releaseName").GetString()).ShouldBe(
         [
@@ -143,7 +151,11 @@ public sealed class SubtitleSearchDownloadEndpointTests(ApiHostFactory factory)
             "Unrelated.Release-GROUP",
         ]);
         candidates[0].EnumerateObject().Select(property => property.Name).ShouldBe(
-            ["candidateId", "language", "releaseName", "matchPercent", "downloadCount"], ignoreOrder: true);
+            ["candidateId", "language", "releaseName", "matchPercent", "downloadCount", "providerId"],
+            ignoreOrder: true);
+        candidates.ShouldAllBe(candidate =>
+            candidate.GetProperty("providerId").GetString() == OpenSubtitlesSubtitleProvider.ProviderName);
+        root.GetProperty("providers").EnumerateArray().Single().GetProperty("state").GetString().ShouldBe("ok");
         candidates[0].GetProperty("matchPercent").GetInt32().ShouldBe(100);
         candidates[0].GetProperty("language").GetString().ShouldBe("en");
         candidates[0].GetProperty("downloadCount").GetInt32().ShouldBe(41);
@@ -1019,7 +1031,7 @@ public sealed class SubtitleSearchDownloadEndpointTests(ApiHostFactory factory)
         string forbiddenPath)
     {
         var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        response.StatusCode.ShouldBe(expectedStatus);
+        response.StatusCode.ShouldBe(expectedStatus, body);
         response.Content.Headers.ContentType.ShouldNotBeNull().MediaType.ShouldBe(ProblemDetailsJson);
         AssertFrozenNoStore(response);
         using var document = JsonDocument.Parse(body);

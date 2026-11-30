@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using LamuFlix.Core.Ports;
 
@@ -8,10 +9,12 @@ public sealed record SubtitleSearchCandidate(
     string Language,
     string ReleaseName,
     int MatchPercent,
-    int DownloadCount);
+    int DownloadCount,
+    string ProviderId);
 
 public sealed record SearchSubtitlesResult(
     ImmutableArray<SubtitleSearchCandidate> Candidates,
     SubtitleQuota Quota,
     bool DownloadEnabled,
-    string DownloadReason);
+    string DownloadReason,
+    IReadOnlyList<SubtitleProviderOutcome> ProviderOutcomes);

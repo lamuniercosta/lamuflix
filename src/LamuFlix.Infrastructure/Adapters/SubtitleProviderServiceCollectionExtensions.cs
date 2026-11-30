@@ -98,6 +98,7 @@ public static class SubtitleProviderServiceCollectionExtensions
             configured,
             !isHttps && !plainHttpPermitted,
             provider.DeclaredCapabilities.Count == 0 ? SubtitleSearchCapabilities.All : provider.DeclaredCapabilities,
-            settings.MinimumRequestGap < TimeSpan.Zero ? TimeSpan.Zero : settings.MinimumRequestGap);
+            settings.MinimumRequestGap < TimeSpan.Zero ? TimeSpan.Zero : settings.MinimumRequestGap,
+            settings.RequestTimeout);
     }
 }

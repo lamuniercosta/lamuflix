@@ -14,13 +14,15 @@ public sealed record SubtitleProviderConfiguration(
     bool Configured,
     bool UnsafeBaseUrl,
     IReadOnlyList<SubtitleSearchInputKind> Capabilities,
-    TimeSpan MinimumRequestGap)
+    TimeSpan MinimumRequestGap,
+    TimeSpan RequestTimeout = default)
 {
     public static SubtitleProviderConfiguration Usable(
         string providerId,
         IReadOnlyList<SubtitleSearchInputKind> capabilities,
-        TimeSpan minimumRequestGap) =>
-        new(providerId, Enabled: true, Configured: true, UnsafeBaseUrl: false, capabilities, minimumRequestGap);
+        TimeSpan minimumRequestGap,
+        TimeSpan requestTimeout = default) =>
+        new(providerId, Enabled: true, Configured: true, UnsafeBaseUrl: false, capabilities, minimumRequestGap, requestTimeout);
 
     public static SubtitleProviderConfiguration Unsafe(
         string providerId,
@@ -35,6 +37,7 @@ public sealed record SubtitleProviderAvailability(
     bool UnsafeBaseUrl,
     IReadOnlyList<SubtitleSearchInputKind> Capabilities,
     TimeSpan MinimumRequestGap,
+    TimeSpan RequestTimeout,
     SubtitleProviderState State,
     SubtitleProviderReason Reason)
 {
@@ -122,9 +125,11 @@ public sealed class SubtitleProviderLookup
         ArgumentNullException.ThrowIfNull(timeProvider);
         ArgumentNullException.ThrowIfNull(logger);
 
-        var configured = configurations.ToDictionary(
-            configuration => configuration.ProviderId,
-            StringComparer.Ordinal);
+        var configured = new Dictionary<string, SubtitleProviderConfiguration>(StringComparer.Ordinal);
+        foreach (var configuration in configurations)
+        {
+            configured[configuration.ProviderId] = configuration;
+        }
         var registrations = new Dictionary<string, SubtitleProviderRegistration>(StringComparer.Ordinal);
         foreach (var provider in providers)
         {
@@ -204,6 +209,7 @@ public sealed class SubtitleProviderLookup
             configuration.UnsafeBaseUrl,
             declaredCapabilities,
             configuration.MinimumRequestGap,
+            configuration.RequestTimeout,
             state,
             reason);
     }
