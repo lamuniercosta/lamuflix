@@ -63,6 +63,7 @@ public sealed class OutboundHttpClientGuardBehaviorTests
         { "feff::", false, false, true },
         { "255.255.255.255", false, false, false },
         { "255.255.255.254", false, false, true },
+        { "::1", true, false, false },
         { "127.0.0.0", true, false, false },
         { "127.255.255.255", true, false, false },
         { "126.255.255.255", true, false, true },
