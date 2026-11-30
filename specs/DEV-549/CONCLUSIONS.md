@@ -168,3 +168,7 @@ The reviewed draft was based on 6bd8be67, with Patron’s cited ruling committed
 ## Gate 1 — Patron ruling
 
 **Patron.** gate1: provisional. Basis: analyze repair done (step 3.3) and plan challenge adjudicated with PLAN FROZEN (step 6); the User-Visible Outcome checklist is ticked with Nothing visible and a reason; no open NEEDS CLARIFICATION or owner checkbox. I agree Sentry F4 is noted, no ticket because it is Low, not broken behavior, and outside Q4 scope. Gate 1 closes only when the owner merges the Spec PR.
+
+## T000 - Gate 1 merge receipt
+
+[Spec PR #518](https://github.com/lamuniercosta/lamuflix/pull/518) merged into `main` on 2026-11-29T06:59:32Z at commit `e016cc7e2f185ae7a8ec442ad4459a839e8122c0`. The verified owner merge satisfies the Gate 1 condition in Patron's ruling above. Evidence comes from `recon-DEV-549` lines 90-95.
