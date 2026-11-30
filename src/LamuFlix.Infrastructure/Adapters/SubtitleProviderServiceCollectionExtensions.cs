@@ -1,5 +1,4 @@
 using System;
-using System.Net.Http;
 using LamuFlix.Core.Features.Subtitles;
 using LamuFlix.Core.Ports;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,12 +11,14 @@ public static class SubtitleProviderServiceCollectionExtensions
     public static IServiceCollection AddSubtitleProvider(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddOutboundHttpClientGuard();
 
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<SubtitleLinkHostRefusals>();
         services
             .AddHttpClient<ISubtitleProvider, OpenSubtitlesSubtitleProvider>()
-            .ConfigurePrimaryHttpMessageHandler(static () => new HttpClientHandler { AllowAutoRedirect = false })
+            .UseSocketsHttpHandler(static (handler, _) => handler.AllowAutoRedirect = false)
+            .AddHttpMessageHandler(static () => new OutboundHttpClientDefaultsExtensions.OutboundSubtitleRequestMarkerHandler())
             .ConfigureHttpClient(static client => client.Timeout = System.Threading.Timeout.InfiniteTimeSpan);
 
         services.AddHealthChecks().AddCheck<SubtitleProviderHealthCheck>("subtitle-provider");
