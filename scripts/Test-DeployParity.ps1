@@ -418,6 +418,11 @@ try {
 
     $targetOf = @{}
     foreach ($name in $composeNames) {
+        $profiles = Get-Field (Get-ComposeService $compose $name) 'profiles'
+        if ($null -ne $profiles -and @($profiles).Count -gt 0) {
+            Add-Check "compose '$name' is profile-only (no workload by design)" $true
+            continue
+        }
         $target = if ($aliases.ContainsKey($name)) { $aliases[$name] } else { $name }
         $targetOf[$name] = $target
         Add-Check "compose '$name' has a workload" ($null -ne (Get-DocByKindName $workloads $workloadKinds $target)) "no StatefulSet or Deployment named '$target' in the rendered output"

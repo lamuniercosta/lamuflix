@@ -1,0 +1,1 @@
+{"description": "Profile-only compose services (fakes profile) need no Kubernetes workload", "exitCode": 0, "mustContain": ["compose 'api-fakes' is profile-only (no workload by design)", "checks, 0 failed"], "mustNotContain": ["FAIL  "]}
