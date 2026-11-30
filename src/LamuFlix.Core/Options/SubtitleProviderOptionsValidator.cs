@@ -99,6 +99,11 @@ public sealed class SubtitleProviderOptionsValidator : IValidateOptions<Subtitle
         {
             failures.Add($"{Field(nameof(SubtitleProviderOptions.RequestTimeout))} must be greater than zero.");
         }
+
+        if (options.MinimumRequestGap < TimeSpan.Zero)
+        {
+            failures.Add($"{Field(nameof(SubtitleProviderOptions.MinimumRequestGap))} must be zero or greater.");
+        }
     }
 
     private static string Field(string name) => $"{SubtitleProviderOptions.SectionName}:{name}";

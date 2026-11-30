@@ -249,6 +249,38 @@ public sealed class SubtitleProviderOptionsValidatorTests
         ShouldFailNaming(result, nameof(SubtitleProviderOptions.RequestTimeout));
     }
 
+    [Fact]
+    public void Validate_NegativeMinimumRequestGap_FailsNamingMinimumRequestGap()
+    {
+        // act
+        var result = Validate(Complete() with { MinimumRequestGap = TimeSpan.FromTicks(-1) });
+
+        // assert
+        ShouldFailNaming(result, nameof(SubtitleProviderOptions.MinimumRequestGap));
+    }
+
+    [Fact]
+    public void Validate_ZeroMinimumRequestGap_IsAllowedWithoutAnInventedPositiveDefault()
+    {
+        // act
+        var result = Validate(Complete() with { MinimumRequestGap = TimeSpan.Zero });
+
+        // assert
+        result.ShouldBe(ValidateOptionsResult.Success);
+    }
+
+    [Fact]
+    public void Defaults_DisablePlainHttpAndLeaveTheAdapterEnabled()
+    {
+        // act
+        var options = new SubtitleProviderOptions();
+
+        // assert
+        options.Enabled.ShouldBeTrue();
+        options.AllowPlainHttp.ShouldBeFalse();
+        options.MinimumRequestGap.ShouldBe(TimeSpan.Zero);
+    }
+
     private static SubtitleProviderOptions Complete() => new()
     {
         ApiKey = "not-a-real-key",

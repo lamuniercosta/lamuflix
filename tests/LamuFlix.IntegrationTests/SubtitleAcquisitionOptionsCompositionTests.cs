@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
+using System.Threading.Tasks;
 using LamuFlix.Core.Features.Subtitles;
 using LamuFlix.Core.Options;
 using LamuFlix.Core.Ports;
+using Microsoft.AspNetCore.Mvc.Testing;
 using LamuFlix.Infrastructure.Adapters;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -80,6 +83,32 @@ public sealed class SubtitleAcquisitionOptionsCompositionTests(ApiHostFactory fa
         providerValidators.ShouldContain(validator => validator is SubtitleProviderOptionsValidator);
         startupValidators.ShouldNotContain(validator =>
             (validator.GetType().FullName ?? string.Empty).Contains("Subtitle", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Unsafe_base_url_marks_the_provider_unusable_and_keeps_the_host_running()
+    {
+        // arrange
+        using var host = new ApiHostFactory(
+            retainSweeper: false,
+            retainHealthChecks: true,
+            additionalSettings: new Dictionary<string, string?>
+            {
+                [$"{SubtitleProviderOptions.SectionName}:{nameof(SubtitleProviderOptions.BaseUrl)}"] =
+                    "http://127.0.0.1:59999/",
+            });
+        using var scope = host.Services.CreateScope();
+        var lookup = scope.ServiceProvider.GetRequiredService<SubtitleProviderLookup>();
+        using var client = host.CreateClient();
+
+        // act
+        lookup.TryGet(OpenSubtitlesSubtitleProvider.ProviderName, out var registration).ShouldBeTrue();
+        var response = await client.GetAsync("/health/live", TestContext.Current.CancellationToken);
+
+        // assert
+        registration.Availability.State.ShouldBe(SubtitleProviderState.Unusable);
+        registration.Availability.Reason.ShouldBe(SubtitleProviderReason.UnsafeBaseUrl);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
     [Fact]
