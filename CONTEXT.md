@@ -293,6 +293,10 @@ _Avoid_: automatic On, preferred language
 The UTF-8 browser subtitle representation produced from eligible SRT content on request.
 _Avoid_: serving raw SRT to the browser as the delivery format
 
+**Subtitle Provider**
+A named upstream source that supplies remote Subtitle Candidates for explicit viewer-selected download.
+_Avoid_: treating a provider as an installed local track, sharing one provider's credentials or trust with another
+
 **Subtitle Candidate**
 A remote provider search result offered for explicit download; never an installed local
 track merely because it appears in search results.

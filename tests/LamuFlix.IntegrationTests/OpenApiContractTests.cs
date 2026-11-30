@@ -100,6 +100,7 @@ public sealed class OpenApiContractTests(ApiHostFactory factory) : IClassFixture
         "SubtitleSearchResponse",
         "SubtitleSearchCandidateDto",
         "SubtitleQuotaDto",
+        "SubtitleProviderOutcomeDto",
         "SubtitleDownloadAvailabilityDto",
         "SubtitleDownloadRequest",
         "SubtitleDownloadResponse",
@@ -321,13 +322,26 @@ public sealed class OpenApiContractTests(ApiHostFactory factory) : IClassFixture
         var schemas = parsed.RootElement.GetProperty("components").GetProperty("schemas");
         var response = schemas.GetProperty("SubtitleSearchResponse");
         response.GetProperty("required").EnumerateArray().Select(item => item.GetString())
-            .ShouldBe(["candidates", "quota", "downloadAvailability"], ignoreOrder: true);
+            .ShouldBe(["candidates", "quota", "downloadAvailability", "providers"], ignoreOrder: true);
         response.GetProperty("properties").EnumerateObject().Select(property => property.Name)
-            .ShouldBe(["candidates", "quota", "downloadAvailability"], ignoreOrder: true);
+            .ShouldBe(["candidates", "quota", "downloadAvailability", "providers"], ignoreOrder: true);
+        response.GetProperty("properties").GetProperty("providers").GetProperty("items")
+            .GetProperty("$ref").GetString()
+            .ShouldBe("#/components/schemas/SubtitleProviderOutcomeDto");
 
         var candidate = schemas.GetProperty("SubtitleSearchCandidateDto");
         candidate.GetProperty("required").EnumerateArray().Select(item => item.GetString())
-            .ShouldBe(["candidateId", "language", "releaseName", "matchPercent", "downloadCount"], ignoreOrder: true);
+            .ShouldBe(
+            [
+                "candidateId", "language", "releaseName", "matchPercent", "downloadCount", "providerId",
+            ],
+            ignoreOrder: true);
+
+        var outcome = schemas.GetProperty("SubtitleProviderOutcomeDto");
+        outcome.GetProperty("required").EnumerateArray().Select(item => item.GetString())
+            .ShouldBe(["providerId", "state", "reason", "quota"], ignoreOrder: true);
+        outcome.GetProperty("properties").EnumerateObject().Select(property => property.Name)
+            .ShouldBe(["providerId", "state", "reason", "quota"], ignoreOrder: true);
 
         var quota = schemas.GetProperty("SubtitleQuotaDto");
         quota.GetProperty("properties").EnumerateObject().Select(property => property.Name)
@@ -1165,6 +1179,32 @@ public sealed class OpenApiContractTests(ApiHostFactory factory) : IClassFixture
     }
 
     [Fact]
+    public async Task ProblemDetailsSchema_DocumentsOptionalSettledSearchProviderOutcomes()
+    {
+        // arrange
+        await using var development = CreateDevelopmentHost();
+        using var client = development.CreateClient();
+
+        // act
+        var document = await GenerateDocumentAsync(client);
+        using var parsed = JsonDocument.Parse(document);
+
+        // assert
+        var schemas = parsed.RootElement.GetProperty("components").GetProperty("schemas");
+        var problem = schemas.GetProperty("ProblemDetails");
+        var providers = problem.GetProperty("properties").GetProperty("providers");
+        providers.GetProperty("type").GetString().ShouldBe("array");
+        var outcome = providers.GetProperty("items");
+        outcome.GetProperty("type").GetString().ShouldBe("object");
+        outcome.GetProperty("properties").EnumerateObject().Select(property => property.Name)
+            .ShouldBe(["providerId", "state", "reason", "quota"], ignoreOrder: true);
+        if (problem.TryGetProperty("required", out var required))
+        {
+            required.EnumerateArray().Select(item => item.GetString()).ShouldNotContain("providers");
+        }
+    }
+
+    [Fact]
     public async Task ProblemDetailsSchema_LeavesUnrelatedSchemasUntouched()
     {
         // arrange
@@ -1236,8 +1276,9 @@ public sealed class OpenApiContractTests(ApiHostFactory factory) : IClassFixture
     private static async Task<string> GenerateDocumentAsync(HttpClient client)
     {
         using var response = await client.GetAsync(DocumentRoute, TestContext.Current.CancellationToken);
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        return await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, body);
+        return body;
     }
 
     private static string NormalizeLineEndings(string text) =>

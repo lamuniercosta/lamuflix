@@ -39,7 +39,24 @@ public sealed class SubtitleSetupDocumentationTests
         "Subtitles:OpenSubtitles:DownloadAllowedHosts",
         "Subtitles:OpenSubtitles:MaxDownloadBytes",
         "Subtitles:OpenSubtitles:RequestTimeout",
+        "Subtitles:ProviderOrder",
+        "Subtitles:OpenSubtitles:Enabled",
+        "Subtitles:OpenSubtitles:MinimumRequestGap",
+        "Subtitles:OpenSubtitles:AllowPlainHttp",
+        "Subtitles:OpenSubtitles:DownloadLinkHost",
         "Library:RootPath",
+    ];
+
+    private static readonly string[] ProviderValidationDocumentation =
+    [
+        "must be zero or greater",
+        "no positive safety value is invented",
+        "AllowPlainHttp",
+        "credential-free plain-HTTP path",
+        "ValidateOnStart exception",
+        "provider_not_configured",
+        "unsafe_base_url",
+        "registration order",
     ];
 
     [Fact]
@@ -97,6 +114,20 @@ public sealed class SubtitleSetupDocumentationTests
         }
 
         subtitlesDoc.Contains("never commit", StringComparison.OrdinalIgnoreCase).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void SubtitlesDoc_DocumentsProviderValidationRangesAndHostContinuity()
+    {
+        // arrange
+        var subtitlesDoc = ReadSubtitlesDoc();
+
+        // act & assert
+        foreach (var entry in ProviderValidationDocumentation)
+        {
+            subtitlesDoc.Contains(entry, StringComparison.OrdinalIgnoreCase)
+                .ShouldBeTrue($"docs/operations/subtitles.md must document '{entry}'.");
+        }
     }
 
     [Fact]

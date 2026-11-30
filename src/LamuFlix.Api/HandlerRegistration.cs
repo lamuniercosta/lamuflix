@@ -24,6 +24,7 @@ using LamuFlix.Infrastructure.Pipeline;
 using LamuFlix.Infrastructure.Recommendations;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.OpenApi;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -125,6 +126,9 @@ internal static class HandlerRegistration
 
     private static void AddSettledProviderProblemDetails(IServiceCollection services)
     {
+        services.Configure<OpenApiOptions>(
+            "v1",
+            static options => options.AddSchemaTransformer<SubtitleProviderProblemDetailsSchemaTransformer>());
         services.PostConfigure<ProblemDetailsOptions>(options =>
         {
             var applyTraceId = options.CustomizeProblemDetails;
