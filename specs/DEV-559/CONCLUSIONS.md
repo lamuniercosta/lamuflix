@@ -82,3 +82,11 @@ Keel-adjudicated without a Patron ruling, all within the brief. Keel amended the
 ## Phase 2 step 7 gate1 ruling (Patron, 2026-11-28)
 
 - **gate1: provisional.** Basis: /speckit-analyze round 3 CLEAN (DEV-559:20); plan challenge adjudicated and all 14 plan-challenge-fixes.md items verified, package FROZEN (DEV-559:24,27); constitution.md:1072-1073 departure owner-approved on PR #526 (DEV-559:16); checklists/requirements.md User-Visible Outcome items ticked.
+
+## Phase B pickup drift ruling: Shared service fakes section (Patron, 2026-12-01)
+
+- **Ruling: move it to a 10th operations file, `docs/operations/shared-service-fakes.md`, in the T002 commit. No structural escalation.**
+  - Basis: FR-004 (spec.md:192) requires every README operations H2 to become its own `docs/operations/` file. The H2 `Shared service fakes and operator test modes` (README.md:434-513 at aa3bb4e7; recon-DEV-559:86-87) is an operations H2 that reached main after the Phase A base, so the rule covers it. The counts of nine and eight in brief.md:77, plan.md:13/33/71 and T002 are counts derived from that rule, not a closed list. Keeping the section in README would break FR-004, and folding it into another file would break the one-file-per-H2 rule.
+  - Shape: the H1 is the old H2 verbatim, subheads move up one level, and all 80 lines move (FR-005 heading inventory). The README:73 self-anchor link is re-pointed to `docs/operations/shared-service-fakes.md` (FR-006). No vocabulary entry or test names the section (recon-DEV-559:88), so T003 is unchanged.
+  - Not structural: the ticket already delivers the operations move into the planned `docs/operations/` folder. There is no new dependency, project, schema, API, LocalPlay, secret or `Process.Start` change, and the ticket text is unchanged. Keel applies the count and file-list amendment (nine to ten and eight to nine in brief, plan and T002, plus the file name) before Build.
+- **T000 note:** recon-DEV-559:85 names `32b52713` (spec package freeze) as being in origin/main, which is an ancestor of HEAD (recon-DEV-559:7). That satisfies the requirement to name the full-package commit. Keel records the Gate 1 receipt.
