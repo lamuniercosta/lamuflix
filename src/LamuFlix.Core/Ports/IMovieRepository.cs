@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using LamuFlix.Core.Domain;
+using LamuFlix.Core.Pipeline;
 
 namespace LamuFlix.Core.Ports;
 
@@ -39,6 +40,13 @@ public interface IMovieRepository
     Task<IReadOnlyList<Movie>> FindFailedMoviesAsync(CancellationToken ct);
 
     Task<string?> GetPlotAsync(MovieId id, CancellationToken ct);
+
+    /// <summary>
+    /// Returns the metadata pipeline result already persisted on movies. Implementations that do not
+    /// read persisted enrichment data return an empty summary.
+    /// </summary>
+    Task<EnrichmentResultSummary> GetEnrichmentResultSummaryAsync(CancellationToken ct) =>
+        Task.FromResult(EnrichmentResultSummary.Empty);
 
     /// <summary>
     /// Returns the id of the movie whose resolved metadata holds this IMDb id (the uniquely indexed imdb_id

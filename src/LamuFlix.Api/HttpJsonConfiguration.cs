@@ -1,6 +1,7 @@
 using System;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using LamuFlix.Api.Status;
 using LamuFlix.Core.Domain;
 
 namespace LamuFlix.Api;
@@ -12,6 +13,8 @@ public static class HttpJsonConfiguration
         ArgumentNullException.ThrowIfNull(options);
         options.Converters.Add(new JsonStringEnumConverter());
         options.Converters.Add(new EnrichmentStatusJsonConverter());
+        options.Converters.Add(new StatusStateJsonConverter());
+        options.Converters.Add(new StatusKindJsonConverter());
     }
 
     private sealed class EnrichmentStatusJsonConverter : JsonConverter<EnrichmentStatus>

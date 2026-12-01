@@ -26,6 +26,16 @@ public sealed class EfMovieRepository : IMovieRepository, IAsyncDisposable, IDis
     private const string ManualImdbIdIndexName = "IX_movies_manual_imdb_id";
     private const int KeywordLockNamespace = 5;
 
+    private static readonly EnrichmentFailureCategory[] KnownCategories =
+    [
+        EnrichmentFailureCategory.ProviderUnavailable,
+        EnrichmentFailureCategory.RateLimited,
+        EnrichmentFailureCategory.InvalidResponse,
+        EnrichmentFailureCategory.Unknown,
+        EnrichmentFailureCategory.DuplicateImdbId,
+        EnrichmentFailureCategory.QuotaExhausted,
+    ];
+
     private readonly TimeSpan[] metadataRetryDelays =
     [
         TimeSpan.FromMilliseconds(25),
@@ -1116,6 +1126,36 @@ public sealed class EfMovieRepository : IMovieRepository, IAsyncDisposable, IDis
             .Select(movie => movie.Plot)
             .SingleOrDefaultAsync(ct);
 
+    public async Task<EnrichmentResultSummary> GetEnrichmentResultSummaryAsync(CancellationToken ct)
+    {
+        const string sql = """
+            SELECT MAX(enriched_at) AS "LatestEnrichedAt",
+                   COUNT(*) FILTER (WHERE enrichment_failure_category IS NOT NULL)::int AS "FailedCount",
+                   (SELECT enrichment_failure_category
+                    FROM movies
+                    WHERE enrichment_failure_category IS NOT NULL
+                    GROUP BY enrichment_failure_category
+                    ORDER BY COUNT(*) DESC, enrichment_failure_category ASC
+                    LIMIT 1) AS "MostFrequentCategory"
+            FROM movies
+            """;
+        var row = await db.Database.SqlQueryRaw<EnrichmentAggregateRow>(sql).SingleAsync(ct);
+        return new EnrichmentResultSummary(row.LatestEnrichedAt, row.FailedCount, FromCode(row.MostFrequentCategory));
+    }
+
+    private static EnrichmentFailureCategory? FromCode(string? code)
+    {
+        foreach (var category in KnownCategories)
+        {
+            if (string.Equals(code, category.Code, StringComparison.Ordinal))
+            {
+                return category;
+            }
+        }
+
+        return null;
+    }
+
     public async Task<MovieId?> FindMovieIdByImdbIdAsync(ImdbId imdbId, CancellationToken ct)
     {
         var ids = await db.Movies
@@ -1363,6 +1403,17 @@ public sealed class EfMovieRepository : IMovieRepository, IAsyncDisposable, IDis
     }
 
     private readonly record struct StatusTransition(MovieId MovieId, EnrichmentStatus Status);
+
+    // ReSharper disable UnusedAutoPropertyAccessor.Local // EF SqlQueryRaw materializes these properties reflectively.
+    private sealed class EnrichmentAggregateRow
+    {
+        public DateTimeOffset? LatestEnrichedAt { get; set; }
+
+        public int FailedCount { get; set; }
+
+        public string? MostFrequentCategory { get; set; }
+    }
+    // ReSharper restore UnusedAutoPropertyAccessor.Local
 
     private sealed record Baseline(
         MediaFormat Format,
