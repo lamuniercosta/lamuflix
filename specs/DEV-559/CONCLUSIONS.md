@@ -90,3 +90,9 @@ Keel-adjudicated without a Patron ruling, all within the brief. Keel amended the
   - Shape: the H1 is the old H2 verbatim, subheads move up one level, and all 80 lines move (FR-005 heading inventory). The README:73 self-anchor link is re-pointed to `docs/operations/shared-service-fakes.md` (FR-006). No vocabulary entry or test names the section (recon-DEV-559:88), so T003 is unchanged.
   - Not structural: the ticket already delivers the operations move into the planned `docs/operations/` folder. There is no new dependency, project, schema, API, LocalPlay, secret or `Process.Start` change, and the ticket text is unchanged. Keel applies the count and file-list amendment (nine to ten and eight to nine in brief, plan and T002, plus the file name) before Build.
 - **T000 note:** recon-DEV-559:85 names `32b52713` (spec package freeze) as being in origin/main, which is an ancestor of HEAD (recon-DEV-559:7). That satisfies the requirement to name the full-package commit. Keel records the Gate 1 receipt.
+
+## T000 Gate 1 receipt
+
+- **Ordinary Gate 1 complete.** The Conductor confirmed that Spec Kit PR #526 merged.
+- **Spec package freeze commit** `32b52713413914aa0385c64dacef106dd3997387` is in the pickup branch ancestry (`recon-DEV-559:85`, with ancestry verified at `ce940ffc`).
+- T001 pickup analysis is required before T002+.

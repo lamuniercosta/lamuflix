@@ -4,13 +4,13 @@
 
 **Input**: Grill-closed `brief.md` (Q1–Q10, Q9 Keel amendment; plan-challenge amendments); `CONCLUSIONS.md` (Analyze Fix 1; Plan challenge rulings P1–P5); `ASSUMPTIONS.md`; Maestri notes `DEV-559`, `recon-DEV-559`; `specs/PRODUCT.md`; `.specify/memory/constitution.md` (cite only).
 
-**Status**: Draft (Spec Kit Phase 2 step 6 plan challenge fix round). Gate 1 and Build remain pending. Quill does not claim freeze. Owner approved constitution Documentation Rules departure on PR #526 (`CONCLUSIONS.md` Analyze Fix 1). Plan challenge P1–P5 ACCEPT; no new owner checkbox.
+**Status**: Gate 1 complete (T000 receipt in `CONCLUSIONS.md`). T001 pickup analysis required before T002+. Owner approved constitution Documentation Rules departure on PR #526 (`CONCLUSIONS.md` Analyze Fix 1). Plan challenge P1–P5 ACCEPT; no new owner checkbox.
 
 **Artifacts**: `spec.md`, `plan.md`, `tasks.md`, `checklists/requirements.md` (specify quality only), `DRAFTING_RECEIPT.md`, `plan-challenge-fixes.md`. No `research.md` / `data-model.md` / `quickstart.md` / `contracts/` — grill freezes inventable unknowns; no schema or API change. Conductor ask omitted `/speckit-clarify` and `/speckit-checklist`.
 
 ## Summary
 
-Overhaul `README.md` so the top is short, current, and honest; move operations H2s into nine `docs/operations/*.md` files; relocate the modernization story and inline C4 to `docs/architecture/modernization.md` and currency-fix `c4-container.md` (worker folds into API); credit OMDb/TMDb; replace the library screenshot from an isolated stand-in library; re-point `SubtitleSetupDocumentationTests` and `ProviderKeyDocumentationTests` plus vocabulary exceptions; re-point the AppHost README library-relative sentence; keep the constitution.md:650 phrase on the README `docs/adr/` line; track root `PRODUCT.md` after scrub. Docs-only: no app code under `src/` or `web/src/` changes (AppHost README sentence is docs-only).
+Overhaul `README.md` so the top is short, current, and honest; move operations H2s into ten `docs/operations/*.md` files; relocate the modernization story and inline C4 to `docs/architecture/modernization.md` and currency-fix `c4-container.md` (worker folds into API); credit OMDb/TMDb; replace the library screenshot from an isolated stand-in library; re-point `SubtitleSetupDocumentationTests` and `ProviderKeyDocumentationTests` plus vocabulary exceptions; re-point the AppHost README library-relative sentence; keep the constitution.md:650 phrase on the README `docs/adr/` line; track root `PRODUCT.md` after scrub. Docs-only: no app code under `src/` or `web/src/` changes (AppHost README sentence is docs-only).
 
 ## Technical Context
 
@@ -30,7 +30,7 @@ Overhaul `README.md` so the top is short, current, and honest; move operations H
 
 **Constraints**: Charter §2.3 items ruled in CONCLUSIONS; Analyze Fix 1 constitution departure approved by owner on PR #526. Plan challenge P1–P5 ACCEPT. No LocalPlay execution, secrets, or Compose `-v` teardown during verification (Q6). Round cap 1 review + 1 remediation. Size M requires Risk (Sentry), Standards (Ledger), Spec (Compass). PRODUCT.md scrub stop-to-Bernstein on private data.
 
-**Scale/Scope**: Size M; README + nine operations files + modernization.md + c4/README touch + one image (+ optional logo) + two test files + AppHost README one-sentence re-point + vocabulary re-points + tracked PRODUCT.md. Parent DEV-100.
+**Scale/Scope**: Size M; README + ten operations files + modernization.md + c4/README touch + one image (+ optional logo) + two test files + AppHost README one-sentence re-point + vocabulary re-points + tracked PRODUCT.md. Parent DEV-100.
 
 ## Constitution Check
 
@@ -68,7 +68,7 @@ Approved constitution Documentation Rules departure only (`CONCLUSIONS.md` Analy
 - **Phase B pickup** (`brief.md` Task ordering step 1): **Keel** re-runs `/speckit-analyze` against `main` (Phase B drift check). **Wisp** supplies recon facts: DEV-572 merge state for Q7 wording; `vocabulary-check.json` path and phrase→destination mapping (line numbers not pinned); "before" heading inventory from README at pickup base; before count of relative links and images; sweep for every test or doc that reads `README.md` or names a README section (new hit stops Build for a Patron ruling). Read-only; stop `needs recon:` / cited Patron ruling on protected expansion.
 - **Task order** (`brief.md` Task ordering; analyze round 2 + plan challenge amendments):
   1. Pickup (above). T000 names the commit that contains the full spec package, including Keel's `brief.md` and `CONCLUSIONS.md` edits, before Gate 1 (F4).
-  2. One commit: create the eight `docs/operations/*` files **other than** `subtitles.md` from README; **remove those sections** from README (Compose keeps quick start); re-point links/images; update `vocabulary-check.json`; retarget `ProviderKeyDocumentationTests` to `docker-compose.md` (P1); re-point `src/LamuFlix.AppHost/README.md:33` (P3). Run each retargeted test before and after the commit (L7).
+  2. One commit: create the nine `docs/operations/*` files **other than** `subtitles.md` from README; **remove those sections** from README (Compose keeps quick start); re-point links/images; update `vocabulary-check.json`; retarget `ProviderKeyDocumentationTests` to `docker-compose.md` (P1); re-point `src/LamuFlix.AppHost/README.md:33` (P3). Move all 80 lines of “Shared service fakes and operator test modes” (`README.md:434–513`) to `docs/operations/shared-service-fakes.md` and re-point the `README.md:73` self-link to that file (T002, FR-004–FR-006, `CONCLUSIONS.md` Phase B drift ruling). Run each retargeted test before and after the commit (L7).
   3. One commit: create `docs/operations/subtitles.md`, remove Subtitles from README, point `SubtitleSetupDocumentationTests` at `subtitles.md` (path + README renames only; `private const string` segments), and re-point any Subtitles vocabulary exception; test stays green every commit; run before and after (L7).
   4. Move story/C4 to `modernization.md`; make the story migration claim and `c4-container.md:15` count-free; add TMDb to both C4 diagrams; reconcile inline C4 with `c4-container.md` so the Enrichment worker folds into the API as consumer and sweeper (P5); apply the same currency fix to README:37 "six boxes" and README:59 enrichment-flow text; per-commit vocab re-point if any excepted phrase moves.
   5. Currency pass + on-the-day command runs; fix docs; record volumes left after Compose teardown without `-v` (F7); mutation marked `SKIPPED (scope-empty)`.
