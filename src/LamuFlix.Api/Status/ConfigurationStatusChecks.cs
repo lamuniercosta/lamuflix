@@ -1,4 +1,3 @@
-// ReSharper disable MemberCanBePrivate.Global - Constants are part of the test-visible check vocabulary.
 using System.Threading;
 using System.Threading.Tasks;
 using LamuFlix.Core.Options;
@@ -65,7 +64,9 @@ public sealed class MetadataStatusCheck(
 
 public sealed class OllamaStatusCheck(IOptions<OllamaOptions> options) : IStatusCheck
 {
+    // ReSharper disable once MemberCanBePrivate.Global - Constant is part of the test-visible check vocabulary.
     public const string CheckName = "ollama";
+    // ReSharper disable once MemberCanBePrivate.Global - Constant is part of the test-visible check vocabulary.
     public const string FixText = "Check Ollama:Endpoint and Ollama:ModelName, then run live checks.";
 
     public int Order => 9;
@@ -92,7 +93,9 @@ public sealed class SubtitleStatusCheck(
     ISubtitleStatusRecorder recorder,
     StatusKind? kind = null) : IStatusCheck
 {
+    // ReSharper disable once MemberCanBePrivate.Global - Constant is part of the test-visible check vocabulary.
     public const string CheckName = "subtitles";
+    // ReSharper disable once MemberCanBePrivate.Global - Constant is part of the test-visible check vocabulary.
     public const string FixText = "Set Subtitles:OpenSubtitles:ApiKey to enable subtitle acquisition.";
 
     private readonly StatusKind checkKind = kind ?? StatusKind.Cheap;
@@ -132,7 +135,9 @@ public sealed class SubtitleStatusCheck(
 
 public sealed class FfmpegCheapStatusCheck(IOptions<ThumbnailOptions> options) : IStatusCheck
 {
+    // ReSharper disable once MemberCanBePrivate.Global - Constant is part of the test-visible check vocabulary.
     public const string CheckName = "ffmpeg";
+    // ReSharper disable once MemberCanBePrivate.Global - Constant is part of the test-visible check vocabulary.
     public const string FixText = "Check Thumbnails:Enabled and Thumbnails:FfmpegPath before running live checks.";
 
     public int Order => 11;
@@ -164,8 +169,11 @@ public sealed class FfmpegCheapStatusCheck(IOptions<ThumbnailOptions> options) :
 
 public sealed class LocalPlayStatusCheck(IOptions<FeatureOptions> options, StatusKind? kind = null) : IStatusCheck
 {
+    // ReSharper disable once MemberCanBePrivate.Global - Constant is part of the test-visible check vocabulary.
     public const string CheckName = "LocalPlay";
+    // ReSharper disable once MemberCanBePrivate.Global - Constant is part of the test-visible check vocabulary.
     public const string FixText = "Set Features:LocalPlay to true to enable local playback.";
+    // ReSharper disable once MemberCanBePrivate.Global - Constant is part of the test-visible check vocabulary.
     public const string EnabledFixText = "Check Features:LocalPlay if local playback is refused.";
 
     private readonly StatusKind checkKind = kind ?? StatusKind.Cheap;
@@ -186,4 +194,3 @@ public sealed class LocalPlayStatusCheck(IOptions<FeatureOptions> options, Statu
             : new StatusCheck(Name, Kind, StatusState.Off, "Local playback is disabled.", Fix));
     }
 }
-// ReSharper restore MemberCanBePrivate.Global

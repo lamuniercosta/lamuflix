@@ -3,8 +3,6 @@ import type { components } from '../api/types';
 type StatusCheck = components['schemas']['StatusCheck'];
 type StatusState = StatusCheck['state'];
 
-// Wanted-2 order from the ticket; the API already returns checks in this order,
-// but the page owns the display order so a response change cannot reorder rows.
 const CHECK_ORDER: readonly string[] = [
   'library folder',
   'postgres',

@@ -49,7 +49,15 @@ export default function StatusPage() {
     refetchOnWindowFocus: false,
   });
 
-  const checks = [...(statusQuery.data?.checks ?? []), ...liveChecks];
+  const liveByName = new Map(liveChecks.map((check) => [check.name, check] as const));
+  const cheap = statusQuery.data?.checks ?? [];
+  const checks =
+    liveByName.size === 0
+      ? cheap
+      : [
+          ...cheap.map((check) => liveByName.get(check.name) ?? check),
+          ...liveChecks.filter((check) => !cheap.some((entry) => entry.name === check.name)),
+        ];
   const sorted = sortStatusChecks(checks);
   const groups = STATE_ORDER.map((state) => ({
     state,

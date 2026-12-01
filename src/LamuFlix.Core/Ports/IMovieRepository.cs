@@ -41,10 +41,6 @@ public interface IMovieRepository
 
     Task<string?> GetPlotAsync(MovieId id, CancellationToken ct);
 
-    /// <summary>
-    /// Returns the metadata pipeline result already persisted on movies. Implementations that do not
-    /// read persisted enrichment data return an empty summary.
-    /// </summary>
     Task<EnrichmentResultSummary> GetEnrichmentResultSummaryAsync(CancellationToken ct) =>
         Task.FromResult(EnrichmentResultSummary.Empty);
 

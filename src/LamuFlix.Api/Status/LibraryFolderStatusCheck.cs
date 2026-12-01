@@ -1,4 +1,3 @@
-// ReSharper disable MemberCanBePrivate.Global - Constants are part of the test-visible check vocabulary.
 using System;
 using System.IO;
 using System.IO.Abstractions;
@@ -28,7 +27,9 @@ public sealed class LibraryFolderStatusCheck(
     IOptions<SubtitlesOptions> subtitles,
     IFileSystem fileSystem) : IStatusCheck
 {
+    // ReSharper disable once MemberCanBePrivate.Global - Constant is part of the test-visible check vocabulary.
     public const string CheckName = "library folder";
+    // ReSharper disable once MemberCanBePrivate.Global - Constant is part of the test-visible check vocabulary.
     public const string FixText = "Set Library:RootPath to an absolute folder that exists and is readable.";
 
     public int Order => 1;
@@ -117,4 +118,3 @@ public sealed class LibraryFolderStatusCheck(
         }
     }
 }
-// ReSharper restore MemberCanBePrivate.Global

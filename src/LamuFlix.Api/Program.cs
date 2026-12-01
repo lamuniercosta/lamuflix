@@ -72,7 +72,7 @@ builder.Services.AddScoped<IStatusCheck, OutboxRelayStatusCheck>();
 builder.Services.AddScoped<IStatusCheck, EnrichmentConsumerStatusCheck>();
 builder.Services.AddScoped<IStatusCheck, FeaturesConsumerStatusCheck>();
 builder.Services.AddScoped<IStatusCheck>(static provider => MetadataStatusCheckFor(provider, StatusKind.Cheap));
-builder.Services.AddScoped<IStatusCheck>(static provider => MetadataStatusCheckFor(provider, StatusKind.Live, "tmdb"));
+builder.Services.AddScoped<IStatusCheck>(static provider => MetadataStatusCheckFor(provider, StatusKind.Cheap, "tmdb"));
 builder.Services.AddScoped<IStatusCheck, OllamaStatusCheck>();
 builder.Services.AddScoped<IStatusCheck>(static provider => new SubtitleStatusCheck(
     provider.GetRequiredService<IOptions<SubtitleProviderOptions>>(),
@@ -92,6 +92,7 @@ builder.Services.AddScoped<IStatusCheck, FfmpegLiveStatusCheck>();
 builder.Services.AddScoped<IStatusCheck>(static provider => new LocalPlayStatusCheck(
     provider.GetRequiredService<IOptions<FeatureOptions>>(),
     StatusKind.Live));
+builder.Services.AddSingleton<LiveStatusFlight>();
 builder.Services.AddScoped<StatusRunner>();
 builder.Services.AddProblemDetails(static options =>
     options.CustomizeProblemDetails = ProblemDetailsTraceId.Apply);
@@ -156,7 +157,7 @@ app.Run();
 static MetadataStatusCheck MetadataStatusCheckFor(IServiceProvider provider, StatusKind kind, string name = "omdb") =>
     new(
         name,
-        7,
+        name == "omdb" ? 7 : 8,
         name == "omdb"
             ? !string.IsNullOrWhiteSpace(provider.GetRequiredService<IOptions<OmdbOptions>>().Value.ApiKey)
             : provider.GetRequiredService<IOptions<TmdbOptions>>().Value.Enabled

@@ -19,8 +19,8 @@ internal static class StatusEndpoints
             .WithSummary("Report cheap status checks for every dependency.")
             .Produces<StatusResponse>();
 
-        api.MapPost("/status/live", static async (StatusRunner runner, CancellationToken ct) =>
-                TypedResults.Ok(await runner.RunLiveAsync(ct)))
+        api.MapPost("/status/live", static async (LiveStatusFlight flight, CancellationToken ct) =>
+                TypedResults.Ok(await flight.RunAsync(ct)))
             .WithName("RunLiveStatusChecks")
             .WithSummary("Run live status checks without metered provider calls.")
             .Produces<StatusResponse>();
