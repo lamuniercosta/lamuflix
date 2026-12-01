@@ -60,12 +60,12 @@
       "term": "Enrichment",
       "exceptions": [
         {
-          "file": "README.md",
+          "file": "docs/operations/home-deployment.md",
           "phrase": "in the job summary",
           "reason": "CI job (promote-home run), not Enrichment."
         },
         {
-          "file": "README.md",
+          "file": "docs/operations/home-deployment.md",
           "phrase": "stryker-core-gate` job",
           "reason": "CI job (ci.yml), not Enrichment."
         }
@@ -129,7 +129,7 @@
       "term": "Subtitle Download Availability",
       "exceptions": [
         {
-          "file": "README.md",
+          "file": "docs/operations/docker-compose.md",
           "phrase": "The download quota is per account",
           "reason": "Names the OpenSubtitles provider quota, not Subtitle Download Availability. Owner-approved on PR #517."
         },
