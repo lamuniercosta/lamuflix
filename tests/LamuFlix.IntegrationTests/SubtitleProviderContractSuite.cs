@@ -24,10 +24,10 @@ namespace LamuFlix.IntegrationTests;
 
 public abstract class SubtitleProviderContractSuite : IDisposable
 {
-    protected const string SearchPath = "/api/v1/subtitles";
-    protected const string DownloadPath = "/api/v1/download";
-    protected const string Srt = "1\n00:00:01,000 --> 00:00:03,000\nhello\n";
-    protected const string ApiKeyHeader = "Api-Key";
+    private const string SearchPath = "/api/v1/subtitles";
+    private const string DownloadPath = "/api/v1/download";
+    private const string Srt = "1\n00:00:01,000 --> 00:00:03,000\nhello\n";
+    private const string ApiKeyHeader = "Api-Key";
     protected static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(5);
     protected const long MaxDownloadBytes = 4096;
 
@@ -50,9 +50,9 @@ public abstract class SubtitleProviderContractSuite : IDisposable
 
     protected abstract string ExpectedProviderId { get; }
 
-    protected string ApiBaseUrl => api.Urls[0];
+    private string ApiBaseUrl => api.Urls[0];
 
-    protected string LinkBaseUrl => links.Urls[0];
+    private string LinkBaseUrl => links.Urls[0];
 
     public void Dispose()
     {
@@ -130,7 +130,7 @@ public abstract class SubtitleProviderContractSuite : IDisposable
             .WithStatusCode(200)
             .WithBody(SearchBody())
             .WithDelay(TimeSpan.FromSeconds(2)));
-        var provider = CreateProvider(Configuration() with { RequestTimeout = TimeSpan.FromMilliseconds(300) });
+        var provider = CreateProvider(Configuration() with { Timeout = TimeSpan.FromMilliseconds(300) });
 
         // act
         var act = () => provider.SearchAsync(
@@ -170,7 +170,8 @@ public abstract class SubtitleProviderContractSuite : IDisposable
         // assert
         Encoding.UTF8.GetString(result.Content).ShouldContain("hello");
         result.ProviderId.ShouldBe(ExpectedProviderId);
-        links.LogEntries.Count(entry => entry.RequestMessage?.Path?.StartsWith("/download/", StringComparison.Ordinal) == true)
+        links.LogEntries.Count(entry => entry.RequestMessage.ShouldNotBeNull() is { Path: { } path }
+            && path.StartsWith("/download/", StringComparison.Ordinal))
             .ShouldBe(1);
     }
 
@@ -272,7 +273,7 @@ public abstract class SubtitleProviderContractSuite : IDisposable
         // assert
         foreach (var entry in links.LogEntries)
         {
-            var headers = entry.RequestMessage?.Headers;
+            var headers = entry.RequestMessage.ShouldNotBeNull().Headers;
             if (headers is not null)
             {
                 headers.ContainsKey(ApiKeyHeader).ShouldBeFalse();
@@ -284,8 +285,8 @@ public abstract class SubtitleProviderContractSuite : IDisposable
     protected sealed record ProviderConfiguration(
         string BaseUrl,
         string[] AllowedHosts,
-        TimeSpan RequestTimeout,
-        long MaxDownloadBytes,
+        TimeSpan Timeout,
+        long MaxBytes,
         bool AllowPlainHttp);
 
     protected ProviderConfiguration Configuration() =>
@@ -358,11 +359,11 @@ public sealed class OpenSubtitlesContractTests : SubtitleProviderContractSuite
                 UserAgent = "LamuFlix contract",
                 DownloadAllowedHosts = configuration.AllowedHosts,
                 DownloadLinkHost = "127.0.0.1",
-                MaxDownloadBytes = configuration.MaxDownloadBytes,
-                RequestTimeout = configuration.RequestTimeout,
+                MaxDownloadBytes = configuration.MaxBytes,
+                RequestTimeout = configuration.Timeout,
                 AllowPlainHttp = configuration.AllowPlainHttp,
             }),
-            Options.Create(new SubtitlesOptions { MaxSubtitleDownloadBytes = configuration.MaxDownloadBytes }),
+            Options.Create(new SubtitlesOptions { MaxSubtitleDownloadBytes = configuration.MaxBytes }),
             TimeProvider.System,
             new SubtitleLinkHostRefusals(),
             NullLogger<OpenSubtitlesSubtitleProvider>.Instance);
@@ -410,8 +411,8 @@ public sealed class CredentialFreeSubtitleContractTests : SubtitleProviderContra
         return Track(CredentialFreeSubtitleProvider.Create(
             new Uri(configuration.BaseUrl),
             policy,
-            configuration.RequestTimeout,
-            configuration.MaxDownloadBytes));
+            configuration.Timeout,
+            configuration.MaxBytes));
     }
 
     [Fact]
@@ -591,7 +592,7 @@ internal sealed class CredentialFreeSubtitleProvider : ISubtitleProvider, IDispo
             cancellationToken);
         EnsureAccepted(response);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(linked.Token));
-        var link = new Uri(body.RootElement.GetProperty("link").GetString()!);
+        var link = new Uri(body.RootElement.GetProperty("link").GetString().ShouldNotBeNull());
         using var payload = await SendAsync(() => new HttpRequestMessage(HttpMethod.Get, link), linked.Token, cancellationToken);
         EnsureAccepted(payload);
         var content = await payload.Content.ReadAsByteArrayAsync(linked.Token);

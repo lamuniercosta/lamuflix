@@ -292,6 +292,61 @@ public sealed class SubtitleProviderOptionsValidatorTests
         RequestTimeout = TimeSpan.FromSeconds(15),
     };
 
+    [Fact]
+    public void Validate_NullOptions_ThrowsArgumentNullException()
+    {
+        // act
+        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate null exercises the guard
+        var act = () => new SubtitleProviderOptionsValidator().Validate(
+            global::Microsoft.Extensions.Options.Options.DefaultName,
+            null!);
+
+        // assert
+        Should.Throw<ArgumentNullException>(act);
+    }
+
+    [Fact]
+    public void Validate_NoDownloadAllowedHosts_ReportsTheExactRequirement()
+    {
+        // act
+        var result = Validate(Complete() with { DownloadAllowedHosts = [] });
+
+        // assert
+        result.Failed.ShouldBeTrue();
+        string.Join("; ", result.Failures).ShouldContain(
+            "Subtitles:OpenSubtitles:DownloadAllowedHosts must list at least one allowed download host.");
+    }
+
+    [Fact]
+    public void Validate_NonBareDownloadLinkHost_ReportsTheExactHostNameRule()
+    {
+        // arrange
+        var options = Complete() with { DownloadLinkHost = "https://dl.example.invalid" };
+
+        // act
+        var result = Validate(options);
+
+        // assert
+        result.Failed.ShouldBeTrue();
+        string.Join("; ", result.Failures).ShouldContain(
+            "Subtitles:OpenSubtitles:DownloadLinkHost must be a host name only, "
+            + "without a scheme, user info, port, path, query or trailing dot.");
+    }
+
+    [Fact]
+    public void Validate_DownloadLinkHostMissingFromAllowlist_ReportsTheExactMembershipRule()
+    {
+        // act
+        var result = Validate(Complete() with { DownloadLinkHost = "www.example.invalid" });
+
+        // assert
+        result.Failed.ShouldBeTrue();
+        string.Join("; ", result.Failures).ShouldContain(
+            "Subtitles:OpenSubtitles:DownloadLinkHost must be listed in "
+            + "Subtitles:OpenSubtitles:DownloadAllowedHosts; "
+            + "the provider serves subtitle files from that host.");
+    }
+
     private static ValidateOptionsResult Validate(SubtitleProviderOptions options) =>
         new SubtitleProviderOptionsValidator().Validate(global::Microsoft.Extensions.Options.Options.DefaultName, options);
 

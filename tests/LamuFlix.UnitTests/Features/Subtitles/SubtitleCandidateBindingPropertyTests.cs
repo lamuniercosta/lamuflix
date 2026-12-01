@@ -41,7 +41,6 @@ public sealed class SubtitleCandidateBindingPropertyTests
             && binder.Count <= capacity
             && issued.All(binding =>
                 binder.TryResolve(binding.CandidateId, Movie, binding.ProviderId, out var resolved)
-                && resolved is not null
                 && resolved.Language == "en"
                 && resolved.FileReference == binding.FileReference
                 && string.Equals(resolved.ProviderId, binding.ProviderId, StringComparison.Ordinal));

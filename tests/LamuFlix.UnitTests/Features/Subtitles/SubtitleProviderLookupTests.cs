@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using LamuFlix.Core.Features.Subtitles;
 using LamuFlix.Core.Ports;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LamuFlix.UnitTests.Features.Subtitles;
 
@@ -58,7 +59,7 @@ public sealed class SubtitleProviderLookupTests
         // arrange
         const string rawUrl = "http://user:secret@api.example.invalid/v1/?token=abc";
         var logger = new CapturingLogger();
-        var configuration = SubtitleProviderConfiguration.Unsafe(Alpha, DeclaredCapabilities());
+        var configuration = SubtitleProviderConfiguration.Unsafe(Alpha, SupportedCapabilities());
 
         // act
         var lookup = Lookup(logger, [], configuration);
@@ -90,7 +91,7 @@ public sealed class SubtitleProviderLookupTests
             enabled,
             configured,
             UnsafeBaseUrl: false,
-            DeclaredCapabilities(),
+            SupportedCapabilities(),
             TimeSpan.Zero);
 
         // act
@@ -126,17 +127,66 @@ public sealed class SubtitleProviderLookupTests
     {
         // arrange
         var lookup = Lookup(new CapturingLogger(), []);
-        using var cancelled = new CancellationTokenSource();
-        cancelled.Cancel();
 
         // act
-        var act = async () => await lookup.ReserveAsync(Alpha, cancelled.Token);
+        var act = async () => await lookup.ReserveAsync(Alpha, new CancellationToken(canceled: true));
 
         // assert
         await Should.ThrowAsync<OperationCanceledException>(act);
     }
 
-    private static IReadOnlyList<SubtitleSearchInputKind> DeclaredCapabilities() =>
+    [Fact]
+    public void Lookup_rejects_null_dependencies()
+    {
+        // arrange
+        var providers = (IEnumerable<ISubtitleProvider>)[new StubProvider(Alpha)];
+        var configurations = (IReadOnlyList<string>)[Alpha];
+        var clock = TimeProvider.System;
+        var logger = NullLogger<SubtitleProviderLookup>.Instance;
+        var validConfigurations = (IReadOnlyList<SubtitleProviderConfiguration>)
+            [SubtitleProviderConfiguration.Usable(Alpha, SupportedCapabilities(), TimeSpan.Zero)];
+
+        // act + assert
+        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate nulls exercise the guards
+        Should.Throw<ArgumentNullException>(() => new SubtitleProviderLookup(null!, validConfigurations, configurations, clock, logger));
+        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate nulls exercise the guards
+        Should.Throw<ArgumentNullException>(() => new SubtitleProviderLookup(providers, null!, configurations, clock, logger));
+        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate nulls exercise the guards
+        Should.Throw<ArgumentNullException>(() => new SubtitleProviderLookup(providers, validConfigurations, null!, clock, logger));
+        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate nulls exercise the guards
+        Should.Throw<ArgumentNullException>(() => new SubtitleProviderLookup(providers, validConfigurations, configurations, null!, logger));
+        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate nulls exercise the guards
+        Should.Throw<ArgumentNullException>(() => new SubtitleProviderLookup(providers, validConfigurations, configurations, clock, null!));
+    }
+
+    [Fact]
+    public void Unsafe_configuration_flags_an_unsafe_base_url()
+    {
+        // act
+        var configuration = SubtitleProviderConfiguration.Unsafe(Alpha, SupportedCapabilities());
+
+        // assert
+        configuration.UnsafeBaseUrl.ShouldBeTrue();
+        configuration.Enabled.ShouldBeTrue();
+        configuration.Configured.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Blank_provider_order_name_is_ignored_with_a_warning()
+    {
+        // arrange
+        var logger = new CapturingLogger();
+
+        // act
+        var lookup = Lookup(logger, ["", Beta]);
+
+        // assert
+        lookup.Providers.Select(provider => provider.ProviderId).ShouldBe([Beta, Alpha]);
+        logger.Messages.ShouldContain(message => message.Contains("blank_provider_order", StringComparison.Ordinal));
+        logger.Messages.ShouldNotContain(message => message.Contains("unknown_provider_order", StringComparison.Ordinal));
+    }
+
+    private static IReadOnlyList<SubtitleSearchInputKind> SupportedCapabilities() =>
         [SubtitleSearchInputKind.MovieHash, SubtitleSearchInputKind.TitleAndYear];
 
     private static SubtitleProviderLookup Lookup(
@@ -146,8 +196,8 @@ public sealed class SubtitleProviderLookupTests
         new(
             [new StubProvider(Alpha), new StubProvider(Beta)],
             [
-                alphaConfiguration ?? SubtitleProviderConfiguration.Usable(Alpha, DeclaredCapabilities(), TimeSpan.Zero),
-                SubtitleProviderConfiguration.Usable(Beta, DeclaredCapabilities(), TimeSpan.Zero),
+                alphaConfiguration ?? SubtitleProviderConfiguration.Usable(Alpha, SupportedCapabilities(), TimeSpan.Zero),
+                SubtitleProviderConfiguration.Usable(Beta, SupportedCapabilities(), TimeSpan.Zero),
             ],
             order,
             TimeProvider.System,
