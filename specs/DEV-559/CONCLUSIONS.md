@@ -96,3 +96,9 @@ Keel-adjudicated without a Patron ruling, all within the brief. Keel amended the
 - **Ordinary Gate 1 complete.** The Conductor confirmed that Spec Kit PR #526 merged.
 - **Spec package freeze commit** `32b52713413914aa0385c64dacef106dd3997387` is in the pickup branch ancestry (`recon-DEV-559:85`, with ancestry verified at `ce940ffc`).
 - T001 pickup analysis is required before T002+.
+
+## T010 TMDb in-app attribution (Patron, 2026-12-01)
+Ruling: follow-up ticket needed; DEV-559 stays docs-only and is unblocked.
+- TMDb API terms section 3 requires the quoted notice prominently in or on the application plus the TMDB logo (specs/DEV-559/pr-evidence.md:90,94,96); the app has the notice only in OutsideLibrarySection and no logo, so this is a terms-compliance gap (broken behaviour), which qualifies for a follow-up per Patron duties.
+- T010 (tasks.md:104) routes in-app attribution to a Patron to Rigger follow-up; adding app UI here would break the docs-only frozen scope (recon-DEV-559:13), so no change to DEV-559 ticket text and no structural escalation.
+- Follow-up: frontend-only, no dependency, API, or schema change; size:S, filed by Rigger under the DEV-559 parent epic. OMDb needs no in-app credit (pr-evidence.md:89,96): noted, no ticket.
