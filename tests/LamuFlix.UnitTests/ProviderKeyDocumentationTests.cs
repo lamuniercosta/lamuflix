@@ -10,7 +10,9 @@ public sealed class ProviderKeyDocumentationTests
     private const string RootMarkerFileName = "Directory.Packages.props";
     private const int RootWalkLimit = 8;
     private const string ApiSettingsExampleRelativePath = "docker/api.settings.example.json";
-    private const string ReadmeFileName = "README.md";
+    private const string DocsDirectoryName = "docs";
+    private const string OperationsDirectoryName = "operations";
+    private const string ComposeFileName = "docker-compose.md";
 
     private static readonly string[] KeySetDocumentation =
     [
@@ -40,23 +42,23 @@ public sealed class ProviderKeyDocumentationTests
     }
 
     [Fact]
-    public void Readme_DocumentsBothKeySetsForAllThreeServices()
+    public void ComposeDoc_DocumentsBothKeySetsForAllThreeServices()
     {
         // arrange
-        var readme = ReadReadme();
+        var composeDoc = ReadComposeDoc();
 
         // act & assert
         foreach (var entry in KeySetDocumentation)
         {
-            readme.Contains(entry, StringComparison.Ordinal).ShouldBeTrue($"README.md must document '{entry}'.");
+            composeDoc.Contains(entry, StringComparison.Ordinal).ShouldBeTrue($"docs/operations/docker-compose.md must document '{entry}'.");
         }
     }
 
     private static string ReadApiSettingsExample() =>
         File.ReadAllText(Path.Combine(FindRepositoryRoot(), ApiSettingsExampleRelativePath));
 
-    private static string ReadReadme() =>
-        File.ReadAllText(Path.Combine(FindRepositoryRoot(), ReadmeFileName));
+    private static string ReadComposeDoc() =>
+        File.ReadAllText(Path.Combine(FindRepositoryRoot(), DocsDirectoryName, OperationsDirectoryName, ComposeFileName));
 
     private static string FindRepositoryRoot()
     {
