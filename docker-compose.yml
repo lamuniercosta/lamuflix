@@ -13,7 +13,7 @@ services:
       start_period: 10s
 
   ollama:
-    image: ${OLLAMA_IMAGE:-ollama/ollama:0.40.13@sha256:b2f0122c476bc9fe7ce679d8bb4bd555351e25e2554eefb156f61cb0a89cf429}
+    image: ${OLLAMA_IMAGE:-ollama/ollama:0.40.19@sha256:7e8c7ba387b11b09dcce1eff1118b1ab433564ed263434a7730c209f2ee346f4}
     environment:
       OLLAMA_EMBEDDING_MODEL: ${OLLAMA_EMBEDDING_MODEL:-all-minilm}
     volumes:
@@ -26,7 +26,7 @@ services:
       start_period: 180s
 
   ollama-model-init:
-    image: ${OLLAMA_IMAGE:-ollama/ollama:0.40.13@sha256:b2f0122c476bc9fe7ce679d8bb4bd555351e25e2554eefb156f61cb0a89cf429}
+    image: ${OLLAMA_IMAGE:-ollama/ollama:0.40.19@sha256:7e8c7ba387b11b09dcce1eff1118b1ab433564ed263434a7730c209f2ee346f4}
     depends_on:
       ollama:
         condition: service_started
