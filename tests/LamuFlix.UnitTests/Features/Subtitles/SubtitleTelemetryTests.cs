@@ -1,13 +1,16 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using LamuFlix.Core.Domain;
 using LamuFlix.Core.Features.Subtitles;
 using LamuFlix.Core.Pipeline;
+using LamuFlix.UnitTests.Pipeline;
 
 namespace LamuFlix.UnitTests.Features.Subtitles;
 
+[Collection(nameof(MetricsCollection))]
 public sealed class SubtitleTelemetryTests
 {
     [Fact]
@@ -171,7 +174,9 @@ public sealed class SubtitleTelemetryTests
             listener.Start();
         }
 
-        public List<(string Instrument, string? Outcome)> Recorded { get; } = [];
+        private readonly ConcurrentQueue<(string Instrument, string? Outcome)> recorded = [];
+
+        public IReadOnlyList<(string Instrument, string? Outcome)> Recorded => [.. recorded];
 
         public void Dispose() => listener.Dispose();
 
@@ -179,7 +184,7 @@ public sealed class SubtitleTelemetryTests
         {
             if (instrument.Name == TelemetryConstants.SubtitleOutcomeMetricName)
             {
-                Recorded.Add((instrument.Name, OutcomeOf(tags)));
+                recorded.Enqueue((instrument.Name, OutcomeOf(tags)));
             }
         }
 
@@ -187,7 +192,7 @@ public sealed class SubtitleTelemetryTests
         {
             if (instrument.Name == TelemetryConstants.SubtitleDurationMetricName)
             {
-                Recorded.Add((instrument.Name, null));
+                recorded.Enqueue((instrument.Name, null));
             }
         }
 
