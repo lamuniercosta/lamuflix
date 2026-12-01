@@ -1,0 +1,223 @@
+.status-page {
+  max-width: 52rem;
+  padding: var(--lamu-space-8) var(--lamu-gutter) var(--lamu-space-12);
+}
+
+.status-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--lamu-space-6);
+  margin-bottom: var(--lamu-space-6);
+}
+
+.status-title {
+  font-size: 1.75rem;
+  line-height: 1.2;
+}
+
+.status-subtitle {
+  margin-top: var(--lamu-space-2);
+  color: var(--color-dim);
+}
+
+.status-live-button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lamu-space-2);
+}
+
+.status-live-button:disabled {
+  cursor: progress;
+  opacity: 0.7;
+}
+
+.status-spinner {
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  border-top-color: transparent;
+  animation: status-spin 0.8s linear infinite;
+}
+
+@keyframes status-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.status-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lamu-space-2) var(--lamu-space-8);
+  padding: var(--lamu-space-3) 0;
+  border-top: 1px solid var(--color-rule);
+  border-bottom: 1px solid var(--color-rule);
+}
+
+.status-meta dt {
+  color: var(--color-muted);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.status-meta dd {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.status-updated,
+.status-announcement,
+.status-footnote {
+  color: var(--color-dim);
+  font-size: 0.875rem;
+}
+
+.status-updated {
+  margin-top: var(--lamu-space-3);
+}
+
+.status-announcement:not(:empty) {
+  margin-top: var(--lamu-space-2);
+}
+
+.status-error {
+  margin-top: var(--lamu-space-4);
+  padding: var(--lamu-space-4);
+  border: 1px solid var(--color-accent);
+}
+
+.status-error button {
+  margin-top: var(--lamu-space-2);
+  padding: var(--lamu-space-2) var(--lamu-space-3);
+  border: 1px solid currentColor;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+.status-skeleton {
+  display: grid;
+  gap: var(--lamu-space-3);
+  margin-top: var(--lamu-space-6);
+}
+
+.status-skeleton span {
+  display: block;
+  height: 4.5rem;
+  border: 1px solid var(--color-rule);
+  background: var(--color-reel);
+}
+
+.status-group {
+  margin-top: var(--lamu-space-6);
+}
+
+.status-group-heading {
+  padding-bottom: var(--lamu-space-2);
+  border-bottom: 1px solid var(--color-rule);
+  color: var(--color-ink);
+  font-size: 0.875rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.status-row {
+  padding: var(--lamu-space-4) 0;
+  border-bottom: 1px solid var(--color-rule);
+}
+
+.status-row-top {
+  display: flex;
+  align-items: center;
+  gap: var(--lamu-space-3);
+}
+
+.status-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lamu-space-1);
+  min-width: 5.5rem;
+  padding: var(--lamu-space-1) var(--lamu-space-2);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.status-chip--failing {
+  color: var(--color-ink);
+  background: var(--color-accent);
+}
+
+.status-chip--warning {
+  color: var(--color-booth-ink);
+  background: var(--color-amber);
+}
+
+.status-chip--off {
+  color: var(--color-ink);
+  border: 1px solid var(--color-boundary);
+}
+
+.status-chip--ok {
+  color: var(--color-ink);
+  border: 1px solid var(--color-dim);
+}
+
+.status-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.status-summary,
+.status-fix {
+  margin-top: var(--lamu-space-2);
+  color: var(--color-dim);
+}
+
+.status-fix {
+  font-size: 0.875rem;
+}
+
+.status-last-result {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lamu-space-2);
+  margin-top: var(--lamu-space-2);
+  color: var(--color-muted);
+  font-size: 0.75rem;
+}
+
+.status-footnote {
+  margin-top: var(--lamu-space-8);
+  padding-top: var(--lamu-space-4);
+  border-top: 1px solid var(--color-rule);
+}
+
+@media (max-width: 47.9375rem) {
+  .status-page {
+    padding-top: var(--lamu-space-6);
+  }
+
+  .status-header {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .status-live-button {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-spinner {
+    animation: none;
+  }
+}
