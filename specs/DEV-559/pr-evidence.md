@@ -80,8 +80,24 @@ Q6 categories not run: home-cluster/GitOps apply; Windows installs/services; lib
 - The temporary fakes stack created no named volumes (`docker-compose.yml` declares `ollama-models`, but its Ollama services were not started). No volumes were pruned or deleted.
 - An interrupted `node web/e2e/run.mjs --help` (the script has no help mode) briefly started project `lamuflix-e2e-1342d10d`; its five containers were removed with `docker rm -f` (no `-v`, volumes retained), and no volumes for that project exist. No e2e `-v` teardown ran.
 
+## Phase 5 (T009 / T010) — README top and provider credits
+
+On-the-day date: 2026-12-01 (local). Terms pages were fetched read-only over HTTPS on that date; no app, secret, or media-library action was taken.
+
+| Provider | URL checked on 2026-12-01 | HTTP | Verbatim credit wording recorded |
+|---|---|---|---|
+| OMDb | [Terms of Use](https://www.omdbapi.com/legal.htm) (page states "This Agreement was last updated on: March 12, 2015.") and [OMDb API site footer](https://www.omdbapi.com/) | 200 for both | The Terms of Use prescribes no credit line; §4.2.1 requires retention of "all trademark, copyright and other proprietary notices". The site footer supplies the credit wording quoted in README: "All content licensed under CC BY-NC 4.0." and "This site is not endorsed by or affiliated with IMDb.com." |
+| TMDb | [API terms of use](https://www.themoviedb.org/documentation/api/terms-of-use), redirected to <https://www.themoviedb.org/api-terms-of-use?language=en-US> | 200 | §3 Attribution: "This [website, program, service, application, product] uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB." |
+
+README Data sources quotes those lines verbatim. The quick start keeps the three-command order from brief Q7 (`git clone`, `cd`, `docker compose up -d --build`) with no tag checkout; the up command is copied from `docs/operations/docker-compose.md`, whose live-stack run is marked not run under Q6 secrets in the T008 table.
+
+Logo decision: no official logo was added. OMDb requires notice retention, and TMDb §3 requires the logo to identify use "in Your Application" — neither terms page requires a logo in documentation, so the Q5 documentation-logo condition is not met.
+
+In-app attribution: TMDb §3 also requires the quoted notice "prominently in or on Your Application". The application already renders the notice in `web/src/features/for-you/OutsideLibrarySection.tsx` (with a link to the API terms). Whether that placement satisfies "prominently" for all TMDb-derived content is a Patron→Rigger follow-up question; this docs-only ticket makes no app change and stops for that Patron ruling under T010. No app change was needed for OMDb: its terms prescribe no in-app credit wording.
+
 ## Carry-forward for T014 / PR body
 
 - Command table: copy the two tables above; keep the full `dotnet test` caveat ("incomplete at 15m; IntegrationTests not finished") and the `-v` not-run flags.
+- Terms table: copy the Phase 5 table above, including URLs, the 2026-12-01 check date and the verbatim wording.
 - Mutation row: `SKIPPED (scope-empty)` with the exact reason above.
 - Leftover volumes: none from the verification stack; pre-existing `lamuflix_ollama-models` untouched.
