@@ -13,12 +13,12 @@
       "term": "Movie",
       "exceptions": [
         {
-          "file": "README.md",
+          "file": "docs/operations/subtitles.md",
           "phrase": "Film.srt",
           "reason": "Example sidecar filename mirroring the CONTEXT.md Sidecar example, not a term for Movie."
         },
         {
-          "file": "README.md",
+          "file": "docs/operations/subtitles.md",
           "phrase": "Film.mkv",
           "reason": "Example sidecar filename mirroring the CONTEXT.md Sidecar example, not a term for Movie."
         }
