@@ -12,11 +12,12 @@ flowchart TB
     subgraph LamuFlix["LamuFlix system boundary"]
         spa["React SPA<br/>web/ - React 19 + Vite<br/>generated TS client from openapi.json"]
         api["LamuFlix.Api<br/>.NET 10 Minimal API<br/>endpoints + consumer + sweeper"]
-        pg[("PostgreSQL 16+<br/>single Initial migration")]
+        pg[("PostgreSQL 16+<br/>EF Core migrations in src/LamuFlix.Infrastructure/Persistence/Migrations")]
         rmq[("RabbitMQ<br/>quorum queues + TTL retry + DLQ")]
     end
 
     omdb[("OMDb API<br/>external metadata provider")]
+    tmdb[("TMDb API<br/>external metadata and recommendation provider")]
     otlp[("OTLP collector<br/>traces / metrics / logs")]
     player(["Media player process<br/>LocalPlay-gated"])
 
@@ -25,6 +26,7 @@ flowchart TB
     api -->|"EF Core + Npgsql (snake_case)"| pg
     api -->|"publish / consume, confirms,<br/>traceparent + tracestate"| rmq
     api -->|"typed HttpClient, key from env"| omdb
+    api -->|"typed HttpClient for recommendations, key from env"| tmdb
     api -->|"argument-free OTLP exporters"| otlp
     api -->|"IMediaPlayerLauncher<br/>Features:LocalPlay only"| player
     api -->|"scan library folders"| fs
