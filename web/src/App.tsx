@@ -24,6 +24,7 @@ import ForYouPage from './features/for-you/ForYouPage';
 import BulkImportDialog from './library/BulkImportDialog';
 import LibraryErrorBoundary from './library/LibraryErrorBoundary';
 import LibraryView from './library/LibraryView';
+import StatusPage from './status/StatusPage';
 import type { components } from './api/types';
 import type { EnrichmentStatusSubscription } from './library/useEnrichmentStatus';
 import { AmbientProvider } from './ui/AmbientProvider';
@@ -218,6 +219,7 @@ export default function App({ enrichmentStatus }: AppProps) {
   const movieId = parseMovieId(route.pathname);
   const isDetails = movieId !== null;
   const isForYou = route.pathname === '/for-you';
+  const isStatus = route.pathname === '/status';
   const libraryQuery = useMemo<FilterQuery>(() => parseFilterQuery(route.search), [route.search]);
   const watchlistActive = useMemo(
     () => new URLSearchParams(route.search).get('watchlist') === 'true',
@@ -317,7 +319,9 @@ export default function App({ enrichmentStatus }: AppProps) {
                 <a
                   className="lamu-nav-tab"
                   href="/"
-                  aria-current={isDetails || isForYou || watchlistActive ? undefined : 'page'}
+                  aria-current={
+                    isDetails || isForYou || isStatus || watchlistActive ? undefined : 'page'
+                  }
                   onClick={(event) => {
                     event.preventDefault();
                     goLibrary(false);
@@ -344,6 +348,17 @@ export default function App({ enrichmentStatus }: AppProps) {
                 >
                   For You
                 </a>
+                <a
+                  className="lamu-nav-tab"
+                  href="/status"
+                  aria-current={isStatus ? 'page' : undefined}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    navigate('/status', {});
+                  }}
+                >
+                  Status
+                </a>
                 {isDetails ? (
                   <DetailsSearch
                     id={headerSearchId}
@@ -362,7 +377,7 @@ export default function App({ enrichmentStatus }: AppProps) {
                 Bulk import
               </button>
             </header>
-            {!isDetails && !isForYou ? (
+            {!isDetails && !isForYou && !isStatus ? (
               <div className="lamu-query">
                 <ShellSearch
                   id={headerSearchId}
@@ -380,6 +395,10 @@ export default function App({ enrichmentStatus }: AppProps) {
             ) : isForYou ? (
               <main>
                 <ForYouPage onOpenMovie={openMovie} />
+              </main>
+            ) : isStatus ? (
+              <main>
+                <StatusPage />
               </main>
             ) : (
               <main>

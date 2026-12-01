@@ -344,3 +344,15 @@ _Avoid_: movie id as cache key, client file path, cache-busting query
 **Problem Type**
 The stable `/problems/stream-*` URI in an RFC 7807 body that the player branches on together with HTTP status and request context. Titles and detail are display-only.
 _Avoid_: error title as a switch, status code alone, message substring matching
+
+**Status check**
+One named dependency entry returned by the status API with `kind`, `state`, owner-facing `summary`, `fix`, and optional `lastResultAt`.
+_Avoid_: treating probe-only `/health/*` responses as the owner Status page; inventing states outside `ok|warning|failing|off`
+
+**Cheap check**
+A status check that uses settings, local files, in-process health results, or already-known last results — never an outside metered call on Status page load.
+_Avoid_: OMDb title lookup or OpenSubtitles download on `GET /api/status`
+
+**Live check**
+An owner-triggered check (`POST /api/status/live`) that may call outside services under the Q5/Q6 no-metered-quota and Process.Start rules, each with a 5 s timeout.
+_Avoid_: spending OMDb daily title quota or OpenSubtitles download quota for status

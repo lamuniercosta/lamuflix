@@ -132,16 +132,16 @@ Ordering per `brief.md` §5.5 (ADR in Spec PR per §5.5.6) and §5.7 plan-challe
 
 ### Tests
 
-- [ ] T026 [P] [US2] **Build lane**. After T024: Add failing Vitest/RTL tests for Status page sort (failing → warning → off → ok, Wanted-2 within state), state rendering, "Run live checks" calling POST, and display of the Q2 version/commit and key-set name from the generated contract (`web/src/`).
-- [ ] T027 [P] [US2] **Build lane**. After T024: Add failing Playwright e2e under `web/e2e/` that opens `/status` and asserts checks are listed (bar 8 / SMOKE-001).
+- [X] T026 [P] [US2] **Build lane**. After T024: Add failing Vitest/RTL tests for Status page sort (failing → warning → off → ok, Wanted-2 within state), state rendering, "Run live checks" calling POST, and display of the Q2 version/commit and key-set name from the generated contract (`web/src/`).
+- [X] T027 [P] [US2] **Build lane**. After T024: Add failing Playwright e2e under `web/e2e/` that opens `/status` and asserts checks are listed (bar 8 / SMOKE-001).
 
 ### Implementation
 
-- [ ] T028 [US2] **Build lane**. After T026: Add Status page under `web/src/` using generated types, displaying the Q2 version/commit and key-set name; wire route `/status` and nav label "Status" in `web/src/App.tsx` (and navigation helpers if required by existing routing patterns) (Q11; FR-016).
-- [ ] T029 [US3] **Build lane**. After T028: Implement "Run live checks" button → `POST /api/status/live` and render live updates (FR-002 / FR-016); make T026 pass.
-- [ ] T030 [US2] **Build lane**. After T027–T029: Make Playwright e2e pass (T027).
-- [ ] T031 [US2] **Build lane**. After T028 and **before** T032: Edit `CONTEXT.md` (edit only; add if absent) to add domain terms *Status check*, *Cheap check*, and *Live check* (Principle VIII; brief D2). Do not rewrite the file.
-- [ ] T032 [P] [US2] **Build lane**. After T031: Run `npm run check:vocabulary` in `web/` against new UI copy, OpenAPI text, **and ADR 0055**; fix only authorized copy if the check fails (`brief.md` §5.4).
+- [X] T028 [US2] **Build lane**. After T026: Add Status page under `web/src/` using generated types, displaying the Q2 version/commit and key-set name; wire route `/status` and nav label "Status" in `web/src/App.tsx` (and navigation helpers if required by existing routing patterns) (Q11; FR-016).
+- [X] T029 [US3] **Build lane**. After T028: Implement "Run live checks" button → `POST /api/status/live` and render live updates (FR-002 / FR-016); make T026 pass.
+- [X] T030 [US2] **Build lane**. After T027–T029: Make Playwright e2e pass (T027).
+- [X] T031 [US2] **Build lane**. After T028 and **before** T032: Edit `CONTEXT.md` (edit only; add if absent) to add domain terms *Status check*, *Cheap check*, and *Live check* (Principle VIII; brief D2). Do not rewrite the file.
+- [X] T032 [P] [US2] **Build lane**. After T031: Run `npm run check:vocabulary` in `web/` against new UI copy, OpenAPI text, **and ADR 0055**; fix only authorized copy if the check fails (`brief.md` §5.4).
 
 **Checkpoint**: Status page visible, vocabulary green, and e2e green.
 

@@ -41,7 +41,7 @@ describe('API generation scripts', () => {
     expect(first).not.toContain('\r');
   });
 
-  it('covers exactly the thirty-eight committed operations on a wildcard origin', async () => {
+  it('covers exactly the forty committed operations on a wildcard origin', async () => {
     // arrange
     const document = await readDocument();
     const expected: string[] = [];
@@ -57,8 +57,8 @@ describe('API generation scripts', () => {
     const output = await renderHandlers();
 
     // assert
-    expect(expected).toHaveLength(38);
-    expect(output.match(/http\./g)).toHaveLength(38);
+    expect(expected).toHaveLength(40);
+    expect(output.match(/http\./g)).toHaveLength(40);
     for (const line of expected) {
       expect(output).toContain(line);
     }
