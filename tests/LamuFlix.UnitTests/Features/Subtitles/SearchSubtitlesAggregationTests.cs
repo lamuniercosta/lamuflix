@@ -9,6 +9,7 @@ using LamuFlix.Core.Features.Subtitles;
 using LamuFlix.Core.Options;
 using LamuFlix.Core.Ports;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using NSubstitute;
 using OptionsFactory = Microsoft.Extensions.Options.Options;
 
@@ -262,6 +263,413 @@ public sealed class SearchSubtitlesAggregationTests
         result.ProviderOutcomes.Select(outcome => outcome.ProviderId).ShouldBe(["Alpha", "Beta"]);
     }
 
+    [Fact]
+    public async Task AllProvidersUnusable_ThrowsWithOrderedOutcomes()
+    {
+        // arrange
+        var alpha = new StubProvider("Alpha", SubtitleSearchCapabilities.All);
+        var lookup = new SubtitleProviderLookup(
+            [alpha],
+            [new SubtitleProviderConfiguration("Alpha", Enabled: false, Configured: true, UnsafeBaseUrl: false, SubtitleSearchCapabilities.All, TimeSpan.Zero)],
+            ["Alpha"],
+            TimeProvider.System,
+            NullLogger<SubtitleProviderLookup>.Instance);
+        Arrange(withIdentifiers: false);
+        var handler = CreateHandler(lookup);
+
+        // act
+        var act = () => handler.HandleAsync(SearchQuery(), CancellationToken.None);
+
+        // assert
+        var failure = await Should.ThrowAsync<SubtitleProviderNotConfiguredException>(act);
+        failure.Message.ShouldBe("The subtitle provider acquisition settings are missing or invalid.");
+        alpha.Searches.ShouldBeEmpty();
+        SubtitleProviderOutcomeCarrier.TryRead(failure, out var outcomes).ShouldBeTrue();
+        outcomes.ShouldHaveSingleItem();
+        outcomes[0].ProviderId.ShouldBe("Alpha");
+        outcomes[0].State.ShouldBe(SubtitleProviderState.Off);
+    }
+
+    [Fact]
+    public async Task MixedUsableAndOff_SucceedsWithFirstUsableQuotaAndDownloadEnabled()
+    {
+        // arrange
+        var alpha = new StubProvider("Alpha", SubtitleSearchCapabilities.All);
+        var beta = new StubProvider("Beta", SubtitleSearchCapabilities.All);
+        var lookup = new SubtitleProviderLookup(
+            [alpha, beta],
+            [
+                SubtitleProviderConfiguration.Usable("Alpha", SubtitleSearchCapabilities.All, TimeSpan.Zero),
+                new SubtitleProviderConfiguration("Beta", Enabled: false, Configured: true, UnsafeBaseUrl: false, SubtitleSearchCapabilities.All, TimeSpan.Zero),
+            ],
+            ["Alpha", "Beta"],
+            TimeProvider.System,
+            NullLogger<SubtitleProviderLookup>.Instance);
+        Arrange(withIdentifiers: false);
+        var handler = CreateHandler(lookup);
+
+        // act
+        var result = await handler.HandleAsync(SearchQuery(), CancellationToken.None);
+
+        // assert
+        result.DownloadEnabled.ShouldBeTrue();
+        result.ProviderOutcomes.Select(outcome => outcome.ProviderId).ShouldBe(["Alpha", "Beta"]);
+        result.ProviderOutcomes.Single(outcome => outcome.ProviderId == "Beta").State.ShouldBe(SubtitleProviderState.Off);
+        beta.Searches.ShouldBeEmpty();
+        lookup.LastObservation("Beta").ShouldNotBeNull().Outcome.State.ShouldBe(SubtitleProviderState.Off);
+    }
+
+    [Fact]
+    public async Task LegacyOptionsValidationFailure_AttachesOfflineOutcomes()
+    {
+        // arrange
+        Arrange(withIdentifiers: false);
+        var failing = Substitute.For<IOptions<SubtitleProviderOptions>>();
+        failing.Value.Returns(_ => throw new OptionsValidationException(
+            SubtitleProviderOptions.SectionName,
+            typeof(SubtitleProviderOptions),
+            ["The ApiKey field must be provided."]));
+        var handler = new SearchSubtitlesQueryHandler(
+            catalog,
+            scanner,
+            reader,
+            fallbackProvider,
+            new SubtitleCandidateBinder(TimeProvider.System, new Random(20260304), () => TimeSpan.FromMinutes(5), () => 1000),
+            OptionsFactory.Create(new SubtitlesOptions { SaveEnabled = true, PreferredLanguages = ["en"] }),
+            failing,
+            new SubtitleLinkHostRefusals());
+
+        // act
+        var act = () => handler.HandleAsync(SearchQuery(), CancellationToken.None);
+
+        // assert
+        var failure = await Should.ThrowAsync<SubtitleProviderNotConfiguredException>(act);
+        failure.Message.ShouldBe("The subtitle provider acquisition settings are missing or invalid.");
+        SubtitleProviderOutcomeCarrier.TryRead(failure, out var outcomes).ShouldBeTrue();
+        var outcome = outcomes.ShouldHaveSingleItem();
+        outcome.State.ShouldBe(SubtitleProviderState.Off);
+        outcome.Reason.ShouldBe(SubtitleProviderReason.ProviderNotConfigured);
+    }
+
+    [Fact]
+    public async Task LegacyMissingApiKey_SettlesProviderNotConfiguredWithoutUpstreamIo()
+    {
+        // arrange
+        Arrange(withIdentifiers: false);
+        var legacy = new StubProvider("Legacy", SubtitleSearchCapabilities.All);
+        var handler = CreateHandler(providerOptions: ConfiguredProviderOptions() with { ApiKey = "" }, legacyProvider: legacy);
+
+        // act
+        var act = () => handler.HandleAsync(SearchQuery(), CancellationToken.None);
+
+        // assert
+        var failure = await Should.ThrowAsync<SubtitleProviderNotConfiguredException>(act);
+        SubtitleProviderOutcomeCarrier.TryRead(failure, out var outcomes).ShouldBeTrue();
+        var outcome = outcomes.ShouldHaveSingleItem();
+        outcome.State.ShouldBe(SubtitleProviderState.Off);
+        outcome.Reason.ShouldBe(SubtitleProviderReason.ProviderNotConfigured);
+        legacy.Searches.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    public async Task LegacyBlankApiKey_SettlesProviderNotConfiguredWithoutUpstreamIo(string apiKey)
+    {
+        // arrange
+        Arrange(withIdentifiers: false);
+        var legacy = new StubProvider("Legacy", SubtitleSearchCapabilities.All);
+        var handler = CreateHandler(providerOptions: ConfiguredProviderOptions() with { ApiKey = apiKey }, legacyProvider: legacy);
+
+        // act
+        var act = () => handler.HandleAsync(SearchQuery(), CancellationToken.None);
+
+        // assert
+        await Should.ThrowAsync<SubtitleProviderNotConfiguredException>(act);
+        legacy.Searches.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task LegacyMissingHosts_SettlesProviderNotConfiguredWithoutUpstreamIo()
+    {
+        // arrange
+        Arrange(withIdentifiers: false);
+        var legacy = new StubProvider("Legacy", SubtitleSearchCapabilities.All);
+        var handler = CreateHandler(providerOptions: ConfiguredProviderOptions() with { DownloadAllowedHosts = [] }, legacyProvider: legacy);
+
+        // act
+        var act = () => handler.HandleAsync(SearchQuery(), CancellationToken.None);
+
+        // assert
+        await Should.ThrowAsync<SubtitleProviderNotConfiguredException>(act);
+        legacy.Searches.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task LegacyZeroMaxDownloadBytes_SettlesProviderNotConfiguredWithoutUpstreamIo()
+    {
+        // arrange
+        Arrange(withIdentifiers: false);
+        var legacy = new StubProvider("Legacy", SubtitleSearchCapabilities.All);
+        var handler = CreateHandler(providerOptions: ConfiguredProviderOptions() with { MaxDownloadBytes = 0 }, legacyProvider: legacy);
+
+        // act
+        var act = () => handler.HandleAsync(SearchQuery(), CancellationToken.None);
+
+        // assert
+        await Should.ThrowAsync<SubtitleProviderNotConfiguredException>(act);
+        legacy.Searches.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task LegacyZeroRequestTimeout_SettlesProviderNotConfiguredWithoutUpstreamIo()
+    {
+        // arrange
+        Arrange(withIdentifiers: false);
+        var legacy = new StubProvider("Legacy", SubtitleSearchCapabilities.All);
+        var handler = CreateHandler(providerOptions: ConfiguredProviderOptions() with { RequestTimeout = TimeSpan.Zero }, legacyProvider: legacy);
+
+        // act
+        var act = () => handler.HandleAsync(SearchQuery(), CancellationToken.None);
+
+        // assert
+        await Should.ThrowAsync<SubtitleProviderNotConfiguredException>(act);
+        legacy.Searches.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task EmptyDeclaredCapabilities_YieldNoSearchInput()
+    {
+        // arrange
+        var alpha = new StubProvider("Alpha", []);
+        Arrange(withIdentifiers: true);
+        var handler = CreateHandler(CreateLookup(alpha));
+
+        // act
+        var result = await handler.HandleAsync(SearchQuery(), CancellationToken.None);
+
+        // assert
+        alpha.Searches.ShouldBeEmpty();
+        var outcome = result.ProviderOutcomes.Single();
+        outcome.State.ShouldBe(SubtitleProviderState.Failed);
+        outcome.Reason.ShouldBe(SubtitleProviderReason.NoSearchInput);
+    }
+
+    [Fact]
+    public async Task BlankLegacyProviderId_FallsBackToOpenSubtitles()
+    {
+        // arrange
+        Arrange(withIdentifiers: false);
+        var legacy = new StubProvider("", SubtitleSearchCapabilities.All)
+        {
+            Search = (_, _) => Task.FromResult(CandidateResult(1, "Heat.1995.1080p-GROUP")),
+        };
+        var handler = CreateHandler(legacyProvider: legacy);
+
+        // act
+        var result = await handler.HandleAsync(SearchQuery(), CancellationToken.None);
+
+        // assert
+        result.ProviderOutcomes.Single().ProviderId.ShouldBe("OpenSubtitles");
+    }
+
+    [Fact]
+    public async Task CustomLegacyProviderId_IsPreserved()
+    {
+        // arrange
+        Arrange(withIdentifiers: false);
+        var legacy = new StubProvider("Custom", SubtitleSearchCapabilities.All)
+        {
+            Search = (_, _) => Task.FromResult(CandidateResult(1, "Heat.1995.1080p-GROUP")),
+        };
+        var handler = CreateHandler(legacyProvider: legacy);
+
+        // act
+        var result = await handler.HandleAsync(SearchQuery(), CancellationToken.None);
+
+        // assert
+        result.ProviderOutcomes.Single().ProviderId.ShouldBe("Custom");
+    }
+
+    [Fact]
+    public async Task RequestTimeout_FiresBeforeASlowProvider()
+    {
+        // arrange
+        var alpha = new StubProvider("Alpha", SubtitleSearchCapabilities.All)
+        {
+            Search = async (_, token) =>
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(300), token);
+                return CandidateResult(1, "Heat.1995.1080p-GROUP");
+            },
+        };
+        var lookup = new SubtitleProviderLookup(
+            [alpha],
+            [SubtitleProviderConfiguration.Usable("Alpha", SubtitleSearchCapabilities.All, TimeSpan.Zero, TimeSpan.FromMilliseconds(50))],
+            ["Alpha"],
+            TimeProvider.System,
+            NullLogger<SubtitleProviderLookup>.Instance);
+        Arrange(withIdentifiers: false);
+        var handler = CreateHandler(lookup);
+
+        // act
+        var act = () => handler.HandleAsync(SearchQuery(), CancellationToken.None);
+
+        // assert
+        await Should.ThrowAsync<SubtitleProviderTimeoutException>(act);
+    }
+
+    [Fact]
+    public async Task ZeroRequestTimeout_DisablesTheTimeout()
+    {
+        // arrange
+        var alpha = new StubProvider("Alpha", SubtitleSearchCapabilities.All)
+        {
+            Search = async (_, token) =>
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(100), token);
+                return CandidateResult(1, "Heat.1995.1080p-GROUP");
+            },
+        };
+        var lookup = new SubtitleProviderLookup(
+            [alpha],
+            [SubtitleProviderConfiguration.Usable("Alpha", SubtitleSearchCapabilities.All, TimeSpan.Zero, TimeSpan.Zero)],
+            ["Alpha"],
+            TimeProvider.System,
+            NullLogger<SubtitleProviderLookup>.Instance);
+        Arrange(withIdentifiers: false);
+        var handler = CreateHandler(lookup);
+
+        // act
+        var result = await handler.HandleAsync(SearchQuery(), CancellationToken.None);
+
+        // assert
+        alpha.Searches.ShouldHaveSingleItem();
+        result.ProviderOutcomes.Single().State.ShouldBe(SubtitleProviderState.Ok);
+    }
+
+    [Fact]
+    public async Task NegativeRequestTimeout_DisablesTheTimeout()
+    {
+        // arrange
+        var alpha = new StubProvider("Alpha", SubtitleSearchCapabilities.All)
+        {
+            Search = async (_, token) =>
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(100), token);
+                return CandidateResult(1, "Heat.1995.1080p-GROUP");
+            },
+        };
+        var lookup = new SubtitleProviderLookup(
+            [alpha],
+            [SubtitleProviderConfiguration.Usable("Alpha", SubtitleSearchCapabilities.All, TimeSpan.Zero, TimeSpan.FromMilliseconds(-2))],
+            ["Alpha"],
+            TimeProvider.System,
+            NullLogger<SubtitleProviderLookup>.Instance);
+        Arrange(withIdentifiers: false);
+        var handler = CreateHandler(lookup);
+
+        // act
+        var result = await handler.HandleAsync(SearchQuery(), CancellationToken.None);
+
+        // assert
+        alpha.Searches.ShouldHaveSingleItem();
+        result.ProviderOutcomes.Single().State.ShouldBe(SubtitleProviderState.Ok);
+    }
+
+    [Fact]
+    public async Task FailingRegistration_ObservesTheFailureOutcome()
+    {
+        // arrange
+        var alpha = new StubProvider("Alpha", SubtitleSearchCapabilities.All)
+        {
+            Search = (_, _) => Task.FromException<SubtitleSearchResult>(new SubtitleProviderTimeoutException()),
+        };
+        var beta = new StubProvider("Beta", SubtitleSearchCapabilities.All);
+        Arrange(withIdentifiers: true);
+        var lookup = CreateLookup(alpha, beta);
+        var handler = CreateHandler(lookup);
+
+        // act
+        await handler.HandleAsync(SearchQuery(), CancellationToken.None);
+
+        // assert
+        var observation = lookup.LastObservation("Alpha").ShouldNotBeNull();
+        observation.Outcome.State.ShouldBe(SubtitleProviderState.Timeout);
+        observation.Outcome.Reason.ShouldBe(SubtitleProviderReason.ProviderTimeout);
+        lookup.LastObservation("Beta").ShouldNotBeNull().Outcome.State.ShouldBe(SubtitleProviderState.Ok);
+    }
+
+    [Fact]
+    public async Task LegacyProviderFailure_AttachesOutcomesAndObservesWhenLookedUp()
+    {
+        // arrange
+        var alpha = new StubProvider("Alpha", SubtitleSearchCapabilities.All)
+        {
+            Search = (_, _) => Task.FromException<SubtitleSearchResult>(new SubtitleProviderFailureException("upstream failure")),
+        };
+        Arrange(withIdentifiers: false);
+        var lookup = CreateLookup(alpha);
+        var handler = CreateHandler(lookup);
+
+        // act
+        var act = () => handler.HandleAsync(SearchQuery(), CancellationToken.None);
+
+        // assert
+        var failure = await Should.ThrowAsync<SubtitleProviderFailureException>(act);
+        SubtitleProviderOutcomeCarrier.TryRead(failure, out var outcomes).ShouldBeTrue();
+        var outcome = outcomes.ShouldHaveSingleItem();
+        outcome.ProviderId.ShouldBe("Alpha");
+        outcome.State.ShouldBe(SubtitleProviderState.Failed);
+        lookup.LastObservation("Alpha").ShouldNotBeNull().Outcome.ShouldBe(outcome);
+    }
+
+    [Fact]
+    public async Task BlankCandidateProviderIds_FallBackToTheRegistrationId()
+    {
+        // arrange
+        var alpha = new StubProvider("Alpha", SubtitleSearchCapabilities.All)
+        {
+            Search = (_, _) => Task.FromResult(new SubtitleSearchResult(
+                [
+                    new SubtitleCandidate(1, "en", 5, false, "Heat.1995.1080p-GROUP") { ProviderId = " " },
+                    // ReSharper disable once NullableWarningSuppressionIsUsed deliberate null exercises the fallback
+                    new SubtitleCandidate(2, "en", 5, false, "Heat.1995.1080p-GROUP") { ProviderId = null! },
+                ],
+                SubtitleQuota.Unknown)),
+        };
+        Arrange(withIdentifiers: false);
+        var handler = CreateHandler(CreateLookup(alpha));
+
+        // act
+        var result = await handler.HandleAsync(SearchQuery(), CancellationToken.None);
+
+        // assert
+        result.Candidates.Select(candidate => candidate.ProviderId).ShouldBe(["Alpha", "Alpha"]);
+    }
+
+    [Fact]
+    public async Task ProviderIndex_OrdersBeforeReleaseName()
+    {
+        // arrange
+        var alpha = new StubProvider("Alpha", SubtitleSearchCapabilities.All)
+        {
+            Search = (_, _) => Task.FromResult(CandidateResult(1, "Heat.1995.720p-ZZZ")),
+        };
+        var beta = new StubProvider("Beta", SubtitleSearchCapabilities.All)
+        {
+            Search = (_, _) => Task.FromResult(CandidateResult(2, "Heat.1995.720p-AAA")),
+        };
+        Arrange(withIdentifiers: false);
+        var handler = CreateHandler(CreateLookup(alpha, beta));
+
+        // act
+        var result = await handler.HandleAsync(SearchQuery(), CancellationToken.None);
+
+        // assert
+        result.Candidates.Select(candidate => candidate.ProviderId).ShouldBe(["Alpha", "Beta"]);
+    }
+
     private static SubtitleSearchResult CandidateResult(long fileId, string release) =>
         new([new SubtitleCandidate(fileId, "en", 5, false, release)], SubtitleQuota.Unknown);
 
@@ -306,12 +714,15 @@ public sealed class SearchSubtitlesAggregationTests
             TimeProvider.System,
             NullLogger<SubtitleProviderLookup>.Instance);
 
-    private SearchSubtitlesQueryHandler CreateHandler(SubtitleProviderLookup lookup) =>
+    private SearchSubtitlesQueryHandler CreateHandler(
+        SubtitleProviderLookup? lookup = null,
+        SubtitleProviderOptions? providerOptions = null,
+        ISubtitleProvider? legacyProvider = null) =>
         new(
             catalog,
             scanner,
             reader,
-            fallbackProvider,
+            legacyProvider ?? fallbackProvider,
             new SubtitleCandidateBinder(
                 TimeProvider.System,
                 new Random(20260304),
@@ -322,7 +733,7 @@ public sealed class SearchSubtitlesAggregationTests
                 SaveEnabled = true,
                 PreferredLanguages = ["en"],
             }),
-            OptionsFactory.Create(ConfiguredProviderOptions()),
+            OptionsFactory.Create(providerOptions ?? ConfiguredProviderOptions()),
             new SubtitleLinkHostRefusals(),
             lookup);
 

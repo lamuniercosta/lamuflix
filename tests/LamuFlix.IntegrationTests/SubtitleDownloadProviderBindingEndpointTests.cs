@@ -336,8 +336,6 @@ public sealed class SubtitleDownloadProviderBindingEndpointTests(ApiHostFactory 
 
         public string FileReference { get; init; } = "file-reference";
 
-        public int SearchCalls { get; private set; }
-
         public int DownloadCalls { get; private set; }
 
         public SubtitleCandidate? LastCandidate { get; private set; }
@@ -346,7 +344,6 @@ public sealed class SubtitleDownloadProviderBindingEndpointTests(ApiHostFactory 
             SubtitleSearch search,
             CancellationToken cancellationToken)
         {
-            SearchCalls++;
             return Task.FromResult(new SubtitleSearchResult(
                 [
                     new SubtitleCandidate(FileId, "en", 5, false, Release)

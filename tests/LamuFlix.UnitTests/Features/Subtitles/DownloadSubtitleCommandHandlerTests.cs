@@ -810,7 +810,147 @@ public sealed class DownloadSubtitleCommandHandlerTests
             CancellationToken.None);
 
         // assert
-        await Should.ThrowAsync<SubtitleProviderNotConfiguredException>(act);
+        var notConfigured = await Should.ThrowAsync<SubtitleProviderNotConfiguredException>(act);
+        notConfigured.Message.ShouldBe("The subtitle provider acquisition settings are missing or invalid.");
+        await alpha.DidNotReceiveWithAnyArgs().DownloadAsync(
+            Arg.Any<SubtitleCandidate>(), Arg.Any<CancellationToken>());
+        await beta.DidNotReceiveWithAnyArgs().DownloadAsync(
+            Arg.Any<SubtitleCandidate>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task HandleAsync_MissingPrimaryVideo_ThrowsMovieNotFound()
+    {
+        // arrange
+        Arrange();
+        var candidateId = IssueCandidate();
+        scanner.ResolvePrimaryVideo(Arg.Any<LibraryPath>()).Throws(new InvalidTransitionException("scan"));
+        var handler = CreateHandler();
+
+        // act
+        var act = () => handler.HandleAsync(
+            new DownloadSubtitleCommand(new MovieId(MovieIdValue), candidateId),
+            CancellationToken.None);
+
+        // assert
+        var missingVideo = await Should.ThrowAsync<SubtitleMovieNotFoundException>(act);
+        missingVideo.Message.ShouldBe("The movie has no primary video file.");
+        await provider.DidNotReceiveWithAnyArgs().DownloadAsync(
+            Arg.Any<SubtitleCandidate>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task HandleAsync_BlankBoundProviderId_FallsBackToTheLegacyProvider()
+    {
+        // arrange
+        Arrange();
+        ArrangePublication();
+        var candidateId = IssueCandidate();
+        provider.ProviderId.Returns("Alpha");
+        provider.DownloadAsync(Arg.Any<SubtitleCandidate>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new SubtitleDownload(SidcarPayload, SubtitleQuota.Unknown)));
+        var handler = CreateHandler(lookup: Lookup(Provider("Alpha"), Provider("Beta")));
+
+        // act
+        var result = await handler.HandleAsync(
+            new DownloadSubtitleCommand(new MovieId(MovieIdValue), candidateId),
+            CancellationToken.None);
+
+        // assert
+        result.Track.Language.ShouldBe("en");
+    }
+
+    [Fact]
+    public async Task HandleAsync_ProviderIdentityMismatch_ThrowsStaleCandidate()
+    {
+        // arrange
+        Arrange();
+        var alpha = Provider("Alpha");
+        var betaGamma = Provider("Beta");
+        var lookup = new SubtitleProviderLookup(
+            [alpha, betaGamma],
+            [
+                SubtitleProviderConfiguration.Usable("Alpha", SubtitleSearchCapabilities.All, TimeSpan.Zero),
+                SubtitleProviderConfiguration.Usable("Beta", SubtitleSearchCapabilities.All, TimeSpan.Zero),
+            ],
+            ["Alpha", "Beta"],
+            TimeProvider.System,
+            NullLogger<SubtitleProviderLookup>.Instance);
+        betaGamma.ProviderId.Returns("Gamma");
+        var candidateId = binder.Issue(
+            new MovieId(MovieIdValue),
+            "en",
+            Candidate() with { ProviderId = "Beta" },
+            ReleaseName);
+        var handler = CreateHandler(lookup: lookup);
+
+        // act
+        var act = () => handler.HandleAsync(
+            new DownloadSubtitleCommand(new MovieId(MovieIdValue), candidateId),
+            CancellationToken.None);
+
+        // assert
+        var stale = await Should.ThrowAsync<SubtitleStaleCandidateException>(act);
+        stale.Message.ShouldBe("The selected subtitle candidate expired or does not belong to this movie.");
+        await alpha.DidNotReceiveWithAnyArgs().DownloadAsync(
+            Arg.Any<SubtitleCandidate>(), Arg.Any<CancellationToken>());
+        await betaGamma.DidNotReceiveWithAnyArgs().DownloadAsync(
+            Arg.Any<SubtitleCandidate>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task HandleAsync_RecordedLinkHostRefusalWithLookup_ThrowsBeforeReserve()
+    {
+        // arrange
+        Arrange();
+        ArrangePublication();
+        var alpha = Provider("Alpha");
+        var beta = Provider("Beta");
+        var candidateId = binder.Issue(
+            new MovieId(MovieIdValue),
+            "en",
+            Candidate() with { ProviderId = "Alpha" },
+            ReleaseName);
+        var refusals = new SubtitleLinkHostRefusals();
+        refusals.TryRecord("bad.example");
+        var handler = CreateHandler(lookup: Lookup(alpha, beta), refusals: refusals);
+
+        // act
+        var act = () => handler.HandleAsync(
+            new DownloadSubtitleCommand(new MovieId(MovieIdValue), candidateId),
+            CancellationToken.None);
+
+        // assert
+        var notConfigured = await Should.ThrowAsync<SubtitleProviderNotConfiguredException>(act);
+        notConfigured.Message.ShouldContain("bad.example");
+        await alpha.DidNotReceiveWithAnyArgs().DownloadAsync(
+            Arg.Any<SubtitleCandidate>(), Arg.Any<CancellationToken>());
+        await beta.DidNotReceiveWithAnyArgs().DownloadAsync(
+            Arg.Any<SubtitleCandidate>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task HandleAsync_CancelledReservationWithLookup_ThrowsBeforeDownload()
+    {
+        // arrange
+        Arrange();
+        ArrangePublication();
+        var alpha = Provider("Alpha");
+        var beta = Provider("Beta");
+        var candidateId = binder.Issue(
+            new MovieId(MovieIdValue),
+            "en",
+            Candidate() with { ProviderId = "Alpha" },
+            ReleaseName);
+        var handler = CreateHandler(lookup: Lookup(alpha, beta));
+
+        // act
+        var act = () => handler.HandleAsync(
+            new DownloadSubtitleCommand(new MovieId(MovieIdValue), candidateId),
+            new CancellationToken(canceled: true));
+
+        // assert
+        await Should.ThrowAsync<OperationCanceledException>(act);
         await alpha.DidNotReceiveWithAnyArgs().DownloadAsync(
             Arg.Any<SubtitleCandidate>(), Arg.Any<CancellationToken>());
         await beta.DidNotReceiveWithAnyArgs().DownloadAsync(

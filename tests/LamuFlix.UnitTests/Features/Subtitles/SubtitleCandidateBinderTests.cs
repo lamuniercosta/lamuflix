@@ -532,13 +532,13 @@ public sealed class SubtitleCandidateBinderTests
         var english = binder.IssueRankedBatch(
             Movie,
             "en",
-            [Row(1, "provider-a"), Row(2, "provider-b")]);
+            [Row(1), Row(2, "provider-b")]);
         var portuguese = binder.IssueRankedBatch(
             Movie,
             "pt-BR",
             [
-                Row(3, "provider-a"), Row(4, "provider-b"), Row(5, "provider-a"),
-                Row(6, "provider-b"), Row(7, "provider-a"),
+                Row(3), Row(4, "provider-b"), Row(5),
+                Row(6, "provider-b"), Row(7),
             ]);
 
         // assert
@@ -591,6 +591,147 @@ public sealed class SubtitleCandidateBinderTests
 
         // assert
         issued.ShouldHaveSingleItem().LastKnownQuota.IsExhausted.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void CreateBinder_NullLogger_Throws()
+    {
+        // act
+        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate null exercises the guard
+        var act = () => new SubtitleCandidateBinder(TimeProvider.System, new Random(3), () => Ttl, () => 1, null!);
+
+        // assert
+        Should.Throw<ArgumentNullException>(act);
+    }
+
+    [Fact]
+    public void IssueRankedBatch_NullInputs_Throw()
+    {
+        // arrange
+        var binder = CreateBinder();
+
+        // act + assert
+        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate nulls exercise the guards
+        Should.Throw<ArgumentNullException>(() => binder.IssueRankedBatch(null!, "en", []));
+        Should.Throw<ArgumentException>(() => binder.IssueRankedBatch(Movie, "  ", []));
+        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate nulls exercise the guards
+        Should.Throw<ArgumentNullException>(() => binder.IssueRankedBatch(Movie, "en", null!));
+        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate nulls exercise the guards
+        Should.Throw<ArgumentNullException>(() => binder.IssueRankedBatch(
+            Movie, "en", [new SubtitleCandidateBindingRequest(null!, "release")]));
+    }
+
+    [Fact]
+    public void IssueRankedBatch_AfterExpiry_PurgesStaleBindings()
+    {
+        // arrange
+        var clock = new MutableTimeProvider(Now);
+        var binder = new SubtitleCandidateBinder(clock, new Random(3), () => Ttl, () => 10);
+        binder.IssueRankedBatch(Movie, "en", [Row(1), Row(2)]);
+
+        // act
+        clock.Advance(Ttl + TimeSpan.FromMinutes(1));
+        var issued = binder.IssueRankedBatch(Movie, "en", [Row(3)]);
+
+        // assert
+        issued.ShouldHaveSingleItem();
+        binder.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public void TryResolve_BlankProviderId_Throws()
+    {
+        // arrange
+        var binder = CreateBinder();
+        var candidateId = Issue(binder, Movie);
+
+        // act + assert
+        Should.Throw<ArgumentException>(() => binder.TryResolve(candidateId, Movie, "  ", out _));
+    }
+
+    [Fact]
+    public void IssueRankedBatch_WithoutTruncation_LogsNoWarning()
+    {
+        // arrange
+        var logger = new RecordingLogger();
+        var binder = new SubtitleCandidateBinder(new MutableTimeProvider(Now), new Random(3), () => Ttl, () => 5, logger);
+
+        // act
+        binder.IssueRankedBatch(Movie, "en", [Row(1), Row(2)]);
+
+        // assert
+        logger.Messages.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void IssueRankedBatch_NullReleaseName_FallsBackToEmpty()
+    {
+        // arrange
+        var binder = CreateBinder();
+
+        // act
+        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate null exercises the fallback
+        var issued = binder.IssueRankedBatch(Movie, "en", [new SubtitleCandidateBindingRequest(Candidate(), null!)]);
+
+        // assert
+        issued.ShouldHaveSingleItem().ReleaseName.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void IssueRankedBatch_RowWithoutQuota_InheritsTheBatchQuota()
+    {
+        // arrange
+        var binder = CreateBinder();
+        var batchQuota = new SubtitleQuota(7, null);
+
+        // act
+        var issued = binder.IssueRankedBatch(Movie, "en", [Row(1)], batchQuota);
+
+        // assert
+        issued.ShouldHaveSingleItem().LastKnownQuota.ShouldBe(batchQuota);
+    }
+
+    [Fact]
+    public void IssueRankedBatch_PreservesRowReleaseNames()
+    {
+        // arrange
+        var binder = CreateBinder();
+
+        // act
+        var issued = binder.IssueRankedBatch(Movie, "en", [Row(1), Row(2, "provider-b")]);
+
+        // assert
+        issued.Select(binding => binding.ReleaseName).ShouldBe(["Dune.2021.1", "Dune.2021.2"]);
+    }
+
+    [Fact]
+    public void IssueRankedBatch_AssignsIncreasingSequences()
+    {
+        // arrange
+        var binder = CreateBinder();
+
+        // act
+        var issued = binder.IssueRankedBatch(Movie, "en", [Row(1), Row(2)]);
+
+        // assert
+        issued.Select(binding => binding.IssuedSequence).ShouldBe([1L, 2L]);
+    }
+
+    [Fact]
+    public void Issue_AssignsIncreasingSequencesFromOne()
+    {
+        // arrange
+        var binder = CreateBinder();
+        var firstId = Issue(binder, Movie);
+        var secondId = Issue(binder, Movie);
+
+        // act
+        binder.TryResolve(firstId, Movie, out var first).ShouldBeTrue();
+        binder.TryResolve(secondId, Movie, out var second).ShouldBeTrue();
+
+        // assert
+        first.ShouldNotBeNull().IssuedSequence.ShouldBe(1);
+        second.ShouldNotBeNull().IssuedSequence.ShouldBe(2);
     }
 
     private static SubtitleCandidateBinder CreateBinder(TimeProvider? clock = null) =>
