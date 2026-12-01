@@ -1,0 +1,87 @@
+# DEV-559 PR evidence — Phase 4 (T007 / T008)
+
+Source: tasks.md Phase 4, US1/US6 currency pass and on-the-day command verification.
+Worktree: `F:/Dev/LamuFlix.worktrees/feature-DEV-559-readme-overhaul-and-update`
+Branch: `feature/DEV-559-readme-overhaul-and-update`; start HEAD `5cbb5bbf` (before this phase's commit).
+On-the-day date: 2026-12-01 (local). Facts about pickup/scope came from `recon-DEV-559`; every currency fact below was re-checked against files at this HEAD.
+
+## T007 — currency corrections (diff against 5cbb5bbf)
+
+| File | Corrected fact | Authority at HEAD |
+|---|---|---|
+| `README.md` | Opening sentence now says "OMDb and TMDb" instead of OMDb only. | FR-007 / Wanted 3; TMDb is a live provider (`docker/api.settings.example.json` `Tmdb.Enabled: true`; both C4 diagrams list TMDb). |
+| `docs/operations/docker-compose.md` | `.env` description now includes the Ollama image/model/timing settings, not just credentials and library path. | `.env.example` lines 7–14 define `OLLAMA_IMAGE`, `OLLAMA_EMBEDDING_MODEL`, `OLLAMA_READY_TIMEOUT_SECONDS`, `OLLAMA_PULL_TIMEOUT_SECONDS`, `OLLAMA_POLL_INTERVAL_SECONDS`. |
+| `docs/operations/docker-compose.md` | `docker/api.settings.json` no longer claims "all three provider keys": the Compose renderer writes OMDb and TMDb; the OpenSubtitles key stays blank there, with a link to the Subtitles opt-in. | `scripts/New-ComposeApiSettings.ps1` reads `OMDB_API_KEY` and `TMDB_API_KEY` only; `docker/api.settings.example.json` ships an empty `Subtitles:OpenSubtitles:ApiKey`. |
+| `docs/operations/windows-daily-driver.md` | Pinned .NET SDK changed `10.0.401` → `10.0.403`. | `global.json` pins `10.0.403` with `rollForward: latestPatch`. |
+| `docs/operations/local-dotnet-tools.md` | Tool pins changed to `jetbrains.resharper.globaltools 2026.3.0.1`, `dotnet-stryker 5.2.0`, `dotnet-ef 10.0.15`. | `.config/dotnet-tools.json`; confirmed with `dotnet tool list --local` (see version probes). |
+| `docs/operations/home-deployment.md` | Default ops folder is the sibling `<main-checkout-folder>-home` (`LamuFlix-home` for the main checkout), not `lamuflix-home`. | `scripts/home/_home-common.ps1` `Get-HomeConfigPathDefault` derives `<main worktree folder>-home`. |
+| `docs/operations/home-deployment.md` | Legacy Secret cleanup command uses namespace `lamuflix-home`, not `lamuflix`. | `deploy/k8s/base/namespace.yaml` and `scripts/home/New-HomeCluster.ps1` (`$AppNamespace = 'lamuflix-home'`). |
+
+Other checked items needed no edit: Compose service names and port `3000`, Ollama services/volume and pin `0.40.13` (`docker-compose.yml`, `.env.example`, `OllamaFixture.cs`), observability ports `18888`/`18889`/`4317`/`4318` (`docker-compose.observability.yml`, `docker/api.settings.example.json`), daily-driver project name/volumes/ports and `rabbitmq:4-alpine`, fake service names and `18443` endpoint, settings keys `ProviderKeys:KeySet`, `Tmdb:Enabled`, `Database:ApplyMigrationsOnStartup`, `Library:RootPath`, `Subtitles:*`, and the migration path `src/LamuFlix.Infrastructure/Persistence/Migrations` (folder exists; design-time factory present). Architecture docs touched in T005/T006 carry no commands or settings keys.
+
+## T008 — command table
+
+Q6 categories not run: home-cluster/GitOps apply; Windows installs/services; library-relative upgrades against a real library; secrets; LocalPlay execution. A command shown in a doc but not run is kept verbatim in the doc; only its execution is marked not run.
+
+| File | Command | Ran? | Result / reason |
+|---|---|---|---|
+| `README.md`, `docs/operations/docker-compose.md` | `cp .env.example .env` | Not run | Q6 secrets: local Compose credentials/settings missing from this worktree; would create a secret-bearing local channel. |
+| `README.md`, `docs/operations/docker-compose.md` | `pwsh -NoProfile -File scripts/New-ComposeApiSettings.ps1 -SecretSourcePath <test-keys-file>` | Not run | Q6 secrets: no test-key file; script requires real provider keys. |
+| `README.md`, `docs/operations/docker-compose.md` | `docker compose up -d --build` (live stack) | Not run | Q6 secrets: depends on the un-rendered `.env` / `docker/api.settings.json`. Equivalent secret-free fakes stack ran (below). |
+| `docs/operations/docker-compose.md` | `docker compose up -d` (after re-render) | Not run | Q6 secrets; same reason as live stack. |
+| `docs/operations/shared-service-fakes.md` | `docker compose --profile fakes up -d --build api-fakes web-fakes` (fake placeholder credentials supplied in process env; local ephemeral TLS cert with `service-fakes` SAN) | Ran | Exit 0. Containers: `service-fakes`, `api-fakes`, `web-fakes`, plus `postgres`, `rabbitmq` all healthy. |
+| `docs/operations/shared-service-fakes.md` | `docker compose --profile fakes ps` | Ran | Exit 0; five services listed healthy. |
+| `docs/operations/shared-service-fakes.md` | `docker compose logs service-fakes` | Ran | `{"event":"fakes-preflight","status":"ok","settings":"/e2e/appsettings.fakes.json"}`. |
+| `docs/operations/shared-service-fakes.md` | `curl http://localhost:3000/` (from "Open http://localhost:3000") | Ran | HTTP 200. |
+| `docs/operations/shared-service-fakes.md`, `docs/operations/ollama-embeddings.md` | `docker compose --profile fakes down`, `docker compose down -v`, `docker compose -f docker-compose.daily-driver.yml down -v` | Ran (no `-v` only) | `docker compose --profile fakes down` exit 0. **`-v` flag not run in any command**; the two documented `-v` commands remain in the docs. No volumes removed. |
+| `docs/operations/shared-service-fakes.md` | `dotnet run --project src/LamuFlix.AppHost` (AppHost fake mode) | Not run | Needs host process, local TLS/library paths and port 5173; Compose fake mode supplied the readiness proof instead. |
+| `docs/operations/shared-service-fakes.md` | `dotnet test tests/LamuFlix.IntegrationTests/... --filter "Category=Live"` | Not run | Q6 secrets: requires `LAMUFLIX_TEST_*_API_KEY` process-env keys. |
+| `docs/operations/shared-service-fakes.md` | `gitleaks` rules over `tests/fakes/` | Not run | Doc step for staging a new fixture; no fixture was recorded in this phase. |
+| `docs/operations/ollama-embeddings.md` | `docker compose ps ollama ollama-model-init`, `docker compose logs ollama-model-init`, `docker compose exec ollama ollama list`, `docker compose up -d ollama ollama-model-init`, `docker compose up ollama-model-init --force-recreate`, `docker compose down -v` | Not run | Q6 Windows installs/services: live Ollama container + first-run model download is a service install; only the secret-free fake-Ollama stack was started. `-v` variant explicitly not run. |
+| `docs/operations/ollama-embeddings.md` | `dotnet test tests/LamuFlix.IntegrationTests/... --filter "Category=OllamaIntegration"` | Not run | Q6 Windows installs/services + model download; opt-in real-model proof, excluded from ordinary runs. |
+| `docs/operations/ollama-embeddings.md` | `dotnet test tests/LamuFlix.UnitTests/... --settings $env:TEMP/hang-local.runsettings` | Not run | Local override of the wired 10-minute hang guard; not needed for on-the-day verification. |
+| `docs/operations/subtitles.md` | `dotnet user-secrets set "Subtitles:*" ... --project src/LamuFlix.Api` | Not run | Q6 secrets; writable subtitle acquisition is a per-host opt-in. |
+| `docs/operations/windows-daily-driver.md` | `npm install` in `web/` | Ran as `npm ci --no-audit --no-fund` | Exit 0 (321 packages); lockfile untouched. |
+| `docs/operations/windows-daily-driver.md` | `$env:POSTGRES_USER = ...` / `dotnet user-secrets set ...` | Not run | Q6 secrets + Windows installs/services: local credentials and user-secrets store. |
+| `docs/operations/windows-daily-driver.md` | `docker compose -f docker-compose.daily-driver.yml up -d`, `ps`, `stop`, `down`, `down -v`, `config`, `Get-NetTCPConnection ...`, `dotnet run --project src/LamuFlix.Api`, `cd web; npm run dev`, `Invoke-RestMethod http://localhost:5000/health/ready`, `ollama pull/show/list` | Not run | Q6 Windows installs/services + durable local catalog (would claim ports 5432/5672/5000/5173 and create project volumes). `-v` variant explicitly not run. |
+| `docs/operations/home-deployment.md` | `pwsh -NoProfile -File scripts/home/New-HomeCluster.ps1 [-WhatIf]`, `Get-HomeStatus.ps1`, `Restore-HomeCatalog.ps1`, `Remove-HomeCluster.ps1`, `kubectl kustomize ...`, `kubectl -n lamuflix-home delete secret tmdb-credentials` | Not run | Q6 home-cluster/GitOps apply: would touch the kind cluster, Argo CD and operator secret sources. |
+| `docs/operations/library-relative-upgrade.md` | `dotnet ef migrations add ... --output-dir <ABSOLUTE TEMP DIRECTORY>`, `dotnet ef migrations has-pending-model-changes`, `dotnet ef migrations remove` | Not run | Q6 library-relative upgrades against a real library: would mutate migration artifacts/catalog state. |
+| `docs/operations/observability.md` | `docker compose -f docker-compose.observability.yml up -d` | Not run | Host port `18888` is already held by the unrelated `lamuflix-home-control-plane` dashboard; starting a second owner would disrupt another stack. |
+| `docs/operations/observability.md` | Dashboard UI `http://127.0.0.1:18888/` and `/health` | Ran | `/` → 302 (redirect to dashboard UI), `/health` → 200 (existing dashboard served by the kind node). |
+| `docs/operations/observability.md` | OTLP gRPC `localhost:4317`, OTLP HTTP `localhost:4318` | Probed | Both TCP ports not listening on this host (`curl` 000 / connection refused); no local dashboard compose instance was started (see above). |
+| `docs/operations/local-dotnet-tools.md` | `dotnet tool restore` | Ran (by InspectCode gate) | Exit 0 implied by gate exit 0. |
+| `docs/operations/local-dotnet-tools.md` | `dotnet tool list --local` | Ran | exit 0; versions match the corrected table. |
+| `docs/operations/verification.md` | `dotnet build LamuFlix.sln` | Ran | exit 0; 0 errors, 1 pre-existing ASPIRE010 warning. |
+| `docs/operations/verification.md` | `dotnet test` (`--blame-hang --blame-hang-timeout 10m`) | Ran, incomplete | Shell cap 15m hit while `LamuFlix.IntegrationTests` was still running. Completed before the cap: Evaluation 262 passed; ArchitectureTests 16 passed; UnitTests 4695 passed / 1 skipped; Evaluation.IntegrationTests 69 passed. No hang artifact, no leftover testhost or Testcontainers container; no `-v` teardown. Not claimed green in full. |
+| `docs/operations/verification.md` | `dotnet test tests/LamuFlix.UnitTests/... --filter "FullyQualifiedName~SubtitleSetupDocumentationTests\|FullyQualifiedName~ProviderKeyDocumentationTests" --blame-hang --blame-hang-timeout 10m` | Ran | exit 0; 7 passed / 0 failed / 0 skipped. |
+| `docs/operations/verification.md` | `./scripts/run-roslyn-analyzers.ps1 -Files <both changed .cs>` | Ran | exit 0; "checking 2 file(s)", no CA/IDE warnings. |
+| `docs/operations/verification.md` | `./scripts/run-cyclomatic-complexity.ps1 -Files <both changed .cs>` | Ran | exit 0; "checking 2 file(s)", harness default threshold 15, no methods exceed it. |
+| `docs/operations/verification.md` | `./scripts/run-jetbrains-inspectcode.ps1 -Files <both changed .cs>` | Ran | exit 0; "analyzing 2 file(s)", no WARNING+ issues. |
+| `docs/operations/verification.md` | `./scripts/run-property-tests.ps1` | Ran | exit 0; 163 tests across 5 projects (160 in the matched unit-test run). |
+| `docs/operations/verification.md` | `./scripts/run-vulnerable-packages.ps1` | Ran | exit 0; "PASS: no vulnerable packages". |
+| `docs/operations/verification.md` | `dotnet format --verify-no-changes` | Ran | exit 0. |
+| `docs/operations/verification.md` | `npm run lint`, `npm run check:vocabulary`, `npx tsc --noEmit`, `npm test`, `npm run build` (in `web/`) | Ran | All exit 0 (vitest 63.21 s; build warns only about chunk size). |
+
+### Version probes (read-only)
+
+- `dotnet --version` → `10.0.404` (global.json pins `10.0.403`, `rollForward: latestPatch`; doc states the pin, not the installed patch).
+- `node --version` → `v24.19.0`; `npm --version` → `9.6.7` (matches `>=24 <25` engine).
+- `pwsh` `7.6.10`; `git` `2.45.1.windows.1`.
+- Docker `29.9.3`; Docker Compose `v5.7.1`.
+- Local tools: `jetbrains.resharper.globaltools 2026.3.0.1`, `dotnet-stryker 5.2.0`, `dotnet-ef 10.0.15`.
+
+### Mutation
+
+`SKIPPED (scope-empty)` — reason: no production C# under `src/` changed. Never N/A, never PASS.
+
+## Volumes left after teardown without `-v`
+
+- `docker volume ls` after `docker compose --profile fakes down` returned only `lamuflix_ollama-models`, a pre-existing volume owned by the long-running main-checkout `lamuflix` stack; it was neither created nor touched by this verification.
+- The temporary fakes stack created no named volumes (`docker-compose.yml` declares `ollama-models`, but its Ollama services were not started). No volumes were pruned or deleted.
+- An interrupted `node web/e2e/run.mjs --help` (the script has no help mode) briefly started project `lamuflix-e2e-1342d10d`; its five containers were removed with `docker rm -f` (no `-v`, volumes retained), and no volumes for that project exist. No e2e `-v` teardown ran.
+
+## Carry-forward for T014 / PR body
+
+- Command table: copy the two tables above; keep the full `dotnet test` caveat ("incomplete at 15m; IntegrationTests not finished") and the `-v` not-run flags.
+- Mutation row: `SKIPPED (scope-empty)` with the exact reason above.
+- Leftover volumes: none from the verification stack; pre-existing `lamuflix_ollama-models` untouched.
