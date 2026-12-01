@@ -10,6 +10,7 @@ using LamuFlix.Core.Options;
 using LamuFlix.Core.Ports;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using OptionsFactory = Microsoft.Extensions.Options.Options;
 
@@ -193,26 +194,37 @@ public sealed class SearchSubtitlesAggregationTests
     public async Task MinimumRequestGap_SpacesCallsOnTheInjectedClock()
     {
         // arrange
+        var clock = new FakeTimeProvider();
         var timestamps = new List<DateTimeOffset>();
+        var firstSearch = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var alpha = new StubProvider("Alpha", [SubtitleSearchInputKind.MovieHash])
         {
             Search = (_, _) =>
             {
                 lock (timestamps)
                 {
-                    timestamps.Add(TimeProvider.System.GetUtcNow());
+                    timestamps.Add(clock.GetUtcNow());
                 }
 
+                firstSearch.TrySetResult();
                 return Task.FromResult(new SubtitleSearchResult([], SubtitleQuota.Unknown));
             },
         };
         Arrange(withIdentifiers: false);
-        var handler = CreateHandler(CreateLookup(gap: TimeSpan.FromMilliseconds(120), alpha));
+        var handler = CreateHandler(CreateLookup(clock, TimeSpan.FromMilliseconds(120), alpha), timeProvider: clock);
 
         // act
-        await Task.WhenAll(
-            handler.HandleAsync(SearchQuery(), CancellationToken.None),
-            handler.HandleAsync(SearchQuery(), CancellationToken.None));
+        var first = handler.HandleAsync(SearchQuery(), CancellationToken.None);
+        var second = handler.HandleAsync(SearchQuery(), CancellationToken.None);
+        await firstSearch.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        var combined = Task.WhenAll(first, second);
+        for (var step = 0; step < 100 && !combined.IsCompleted; step++)
+        {
+            clock.Advance(TimeSpan.FromMilliseconds(30));
+            await Task.Delay(TimeSpan.FromMilliseconds(10), TestContext.Current.CancellationToken);
+        }
+
+        await combined.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
         // assert
         timestamps.Count.ShouldBe(2);
@@ -726,6 +738,12 @@ public sealed class SearchSubtitlesAggregationTests
     private static SubtitleProviderLookup CreateLookup(
         TimeSpan gap,
         params StubProvider[] providers) =>
+        CreateLookup(TimeProvider.System, gap, providers);
+
+    private static SubtitleProviderLookup CreateLookup(
+        TimeProvider clock,
+        TimeSpan gap,
+        params StubProvider[] providers) =>
         new(
             providers,
             [.. providers.Select(provider => SubtitleProviderConfiguration.Usable(
@@ -734,13 +752,14 @@ public sealed class SearchSubtitlesAggregationTests
                 gap,
                 TimeSpan.FromSeconds(5)))],
             [.. providers.Select(provider => provider.ProviderId)],
-            TimeProvider.System,
+            clock,
             NullLogger<SubtitleProviderLookup>.Instance);
 
     private SearchSubtitlesQueryHandler CreateHandler(
         SubtitleProviderLookup? lookup = null,
         SubtitleProviderOptions? providerOptions = null,
-        ISubtitleProvider? legacyProvider = null) =>
+        ISubtitleProvider? legacyProvider = null,
+        TimeProvider? timeProvider = null) =>
         new(
             catalog,
             scanner,
@@ -758,7 +777,8 @@ public sealed class SearchSubtitlesAggregationTests
             }),
             OptionsFactory.Create(providerOptions ?? ConfiguredProviderOptions()),
             new SubtitleLinkHostRefusals(),
-            lookup);
+            lookup,
+            timeProvider);
 
     private static SubtitleProviderOptions ConfiguredProviderOptions() =>
         new()
