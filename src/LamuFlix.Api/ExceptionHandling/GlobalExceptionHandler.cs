@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using LamuFlix.Core.Domain;
 using LamuFlix.Core.Features.Subtitles;
+using LamuFlix.Core.Options;
 using LamuFlix.Core.Pipeline;
 using LamuFlix.Core.Ports;
 using LamuFlix.Infrastructure.Streaming;
@@ -53,6 +54,7 @@ public sealed class GlobalExceptionHandler(IProblemDetailsService problemDetails
         ImdbIdConflictException => true,
         DuplicateLibraryPathException => true,
         FeatureDisabledException => true,
+        LibraryRootMissingException => true,
         LibraryFileAccessDeniedException => true,
         SubtitleQuotaExceededException => true,
         SubtitleAcquisitionUnavailableException => true,
@@ -212,8 +214,11 @@ public sealed class GlobalExceptionHandler(IProblemDetailsService problemDetails
     {
         return exception switch
         {
-            FeatureDisabledException => (StatusCodes.Status403Forbidden, CreateForbiddenProblem()),
+            FeatureDisabledException disabled =>
+                (StatusCodes.Status403Forbidden, WithReason(CreateForbiddenProblem(), disabled.Reason.Name)),
             LibraryFileAccessDeniedException => (StatusCodes.Status403Forbidden, CreateAccessDeniedProblem()),
+            LibraryRootMissingException rootMissing =>
+                (StatusCodes.Status409Conflict, CreateLibraryRootMissingProblem(rootMissing)),
             _ => (StatusCodes.Status500InternalServerError, CreateServerErrorProblem()),
         };
     }
@@ -278,6 +283,15 @@ public sealed class GlobalExceptionHandler(IProblemDetailsService problemDetails
             StatusCodes.Status403Forbidden,
             "Forbidden",
             "https://tools.ietf.org/html/rfc9110#section-15.5.4");
+
+    private static ProblemDetails CreateLibraryRootMissingProblem(LibraryRootMissingException rootMissing)
+    {
+        var problem = CreateConflictProblem();
+        problem.Detail =
+            $"Set {LibraryOptions.SectionName}:{nameof(LibraryOptions.RootPath)} to a folder that exists. "
+            + $"Configured path: {rootMissing.ConfiguredPath}.";
+        return WithReason(problem, ProblemReason.LibraryRootMissing.Name);
+    }
 
     private static ProblemDetails CreateAccessDeniedProblem() =>
         WithReason(CreateForbiddenProblem(), SubtitleProblemReasons.AccessDenied);

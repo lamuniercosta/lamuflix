@@ -5,6 +5,7 @@ import { failureDetail } from './movieCardFormat';
 import {
   BULK_IMPORT_REASON_TEXT,
   bulkImportErrorMessage,
+  CANDIDATE_SCAN_ERROR,
   EMPTY_BULK_IMPORT_SELECTION,
   invalidateBrowseMovies,
   invalidateImportSources,
@@ -214,7 +215,7 @@ export default function BulkImportDialog({ open, onClose }: BulkImportDialogProp
             {candidates.isError ? (
               <p role="alert" className="lamu-dialog-alert">
                 <AlertTriangleIcon size={18} />
-                Could not look for movies to import.{' '}
+                {bulkImportErrorMessage(candidates.error, CANDIDATE_SCAN_ERROR)}{' '}
                 <button
                   type="button"
                   className="lamu-action-quiet"

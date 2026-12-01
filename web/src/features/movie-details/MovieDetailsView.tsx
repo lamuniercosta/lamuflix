@@ -254,10 +254,11 @@ function MovieDetailsViewInner({
     setLaunchOutcome(null);
     localLaunch.mutate(undefined, {
       onSuccess: (status) => setLaunchOutcome(localLaunchOutcome(status)),
-      onError: (error) =>
-        setLaunchOutcome(
-          localLaunchOutcome(error instanceof MovieDetailsError ? error.status : undefined),
-        ),
+      onError: (error) => {
+        const status = error instanceof MovieDetailsError ? error.status : undefined;
+        const reason = error instanceof MovieDetailsError ? error.reason : undefined;
+        setLaunchOutcome(localLaunchOutcome(status, reason));
+      },
       onSettled: () => {
         launchInFlightRef.current = false;
       },

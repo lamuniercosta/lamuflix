@@ -5,6 +5,7 @@ import type { components } from '../../api/types';
 
 type MovieMetadataResponse = components['schemas']['MovieMetadataResponse'];
 type MovieDetailsResponse = components['schemas']['MovieDetailsResponse'];
+type ProblemDetails = components['schemas']['ProblemDetails'];
 
 const movieMetadataSchema = z.object({
   title: z.string(),
@@ -44,9 +45,12 @@ export type MovieMetadata = MovieMetadataResponse;
 
 export class MovieDetailsError extends Error {
   status: number;
-  constructor(status: number) {
+  reason: string | undefined;
+
+  constructor(status: number, reason?: string) {
     super(`Movie details request failed with status ${status}`);
     this.status = status;
+    this.reason = reason;
   }
 }
 
@@ -109,11 +113,12 @@ export function useDeleteMovie(movieId: number | string) {
 export function usePlayMovie(movieId: number | string) {
   return useMutation<number, MovieDetailsError, void>({
     mutationFn: async () => {
-      const { response } = await client.POST('/api/movies/{id}/play', {
+      const { error, response } = await client.POST('/api/movies/{id}/play', {
         params: { path: { id: Number(movieId) } },
       });
       if (!response.ok) {
-        throw new MovieDetailsError(response.status);
+        const problem = error as ProblemDetails | undefined;
+        throw new MovieDetailsError(response.status, problem?.reason);
       }
       return response.status;
     },
