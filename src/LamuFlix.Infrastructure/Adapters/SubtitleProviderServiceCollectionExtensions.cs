@@ -86,19 +86,34 @@ public static class SubtitleProviderServiceCollectionExtensions
             && settings.RequestTimeout > TimeSpan.Zero
             && settings.MinimumRequestGap >= TimeSpan.Zero;
 
-        var isHttps = Uri.TryCreate(settings.BaseUrl, UriKind.Absolute, out var parsed)
-            && parsed.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase);
-        var plainHttpPermitted = settings.AllowPlainHttp
-            && provider.IsCredentialFree
-            && string.IsNullOrWhiteSpace(settings.ApiKey);
-
         return new SubtitleProviderConfiguration(
             provider.ProviderId,
             settings.Enabled,
             configured,
-            !isHttps && !plainHttpPermitted,
+            IsUnsafeBaseUrl(settings, provider),
             provider.DeclaredCapabilities.Count == 0 ? SubtitleSearchCapabilities.All : provider.DeclaredCapabilities,
             settings.MinimumRequestGap < TimeSpan.Zero ? TimeSpan.Zero : settings.MinimumRequestGap,
             settings.RequestTimeout);
     }
+
+    private static bool IsUnsafeBaseUrl(SubtitleProviderOptions settings, ISubtitleProvider provider)
+    {
+        if (string.IsNullOrWhiteSpace(settings.BaseUrl))
+        {
+            return false;
+        }
+
+        if (settings.AllowPlainHttp
+            && provider.IsCredentialFree
+            && string.IsNullOrWhiteSpace(settings.ApiKey))
+        {
+            return false;
+        }
+
+        return !IsHttpsBaseUrl(settings.BaseUrl);
+    }
+
+    private static bool IsHttpsBaseUrl(string baseUrl) =>
+        Uri.TryCreate(baseUrl, UriKind.Absolute, out var parsed)
+        && parsed.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase);
 }

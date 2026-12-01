@@ -132,6 +132,33 @@ public sealed class SubtitleAcquisitionOptionsCompositionTests(ApiHostFactory fa
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task MissingOrBlankBaseUrl_IsOffNotConfiguredWithZeroRequestsWhileUsableSiblingReturns200(string baseUrl)
+    {
+        // arrange
+        var unconfigured = Usable("Alpha");
+        unconfigured.BaseUrl = baseUrl;
+        var sibling = Usable("Beta");
+        await using var host = CreateHost([unconfigured, sibling], order: ["Alpha", "Beta"]);
+        using var client = host.CreateClient();
+
+        // act
+        var lookup = host.Services.GetRequiredService<SubtitleProviderLookup>();
+        lookup.TryGet("Alpha", out var alpha).ShouldBeTrue();
+        using var document = await SearchAsync(client);
+
+        // assert
+        (alpha.Availability.State, alpha.Availability.Reason).ShouldBe(
+            (SubtitleProviderState.Off, SubtitleProviderReason.ProviderNotConfigured));
+        AssertProviders(document.RootElement,
+            ("Alpha", "off", "provider_not_configured"),
+            ("Beta", "ok", "empty"));
+        unconfigured.SearchCalls.ShouldBe(0);
+        sibling.SearchCalls.ShouldBe(1);
+    }
+
     [Fact]
     public void StartedComposition_RegistersTheLinkHostRefusalsAsOneProcessWideInstance()
     {
