@@ -428,6 +428,24 @@ const versionData = {
 
 export const version = Object.freeze(versionData);
 
+const statusData = {
+  checks: [
+    {
+      name: 'library folder',
+      kind: 'cheap',
+      state: 'ok',
+      summary: 'Library folder is available.',
+      fix: 'Set Library:RootPath to an absolute folder that exists and is readable.',
+    },
+  ],
+  checkedAt: '2026-12-01T10:30:00Z',
+  version: 'v1.2.3',
+  commit: 'abc123',
+  keySet: 'test',
+} satisfies Schemas['StatusResponse'];
+
+export const status = Object.freeze(statusData);
+
 export const success = Object.freeze({
   BrowseMovies: browseMovies,
   GetMovieDetails: movieDetails,
@@ -455,6 +473,8 @@ export const success = Object.freeze({
   ListImportCandidates: listImportCandidates,
   ImportLibraryFolders: importLibraryFolders,
   GetVersion: version,
+  GetStatus: status,
+  RunLiveStatusChecks: status,
 });
 
 export const acceptedLocation = '/api/movies/1';

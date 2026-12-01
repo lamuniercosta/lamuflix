@@ -79,6 +79,8 @@ public sealed class OpenApiContractTests(ApiHostFactory factory) : IClassFixture
         "DELETE /api/movies/{id}/not-interested",
         "PUT /api/movies/{id}/review",
         "GET /api/version",
+        "GET /api/status",
+        "POST /api/status/live",
     ];
 
     private static readonly string[] ExpectedSchemas =
@@ -101,6 +103,10 @@ public sealed class OpenApiContractTests(ApiHostFactory factory) : IClassFixture
         "SubtitleDownloadAvailabilityDto",
         "SubtitleDownloadRequest",
         "SubtitleDownloadResponse",
+        "StatusResponse",
+        "StatusCheck",
+        "StatusState",
+        "StatusKind",
     ];
 
     private static readonly string[] OperationMethods =
@@ -1124,6 +1130,38 @@ public sealed class OpenApiContractTests(ApiHostFactory factory) : IClassFixture
                 required.EnumerateArray().Select(item => item.GetString()).ShouldNotContain(name);
             }
         }
+    }
+
+    [Fact]
+    public async Task Document_StatusContract_UsesStringEnumsAndQ2Fields()
+    {
+        // arrange
+        await using var development = CreateDevelopmentHost();
+        using var client = development.CreateClient();
+
+        // act
+        var document = await GenerateDocumentAsync(client);
+        using var parsed = JsonDocument.Parse(document);
+
+        // assert
+        var paths = parsed.RootElement.GetProperty("paths");
+        paths.GetProperty("/api/status").GetProperty("get").GetProperty("operationId").GetString()
+            .ShouldBe("GetStatus");
+        paths.GetProperty("/api/status/live").GetProperty("post").GetProperty("operationId").GetString()
+            .ShouldBe("RunLiveStatusChecks");
+        var schemas = parsed.RootElement.GetProperty("components").GetProperty("schemas");
+        schemas.GetProperty("StatusState").GetProperty("enum").EnumerateArray()
+            .Select(item => item.GetString()).ShouldBe(["ok", "warning", "failing", "off"]);
+        schemas.GetProperty("StatusKind").GetProperty("enum").EnumerateArray()
+            .Select(item => item.GetString()).ShouldBe(["cheap", "live"]);
+        var check = schemas.GetProperty("StatusCheck");
+        check.GetProperty("required").EnumerateArray().Select(item => item.GetString())
+            .ShouldBe(["name", "kind", "state", "summary", "fix"], ignoreOrder: true);
+        check.GetProperty("properties").EnumerateObject().Select(property => property.Name)
+            .ShouldBe(["name", "kind", "state", "summary", "fix", "lastResultAt"], ignoreOrder: true);
+        var response = schemas.GetProperty("StatusResponse");
+        response.GetProperty("required").EnumerateArray().Select(item => item.GetString())
+            .ShouldBe(["checks", "checkedAt", "version", "commit", "keySet"], ignoreOrder: true);
     }
 
     [Fact]

@@ -15,19 +15,21 @@ public abstract class RegisteredHealthStatusCheck : IStatusCheck
         HealthCheckService healthCheckService,
         string name,
         int order,
-        string fix)
+        string fix,
+        StatusKind? kind = null)
     {
         this.healthCheckService = healthCheckService;
         Name = name;
         Order = order;
         Fix = fix;
+        Kind = kind ?? StatusKind.Cheap;
     }
 
     public int Order { get; }
 
     public string Name { get; }
 
-    public StatusKind Kind => StatusKind.Cheap;
+    public StatusKind Kind { get; }
 
     public string Fix { get; }
 

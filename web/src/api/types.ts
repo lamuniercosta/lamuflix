@@ -152,6 +152,14 @@ export interface paths {
     /** Report the running release and commit metadata. */
     get: operations["GetVersion"];
   };
+  "/api/status": {
+    /** Report cheap status checks for every dependency. */
+    get: operations["GetStatus"];
+  };
+  "/api/status/live": {
+    /** Run live status checks without metered provider calls. */
+    post: operations["RunLiveStatusChecks"];
+  };
 }
 
 export type webhooks = Record<string, never>;
@@ -360,6 +368,27 @@ export interface components {
     SetMovieReviewRequest: {
       review: null | string;
     };
+    StatusCheck: {
+      name: string;
+      kind: components["schemas"]["StatusKind"];
+      state: components["schemas"]["StatusState"];
+      summary: string;
+      fix: string;
+      /** Format: date-time */
+      lastResultAt?: null | string;
+    };
+    /** @enum {string} */
+    StatusKind: "cheap" | "live";
+    StatusResponse: {
+      checks: components["schemas"]["StatusCheck"][];
+      /** Format: date-time */
+      checkedAt: string;
+      version: null | string;
+      commit: string;
+      keySet: string;
+    };
+    /** @enum {string} */
+    StatusState: "ok" | "warning" | "failing" | "off";
     /** Format: binary */
     Stream: string;
     SubtitleDownloadAvailabilityDto: {
@@ -1670,6 +1699,28 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["VersionDto"];
+        };
+      };
+    };
+  };
+  /** Report cheap status checks for every dependency. */
+  GetStatus: {
+    responses: {
+      /** @description OK */
+      200: {
+        content: {
+          "application/json": components["schemas"]["StatusResponse"];
+        };
+      };
+    };
+  };
+  /** Run live status checks without metered provider calls. */
+  RunLiveStatusChecks: {
+    responses: {
+      /** @description OK */
+      200: {
+        content: {
+          "application/json": components["schemas"]["StatusResponse"];
         };
       };
     };
