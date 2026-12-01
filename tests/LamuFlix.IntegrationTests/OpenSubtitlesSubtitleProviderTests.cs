@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -136,6 +136,19 @@ public sealed class OpenSubtitlesSubtitleProviderTests : IDisposable
 
         // assert
         result.Candidates.Select(candidate => candidate.FileId).ShouldNotContain(301);
+    }
+
+    [Fact]
+    public void DeclaredCapabilities_AdvertisesOnlyHashAndTitleSearch()
+    {
+        // arrange
+        var provider = Provider();
+
+        // act
+        var capabilities = provider.DeclaredCapabilities;
+
+        // assert
+        capabilities.ShouldBe([SubtitleSearchInputKind.MovieHash, SubtitleSearchInputKind.TitleAndYear]);
     }
 
     [Fact]
