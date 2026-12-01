@@ -53,3 +53,7 @@ Ruling: gate1: provisional; no structural owner checkbox on the spec PR (only th
 - `/speckit-analyze` clean (note DEV-560, analyze round-3 verification: 20/20 FRs, critical 0); plan challenge adjudicated and frozen (`brief.md` 5.7, 5.8); `checklists/requirements.md` User-Visible Outcome items ticked.
 - Open recon 5 closed: `IProcessRunner` and `SystemProcessRunner` are public (recon-DEV-560 items 4-5), so no visibility change to the Process.Start surface (§2.3 item 5); D18 adds one read method to the existing `IMovieRepository` port and D4 edits `HttpJsonConfiguration.cs`/`Program.cs` in place: edits, not rewrites, no new layer, dependency or schema (§2.3 items 1-3, 6).
 - No ticket contradiction or constitution departure (`spec.md` Owner question: None; `brief.md` §2 Frozen scope), so neither §2.3 escalation applies.
+
+## Gate 1 merge receipt (Phase B pickup)
+
+- The DEV-560 task note records Spec Kit PR #527 merged at `82a96cd5`. The frozen plan's Verification Approach item 8 records ADR 0055 in that PR. This clears the ordinary owner Gate 1 recorded above.
