@@ -51,7 +51,8 @@ public sealed partial class OpenSubtitlesSubtitleProvider(
 
     public string ProviderId => ProviderName;
 
-    public IReadOnlyList<SubtitleSearchInputKind> DeclaredCapabilities => SubtitleSearchCapabilities.All;
+    public IReadOnlyList<SubtitleSearchInputKind> DeclaredCapabilities =>
+        [SubtitleSearchInputKind.MovieHash, SubtitleSearchInputKind.TitleAndYear];
 
     private SubtitleRequestPolicy Policy => new(
         ProviderId,

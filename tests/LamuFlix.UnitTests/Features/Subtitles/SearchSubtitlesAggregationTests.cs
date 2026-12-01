@@ -49,6 +49,29 @@ public sealed class SearchSubtitlesAggregationTests
     }
 
     [Fact]
+    public async Task HashAndTitleCapabilities_WithExternalIdsAvailable_SkipsUnsupportedInputs()
+    {
+        // arrange
+        var alpha = new StubProvider("Alpha",
+            [SubtitleSearchInputKind.MovieHash, SubtitleSearchInputKind.TitleAndYear])
+        {
+            Search = (_, _) => Task.FromResult(new SubtitleSearchResult([], SubtitleQuota.Unknown)),
+        };
+        Arrange(withIdentifiers: true);
+        var handler = CreateHandler(CreateLookup(alpha));
+
+        // act
+        var result = await handler.HandleAsync(SearchQuery(), CancellationToken.None);
+
+        // assert
+        alpha.Searches.Count.ShouldBe(2);
+        alpha.Searches[0].MovieHash.ShouldNotBeNullOrWhiteSpace();
+        alpha.Searches[1].Title.ShouldBe("Heat");
+        alpha.Searches.ShouldAllBe(search => search.ImdbId == null && search.TmdbId == null);
+        result.ProviderOutcomes.Single().Reason.ShouldBe(SubtitleProviderReason.Empty);
+    }
+
+    [Fact]
     public async Task NoFormableInput_FailsProviderLocallyWithoutUpstreamIo()
     {
         // arrange
