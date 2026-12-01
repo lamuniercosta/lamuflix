@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using LamuFlix.Api.Status;
 using LamuFlix.Core.Domain;
 using LamuFlix.Core.Features.Subtitles;
 using LamuFlix.Core.Pipeline;
@@ -115,6 +116,7 @@ internal static class SubtitleEndpoints
         string language,
         HttpContext httpContext,
         IQueryHandler<SearchSubtitlesQuery, SearchSubtitlesResult> handler,
+        ISubtitleStatusRecorder recorder,
         CancellationToken cancellationToken)
     {
         EnforceNoStore(httpContext);
@@ -124,7 +126,18 @@ internal static class SubtitleEndpoints
             throw new SubtitleRequestRejectedException($"Movie id '{id}' is not a valid movie identifier.");
         }
 
-        var result = await handler.HandleAsync(new SearchSubtitlesQuery(movieId, language), cancellationToken);
+        SearchSubtitlesResult result;
+        try
+        {
+            result = await handler.HandleAsync(new SearchSubtitlesQuery(movieId, language), cancellationToken);
+        }
+        catch (Exception)
+        {
+            recorder.RecordSearch(false);
+            throw;
+        }
+
+        recorder.RecordSearch(true);
         return TypedResults.Ok(new SubtitleSearchResponse(
             [.. result.Candidates.Select(candidate => new SubtitleSearchCandidateDto(
                 candidate.CandidateId,
@@ -179,6 +192,7 @@ internal static class SubtitleEndpoints
         SubtitleDownloadRequest request,
         HttpContext httpContext,
         ICommandHandler<DownloadSubtitleCommand, DownloadSubtitleResult> handler,
+        ISubtitleStatusRecorder recorder,
         CancellationToken cancellationToken)
     {
         EnforceNoStore(httpContext);
@@ -188,9 +202,20 @@ internal static class SubtitleEndpoints
             throw new BadHttpRequestException($"Movie id '{id}' is not a valid movie identifier.");
         }
 
-        var result = await handler.HandleAsync(
-            new DownloadSubtitleCommand(movieId, request.CandidateId),
-            cancellationToken);
+        DownloadSubtitleResult result;
+        try
+        {
+            result = await handler.HandleAsync(
+                new DownloadSubtitleCommand(movieId, request.CandidateId),
+                cancellationToken);
+        }
+        catch (Exception)
+        {
+            recorder.RecordDownload(false);
+            throw;
+        }
+
+        recorder.RecordDownload(true);
 
         var track = result.Track;
         return TypedResults.Created(

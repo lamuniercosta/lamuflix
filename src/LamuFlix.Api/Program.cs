@@ -1,9 +1,11 @@
 using System;
+using System.IO.Abstractions;
 using System.Threading;
 using System.Threading.Tasks;
 using LamuFlix.Api;
 using LamuFlix.Api.Endpoints;
 using LamuFlix.Api.ExceptionHandling;
+using LamuFlix.Api.Status;
 using LamuFlix.Core.Options;
 using LamuFlix.Core.Ports;
 using LamuFlix.Infrastructure.Adapters;
@@ -17,6 +19,7 @@ using LamuFlix.ServiceDefaults;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -57,6 +60,10 @@ builder.Services.ConfigureHttpJsonOptions(options => HttpJsonConfiguration.Apply
 builder.Services.AddSignalR()
     .AddJsonProtocol(static options => HttpJsonConfiguration.Apply(options.PayloadSerializerOptions));
 builder.Services.AddSingleton<IEnrichmentStatusNotifier, SignalREnrichmentStatusNotifier>();
+builder.Services.TryAddSingleton<IFileSystem, FileSystem>();
+builder.Services.AddSingleton<ISubtitleStatusRecorder, SubtitleStatusRecorder>();
+builder.Services.AddSingleton(static provider => StatusResponseMetadata.FromEnvironment(
+    provider.GetRequiredService<IOptions<ProviderKeyOptions>>().Value.KeySet));
 builder.Services.AddProblemDetails(static options =>
     options.CustomizeProblemDetails = ProblemDetailsTraceId.Apply);
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
@@ -65,6 +72,8 @@ builder.Services.AddOpenApi("v1", static options =>
     options.AddDocumentTransformer(
         static (document, _, _) => OpenApiDocumentNormalizer.NormalizeAsync(document));
     options.AddSchemaTransformer<EnrichmentStatusSchemaTransformer>();
+    options.AddSchemaTransformer<StatusStateSchemaTransformer>();
+    options.AddSchemaTransformer<StatusKindSchemaTransformer>();
     options.AddSchemaTransformer<ProblemDetailsSchemaTransformer>();
     options.AddDocumentTransformer<EnrichmentHubSchemaTransformer>();
     options.AddOperationTransformer<BrowseMoviesOperationTransformer>();
