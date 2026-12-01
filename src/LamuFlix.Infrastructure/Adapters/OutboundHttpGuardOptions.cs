@@ -11,6 +11,7 @@ internal sealed class OutboundHttpGuardOptions
 {
     internal const string StrictSubtitleRequestKey = "LamuFlix.Infrastructure.Adapters.StrictSubtitleRequest";
 
+    // ReSharper disable once UnusedAutoPropertyAccessor.Global - set only in test composition.
     internal bool RelaxSubtitlePrivateAddressDenials { get; set; }
 
     internal Func<string, CancellationToken, Task<IPAddress[]?>> ResolveAddresses { get; set; } =
