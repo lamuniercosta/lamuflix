@@ -43,6 +43,7 @@ The ticket closes when all of these hold:
 - **Operations move (Q1):** each README operations H2 becomes `docs/operations/<file>.md`, using the file names in `ASSUMPTIONS.md`.
   - The H1 is the old heading verbatim, and the subheads move up one level.
   - There is no index file.
+  - Phase B drift ruling (`CONCLUSIONS.md`): T002 moves all 80 lines of “Shared service fakes and operator test modes” (`README.md:434–513`) to `docs/operations/shared-service-fakes.md` and re-points the `README.md:73` self-link to that file (`recon-DEV-559:86–88`).
   - Docker Compose keeps only the quick start in the README; the rest moves to `docker-compose.md`.
   - If "Architecture decisions" has prose beyond links, that prose moves to the existing `docs/architecture/README.md`.
   - Relative links and images are re-pointed. `observability.md` uses `../observability/aspire-dashboard-traces.jpg`.
@@ -74,7 +75,7 @@ The ticket closes when all of these hold:
 ## Files touched
 
 - `README.md`: rewritten top, sections moved out, links added.
-- `docs/operations/*.md`: nine new files (Q1 names).
+- `docs/operations/*.md`: ten new files (Q1 names plus the Phase B drift destination).
 - `docs/architecture/modernization.md` (new), `docs/architecture/c4-container.md`, and `docs/architecture/README.md` (only if there is architecture-decisions prose).
 - `docs/images/library.png`, plus an official logo only under Q5.
 - `tests/LamuFlix.UnitTests/SubtitleSetupDocumentationTests.cs`.
@@ -107,7 +108,7 @@ The .NET gates run on the two changed `.cs` files only, using `-Files` with `./s
    - record whether DEV-572 is merged, for the Q7 transcoding line;
    - confirm the `vocabulary-check.json` path and its entries;
    - take the "before" heading inventory from README at the pickup base.
-2. Create the eight `docs/operations/*` files other than `subtitles.md` from the README text. Remove those sections from the README in the same commit (Compose keeps its quick start), and re-point links and images. Update `vocabulary-check.json` in the same commit as the text move, so the gate never goes red between commits.
+2. Create the nine `docs/operations/*` files other than `subtitles.md` from the README text. Remove those sections from the README in the same commit (Compose keeps its quick start), and re-point links and images. Update `vocabulary-check.json` in the same commit as the text move, so the gate never goes red between commits.
 3. In one commit, create `docs/operations/subtitles.md` from the README Subtitles section, remove that section from the README, point `SubtitleSetupDocumentationTests` at `subtitles.md` (path and README-naming renames only, per Q9), and re-point any vocabulary exception for a Subtitles phrase. The test must stay green at every commit.
 
    *Amended by Keel at analyze round 2:* step 2 originally said "the `docs/operations/*` files", which included `subtitles.md`. Creating that file in step 2 while the section stays in the README until step 3 would put each Subtitles phrase in two files for one commit. A `README.md`-scoped exception would then fail on the copy, or a re-pointed one would fail on the original, so `check:vocabulary` would go red. Rule for every step: each commit that moves an excepted phrase out of a file re-points that phrase's `file:` in the same commit. This applies to steps 2, 3, 4 and 6.

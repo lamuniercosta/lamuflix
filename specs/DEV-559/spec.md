@@ -4,7 +4,7 @@
 
 **Created**: 2026-11-28
 
-**Status**: gate1: provisional
+**Status**: Gate 1 complete. T001 pickup analysis required before T002+.
 
 **Input**: Ticket DEV-559 (parent DEV-100; size M); grill-closed `brief.md` (Q1–Q10, Q9 Keel amendment; plan-challenge amendments); `CONCLUSIONS.md` (Analyze Fix 1; owner approved PR #526; Plan challenge rulings P1–P5); `ASSUMPTIONS.md`; Maestri notes `DEV-559`, `recon-DEV-559`; `specs/PRODUCT.md`. Quill invents no decisions beyond the brief.
 
@@ -12,7 +12,7 @@
 
 **Constitution departure (Analyze Fix 1):** DEV-559 departs from constitution Documentation Rules (`constitution.md:1072-1073`): README links to the modernisation narrative, C4 diagram, trace screenshot, full compose and gate instructions in `docs/` instead of carrying them (`CONCLUSIONS.md` Analyze Fix 1). Owner ticked the structural checkbox on draft PR #526 (2026-11-28). Amending the constitution to "carry or link" is a separate owner act, not part of DEV-559.
 
-Ordinary owner Gate 1 (merge of the Spec Kit PR) remains pending.
+Ordinary owner Gate 1 is recorded in the T000 receipt in `CONCLUSIONS.md` (Spec Kit PR #526 merged).
 
 ## Clarifications
 
@@ -29,7 +29,7 @@ Nothing visible: docs-only ticket; no app, API, schema, or `web/src` changes (`b
 **In scope** (`brief.md` Frozen scope / Decisions / Files touched; ticket Wanted 1–7 and Done when; plan-challenge P1–P5):
 
 1. **README top** (Wanted 1, Q7, P2): name, CI badge only, one sentence; `docs/images/library.png` with [assumed] caption; quick start of three commands or fewer (`git clone`, `cd`, Compose up as in the current Compose section, verified on the day; no tag checkout); changelog link naming `v0.1.0`; "What it does today" from CHANGELOG `v0.1.0`; "What it does not do" from the ticket's five gaps with the Q7 DEV-572 wording rule; operations links; "Data sources" credits. Below the top: link to `docs/architecture/modernization.md`, one-line link to `docs/adr/` that carries the exact `constitution.md:650` phrase "ports and adapters, feature-organised core, explicit handlers with decorators", and remaining short sections. PRODUCT.md copy rule: no marketing, numbers, or testimonials.
-2. **Operations move** (Wanted 2, Q1, P1, P3): each README operations H2 → `docs/operations/<file>.md` using `ASSUMPTIONS.md` names; H1 = old H2 verbatim; subheads up one level; no index; Compose keeps only quick start in README, rest in `docker-compose.md`; Architecture-decisions prose beyond links → existing `docs/architecture/README.md`; re-point relative links/images (`observability.md` → `../observability/aspire-dashboard-traces.jpg`); no text lost (heading inventory before/after); author from README at HEAD (not main-checkout untracked `docs/operations/`). Same commit also retargets `ProviderKeyDocumentationTests` to `docs/operations/docker-compose.md` (P1) and re-points the one sentence at `src/LamuFlix.AppHost/README.md:33` to `../../docs/operations/library-relative-upgrade.md` (P3).
+2. **Operations move** (Wanted 2, Q1, P1, P3): each README operations H2 → `docs/operations/<file>.md` using `ASSUMPTIONS.md` names; H1 = old H2 verbatim; subheads up one level; no index; Compose keeps only quick start in README, rest in `docker-compose.md`; Architecture-decisions prose beyond links → existing `docs/architecture/README.md`; re-point relative links/images (`observability.md` → `../observability/aspire-dashboard-traces.jpg`); no text lost (heading inventory before/after); author from README at HEAD (not main-checkout untracked `docs/operations/`). Same commit also retargets `ProviderKeyDocumentationTests` to `docs/operations/docker-compose.md` (P1) and re-points the one sentence at `src/LamuFlix.AppHost/README.md:33` to `../../docs/operations/library-relative-upgrade.md` (P3). Per the Phase B drift ruling in `CONCLUSIONS.md`, T002 also moves the full “Shared service fakes and operator test modes” section to `docs/operations/shared-service-fakes.md` and re-points the `README.md:73` self-link to that file.
 3. **Currency** (Wanted 3–4, Q2, Q6, P5): every command, port, setting key, path, and service name checked against HEAD; README :5 says "OMDb and TMDb"; migration claims count-free (e.g. EF Core migrations path) in the modernization story and at `c4-container.md:15`; TMDb beside OMDb in both C4 diagrams (the inline C4 that moves into `docs/architecture/modernization.md`, and the diagram in `docs/architecture/c4-container.md`); the Enrichment worker folds into the API container as consumer and sweeper (ADR 0021); README:37 "six boxes ... Worker" text and README:59 enrichment-flow text get the same currency fix as they move; wrong commands fixed; story + inline C4 → `docs/architecture/modernization.md`; update `docs/architecture/c4-container.md`.
 4. **Screenshot** (Q3, F7): library grid, stand-in library via existing import API (ADR 0023) against an isolated stand-in library root (default `./docker/sample-library` or a temp root, never a real-media `Library:RootPath`); replace `docs/images/library.png` in place, PNG under 1 MB; [assumed] caption.
 5. **Credits** (Wanted 6, Q5): verbatim wording from OMDb and TMDb terms pages checked on the day; URL + date + wording in PR body; logo only if terms require one in documentation (official asset, under 1 MB, `docs/images/`); missing in-app attribution out of scope (follow-up via Rigger only if terms require it).
@@ -102,7 +102,7 @@ Each former README operations H2 is one click away as its own `docs/operations/*
 
 **Acceptance Scenarios**:
 
-1. **Given** the nine `ASSUMPTIONS.md` file names, **When** the move completes, **Then** each file exists with H1 equal to the old H2 text, subheads one level up, and no operations index file.
+1. **Given** the ten `ASSUMPTIONS.md` file names, **When** the move completes, **Then** each file exists with H1 equal to the old H2 text, subheads one level up, and no operations index file.
 2. **Given** Docker Compose content, **When** the move completes, **Then** README keeps only the quick-start commands and the remainder is in `docs/operations/docker-compose.md`.
 3. **Given** Architecture decisions prose beyond links, **When** the move completes, **Then** that prose is in `docs/architecture/README.md` and README keeps a one-line link to `docs/adr/` carrying the constitution.md:650 phrase.
 4. **Given** vocabulary exceptions whose phrases move, **When** a phrase moved, **Then** only its `file:` is re-pointed to the destination doc with the same phrase and reason (mapping as phrase → destination; line numbers not pinned).
@@ -189,7 +189,7 @@ Commands are run or marked not run with reasons; links resolve; gates and vocabu
 - **FR-001**: README top MUST present the seven ordered items in brief Wanted 1 / Q7, with CI badge only and PRODUCT.md copy rule.
 - **FR-002**: Quick start MUST be three commands or fewer (`git clone`, `cd`, Compose up as at HEAD), with no tag checkout, and MUST link CHANGELOG naming `v0.1.0`.
 - **FR-003**: "What it does today" MUST derive from CHANGELOG `v0.1.0`; "What it does not do" MUST follow the Q7 DEV-572 wording rule (including the pre-PR rebase re-check in T013).
-- **FR-004**: Each README operations H2 MUST become one `docs/operations/<ASSUMPTIONS name>.md` file (H1 = old H2; subheads up one level; no index); Compose detail beyond quick start MUST live in `docker-compose.md`.
+- **FR-004**: Each README operations H2 MUST become one `docs/operations/<ASSUMPTIONS name>.md` file (H1 = old H2; subheads up one level; no index); Compose detail beyond quick start MUST live in `docker-compose.md`. T002 MUST move the full “Shared service fakes and operator test modes” section (`README.md:434–513`) to `docs/operations/shared-service-fakes.md` and re-point the `README.md:73` self-link to that file.
 - **FR-005**: Operations and moved architecture-decisions prose MUST NOT be lost; before/after heading inventory MUST appear in the PR body.
 - **FR-006**: Relative links and images in moved docs MUST be re-pointed (including `observability.md` → `../observability/aspire-dashboard-traces.jpg`); the one sentence at `src/LamuFlix.AppHost/README.md:33` MUST point to `../../docs/operations/library-relative-upgrade.md` (P3).
 - **FR-007**: README :5 MUST say "OMDb and TMDb"; migration claims in the modernization story and at `c4-container.md:15` MUST be count-free; TMDb MUST appear beside OMDb in both C4 diagrams (the inline C4 in `docs/architecture/modernization.md` and the diagram in `docs/architecture/c4-container.md`); currency of the inline diagram MUST fold the Enrichment worker into the API container as consumer and sweeper (ADR 0021) and MUST apply the same fix to the moved README:37 "six boxes ... Worker" and README:59 enrichment-flow text (P5).
@@ -219,7 +219,7 @@ Commands are run or marked not run with reasons; links resolve; gates and vocabu
 ### Measurable Outcomes
 
 - **SC-001**: README top matches the seven-item Wanted 1 order with ≤3 quick-start commands and a `v0.1.0` changelog link; the `docs/adr/` line carries the constitution.md:650 phrase.
-- **SC-002**: All nine operations files from `ASSUMPTIONS.md` exist; every operations section is one click from README; heading inventory shows no lost section text; AppHost README:33 resolves to `library-relative-upgrade.md`.
+- **SC-002**: All ten operations files from `ASSUMPTIONS.md` exist; every operations section is one click from README; heading inventory shows no lost section text; the Shared service fakes link resolves to `docs/operations/shared-service-fakes.md`; AppHost README:33 resolves to `library-relative-upgrade.md`.
 - **SC-003**: Named stale lines (README :5, modernization-story migration claim, `c4-container.md:15`) are corrected; both C4 diagrams (modernization.md inline C4 and c4-container.md diagram) include TMDb and fold the Enrichment worker into the API; moved README:37/59 prose matches that currency.
 - **SC-004**: `SubtitleSetupDocumentationTests` and `ProviderKeyDocumentationTests` pass against their moved docs.
 - **SC-005**: Screenshot PNG is under 1 MB with the [assumed] caption from an isolated stand-in library; Data sources credits and PR body terms evidence are present; `PRODUCT.md` is tracked.
@@ -227,6 +227,6 @@ Commands are run or marked not run with reasons; links resolve; gates and vocabu
 
 ## Assumptions
 
-- Taste `[assumed]` items in `ASSUMPTIONS.md` (caption, Data sources heading/placement, today/not-do wording, nine file names) stand unless Gate 1 changes them.
+- Taste `[assumed]` items in `ASSUMPTIONS.md` (caption, Data sources heading/placement, today/not-do wording, ten file names) stand unless Gate 1 changes them.
 - Grill-closed brief and CONCLUSIONS (including Plan challenge rulings P1–P5) are complete for inventable behaviour; Phase B records DEV-572 merge state and pickup heading inventory against then-current main.
 - Authoring source is README at delivery HEAD; main-checkout untracked `docs/operations/` is unused (`brief.md` Q1; recon).

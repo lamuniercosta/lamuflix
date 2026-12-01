@@ -6,7 +6,7 @@ description: "Task list for DEV-559 README overhaul and operations docs move"
 
 **Input**: Design documents from `specs/DEV-559/` — `spec.md`, `plan.md`, grill-closed `brief.md` (Q1–Q10, Q9 amended; plan-challenge amendments), `CONCLUSIONS.md` (Analyze Fix 1; owner approved PR #526; Plan challenge rulings P1–P5), `ASSUMPTIONS.md`; Maestri notes `DEV-559`, `recon-DEV-559`; `specs/PRODUCT.md`.
 
-**Status**: Draft (Spec Kit Phase 2 step 6 plan challenge fix round). Gate 1 / T000 and Build remain pending. Quill does not claim freeze.
+**Status**: Gate 1 / T000 complete (see `CONCLUSIONS.md`). T001 pickup analysis required before T002+.
 
 **Tests**: Required regression is existing `SubtitleSetupDocumentationTests` (FR-013; Q9 amended) and `ProviderKeyDocumentationTests` (FR-017; P1). No new test projects or tools. Other checks are heading inventory, link-image counts, command table, link resolution, prose sweep, vocabulary, gates, and PR-body evidence (`brief.md` Test strategy / Closing bar).
 
@@ -25,7 +25,7 @@ description: "Task list for DEV-559 README overhaul and operations docs move"
 ```text
 Phase 0   Spec-PR prep → T000   (Bernstein/Rigger open; user merges; Keel Gate 1) — blocks T001+
 Phase 1   T001          (Wisp recon facts: DEV-572, phrase→dest vocab map, before inventory + link-image count + README-reader sweep; Keel re-runs analyze vs main) — blocks production edits
-Phase 2   T002–T004     (US2 eight ops files excl. subtitles + ProviderKey retarget + AppHost re-point + vocab same-commit; US4 create subtitles.md + test + vocab + README remove)
+Phase 2   T002–T004     (US2 nine ops files excl. subtitles + ProviderKey retarget + AppHost re-point + vocab same-commit; US4 create subtitles.md + test + vocab + README remove)
 Phase 3   T005–T006     (US3 modernization.md + c4-container + both C4 diagrams + worker-into-API)
 Phase 4   T007–T008     (US1/US6 currency pass + on-the-day commands + volume leftovers)
 Phase 5   T009–T012     (US1 README top + ADR phrase; US5 credits; US5 screenshot after T008; US5 PRODUCT.md)
@@ -41,7 +41,7 @@ Ordering per `brief.md` Task ordering. No dependency cycle.
 **Purpose**: Produce/open the Spec Kit PR, then confirm ordinary owner Gate 1 merge before Build work.
 **Checkpoint**: Spec PR opened by Rigger under Bernstein coordination; verified user-merge receipt in `CONCLUSIONS.md`, or stop. No Build tasks before that receipt. Structural constitution-departure checkbox already owner-approved on PR #526. T000 names the commit that contains the full spec package (including Keel's `brief.md` and `CONCLUSIONS.md` edits) before Gate 1.
 
-- [ ] T000 **Bernstein** coordinates and **Rigger** prepares/opens the DEV-559 Spec Kit PR for ordinary owner Gate 1; only the user merges. Constitution Documentation Rules departure (`constitution.md:1072-1073`) is owner-approved on draft PR #526 (`CONCLUSIONS.md` Analyze Fix 1). Before Gate 1, name the commit that contains the full spec package, including Keel's `brief.md` and `CONCLUSIONS.md` edits (F4). After merge, **Keel** records the verified Gate 1 Spec Kit PR merge receipt for DEV-559 in `specs/DEV-559/CONCLUSIONS.md`. Receipt only. T001–T015 MUST NOT proceed without verified merge (`brief.md` Task ordering).
+- [X] T000 **Bernstein** coordinates and **Rigger** prepares/opens the DEV-559 Spec Kit PR for ordinary owner Gate 1; only the user merges. Constitution Documentation Rules departure (`constitution.md:1072-1073`) is owner-approved on draft PR #526 (`CONCLUSIONS.md` Analyze Fix 1). Before Gate 1, name the commit that contains the full spec package, including Keel's `brief.md` and `CONCLUSIONS.md` edits (F4). After merge, **Keel** records the verified Gate 1 Spec Kit PR merge receipt for DEV-559 in `specs/DEV-559/CONCLUSIONS.md`. Receipt only. T001–T015 MUST NOT proceed without verified merge (`brief.md` Task ordering).
 
 ---
 
@@ -58,12 +58,12 @@ Ordering per `brief.md` Task ordering. No dependency cycle.
 
 ## Phase 2: User Story 2 + User Story 4 - Operations move and subtitle test (Priority: P1)
 
-**Goal**: Eight non-subtitle operations files exist with sections removed from README; ProviderKeyDocumentationTests and AppHost README re-point land in the same commit as T002/T003; then `subtitles.md` is created with test + vocab re-point in one green commit; per-commit vocab re-point rule holds.
+**Goal**: Nine non-subtitle operations files exist with sections removed from README; ProviderKeyDocumentationTests and AppHost README re-point land in the same commit as T002/T003; then `subtitles.md` is created with test + vocab re-point in one green commit; per-commit vocab re-point rule holds.
 **Independent Test**: Heading inventory; README operations links resolve; `npm run check:vocabulary`; `dotnet test` for `SubtitleSetupDocumentationTests` and `ProviderKeyDocumentationTests`.
 
 ### Implementation
 
-- [ ] T002 [US2] **Build lane**. After T001: In **one commit with T003 and the P1/P3 edits**: Create the eight files under `docs/operations/` **other than** `subtitles.md` from README text at HEAD using `ASSUMPTIONS.md` names (`docker-compose.md`, `windows-daily-driver.md`, `home-deployment.md`, `ollama-embeddings.md`, `library-relative-upgrade.md`, `verification.md`, `observability.md`, `local-dotnet-tools.md`). **Remove those eight sections from `README.md` in the same commit** (Compose keeps only quick start in `README.md` with the rest in `docker-compose.md`). H1 = old H2 verbatim; subheads up one level; no index; move Architecture-decisions prose beyond links to `docs/architecture/README.md` if present; re-point relative links/images (`observability.md` → `../observability/aspire-dashboard-traces.jpg`); do not use main-checkout untracked `docs/operations/` (FR-004–FR-006; Q1; `brief.md` Task ordering step 2). **P1:** In the same commit, retarget `tests/LamuFlix.UnitTests/ProviderKeyDocumentationTests.cs` to `Path.Combine(FindRepositoryRoot(), "docs", "operations", "docker-compose.md")` with path segments as `private const string`; rename only README-named items (constant, `ReadReadme` → `ReadComposeDoc`, `readme` local, `Readme_` → `ComposeDoc_`, failure message) following `Method_Condition_Expected`; leave assertions, `KeySetDocumentation`, `FindRepositoryRoot`, and `ApiSettingsExample_*` unchanged; keep AAA headers only and add no new comments; run the test before and after this commit (FR-017; L7). **P3:** In the same commit, re-point the one sentence at `src/LamuFlix.AppHost/README.md:33` to `../../docs/operations/library-relative-upgrade.md` (docs-only; no code changes under `src/`).
+- [ ] T002 [US2] **Build lane**. After T001: In **one commit with T003 and the P1/P3 edits**: Create the nine files under `docs/operations/` **other than** `subtitles.md` from README text at HEAD using `ASSUMPTIONS.md` names (`docker-compose.md`, `windows-daily-driver.md`, `home-deployment.md`, `ollama-embeddings.md`, `library-relative-upgrade.md`, `verification.md`, `observability.md`, `local-dotnet-tools.md`, `shared-service-fakes.md`). **Remove those nine sections from `README.md` in the same commit** (Compose keeps only quick start in `README.md` with the rest in `docker-compose.md`). H1 = old H2 verbatim; subheads up one level; no index; move Architecture-decisions prose beyond links to `docs/architecture/README.md` if present; re-point relative links/images (`observability.md` → `../observability/aspire-dashboard-traces.jpg`); do not use main-checkout untracked `docs/operations/` (FR-004–FR-006; Q1; `brief.md` Task ordering step 2). Move all 80 lines of “Shared service fakes and operator test modes” (`README.md:434–513`) and re-point the `README.md:73` self-link to `docs/operations/shared-service-fakes.md` in this commit (Phase B drift ruling, `CONCLUSIONS.md`). **P1:** In the same commit, retarget `tests/LamuFlix.UnitTests/ProviderKeyDocumentationTests.cs` to `Path.Combine(FindRepositoryRoot(), "docs", "operations", "docker-compose.md")` with path segments as `private const string`; rename only README-named items (constant, `ReadReadme` → `ReadComposeDoc`, `readme` local, `Readme_` → `ComposeDoc_`, failure message) following `Method_Condition_Expected`; leave assertions, `KeySetDocumentation`, `FindRepositoryRoot`, and `ApiSettingsExample_*` unchanged; keep AAA headers only and add no new comments; run the test before and after this commit (FR-017; L7). **P3:** In the same commit, re-point the one sentence at `src/LamuFlix.AppHost/README.md:33` to `../../docs/operations/library-relative-upgrade.md` (docs-only; no code changes under `src/`).
 - [ ] T003 [US2] **Build lane**. In the **same commit** as T002's text move (and the P1/P3 edits): update `vocabulary-check.json` so each exception whose phrase moved with T002 gets `file:` re-pointed to the destination doc only; keep phrase and reason; add no new exceptions and do not widen any phrase (FR-014; Q10; per-commit vocab rule; F2). Leave any Subtitles-phrase exception on `README.md` until T004.
 - [ ] T004 [US4] **Build lane**. In **one commit**: create `docs/operations/subtitles.md` from the README Subtitles section (H1 = old H2; subheads up one level); remove the Subtitles section from `README.md`; in `tests/LamuFlix.UnitTests/SubtitleSetupDocumentationTests.cs`, replace the README path with `Path.Combine(FindRepositoryRoot(), "docs", "operations", "subtitles.md")` using path segments as `private const string`; rename only README-named identifiers/messages (`ReadmeFileName` → path segments/constant, `ReadReadme` → `ReadSubtitlesDoc`, `readme` locals, `Readme_` → `SubtitlesDoc_`, failure messages naming `docs/operations/subtitles.md`) following `Method_Condition_Expected`; add no heading locator; leave assertion count/meaning, both documentation arrays, `FindRepositoryRoot`, and both `ApiSettingsExample_*` tests unchanged; keep AAA headers only and add no new comments; re-point any vocabulary exception whose phrase moved with Subtitles (`file:` to `docs/operations/subtitles.md`, same phrase and reason); run the test before and after this commit (FR-013–FR-014; Q9 amended; Q10; L7; `brief.md` Task ordering step 3). Keep the test green at every commit.
 
@@ -126,7 +126,7 @@ Ordering per `brief.md` Task ordering. No dependency cycle.
 
 - T000 blocks all Build work; T000 names the full-spec-package commit before Gate 1.
 - T001 blocks T002+.
-- T002 + T003 + P1 (ProviderKeyDocumentationTests) + P3 (AppHost README:33) land in one commit (eight ops files excl. `subtitles.md`, sections removed from README, vocab for those phrases); T004 one commit creates `subtitles.md`, removes Subtitles from README, retargets subtitle test, re-points Subtitles vocab.
+- T002 + T003 + P1 (ProviderKeyDocumentationTests) + P3 (AppHost README:33) land in one commit (nine ops files excl. `subtitles.md`, sections removed from README, vocab for those phrases); T004 one commit creates `subtitles.md`, removes Subtitles from README, retargets subtitle test, re-points Subtitles vocab.
 - T005 → T006 → T007 → T008 → T009 → T010 (same-file README; T010 not `[P]` with T009). Per-commit vocab re-point also applies when steps 4 and 6 move excepted phrases; T005, T006 and T009 each carry the explicit vocabulary re-point line.
 - T011 [P] after T008 (may parallel T009–T010 when stand-in library available); T012 stays after T011 (brief order: screenshot then PRODUCT.md; F5).
 - T013 → T014 → T015.
@@ -141,7 +141,7 @@ Ordering per `brief.md` Task ordering. No dependency cycle.
 ## Implementation strategy
 
 1. Gate 1 (T000), then read-only pickup (T001; Keel analyze, Wisp recon facts).
-2. MVP slice: eight ops files + ProviderKey retarget + AppHost re-point + vocab (T002–T003), then subtitles.md + test + Subtitles vocab green (T004).
+2. MVP slice: nine ops files + ProviderKey retarget + AppHost re-point + vocab (T002–T003), then subtitles.md + test + Subtitles vocab green (T004).
 3. Architecture/currency (T005–T008), then README top and closing artifacts (T009–T014).
 4. Size M review under round cap (T015).
 
@@ -153,3 +153,5 @@ Ordering per `brief.md` Task ordering. No dependency cycle.
 - Analyze fix round 1: T010 `[P]` removed (same-file as T009); T006 covers story migration claim + both named C4 diagrams; T011/T012 split screenshot then PRODUCT.md; T005 stray `[P]` removed; T013 link check includes `c4-container.md`.
 - Analyze fix round 2: T002 creates eight ops files excl. `subtitles.md` and removes those sections; T004 creates `subtitles.md` + test + Subtitles vocab in one commit; T001/plan pickup analyze owner is Keel (Wisp supplies recon); FR-005 double negative fixed in spec; T011 `[P]` restored.
 - Plan challenge fix round: applied all 14 items from `plan-challenge-fixes.md` (P1–P5, Sentry F1–F4/F7, F5/F6 partial, Ledger M4/L7). Rejected with no change: Sentry F5 request to make T012 independent of T011; Sentry F6 request for a T009 re-check. Compass: 0 findings.
+
+- Phase B drift amendment: T002 moves nine operations sections, including Shared service fakes and operator test modes. T004 moves Subtitles, bringing the total to ten operations files.
