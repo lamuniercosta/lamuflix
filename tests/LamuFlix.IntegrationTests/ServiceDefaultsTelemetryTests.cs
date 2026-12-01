@@ -102,7 +102,7 @@ public sealed class ServiceDefaultsTelemetryTests(PostgresFixture postgres, Rabb
             await WaitForSignalAsync(stub, LogsPath, () => loggerProvider.ForceFlush(FlushTimeoutMilliseconds), cancellationToken);
 
             // assert
-            await WaitForLogBodyAsync(stub, loggerProvider, cancellationToken);
+            await WaitForLogBodyAsync(stub, host, loggerProvider, cancellationToken);
         }
         finally
         {
@@ -378,6 +378,7 @@ public sealed class ServiceDefaultsTelemetryTests(PostgresFixture postgres, Rabb
 
     private static async Task WaitForLogBodyAsync(
         WireMockServer stub,
+        WebApplicationFactory<Program> host,
         LoggerProvider loggerProvider,
         CancellationToken cancellationToken)
     {
@@ -387,6 +388,7 @@ public sealed class ServiceDefaultsTelemetryTests(PostgresFixture postgres, Rabb
         // act
         while (TimeProvider.System.GetUtcNow() < deadline)
         {
+            EmitLogSignal(host);
             loggerProvider.ForceFlush(FlushTimeoutMilliseconds);
             if (ReceivedBodyContaining(stub, LogsPath, RenderedLogBody))
             {
@@ -421,11 +423,14 @@ public sealed class ServiceDefaultsTelemetryTests(PostgresFixture postgres, Rabb
         var meterFactory = host.Services.GetRequiredService<IMeterFactory>();
         using var meter = meterFactory.Create(TelemetryConstants.ActivitySourceName);
         meter.CreateCounter<long>("telemetry.composition.probe").Add(1);
+        EmitLogSignal(host);
+        activity?.Stop();
+    }
+
+    private static void EmitLogSignal(WebApplicationFactory<Program> host) =>
         host.Services.GetRequiredService<ILoggerFactory>()
             .CreateLogger("telemetry.composition.probe")
             .LogInformation("exporter is composed for {Probe} {Count} times", RenderedLogProbe, RenderedLogCount);
-        activity?.Stop();
-    }
 
     private static async Task RequestInProcessAsync(
         WebApplicationFactory<Program> host,
