@@ -23,6 +23,7 @@ internal static class ApiEndpoints
             .MapFacetEndpoints()
             .MapFeedbackEndpoints()
             .MapRecommendationEndpoints()
-            .MapVersionEndpoints();
+            .MapVersionEndpoints()
+            .MapStatusEndpoints();
     }
 }

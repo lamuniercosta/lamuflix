@@ -2442,6 +2442,48 @@
           }
         }
       }
+    },
+    "/api/status": {
+      "get": {
+        "tags": [
+          "LamuFlix.Api"
+        ],
+        "summary": "Report cheap status checks for every dependency.",
+        "operationId": "GetStatus",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/status/live": {
+      "post": {
+        "tags": [
+          "LamuFlix.Api"
+        ],
+        "summary": "Run live status checks without metered provider calls.",
+        "operationId": "RunLiveStatusChecks",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3375,6 +3417,90 @@
             ]
           }
         }
+      },
+      "StatusCheck": {
+        "required": [
+          "name",
+          "kind",
+          "state",
+          "summary",
+          "fix"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/StatusKind"
+          },
+          "state": {
+            "$ref": "#/components/schemas/StatusState"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "fix": {
+            "type": "string"
+          },
+          "lastResultAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "StatusKind": {
+        "enum": [
+          "cheap",
+          "live"
+        ],
+        "type": "string"
+      },
+      "StatusResponse": {
+        "required": [
+          "checks",
+          "checkedAt",
+          "version",
+          "commit",
+          "keySet"
+        ],
+        "type": "object",
+        "properties": {
+          "checks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatusCheck"
+            }
+          },
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "commit": {
+            "type": "string"
+          },
+          "keySet": {
+            "type": "string"
+          }
+        }
+      },
+      "StatusState": {
+        "enum": [
+          "ok",
+          "warning",
+          "failing",
+          "off"
+        ],
+        "type": "string"
       },
       "Stream": {
         "type": "string",

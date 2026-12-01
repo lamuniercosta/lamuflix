@@ -13,11 +13,28 @@ public sealed class StatusRunner(
     StatusResponseMetadata metadata)
 {
     private static readonly TimeSpan CheapTimeout = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan LiveTimeout = TimeSpan.FromSeconds(5);
 
     private readonly IStatusCheck[] ordered = [.. checks.OrderBy(check => check.Order)];
+    private readonly object liveGate = new();
+    private Task<StatusResponse>? liveRun;
 
     public Task<StatusResponse> RunCheapAsync(CancellationToken ct) =>
         RunAsync(StatusKind.Cheap, CheapTimeout, ct);
+
+    public Task<StatusResponse> RunLiveAsync(CancellationToken ct)
+    {
+        lock (liveGate)
+        {
+            if (liveRun is { IsCompleted: false } inFlight)
+            {
+                return inFlight;
+            }
+
+            liveRun = RunAsync(StatusKind.Live, LiveTimeout, ct);
+            return liveRun;
+        }
+    }
 
     private async Task<StatusResponse> RunAsync(
         StatusKind kind,

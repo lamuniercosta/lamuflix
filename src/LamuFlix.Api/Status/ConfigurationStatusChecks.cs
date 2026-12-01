@@ -12,13 +12,16 @@ public sealed class MetadataStatusCheck(
     int order,
     bool configured,
     IMovieRepository repository,
-    string fix) : IStatusCheck
+    string fix,
+    StatusKind? kind = null) : IStatusCheck
 {
+    private readonly StatusKind checkKind = kind ?? StatusKind.Cheap;
+
     public int Order => order;
 
     public string Name => name;
 
-    public StatusKind Kind => StatusKind.Cheap;
+    public StatusKind Kind => checkKind;
 
     public string Fix => fix;
 
@@ -86,16 +89,19 @@ public sealed class OllamaStatusCheck(IOptions<OllamaOptions> options) : IStatus
 
 public sealed class SubtitleStatusCheck(
     IOptions<SubtitleProviderOptions> provider,
-    ISubtitleStatusRecorder recorder) : IStatusCheck
+    ISubtitleStatusRecorder recorder,
+    StatusKind? kind = null) : IStatusCheck
 {
     public const string CheckName = "subtitles";
     public const string FixText = "Set Subtitles:OpenSubtitles:ApiKey to enable subtitle acquisition.";
+
+    private readonly StatusKind checkKind = kind ?? StatusKind.Cheap;
 
     public int Order => 10;
 
     public string Name => CheckName;
 
-    public StatusKind Kind => StatusKind.Cheap;
+    public StatusKind Kind => checkKind;
 
     public string Fix => FixText;
 
@@ -156,17 +162,19 @@ public sealed class FfmpegCheapStatusCheck(IOptions<ThumbnailOptions> options) :
     }
 }
 
-public sealed class LocalPlayStatusCheck(IOptions<FeatureOptions> options) : IStatusCheck
+public sealed class LocalPlayStatusCheck(IOptions<FeatureOptions> options, StatusKind? kind = null) : IStatusCheck
 {
     public const string CheckName = "LocalPlay";
     public const string FixText = "Set Features:LocalPlay to true to enable local playback.";
     public const string EnabledFixText = "Check Features:LocalPlay if local playback is refused.";
 
+    private readonly StatusKind checkKind = kind ?? StatusKind.Cheap;
+
     public int Order => 12;
 
     public string Name => CheckName;
 
-    public StatusKind Kind => StatusKind.Cheap;
+    public StatusKind Kind => checkKind;
 
     public string Fix => options.Value.LocalPlay ? EnabledFixText : FixText;
 

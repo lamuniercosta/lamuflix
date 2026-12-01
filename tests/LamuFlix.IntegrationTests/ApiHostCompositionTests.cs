@@ -75,6 +75,8 @@ public sealed class ApiHostCompositionTests(ApiHostFactory factory) : IClassFixt
     private const string GetRecommendationsRoute = "/api/movies/{id:int}/recommendations";
     private const string ForYouRecommendationsRoute = "/api/recommendations/for-you";
     private const string VersionRoute = "/api/version";
+    private const string StatusRoute = "/api/status";
+    private const string StatusLiveRoute = "/api/status/live";
     private const string NotInLibraryRecommendationsRoute = "/api/recommendations/not-in-library";
 
     public static TheoryData<Type, Type, Type> ManifestContracts =>
@@ -333,6 +335,8 @@ public sealed class ApiHostCompositionTests(ApiHostFactory factory) : IClassFixt
                     ForYouRecommendationsRoute,
                     NotInLibraryRecommendationsRoute,
                     VersionRoute,
+                    StatusRoute,
+                    StatusLiveRoute,
                 ]);
     }
 

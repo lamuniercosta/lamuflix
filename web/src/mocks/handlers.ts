@@ -49,4 +49,6 @@ export const handlers = [
   http.get('*/api/recommendations/for-you', () => HttpResponse.json(success.GetForYouRecommendations, { status: 200 })),
   http.get('*/api/recommendations/not-in-library', () => HttpResponse.json(success.GetOutsideLibraryRecommendations, { status: 200 })),
   http.get('*/api/version', () => HttpResponse.json(success.GetVersion, { status: 200 })),
+  http.get('*/api/status', () => HttpResponse.json(success.GetStatus, { status: 200 })),
+  http.post('*/api/status/live', () => HttpResponse.json(success.RunLiveStatusChecks, { status: 200 })),
 ];
