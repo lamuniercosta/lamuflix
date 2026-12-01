@@ -539,7 +539,6 @@ async function compose(args, { timeout = WAIT_BUDGET_MS, allowFailure = false } 
   try {
     const result = await execFileAsync(DOCKER, composeArgs(args), {
       cwd: repoRoot,
-      env: { ...process.env, LIBRARY_PATH: composePath(libraryDir) },
       timeout,
       maxBuffer: 20 * 1024 * 1024,
       windowsHide: true,
