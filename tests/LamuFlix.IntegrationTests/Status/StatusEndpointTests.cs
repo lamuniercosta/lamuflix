@@ -111,6 +111,47 @@ public sealed class StatusEndpointTests
         }
     }
 
+    [Fact]
+    public async Task StatusEndpoints_ExposeTwelveOrderedCheapChecksAndSingleLiveTmdb()
+    {
+        // arrange
+        await using var host = Host(
+            [],
+            services =>
+            {
+                services.RemoveAll<IEmbeddingGenerator<string, Embedding<float>>>();
+                services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(new FakeEmbeddingGenerator());
+            });
+        using var client = host.CreateClient();
+
+        // act
+        var cheap = await client.GetAsync("/api/status", TestContext.Current.CancellationToken);
+        using var cheapPayload = JsonDocument.Parse(await cheap.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        var live = await client.PostAsync("/api/status/live", null, TestContext.Current.CancellationToken);
+        using var livePayload = JsonDocument.Parse(await live.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+
+        // assert
+        cheap.StatusCode.ShouldBe(HttpStatusCode.OK);
+        live.StatusCode.ShouldBe(HttpStatusCode.OK);
+        Names(cheapPayload).ShouldBe(
+        [
+            "library folder",
+            "postgres",
+            "rabbitmq",
+            "outbox-relay",
+            "enrichment-consumer",
+            "features-consumer",
+            "omdb",
+            "tmdb",
+            "ollama",
+            "subtitles",
+            "ffmpeg",
+            "LocalPlay",
+        ]);
+        Kinds(cheapPayload).ShouldAllBe(kind => kind == "cheap");
+        Names(livePayload).Where(name => name == "tmdb").ShouldHaveSingleItem();
+    }
+
     private static WebApplicationFactory<Program> Host(
         IEnumerable<KeyValuePair<string, string?>> settings,
         Action<IServiceCollection>? configure = null)
@@ -120,6 +161,14 @@ public sealed class StatusEndpointTests
             ? factory
             : factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(configure));
     }
+
+    private static IEnumerable<string?> Names(JsonDocument payload) =>
+        payload.RootElement.GetProperty("checks").EnumerateArray()
+            .Select(check => check.GetProperty("name").GetString());
+
+    private static IEnumerable<string?> Kinds(JsonDocument payload) =>
+        payload.RootElement.GetProperty("checks").EnumerateArray()
+            .Select(check => check.GetProperty("kind").GetString());
 
     private static IEnumerable<string?> States(JsonDocument payload) =>
         payload.RootElement.GetProperty("checks").EnumerateArray()
