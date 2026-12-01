@@ -15,7 +15,7 @@ The home instance runs on a single-node [kind](https://kind.sigs.k8s.io/) cluste
 
 Ports on the host: the app at `http://127.0.0.1:3100`, Argo CD at `http://127.0.0.1:3180`, the Kubernetes API on `127.0.0.1:3080`. Nothing listens on a LAN address.
 
-Secrets never enter Git. The operator keeps the config and secret values in a folder outside the repository: a sibling `lamuflix-home` folder beside the checkout by default, holding `home.config.json`; set `-ConfigPath` or `$env:LAMUFLIX_HOME_CONFIG` to override. The shape is in `deploy/home/home.config.example.json`, and `deploy/home/secrets.example.json` lists the secret names only.
+Secrets never enter Git. The operator keeps the config and secret values in a folder outside the repository: a sibling `<main-checkout-folder>-home` folder beside the checkout by default (`LamuFlix-home` for the main checkout), holding `home.config.json`; set `-ConfigPath` or `$env:LAMUFLIX_HOME_CONFIG` to override. The shape is in `deploy/home/home.config.example.json`, and `deploy/home/secrets.example.json` lists the secret names only.
 
 ## Home provider settings and cutover
 
@@ -23,10 +23,10 @@ Secrets never enter Git. The operator keeps the config and secret values in a fo
 
 Publish the updated `api-settings` **before** applying the new API deployment. Keep the keys stable through the rollout and verify the rollout and OMDb + TMDb enrichment of a known title after it completes. Retain the external provisioning inputs until verification succeeds so they remain available for rollback; never echo their values. Operators who opt out must re-apply `Tmdb:Enabled: false` in the published `api-settings` JSON after **each** publication and verify the setting without printing credentials before rolling or restarting the API. The same applies to any effective TMDb override you need to preserve on regeneration.
 
-**One-time legacy Secret migration.** An existing `tmdb-credentials` Secret is deliberately retained for rollback: provisioning never deletes it, and the API no longer references it. Only after the new rollout and enrichment are verified, remove it manually in the `lamuflix` namespace:
+**One-time legacy Secret migration.** An existing `tmdb-credentials` Secret is deliberately retained for rollback: provisioning never deletes it, and the API no longer references it. Only after the new rollout and enrichment are verified, remove it manually in the `lamuflix-home` namespace:
 
 ```bash
-kubectl -n lamuflix delete secret tmdb-credentials
+kubectl -n lamuflix-home delete secret tmdb-credentials
 ```
 
 Run this cleanup by hand, not as part of provisioning, and only when rollback is no longer needed.

@@ -4,9 +4,9 @@ The repository pins three local tools in `.config/dotnet-tools.json` (`isRoot: t
 
 | Package | Pinned version | Command |
 |---|---|---|
-| `jetbrains.resharper.globaltools` | 2026.1.5.2 | `jb` |
-| `dotnet-stryker` | 5.0.0 | `dotnet-stryker` |
-| `dotnet-ef` | 10.0.13 | `dotnet-ef` |
+| `jetbrains.resharper.globaltools` | 2026.3.0.1 | `jb` |
+| `dotnet-stryker` | 5.2.0 | `dotnet-stryker` |
+| `dotnet-ef` | 10.0.15 | `dotnet-ef` |
 
 **Purpose**
 

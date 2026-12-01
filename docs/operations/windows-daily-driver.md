@@ -6,7 +6,7 @@ The daily-driver host runs the Api and the Vite dev server as Windows processes 
 
 | Requirement | Details |
 |---|---|
-| .NET SDK | `10.0.401` with `rollForward: latestPatch`, per `global.json`. |
+| .NET SDK | `10.0.403` with `rollForward: latestPatch`, per `global.json`. |
 | Node.js | `>=24 <25` on `PATH`, per `web/package.json` `engines`. Run `npm install` in `web/` once, and after dependency changes. |
 | Container runtime | Docker Desktop or Podman, running. Only Postgres and RabbitMQ are containerised here; the Api, the SPA, and Ollama all run on the host. |
 | Ollama on the host | Installed from the official Windows installer, listening on `http://localhost:11434` with `all-minilm` pulled. See [Host Ollama on Windows](#host-ollama-on-windows). |

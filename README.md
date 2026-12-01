@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/lamuniercosta/lamuflix/actions/workflows/ci.yml/badge.svg)](https://github.com/lamuniercosta/lamuflix/actions/workflows/ci.yml)
 
-LamuFlix is a personal streaming and media library platform. It scans a local movie library, enriches each title with metadata from OMDb, and serves browsing, watchlist, and playback through a React single-page application backed by a .NET API.
+LamuFlix is a personal streaming and media library platform. It scans a local movie library, enriches each title with metadata from OMDb and TMDb, and serves browsing, watchlist, and playback through a React single-page application backed by a .NET API.
 
 Release history: [CHANGELOG.md](CHANGELOG.md).
 
