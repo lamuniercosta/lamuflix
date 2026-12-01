@@ -18,6 +18,7 @@ import {
   LAUNCH_NOT_FOUND_COPY,
   LAUNCH_STARTED_COPY,
   LAUNCH_UNAVAILABLE_COPY,
+  LAUNCH_NOT_LOCAL_COPY,
 } from './movieDetailsLaunch';
 import MovieDetailsView from './MovieDetailsView';
 
@@ -162,6 +163,27 @@ describe('MovieDetailsView Open in BS Player preserves launch status meanings', 
       http.get('*/api/movies/:id', () => HttpResponse.json(fullMovie)),
       capabilities(true),
       http.post('*/api/movies/:id/play', () => new HttpResponse(null, { status })),
+    );
+    renderView();
+
+    fireEvent.click(await screen.findByRole('button', { name: openLocalLabel('Dune') }));
+
+    expect(await screen.findByText(copy)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['local_play_disabled', LAUNCH_UNAVAILABLE_COPY],
+    ['local_play_not_local', LAUNCH_NOT_LOCAL_COPY],
+  ])('reports the reason-specific copy for 403 %s', async (reason, copy) => {
+    server.use(
+      http.get('*/api/movies/:id', () => HttpResponse.json(fullMovie)),
+      capabilities(true),
+      http.post('*/api/movies/:id/play', () =>
+        HttpResponse.json(
+          { title: 'Forbidden', status: 403, reason },
+          { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+        ),
+      ),
     );
     renderView();
 

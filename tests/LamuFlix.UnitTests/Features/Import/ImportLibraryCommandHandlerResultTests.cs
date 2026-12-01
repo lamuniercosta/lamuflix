@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using LamuFlix.Core.Domain;
 using LamuFlix.Core.Features.Import;
 using LamuFlix.Core.Options;
+using LamuFlix.Core.Pipeline;
 using LamuFlix.Core.Ports;
 using LamuFlix.Infrastructure.FileSystem;
 using Microsoft.EntityFrameworkCore;
@@ -46,7 +47,7 @@ public sealed class ImportLibraryCommandHandlerResultTests
         var handler = Handler(discovery, importer);
 
         // act
-        await Should.ThrowAsync<DirectoryNotFoundException>(
+        await Should.ThrowAsync<LibraryRootMissingException>(
             () => handler.HandleAsync(new ImportLibraryCommand(), TestContext.Current.CancellationToken));
 
         // assert

@@ -8,7 +8,8 @@ public sealed class DisabledMediaPlayerLauncher : IMediaPlayerLauncher
 {
     private const string Message = "LocalPlay is disabled in this environment.";
 
-    public void EnsureEnabled() => throw new FeatureDisabledException(Message);
+    public void EnsureEnabled() => throw new FeatureDisabledException(Message, ProblemReason.LocalPlayDisabled);
 
-    public void Launch(LibraryPath file, MediaFormat format) => throw new FeatureDisabledException(Message);
+    public void Launch(LibraryPath file, MediaFormat format) =>
+        throw new FeatureDisabledException(Message, ProblemReason.LocalPlayDisabled);
 }

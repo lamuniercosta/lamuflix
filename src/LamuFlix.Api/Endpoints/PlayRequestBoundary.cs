@@ -33,7 +33,7 @@ internal static class PlayRequestBoundary
             || HasProvenanceHeader(httpContext.Request.Headers)
             || IsCrossSiteBrowserRequest(httpContext.Request.Headers))
         {
-            throw new FeatureDisabledException(RefusalMessage);
+            throw new FeatureDisabledException(RefusalMessage, ProblemReason.LocalPlayNotLocal);
         }
     }
 

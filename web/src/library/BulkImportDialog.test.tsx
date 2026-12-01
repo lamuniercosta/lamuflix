@@ -12,6 +12,7 @@ import {
   BULK_IMPORT_REASON_TEXT,
   EMPTY_BULK_IMPORT_SELECTION,
   GENERIC_BULK_IMPORT_ERROR,
+  LIBRARY_ROOT_MISSING_COPY,
 } from './libraryQueries';
 
 type MovieSummary = components['schemas']['MovieSummaryResponse'];
@@ -668,6 +669,35 @@ describe('BulkImportDialog', () => {
     expect(alert).toHaveTextContent(BULK_IMPORT_REASON_TEXT['folder-not-found']);
     expect(alert).not.toHaveTextContent(GENERIC_BULK_IMPORT_ERROR);
     expect(alert).not.toHaveTextContent('The requested folder was not found.');
+  });
+
+  it('shows the missing-root fix on a 409 library_root_missing response', async () => {
+    server.use(
+      candidatesHandler(['Alpha']),
+      http.post('/api/movies/import/library', () =>
+        HttpResponse.json(
+          {
+            type: 'about:blank',
+            title: 'Conflict',
+            status: 409,
+            detail: 'Set Library:RootPath to a folder that exists.',
+            reason: 'library_root_missing',
+          },
+          { status: 409 },
+        ),
+      ),
+      http.get('/api/movies', () => HttpResponse.json(browseBody([]), { status: 200 })),
+    );
+
+    renderDialog();
+
+    const dialog = screen.getByRole('dialog', { name: 'Bulk import' });
+    fireEvent.click(await within(dialog).findByLabelText('Alpha'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Import' }));
+
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert).toHaveTextContent(LIBRARY_ROOT_MISSING_COPY);
+    expect(alert).not.toHaveTextContent(GENERIC_BULK_IMPORT_ERROR);
   });
 
   it('shows the problem detail on a 409 problem response', async () => {

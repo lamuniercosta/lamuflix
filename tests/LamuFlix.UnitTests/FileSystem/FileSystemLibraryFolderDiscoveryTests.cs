@@ -9,6 +9,7 @@ using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using LamuFlix.Core.Domain;
 using LamuFlix.Core.Options;
+using LamuFlix.Core.Pipeline;
 using LamuFlix.Core.Ports;
 using LamuFlix.Infrastructure.FileSystem;
 using NSubstitute;
@@ -168,6 +169,22 @@ public sealed class FileSystemLibraryFolderDiscoveryTests
         // assert
         failure.ShouldNotBeNull();
         failure.Message.ShouldContain(LibraryOptions.SectionName);
+    }
+
+    [Fact]
+    public async Task DiscoverAsync_MissingConfiguredRoot_ThrowsTypedLibraryRootMissingException()
+    {
+        // arrange
+        var fileSystem = new MockFileSystem();
+        var discovery = Discovery(fileSystem, Root);
+
+        // act
+        var failure = await Record.ExceptionAsync(() => CollectAsync(discovery));
+
+        // assert
+        var missing = failure.ShouldBeOfType<LibraryRootMissingException>();
+        Path.GetFileName(missing.ConfiguredPath).ShouldBe("library");
+        missing.Message.ShouldContain("Library:RootPath");
     }
 
     [Fact]

@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import type { paths } from '../api/types';
 import { server } from '../test/server';
 import BulkImportDialog from './BulkImportDialog';
+import { LIBRARY_ROOT_MISSING_COPY } from './libraryQueries';
 
 const http = createOpenApiHttp<paths>({ baseUrl: '*' });
 
@@ -89,6 +90,23 @@ describe('BulkImportDialog scan states', () => {
 
     const dialog = screen.getByRole('dialog', { name: 'Bulk import' });
     expect(await within(dialog).findByText('No new movies found')).toBeInTheDocument();
+  });
+
+  it('shows the missing-root fix when the candidate scan reports library_root_missing', async () => {
+    server.use(
+      http.get('/api/movies/import/candidates', () =>
+        HttpResponse.json(
+          { title: 'Conflict', status: 409, reason: 'library_root_missing' },
+          { status: 409 },
+        ),
+      ),
+      http.get('/api/movies', () => HttpResponse.json(browseBody(), { status: 200 })),
+    );
+
+    renderDialog();
+
+    const dialog = screen.getByRole('dialog', { name: 'Bulk import' });
+    expect(await within(dialog).findByText(LIBRARY_ROOT_MISSING_COPY)).toBeInTheDocument();
   });
 
   it('shows Close instead of Cancel when idle', async () => {

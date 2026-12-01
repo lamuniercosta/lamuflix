@@ -24,6 +24,7 @@ internal static class BulkImportEndpoints
             .WithSummary("Import selected library folders and retry failed enrichments.")
             .Produces<ImportLibraryResponse>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         return api;

@@ -21,6 +21,9 @@ export const GENERIC_RETRY_ERROR = 'Something went wrong. Try again.';
 export const GENERIC_BULK_IMPORT_ERROR = 'Something went wrong. Try again.';
 export const EMPTY_BULK_IMPORT_SELECTION =
   'Select at least one folder or retry failed enrichments.';
+export const CANDIDATE_SCAN_ERROR = 'Could not look for movies to import.';
+export const LIBRARY_ROOT_MISSING_COPY =
+  'The library folder is missing. Set `Library:RootPath` to a folder that exists.';
 
 export const BULK_IMPORT_REASON_TEXT: Record<string, string> = {
   'folder-not-found': 'That folder could not be found. It may have been removed.',
@@ -32,24 +35,39 @@ export const BULK_IMPORT_REASON_TEXT: Record<string, string> = {
 export class BulkImportError extends Error {
   readonly status: number;
   readonly detail: string | null;
+  readonly reason: string | undefined;
   response?: unknown;
   error?: unknown;
 
-  constructor(status: number, detail: string | null, response?: unknown, error?: unknown) {
+  constructor(
+    status: number,
+    detail: string | null,
+    response?: unknown,
+    error?: unknown,
+    reason?: string,
+  ) {
     super(detail ?? `Bulk import failed (${status})`);
     this.status = status;
     this.detail = detail;
     this.response = response;
     this.error = error;
+    this.reason = reason;
   }
 }
 
-export function bulkImportErrorMessage(error: unknown): string {
+export function bulkImportErrorMessage(
+  error: unknown,
+  fallback: string = GENERIC_BULK_IMPORT_ERROR,
+): string {
   if (!(error instanceof BulkImportError)) {
-    return GENERIC_BULK_IMPORT_ERROR;
+    return fallback;
   }
 
   const detail = error.detail?.trim();
+
+  if (error.status === 409 && error.reason === 'library_root_missing') {
+    return LIBRARY_ROOT_MISSING_COPY;
+  }
 
   if (error.status === 422) {
     return detail ? detail : EMPTY_BULK_IMPORT_SELECTION;
@@ -59,7 +77,7 @@ export function bulkImportErrorMessage(error: unknown): string {
     return BULK_IMPORT_REASON_TEXT['folder-not-found'];
   }
 
-  return detail ? detail : GENERIC_BULK_IMPORT_ERROR;
+  return detail ? detail : fallback;
 }
 
 export type ImportCandidates = components['schemas']['ImportCandidatesResponse'];
@@ -161,12 +179,13 @@ export function useImportCandidatesQuery(enabled: boolean) {
       });
       const { data, error, response } = result;
       if (error || !data) {
-        const failure = new Error(
-          error?.detail ?? `Candidates failed (${response?.status ?? 0})`,
-        ) as Error & { response: unknown; error: unknown };
-        failure.response = response;
-        failure.error = error;
-        throw failure;
+        throw new BulkImportError(
+          response?.status ?? 0,
+          error?.detail ?? null,
+          response,
+          error,
+          error?.reason,
+        );
       }
       return data;
     },
@@ -216,7 +235,13 @@ export function useImportLibraryFoldersMutation() {
       });
       const { data, error, response } = result;
       if (error || !data) {
-        throw new BulkImportError(response?.status ?? 0, error?.detail ?? null, response, error);
+        throw new BulkImportError(
+          response?.status ?? 0,
+          error?.detail ?? null,
+          response,
+          error,
+          error?.reason,
+        );
       }
       return data;
     },

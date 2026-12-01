@@ -9,6 +9,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using LamuFlix.Core.Domain;
+using LamuFlix.Core.Pipeline;
 using LamuFlix.Core.Ports;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -184,6 +185,35 @@ public sealed class BulkImportEndpointTests(ApiHostFactory factory) : IClassFixt
         // assert
         response.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
         payload.ShouldNotContain("C:/library is missing");
+    }
+
+    [Fact]
+    public async Task ListCandidates_MissingLibraryRoot_ReturnsConflictWithReasonAndFixKey()
+    {
+        // arrange
+        const string configuredRoot = "C:/library";
+        var ct = TestContext.Current.CancellationToken;
+        movies.SnapshotMoviePathsAsync(Arg.Any<CancellationToken>())
+            .Returns(new List<LibraryPath>());
+        discovery.DiscoverAsync(Arg.Any<CancellationToken>())
+            .Throws(new LibraryRootMissingException(configuredRoot));
+        await using var host = CreateHost();
+        using var client = host.CreateClient();
+
+        // act
+        var response = await client.GetAsync(CandidatesRoute, ct);
+        var body = await response.Content.ReadAsStringAsync(ct);
+        var problem = JsonSerializer.Deserialize<JsonElement>(body);
+
+        // assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        response.Content.Headers.ContentType.ShouldNotBeNull().MediaType.ShouldBe(ProblemDetailsJson);
+        problem.GetProperty("reason").GetString().ShouldBe("library_root_missing");
+        var detail = problem.GetProperty("detail").GetString().ShouldNotBeNull();
+        detail.ShouldContain("Library:RootPath");
+        detail.ShouldContain(configuredRoot);
+        body.ShouldNotContain("Exception");
+        body.ShouldNotContain("   at ");
     }
 
     [Fact]

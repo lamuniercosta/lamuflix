@@ -8,6 +8,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using LamuFlix.Core.Domain;
 using LamuFlix.Core.Options;
+using LamuFlix.Core.Pipeline;
 using LamuFlix.Core.Ports;
 using Microsoft.Extensions.Options;
 
@@ -135,7 +136,7 @@ public sealed class FileSystemLibraryFolderDiscovery(
         var rootInfo = fileSystem.DirectoryInfo.New(root);
         if (!rootInfo.Exists)
         {
-            throw new DirectoryNotFoundException($"Library root '{root}' does not exist.");
+            throw new LibraryRootMissingException(root);
         }
 
         return rootInfo;

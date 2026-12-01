@@ -109,6 +109,7 @@ public sealed class PlaybackEndpointTests(ApiHostFactory factory) : IClassFixtur
         response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         response.Content.Headers.ContentType.ShouldNotBeNull().MediaType.ShouldBe(ProblemDetailsJson);
         problem.GetProperty("title").GetString().ShouldBe("Forbidden");
+        problem.GetProperty("reason").GetString().ShouldBe("local_play_disabled");
         scanner.DidNotReceive().ResolvePrimaryVideo(Arg.Any<LibraryPath>());
         starter.DidNotReceive().Start(Arg.Any<ProcessStartInfo>());
         await history.DidNotReceive().RecordAsync(Arg.Any<PlaybackEvent>(), Arg.Any<CancellationToken>());
@@ -528,6 +529,7 @@ public sealed class PlaybackEndpointTests(ApiHostFactory factory) : IClassFixtur
         response.Content.Headers.ContentType.ShouldNotBeNull().MediaType.ShouldBe(ProblemDetailsJson);
         var problem = JsonSerializer.Deserialize<JsonElement>(body);
         problem.GetProperty("title").GetString().ShouldBe("Forbidden");
+        problem.GetProperty("reason").GetString().ShouldBe("local_play_not_local");
         problem.TryGetProperty("detail", out _).ShouldBeFalse();
         body.ShouldNotContain("LocalPlay is disabled");
         body.ShouldNotContain(nameof(FeatureDisabledException));
