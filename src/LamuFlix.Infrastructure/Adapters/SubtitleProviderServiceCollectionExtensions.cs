@@ -24,28 +24,12 @@ public static class SubtitleProviderServiceCollectionExtensions
             .AddHttpClient<ISubtitleProvider, OpenSubtitlesSubtitleProvider>()
             .UseSocketsHttpHandler(static (handler, _) => handler.AllowAutoRedirect = false)
             .AddHttpMessageHandler(static () => new OutboundHttpClientDefaultsExtensions.OutboundSubtitleRequestMarkerHandler())
-            .AddHttpMessageHandler(static serviceProvider => new SubtitleRequestPolicyHandler(
-                BuildPolicy(serviceProvider.GetRequiredService<IConfiguration>())))
             .ConfigureHttpClient(static client => client.Timeout = System.Threading.Timeout.InfiniteTimeSpan);
 
         services.TryAddSingleton<SubtitleProviderLookup>(static serviceProvider => BuildLookup(serviceProvider));
         services.AddHealthChecks().AddCheck<SubtitleProviderHealthCheck>("subtitle-provider");
 
         return services;
-    }
-
-    private static SubtitleRequestPolicy BuildPolicy(IConfiguration configuration)
-    {
-        var settings = configuration.GetSection(SubtitleProviderOptions.SectionName)
-            .Get<SubtitleProviderOptions>() ?? new SubtitleProviderOptions();
-        return new SubtitleRequestPolicy(
-            OpenSubtitlesSubtitleProvider.ProviderName,
-            settings.DownloadAllowedHosts,
-            AllowsPlainHttp: false,
-            settings.AllowPlainHttp,
-            UsesCredentials: true,
-            HasCredentialConfiguration: !string.IsNullOrWhiteSpace(settings.ApiKey),
-            IsHttpsOnly: true);
     }
 
     private static SubtitleProviderLookup BuildLookup(IServiceProvider serviceProvider)
