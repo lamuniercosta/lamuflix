@@ -42,11 +42,13 @@ const CATALOG: SubtitleLanguagesResponse = {
     { code: 'pt-BR', englishName: 'Portuguese (BR)', nativeName: 'Português (BR)' },
     { code: 'en', englishName: 'English', nativeName: 'English' },
   ],
+  preferredLanguageCodes: ['pt-BR', 'en'],
 };
 
 const EMPTY_DEFAULT_CATALOG: SubtitleLanguagesResponse = {
   defaultLanguage: null,
   languages: CATALOG.languages,
+  preferredLanguageCodes: [],
 };
 
 const TRACKS: SubtitleTrackDto[] = [
@@ -63,6 +65,7 @@ const SEARCH: SubtitleSearchResponse = {
       matchPercent: 96,
       downloadCount: 1204,
       providerId: 'OpenSubtitles',
+      hashMatch: false,
     },
     {
       candidateId: 'cand-82',
@@ -71,6 +74,7 @@ const SEARCH: SubtitleSearchResponse = {
       matchPercent: 82,
       downloadCount: 860,
       providerId: 'OpenSubtitles',
+      hashMatch: false,
     },
     {
       candidateId: 'cand-41',
@@ -79,6 +83,7 @@ const SEARCH: SubtitleSearchResponse = {
       matchPercent: 41,
       downloadCount: 12,
       providerId: 'OpenSubtitles',
+      hashMatch: false,
     },
   ],
   quota: { remainingDownloads: 98, resetAtUtc: '2026-03-04T14:32:00+00:00' },

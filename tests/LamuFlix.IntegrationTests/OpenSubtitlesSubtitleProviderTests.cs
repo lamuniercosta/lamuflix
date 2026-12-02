@@ -123,6 +123,52 @@ public sealed class OpenSubtitlesSubtitleProviderTests : IDisposable
         QueryValue(request, "moviehash").ShouldBeNull();
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(null, true)]
+    public async Task SearchAsync_HashSearch_CarriesExplicitEvidenceSeparatelyFromScoring(
+        bool? evidence,
+        bool expectedMatch)
+    {
+        // arrange
+        var property = evidence is null
+            ? string.Empty
+            : $"\"moviehash_match\":{evidence.Value.ToString().ToLowerInvariant()},";
+        StubSearch(
+            "{\"data\":[{\"attributes\":{" + property
+            + "\"language\":\"en\",\"download_count\":1,\"release\":\"Heat.1995-GROUP\","
+            + "\"files\":[{\"file_id\":101,\"file_name\":\"Heat.srt\"}]}}]}");
+        var provider = Provider();
+
+        // act
+        var result = await provider.SearchAsync(
+            new SubtitleSearch(Hash, 4_000_000, Title: null, ["en"]),
+            TestContext.Current.CancellationToken);
+
+        // assert
+        var candidate = result.Candidates.ShouldHaveSingleItem();
+        candidate.ExplicitHashMatch.ShouldBe(evidence);
+        candidate.MatchesMovieHash.ShouldBe(expectedMatch);
+    }
+
+    [Fact]
+    public async Task SearchAsync_TitleFallback_HasNoExplicitHashEvidence()
+    {
+        // arrange
+        var provider = Provider();
+
+        // act
+        var result = await provider.SearchAsync(
+            new SubtitleSearch(MovieHash: null, 900, "Dune", ["en"]),
+            TestContext.Current.CancellationToken);
+
+        // assert
+        result.Candidates.ShouldNotBeEmpty();
+        result.Candidates.ShouldAllBe(candidate =>
+            candidate.ExplicitHashMatch == null && !candidate.MatchesMovieHash);
+    }
+
     [Fact]
     public async Task SearchAsync_TitleSearch_ExcludesEpisodeResults()
     {

@@ -21,7 +21,10 @@ public sealed class GetSubtitleLanguagesQueryHandler(IOptions<SubtitlesOptions> 
         var ordered = SupportedSubtitleLanguages.OrderedFor(preferences);
         var defaultLanguage = FirstPreference(preferences);
 
-        return Task.FromResult(new GetSubtitleLanguagesResult(defaultLanguage, [.. ordered]));
+        return Task.FromResult(new GetSubtitleLanguagesResult(
+            defaultLanguage,
+            [.. ordered],
+            [.. SupportedSubtitleLanguages.PreferredCodes(preferences)]));
     }
 
     private static string? FirstPreference(string[] preferences)

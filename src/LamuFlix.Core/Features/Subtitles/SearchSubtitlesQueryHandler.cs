@@ -40,6 +40,7 @@ public sealed class SearchSubtitlesQueryHandler(
         try
         {
             var result = await SearchAsync(query, cancellationToken);
+            query.Progress?.Complete();
             SubtitleTelemetry.Complete(
                 activity,
                 query.Id,
@@ -51,6 +52,7 @@ public sealed class SearchSubtitlesQueryHandler(
         {
             SubtitleDiagnostics.TagFailure(exception);
             SubtitleTelemetry.Fail(activity, query.Id, exception);
+            query.Progress?.Complete(exception);
             throw;
         }
     }
@@ -70,16 +72,56 @@ public sealed class SearchSubtitlesQueryHandler(
             throw NoUsableProvider(registrations);
         }
 
+        ReportPrepared(query, registrations);
+
         var clock = timeProvider ?? TimeProvider.System;
-        if (registrations.Count == 1)
+        if (registrations.Count == 1 && query.Progress is null)
         {
             return await SearchLegacyAsync(
                 query.Id, registrations[0], target, hash, language.Code, clock, cancellationToken);
         }
 
-        var settlements = await Task.WhenAll(registrations.Select(registration =>
-            SearchRegistrationAsync(registration, target, hash, language.Code, clock, cancellationToken, settleErrors: true)));
+        var settlements = await Task.WhenAll(registrations.Select(async registration =>
+        {
+            var settlement = await SearchRegistrationAsync(
+                registration, target, hash, language.Code, clock, cancellationToken, settleErrors: true);
+            ReportSettlement(query, settlement, query.Id, target, language.Code);
+            return settlement;
+        }));
         return BuildResult(query.Id, target, language.Code, registrations, settlements);
+    }
+
+    private void ReportPrepared(
+        SearchSubtitlesQuery query,
+        IReadOnlyList<SubtitleProviderRegistration> registrations)
+    {
+        if (query.Progress is null)
+        {
+            return;
+        }
+
+        var permitsDownload = registrations.Any(registration => registration.Availability.IsUsable);
+        var downloadEnabled = subtitlesOptions.Value.SaveEnabled && permitsDownload;
+        query.Progress.ReportPrepared(
+            registrations.Count,
+            downloadEnabled,
+            downloadEnabled ? string.Empty : SubtitleProblemReasons.ReadOnlyLibrary);
+    }
+
+    private void ReportSettlement(
+        SearchSubtitlesQuery query,
+        ProviderSettlement settlement,
+        MovieId movieId,
+        SubtitlePreparationTarget target,
+        string languageCode)
+    {
+        if (query.Progress is null)
+        {
+            return;
+        }
+
+        var candidates = Rank(movieId, [settlement], target, languageCode);
+        query.Progress.Report(new SubtitleSearchSettlement(settlement.Outcome, candidates));
     }
 
     private static string VideoStem(string primaryFileName) => Path.GetFileNameWithoutExtension(primaryFileName);
@@ -348,8 +390,10 @@ public sealed class SearchSubtitlesQueryHandler(
         var quota = SubtitleQuota.Unknown;
         foreach (var input in inputs)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             await registration.ReserveAsync(cancellationToken);
             last = await SendSearchAsync(registration, input, languageCode, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
             quota = last.Quota;
             var candidates = Normalize(last.Candidates, registration.ProviderId);
             if (candidates.Count > 0)
@@ -553,7 +597,8 @@ public sealed class SearchSubtitlesQueryHandler(
             entry.ReleaseName,
             entry.MatchPercent,
             entry.Candidate.DownloadCount,
-            entry.ProviderId))];
+            entry.ProviderId,
+            entry.Candidate.ExplicitHashMatch == true))];
     }
 
     private static int CompareRanked(RankedCandidate first, RankedCandidate second)

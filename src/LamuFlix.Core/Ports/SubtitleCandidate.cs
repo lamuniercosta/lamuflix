@@ -41,6 +41,8 @@ public sealed record SubtitleCandidate(
     public string ProviderId { get; init; } = string.Empty;
 
     public string FileReference { get; init; } = string.Empty;
+
+    public bool? ExplicitHashMatch { get; init; }
 }
 
 public static class SubtitleProviderOutcomeNames

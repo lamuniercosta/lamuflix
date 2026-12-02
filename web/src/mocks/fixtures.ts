@@ -382,6 +382,7 @@ const subtitleLanguagesData = {
     { code: 'pt-BR', englishName: 'Portuguese (BR)', nativeName: 'Português (BR)' },
     { code: 'en', englishName: 'English', nativeName: 'English' },
   ],
+  preferredLanguageCodes: ['pt-BR', 'en'],
 } satisfies Schemas['SubtitleLanguagesResponse'];
 
 export const subtitleLanguages = Object.freeze(subtitleLanguagesData);
@@ -395,6 +396,7 @@ const subtitleSearchData = {
       matchPercent: 100,
       downloadCount: 42,
       providerId: 'OpenSubtitles',
+      hashMatch: false,
     },
   ],
   quota: { remainingDownloads: 17, resetAtUtc: '2026-03-04T05:06:07+00:00' },

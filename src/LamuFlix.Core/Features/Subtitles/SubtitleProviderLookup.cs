@@ -109,7 +109,7 @@ public sealed class SubtitleProviderRegistration(
     }
 }
 
-public sealed class SubtitleProviderLookup
+public class SubtitleProviderLookup
 {
     private readonly IReadOnlyList<SubtitleProviderRegistration> ordered;
     private readonly Dictionary<string, SubtitleProviderRegistration> byId;
@@ -156,7 +156,7 @@ public sealed class SubtitleProviderLookup
         ordered = Order(registrations, providerOrder, logger);
     }
 
-    public IReadOnlyList<SubtitleProviderRegistration> Providers => ordered;
+    public virtual IReadOnlyList<SubtitleProviderRegistration> Providers => ordered;
 
     public bool TryGet(string providerId, [NotNullWhen(true)] out SubtitleProviderRegistration? registration) =>
         byId.TryGetValue(providerId, out registration);
