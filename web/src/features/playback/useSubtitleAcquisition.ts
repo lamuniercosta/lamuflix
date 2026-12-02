@@ -40,6 +40,19 @@ export interface SubtitleSearchGroup {
 
 interface SearchSession extends SubtitleSearchGroup {
   attempt: number;
+  startedAt: number;
+}
+
+export interface SubtitleProviderLanguageOutcome {
+  language: string;
+  state: string;
+  reason: string;
+}
+
+export interface SubtitleProviderSummary {
+  providerId: string;
+  outcomes: readonly SubtitleProviderLanguageOutcome[];
+  quota: SubtitleQuota | null;
 }
 
 export interface SubtitleAcquisition {
@@ -49,6 +62,7 @@ export interface SubtitleAcquisition {
   selectLanguage: (code: string) => void;
   addLanguage: (code: string) => void;
   searchGroups: readonly SubtitleSearchGroup[];
+  providerSummaries: readonly SubtitleProviderSummary[];
   searchStatus: SubtitleSearchStatus;
   candidates: readonly SubtitleCandidate[];
   quota: SubtitleQuota | null;
@@ -59,6 +73,7 @@ export interface SubtitleAcquisition {
   lastDownload: SubtitleDownloadOutcome | null;
   getCandidate: (candidateId: string) => void;
   retrySearch: (language?: string) => void;
+  observeDownloadQuota: (providerId: string, quota: SubtitleQuota | null) => void;
 }
 
 interface CatalogSnapshot {
@@ -87,11 +102,17 @@ const INITIAL_CATALOG: CatalogSnapshot = {
 
 const UNREACHABLE_PROBLEM: SubtitleProblem = { status: null, reason: null, quota: null };
 
-function createSession(language: string, added: boolean, attempt = 0): SearchSession {
+function createSession(
+  language: string,
+  added: boolean,
+  attempt = 0,
+  startedAt = 0,
+): SearchSession {
   return {
     language,
     added,
     attempt,
+    startedAt,
     status: 'searching',
     candidates: EMPTY_CANDIDATES,
     providers: EMPTY_PROVIDERS,
@@ -180,10 +201,15 @@ export function useSubtitleAcquisition(movieId: number | string): SubtitleAcquis
   const [downloadProblem, setDownloadProblem] = useState<SubtitleProblem | null>(null);
   const [downloadingCandidateId, setDownloadingCandidateId] = useState<string | null>(null);
   const [lastDownload, setLastDownload] = useState<SubtitleDownloadOutcome | null>(null);
+  const [providerQuotas, setProviderQuotas] = useState<
+    Readonly<Record<string, SubtitleQuota | null>>
+  >({});
 
   const catalogGeneration = useRef(0);
   const activeSearches = useRef(new Map<string, ActiveSearch>());
   const downloadGeneration = useRef(0);
+  const observationSequence = useRef(0);
+  const downloadQuotaBarriers = useRef(new Map<string, number>());
 
   useEffect(() => {
     const generation = catalogGeneration.current + 1;
@@ -192,9 +218,12 @@ export function useSubtitleAcquisition(movieId: number | string): SubtitleAcquis
     searches.forEach(({ controller }) => controller.abort());
     searches.clear();
     downloadGeneration.current += 1;
+    observationSequence.current = 0;
+    downloadQuotaBarriers.current.clear();
 
     void (async () => {
       setCatalog(INITIAL_CATALOG);
+      setProviderQuotas({});
       setSessions([]);
       setChosenLanguage(null);
       setDownloadProblem(null);
@@ -228,7 +257,11 @@ export function useSubtitleAcquisition(movieId: number | string): SubtitleAcquis
           : next.defaultLanguage
             ? [next.defaultLanguage]
             : [];
-      setSessions(automatic.map((language) => createSession(language, false)));
+      setSessions(
+        automatic.map((language) =>
+          createSession(language, false, 0, ++observationSequence.current),
+        ),
+      );
       setChosenLanguage(automatic[0] ?? null);
     })();
 
@@ -238,6 +271,24 @@ export function useSubtitleAcquisition(movieId: number | string): SubtitleAcquis
       searches.clear();
     };
   }, [numericId]);
+
+  const observeSearchQuota = useCallback((providerId: string, quota: SubtitleQuota | null) => {
+    setProviderQuotas((current) =>
+      current[providerId] === quota ? current : { ...current, [providerId]: quota },
+    );
+  }, []);
+
+  const observeDownloadQuota = useCallback((providerId: string, quota: SubtitleQuota | null) => {
+    if (!providerId) return;
+    downloadQuotaBarriers.current.set(providerId, ++observationSequence.current);
+    setProviderQuotas((current) => ({ ...current, [providerId]: quota }));
+  }, []);
+
+  const mayObserveSearchQuota = useCallback(
+    (providerId: string, startedAt: number) =>
+      startedAt > (downloadQuotaBarriers.current.get(providerId) ?? -1),
+    [],
+  );
 
   const startSearch = useCallback(
     (session: SearchSession) => {
@@ -272,7 +323,12 @@ export function useSubtitleAcquisition(movieId: number | string): SubtitleAcquis
           if (!parsed) return;
           if (parsed.event === 'providerSettled') {
             const event = readSettledEvent(parsed.data);
-            if (event) update((current) => applySettled(current, event));
+            if (event) {
+              update((current) => applySettled(current, event));
+              if (mayObserveSearchQuota(event.provider.providerId, session.startedAt)) {
+                observeSearchQuota(event.provider.providerId, event.provider.quota);
+              }
+            }
           } else if (parsed.event === 'searchCompleted') {
             const event = readCompletedEvent(parsed.data);
             if (event) update((current) => ({ ...current, status: 'ready' }));
@@ -335,6 +391,11 @@ export function useSubtitleAcquisition(movieId: number | string): SubtitleAcquis
           }
           const body = (await response.json()) as SearchResponse;
           if (!isCurrent()) return;
+          body.providers?.forEach((provider) => {
+            if (mayObserveSearchQuota(provider.providerId, session.startedAt)) {
+              observeSearchQuota(provider.providerId, provider.quota);
+            }
+          });
           const provider = body.providers?.[0] ?? null;
           update((current) => ({
             ...current,
@@ -359,7 +420,7 @@ export function useSubtitleAcquisition(movieId: number | string): SubtitleAcquis
         }
       })();
     },
-    [numericId],
+    [mayObserveSearchQuota, numericId, observeSearchQuota],
   );
 
   useEffect(() => {
@@ -394,6 +455,29 @@ export function useSubtitleAcquisition(movieId: number | string): SubtitleAcquis
     [sessions],
   );
 
+  const providerSummaries = useMemo<readonly SubtitleProviderSummary[]>(() => {
+    const byProvider = new Map<string, Map<string, SubtitleProviderLanguageOutcome>>();
+    for (const session of sessions) {
+      for (const provider of session.providers) {
+        let byLanguage = byProvider.get(provider.providerId);
+        if (!byLanguage) {
+          byLanguage = new Map<string, SubtitleProviderLanguageOutcome>();
+          byProvider.set(provider.providerId, byLanguage);
+        }
+        byLanguage.set(session.language, {
+          language: session.language,
+          state: provider.state,
+          reason: provider.reason,
+        });
+      }
+    }
+    return Array.from(byProvider, ([providerId, byLanguage]) => ({
+      providerId,
+      outcomes: Array.from(byLanguage.values()),
+      quota: providerQuotas[providerId] ?? null,
+    }));
+  }, [providerQuotas, sessions]);
+
   const candidates = useMemo(
     () => searchGroups.flatMap((group) => group.candidates),
     [searchGroups],
@@ -415,16 +499,23 @@ export function useSubtitleAcquisition(movieId: number | string): SubtitleAcquis
     setDownloadProblem(null);
     setLastDownload(null);
     setChosenLanguage(languageCode);
+    const startedAt = ++observationSequence.current;
     setSessions((current) => {
       const existing = current.find((session) => session.language === languageCode);
       if (existing) {
         return current.map((session) =>
           session.language === languageCode
-            ? { ...session, status: 'searching', attempt: session.attempt + 1, problem: null }
+            ? {
+                ...session,
+                status: 'searching',
+                attempt: session.attempt + 1,
+                startedAt,
+                problem: null,
+              }
             : session,
         );
       }
-      return [...current, createSession(languageCode, true)];
+      return [...current, createSession(languageCode, true, 0, startedAt)];
     });
   }, []);
 
@@ -433,10 +524,17 @@ export function useSubtitleAcquisition(movieId: number | string): SubtitleAcquis
       const target = languageCode ?? chosenLanguage;
       if (!target) return;
       setDownloadProblem(null);
+      const startedAt = ++observationSequence.current;
       setSessions((current) =>
         current.map((session) =>
           session.language === target
-            ? { ...session, status: 'searching', attempt: session.attempt + 1, problem: null }
+            ? {
+                ...session,
+                status: 'searching',
+                attempt: session.attempt + 1,
+                startedAt,
+                problem: null,
+              }
             : session,
         ),
       );
@@ -509,6 +607,7 @@ export function useSubtitleAcquisition(movieId: number | string): SubtitleAcquis
     selectLanguage,
     addLanguage,
     searchGroups,
+    providerSummaries,
     searchStatus,
     candidates,
     quota: activeSession?.quota ?? null,
@@ -519,5 +618,6 @@ export function useSubtitleAcquisition(movieId: number | string): SubtitleAcquis
     lastDownload,
     getCandidate,
     retrySearch,
+    observeDownloadQuota,
   };
 }
