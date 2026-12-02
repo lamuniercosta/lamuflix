@@ -95,6 +95,31 @@ Logo decision: no official logo was added. OMDb requires notice retention, and T
 
 In-app attribution: TMDb §3 also requires the quoted notice "prominently in or on Your Application". The application already renders the notice in `web/src/features/for-you/OutsideLibrarySection.tsx` (with a link to the API terms). Whether that placement satisfies "prominently" for all TMDb-derived content is a Patron→Rigger follow-up question; this docs-only ticket makes no app change and stops for that Patron ruling under T010. No app change was needed for OMDb: its terms prescribe no in-app credit wording.
 
+## Phase 5 (T011 / T012) — stand-in screenshot and tracked PRODUCT.md
+
+On-the-day date: 2026-12-02 (local). Facts about the approach came from `recon-DEV-559` and `specs/DEV-559/CONCLUSIONS.md` Q3/Q8; the run facts below were observed in the Build worktree.
+
+### T011 — isolated stand-in library screenshot
+
+- Stand-in root: the ignored `web/e2e/.runtime/library` inside the worktree, bind-mounted read-only at `/media/library`. The running worktree stack's `LIBRARY_PATH` (`E:/Filmes`, a real-media library) was **not** used. The isolated Compose project `lamuflix-dev559-shot2` used generated disposable credentials, loopback-only stub providers and `Features.LocalPlay=false`; the existing e2e runtime files and `web/e2e/compose.e2e.yml` were reused. No seeding script was added to the repository.
+- Seeding was done through the existing import API, `POST /api/movies/import`, for 31 placeholder titles from the committed e2e fixtures (two sample-folder titles, three DEV-575 fixture titles and 26 `For You Catalog` titles). All 31 became visible and `Enriched`; 31/31 `/api/movies/{id}` `path` values were relative paths under the stand-in root (no drive letters or absolute real-library paths). The captured page was also visually checked: no real paths appear in the grid.
+- `docs/images/library.png` was replaced in place with a 1440 x 1400 PNG, 335,731 bytes (328 KiB, under 1 MB), captured headless at `http://localhost:3001/` after the grid was fully enriched and input focus was cleared. The `[assumed]` caption is already present at `README.md:9`: "Library view with the synthetic stand-in library (placeholder movies, not real data)."
+- Teardown: `docker compose ... down --remove-orphans` (no `-v`) exit 0. `docker volume ls` afterwards showed only the pre-existing `lamuflix_ollama-models` volume, owned by the long-running main-checkout stack. The main stack at `http://localhost:3000/` stayed up and returned HTTP 200 after teardown.
+
+| Command | Ran? | Result / reason |
+|---|---|---|
+| `docker compose ... up -d --wait postgres rabbitmq api web omdb-stub` (isolated project, stand-in root, port 3001) | Ran | Exit 0; all five services healthy. |
+| `POST /api/movies/import` for 31 placeholder folders | Ran | 31 import requests accepted (HTTP 202/409 treated as imported); 31/31 enriched. |
+| `GET /api/movies/{id}` for 31 visible movies | Ran | 31/31 paths relative to the stand-in root; no real paths visible. |
+| Headless Chromium capture of the library grid | Ran | `docs/images/library.png`, PNG 1440 x 1400, 335,731 bytes. |
+| `docker compose ... down --remove-orphans` (no `-v`) | Ran | Exit 0; no volumes removed; only pre-existing `lamuflix_ollama-models` remains. |
+| Import or playback against the real-media library, LocalPlay, real provider keys | Not run | Q6: real-library, LocalPlay and secrets are excluded; the isolated stand-in and loopback stubs supplied the proof. |
+
+### T012 — root PRODUCT.md
+
+- `F:/Dev/LamuFlix/PRODUCT.md` was copied verbatim to the worktree root `PRODUCT.md` (`cmp` exit 0; 3,379 bytes in both files). The main checkout was not edited; its `PRODUCT.md` is still untracked there and the copy is a separate worktree file. It was not merged with `specs/PRODUCT.md`.
+- The whole file was read (58 lines). Scrub scan found no email addresses, URLs, absolute drive paths, or key/password/secret/token strings; no private data was found, so the owner's wording was left unchanged. The file is staged for tracking (`git add PRODUCT.md`).
+
 ## Carry-forward for T014 / PR body
 
 - Command table: copy the two tables above; keep the full `dotnet test` caveat ("incomplete at 15m; IntegrationTests not finished") and the `-v` not-run flags.
