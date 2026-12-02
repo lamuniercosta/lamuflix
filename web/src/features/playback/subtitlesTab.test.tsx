@@ -6,9 +6,11 @@ import BrowserPlayer from './BrowserPlayer';
 import { playerRegionLabel } from './playerCopy';
 import {
   SUBTITLES_LABEL,
+  SUBTITLE_ADD_LANGUAGE_LABEL,
   SUBTITLE_CHOOSE_LANGUAGE_COPY,
   SUBTITLE_GETTING_COPY,
   SUBTITLE_GET_COPY,
+  SUBTITLE_HASH_MATCH_LABEL,
   SUBTITLE_LANGUAGE_LABEL,
   SUBTITLE_LOCAL_TRACKS_LABEL,
   SUBTITLE_NO_RESULTS_COPY,
@@ -20,9 +22,12 @@ import {
   SUBTITLE_RETRY_SEARCH_LABEL,
   SUBTITLE_SEARCHING_COPY,
   SUBTITLE_SEARCH_FAILURE_COPY,
+  SUBTITLE_SEARCH_INCOMPLETE_COPY,
   SUBTITLE_SEARCH_RATE_LIMITED_COPY,
   SUBTITLE_STALE_CANDIDATE_COPY,
   subtitleGetLabel,
+  subtitleGroupHeading,
+  subtitleRetryLanguageLabel,
 } from './subtitleCopy';
 import { server } from '../../test/server';
 import { installMediaStubs, type MediaStubHandle } from '../../test/mediaElement';
@@ -35,6 +40,9 @@ type SubtitleLanguagesResponse = components['schemas']['SubtitleLanguagesRespons
 type SubtitleSearchResponse = components['schemas']['SubtitleSearchResponse'];
 type SubtitleDownloadResponse = components['schemas']['SubtitleDownloadResponse'];
 type SubtitleTrackDto = components['schemas']['SubtitleTrackDto'];
+type SubtitleProviderOutcome = components['schemas']['SubtitleProviderOutcomeDto'];
+type ProviderSettledEvent = components['schemas']['SubtitleProviderSettledEventDto'];
+type SearchCompletedEvent = components['schemas']['SubtitleSearchStreamCompletedDto'];
 
 const CATALOG: SubtitleLanguagesResponse = {
   defaultLanguage: 'pt-BR',
@@ -42,7 +50,7 @@ const CATALOG: SubtitleLanguagesResponse = {
     { code: 'pt-BR', englishName: 'Portuguese (BR)', nativeName: 'Português (BR)' },
     { code: 'en', englishName: 'English', nativeName: 'English' },
   ],
-  preferredLanguageCodes: ['pt-BR', 'en'],
+  preferredLanguageCodes: ['pt-BR'],
 };
 
 const EMPTY_DEFAULT_CATALOG: SubtitleLanguagesResponse = {
@@ -108,6 +116,7 @@ const VTT = 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHello.\n';
 let media: MediaStubHandle;
 let catalogRequests = 0;
 let searchQueries: string[] = [];
+let searchAcceptHeaders: (string | null)[] = [];
 let downloadBodies: unknown[] = [];
 let owned: string[] = [];
 
@@ -153,24 +162,89 @@ function serveTracks(next: SubtitleTrackDto[] = TRACKS) {
   );
 }
 
+const SSE_HEADERS = { 'Content-Type': 'text/event-stream' };
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function sseFrame(event: string, data: unknown): string {
+  return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+}
+
+function settledFrame(
+  body: SubtitleSearchResponse,
+  language: string,
+  provider: SubtitleProviderOutcome = body.providers[0] ?? {
+    providerId: 'OpenSubtitles',
+    state: 'ok',
+    reason: 'ok',
+    quota: body.quota,
+  },
+  candidates = body.candidates,
+): string {
+  const event: ProviderSettledEvent = {
+    provider,
+    candidates: candidates.map((candidate) => ({ ...candidate, language })),
+    downloadAvailability: body.downloadAvailability,
+  };
+  return sseFrame('providerSettled', event);
+}
+
+function completedFrame(count = 1): string {
+  const event: SearchCompletedEvent = { settledProviderCount: count };
+  return sseFrame('searchCompleted', event);
+}
+
+function streamResponse(chunks: readonly string[]): HttpResponse<ReadableStream<Uint8Array>> {
+  const encoder = new TextEncoder();
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(encoder.encode(chunk));
+      controller.close();
+    },
+  });
+  return new HttpResponse(body, { status: 200, headers: SSE_HEADERS });
+}
+
+function languageScopedBody(
+  body: SubtitleSearchResponse,
+  language: string,
+): SubtitleSearchResponse {
+  if (language === 'pt-BR' || language === '') return body;
+  return {
+    ...body,
+    candidates: body.candidates.map((candidate) => ({
+      ...candidate,
+      candidateId: `${candidate.candidateId}-${language}`,
+      language,
+      releaseName: `${candidate.releaseName}-${language}`,
+    })),
+  };
+}
+
 function serveSearch(body: SubtitleSearchResponse = SEARCH, delayMs = 0) {
   server.use(
     http.get('*/api/movies/:id/subtitles/search', async ({ request }) => {
-      searchQueries.push(new URL(request.url).searchParams.get('language') ?? '');
-      if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
-      return HttpResponse.json(body, { status: 200 });
+      const language = new URL(request.url).searchParams.get('language') ?? '';
+      searchQueries.push(language);
+      searchAcceptHeaders.push(request.headers.get('accept'));
+      if (delayMs > 0) await sleep(delayMs);
+      const scoped = languageScopedBody(body, language);
+      return streamResponse([settledFrame(scoped, language), completedFrame(1)]);
     }),
   );
 }
 
 function serveSearchProblem(status: number, problem: Record<string, unknown>) {
   server.use(
-    http.get('*/api/movies/:id/subtitles/search', () =>
-      HttpResponse.json(problem, {
+    http.get('*/api/movies/:id/subtitles/search', ({ request }) => {
+      searchAcceptHeaders.push(request.headers.get('accept'));
+      return HttpResponse.json(problem, {
         status,
         headers: { 'Content-Type': 'application/problem+json' },
-      }),
-    ),
+      });
+    }),
   );
 }
 
@@ -203,10 +277,24 @@ function getButtons(): HTMLElement[] {
   return within(region()).getAllByRole('button', { name: /^Get subtitle / });
 }
 
+function retryGroup(code: string): HTMLElement {
+  return within(region()).getByRole('button', { name: subtitleRetryLanguageLabel(code) });
+}
+
+function languageGroup(code: string): HTMLElement {
+  const option = CATALOG.languages.find((language) => language.code === code);
+  const heading = within(region())
+    .getAllByRole('heading')
+    .find((candidate) => (candidate.textContent ?? '').startsWith(option?.englishName ?? code));
+  if (!heading) throw new Error(`No language group for ${code}`);
+  return heading.closest('.subtitles-tab-group') as HTMLElement;
+}
+
 beforeEach(() => {
   media = installMediaStubs();
   catalogRequests = 0;
   searchQueries = [];
+  searchAcceptHeaders = [];
   downloadBodies = [];
   owned = [];
   serveCatalog();
@@ -262,59 +350,71 @@ describe('subtitle language search', () => {
     expect(screen.queryByText(SUBTITLE_SEARCHING_COPY)).toBeNull();
   });
 
-  it('starts a free search on language change and renders server order as-is', async () => {
+  it('adds a language search without replacing preferred results and renders server order as-is', async () => {
     renderPlayer();
     await screen.findByText(SUBTITLE_READY_COPY);
 
     fireEvent.change(languageSelect(), { target: { value: 'en' } });
+    fireEvent.click(screen.getByRole('button', { name: SUBTITLE_ADD_LANGUAGE_LABEL }));
 
     await waitFor(() => expect(searchQueries).toEqual(['pt-BR', 'en']));
-    await screen.findByText(SEARCH.candidates[0].releaseName);
+    await screen.findByText(`${SEARCH.candidates[0].releaseName}-en`);
     const names = within(region())
       .getAllByTitle(/^Dune\.2021/)
       .map((row) => row.textContent);
-    expect(names).toEqual(SEARCH.candidates.map((candidate) => candidate.releaseName));
+    expect(names).toEqual([
+      ...SEARCH.candidates.map((candidate) => candidate.releaseName),
+      ...SEARCH.candidates.map((candidate) => `${candidate.releaseName}-en`),
+    ]);
   });
 
-  it('discards a stale search response from a replaced language', async () => {
+  it('discards a superseded retry response from an earlier attempt', async () => {
+    serveSearchProblem(504, { status: 504, reason: 'provider_timeout' });
     renderPlayer();
-    await screen.findByText(SUBTITLE_READY_COPY);
+    expect(await screen.findByText('The subtitle provider timed out.')).toBeInTheDocument();
 
+    let attempts = 0;
+    let releaseStale!: () => void;
+    const staleGate = new Promise<void>((resolve) => {
+      releaseStale = resolve;
+    });
     server.use(
-      http.get('*/api/movies/:id/subtitles/search', async ({ request }) => {
-        const language = new URL(request.url).searchParams.get('language');
-        if (language === 'en') await new Promise((resolve) => setTimeout(resolve, 120));
-        return HttpResponse.json(
-          {
-            ...SEARCH,
-            candidates:
-              language === 'en'
-                ? [
-                    {
-                      ...SEARCH.candidates[0],
-                      candidateId: 'cand-en',
-                      releaseName: 'Dune.2021.EN-STALE',
-                    },
-                  ]
-                : [
-                    {
-                      ...SEARCH.candidates[0],
-                      candidateId: 'cand-pt',
-                      releaseName: 'Dune.2021.PT-FRESH',
-                    },
-                  ],
-          },
-          { status: 200 },
+      http.get('*/api/movies/:id/subtitles/search', async () => {
+        attempts += 1;
+        if (attempts === 2) await staleGate;
+        const release =
+          attempts === 1
+            ? 'Dune.2021.INITIAL-PARTIAL'
+            : attempts === 2
+              ? 'Dune.2021.EN-STALE'
+              : 'Dune.2021.PT-FRESH';
+        const frame = settledFrame(
+          SEARCH,
+          'pt-BR',
+          undefined,
+          SEARCH.candidates.map((candidate, index) => ({
+            ...candidate,
+            candidateId: `${candidate.candidateId}-${attempts}`,
+            releaseName: index === 0 ? release : `${release}-${index}`,
+          })),
         );
+        return streamResponse(attempts === 1 ? [frame] : [frame, completedFrame()]);
       }),
     );
 
-    fireEvent.change(languageSelect(), { target: { value: 'en' } });
-    fireEvent.change(languageSelect(), { target: { value: 'pt-BR' } });
-
-    await screen.findByText('Dune.2021.PT-FRESH');
+    fireEvent.click(retryGroup('pt-BR'));
+    await screen.findByText('Dune.2021.INITIAL-PARTIAL');
+    await screen.findByText(SUBTITLE_SEARCH_INCOMPLETE_COPY);
+    fireEvent.click(retryGroup('pt-BR'));
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 200));
+      await sleep(0);
+    });
+    fireEvent.click(retryGroup('pt-BR'));
+
+    expect(await screen.findByText('Dune.2021.PT-FRESH')).toBeInTheDocument();
+    await act(async () => {
+      releaseStale();
+      await sleep(220);
     });
     expect(screen.queryByText('Dune.2021.EN-STALE')).toBeNull();
   });
@@ -326,30 +426,47 @@ describe('subtitle language search', () => {
     server.use(
       http.get('*/api/movies/:id/subtitles/search', async ({ request }) => {
         if (new URL(request.url).searchParams.get('language') === 'en') {
-          await new Promise((resolve) => setTimeout(resolve, 150));
+          const scoped = languageScopedBody(SEARCH, 'en');
+          const encoder = new TextEncoder();
+          const body = new ReadableStream<Uint8Array>({
+            async start(controller) {
+              controller.enqueue(encoder.encode(settledFrame(scoped, 'en')));
+              await sleep(180);
+              controller.enqueue(encoder.encode(completedFrame()));
+              controller.close();
+            },
+          });
+          return new HttpResponse(body, { status: 200, headers: SSE_HEADERS });
         }
-        return HttpResponse.json(SEARCH, { status: 200 });
+        return streamResponse([settledFrame(SEARCH, 'pt-BR'), completedFrame()]);
       }),
     );
 
     fireEvent.change(languageSelect(), { target: { value: 'en' } });
+    fireEvent.click(screen.getByRole('button', { name: SUBTITLE_ADD_LANGUAGE_LABEL }));
 
+    await screen.findByText(`${SEARCH.candidates[0].releaseName}-en`);
     await waitFor(() => expect(screen.getByText(SUBTITLE_SEARCHING_COPY)).toBeInTheDocument());
-    const candidates = within(region()).getByTitle(SEARCH.candidates[0].releaseName).closest('ul');
+    const candidates = within(languageGroup('en'))
+      .getByTitle(`${SEARCH.candidates[0].releaseName}-en`)
+      .closest('ul');
     expect(candidates?.className).toMatch(/subtitles-tab-candidates-searching/);
-    const pending = getButtons();
+    const pending = within(languageGroup('en')).getAllByRole('button', { name: /^Get subtitle / });
     expect(pending.length).toBeGreaterThan(0);
     pending.forEach((button) => expect(button).toBeDisabled());
 
     fireEvent.click(pending[0]);
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await sleep(10);
     });
     expect(downloadBodies).toEqual([]);
 
-    await screen.findByText(SUBTITLE_READY_COPY);
     await waitFor(() =>
-      expect(getButtons().every((button) => !button.matches(':disabled'))).toBe(true),
+      expect(
+        within(languageGroup('en'))
+          .getAllByRole('button', { name: /^Get subtitle / })
+          .every((button) => !button.matches(':disabled')),
+      ).toBe(true),
     );
   });
 
@@ -375,16 +492,21 @@ describe('subtitle language search', () => {
 
     expect(within(region()).getByText(/Quota: 98 downloads left/)).toBeInTheDocument();
 
-    fireEvent.change(languageSelect(), { target: { value: 'en' } });
+    const unknownQuota = {
+      ...SEARCH,
+      quota: { remainingDownloads: null, resetAtUtc: null },
+      providers: [
+        { ...SEARCH.providers[0], quota: { remainingDownloads: null, resetAtUtc: null } },
+      ],
+    };
     server.use(
-      http.get('*/api/movies/:id/subtitles/search', () =>
-        HttpResponse.json(
-          { ...SEARCH, quota: { remainingDownloads: null, resetAtUtc: null } },
-          { status: 200 },
-        ),
-      ),
+      http.get('*/api/movies/:id/subtitles/search', ({ request }) => {
+        const language = new URL(request.url).searchParams.get('language') ?? '';
+        return streamResponse([settledFrame(unknownQuota, language), completedFrame()]);
+      }),
     );
-    fireEvent.change(languageSelect(), { target: { value: 'pt-BR' } });
+    fireEvent.change(languageSelect(), { target: { value: 'en' } });
+    fireEvent.click(screen.getByRole('button', { name: SUBTITLE_ADD_LANGUAGE_LABEL }));
 
     expect(await screen.findByText(SUBTITLE_QUOTA_UNAVAILABLE_COPY)).toBeInTheDocument();
     expect(screen.queryByText(/Quota: 0/)).toBeNull();
@@ -435,15 +557,14 @@ describe('subtitle download states', () => {
 
   it('never fires POST when download availability is disabled and searches anyway', async () => {
     server.use(
-      http.get('*/api/movies/:id/subtitles/search', () =>
-        HttpResponse.json(
-          {
-            ...SEARCH,
-            downloadAvailability: { enabled: false, reason: 'read_only_library' },
-          },
-          { status: 200 },
-        ),
-      ),
+      http.get('*/api/movies/:id/subtitles/search', ({ request }) => {
+        const language = new URL(request.url).searchParams.get('language') ?? '';
+        const readOnly = {
+          ...SEARCH,
+          downloadAvailability: { enabled: false, reason: 'read_only_library' },
+        };
+        return streamResponse([settledFrame(readOnly, language), completedFrame()]);
+      }),
     );
     renderPlayer();
 
@@ -552,20 +673,18 @@ describe('subtitle download states', () => {
   it('adds a changed-language download to local tracks without replacing newer results', async () => {
     server.use(
       http.get('*/api/movies/:id/subtitles/search', ({ request }) => {
-        const language = new URL(request.url).searchParams.get('language');
-        return HttpResponse.json(
-          {
-            ...SEARCH,
-            candidates: [
-              {
-                ...SEARCH.candidates[0],
-                candidateId: `cand-${language}`,
-                releaseName: `Dune.2021.${String(language)}-${language}`,
-              },
-            ],
-          },
-          { status: 200 },
-        );
+        const language = new URL(request.url).searchParams.get('language') ?? '';
+        const body = {
+          ...SEARCH,
+          candidates: [
+            {
+              ...SEARCH.candidates[0],
+              candidateId: `cand-${language}`,
+              releaseName: `Dune.2021.${language}-${language}`,
+            },
+          ],
+        };
+        return streamResponse([settledFrame(body, language), completedFrame()]);
       }),
     );
     serveDownload(DOWNLOADED, { delayMs: 100 });
@@ -579,6 +698,7 @@ describe('subtitle download states', () => {
 
     fireEvent.click(getButtons()[0]);
     fireEvent.change(languageSelect(), { target: { value: 'en' } });
+    fireEvent.click(screen.getByRole('button', { name: SUBTITLE_ADD_LANGUAGE_LABEL }));
     await screen.findByText('Dune.2021.en-en');
 
     await waitFor(() => expect(downloadBodies).toHaveLength(1));
@@ -588,7 +708,7 @@ describe('subtitle download states', () => {
       ).toBeInTheDocument();
     });
     expect(within(region()).getByText('Dune.2021.en-en')).toBeInTheDocument();
-    expect(screen.queryByText('Dune.2021.pt-BR-pt-BR')).toBeNull();
+    expect(within(region()).getByText('Dune.2021.pt-BR-pt-BR')).toBeInTheDocument();
   });
 
   it('marks the active local track only and never shows a candidate active indicator', async () => {
@@ -834,36 +954,63 @@ describe('API failure reporting for raw subtitle calls', () => {
     expect(document.body.textContent).not.toContain('Failed to fetch');
   });
 
-  it('does not report a stale search failure superseded by a newer language success', async () => {
+  it('does not report a stale search failure superseded by a newer retry', async () => {
+    let attempts = 0;
+    let releaseStale!: () => void;
+    const staleGate = new Promise<void>((resolve) => {
+      releaseStale = resolve;
+    });
     server.use(
-      http.get('*/api/movies/:id/subtitles/search', async ({ request }) => {
-        const language = new URL(request.url).searchParams.get('language');
-        searchQueries.push(language ?? '');
-        if (language === 'pt-BR') {
-          await new Promise((resolve) => setTimeout(resolve, 150));
+      http.get('*/api/movies/:id/subtitles/search', async () => {
+        attempts += 1;
+        searchQueries.push('pt-BR');
+        if (attempts === 1 || attempts === 2) {
+          const release = attempts === 1 ? 'Dune.2021.INITIAL-PARTIAL' : 'Dune.2021.FRESH-2';
+          return streamResponse([
+            settledFrame(SEARCH, 'pt-BR', undefined, [
+              {
+                ...SEARCH.candidates[0],
+                candidateId: `cand-${attempts}`,
+                releaseName: release,
+              },
+            ]),
+          ]);
+        }
+        if (attempts === 3) {
+          await staleGate;
           return HttpResponse.json(
             { status: 503, title: 'Stale failure', traceId: 'trace-stale' },
             { status: 503, headers: { 'Content-Type': 'application/problem+json' } },
           );
         }
-        return HttpResponse.json(
-          {
-            ...SEARCH,
-            candidates: [{ ...SEARCH.candidates[0], releaseName: 'Dune.2021.EN-FRESH' }],
-          },
-          { status: 200 },
-        );
+        return streamResponse([
+          settledFrame(SEARCH, 'pt-BR', undefined, [
+            {
+              ...SEARCH.candidates[0],
+              candidateId: 'cand-4',
+              releaseName: 'Dune.2021.FRESH-4',
+            },
+          ]),
+          completedFrame(),
+        ]);
       }),
     );
 
     renderWithToasts();
-    await waitFor(() => expect(searchQueries).toEqual(['pt-BR']));
+    expect(await screen.findByText('Dune.2021.INITIAL-PARTIAL')).toBeInTheDocument();
 
-    fireEvent.change(languageSelect(), { target: { value: 'en' } });
-
-    expect(await screen.findByText('Dune.2021.EN-FRESH')).toBeInTheDocument();
+    fireEvent.click(retryGroup('pt-BR'));
+    await screen.findByText('Dune.2021.FRESH-2');
+    fireEvent.click(retryGroup('pt-BR'));
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 250));
+      await sleep(0);
+    });
+    fireEvent.click(retryGroup('pt-BR'));
+
+    expect(await screen.findByText('Dune.2021.FRESH-4')).toBeInTheDocument();
+    await act(async () => {
+      releaseStale();
+      await sleep(220);
     });
     expect(publish).not.toHaveBeenCalled();
     expect(shownToasts()).toEqual([]);
@@ -904,5 +1051,289 @@ describe('API failure reporting for raw subtitle calls', () => {
     expect(publish).not.toHaveBeenCalled();
     expect(shownToasts()).toEqual([]);
     expect(document.body.textContent).not.toContain('programming bug');
+  });
+});
+
+describe('progressive grouped subtitle search', () => {
+  const PROVIDER_A: SubtitleProviderOutcome = {
+    providerId: 'Provider-A',
+    state: 'ok',
+    reason: 'ok',
+    quota: { remainingDownloads: 9, resetAtUtc: null },
+  };
+  const PROVIDER_B: SubtitleProviderOutcome = {
+    providerId: 'Provider-B',
+    state: 'ok',
+    reason: 'ok',
+    quota: null,
+  };
+
+  function candidate(
+    candidateId: string,
+    language: string,
+    releaseName: string,
+    matchPercent: number,
+    hashMatch = false,
+    providerId = PROVIDER_A.providerId,
+  ): SubtitleSearchResponse['candidates'][number] {
+    return {
+      ...SEARCH.candidates[0],
+      candidateId,
+      language,
+      releaseName,
+      matchPercent,
+      hashMatch,
+      providerId,
+    };
+  }
+
+  it('fills two preferred language groups from two providers before the slower provider settles', async () => {
+    serveCatalog({ ...CATALOG, preferredLanguageCodes: ['pt-BR', 'en'] });
+    let releaseSecond!: () => void;
+    const slowerProvider = new Promise<void>((resolve) => {
+      releaseSecond = resolve;
+    });
+    server.use(
+      http.get('*/api/movies/:id/subtitles/search', async ({ request }) => {
+        const language = new URL(request.url).searchParams.get('language') ?? '';
+        searchQueries.push(language);
+        searchAcceptHeaders.push(request.headers.get('accept'));
+        const first = settledFrame(SEARCH, language, PROVIDER_A, [
+          candidate(`a-${language}`, language, `${language}-A`, 96),
+        ]);
+        const second = settledFrame(SEARCH, language, PROVIDER_B, [
+          candidate(`b-${language}`, language, `${language}-B`, 99, false, PROVIDER_B.providerId),
+        ]);
+        const encoder = new TextEncoder();
+        const body = new ReadableStream<Uint8Array>({
+          async start(controller) {
+            controller.enqueue(encoder.encode(first));
+            await slowerProvider;
+            controller.enqueue(encoder.encode(second));
+            controller.enqueue(encoder.encode(completedFrame(2)));
+            controller.close();
+          },
+        });
+        return new HttpResponse(body, { status: 200, headers: SSE_HEADERS });
+      }),
+    );
+
+    renderPlayer();
+    await waitFor(() => expect(searchQueries.slice().sort()).toEqual(['en', 'pt-BR']));
+    expect(await screen.findByText('pt-BR-A')).toBeInTheDocument();
+    expect(await screen.findByText('en-A')).toBeInTheDocument();
+    expect(screen.queryByText('pt-BR-B')).toBeNull();
+    expect(screen.queryByText('en-B')).toBeNull();
+    expect(
+      within(languageGroup('pt-BR')).getByText(subtitleGroupHeading(CATALOG.languages[0], 1)),
+    ).toBeInTheDocument();
+    expect(within(languageGroup('pt-BR')).getByText('Provider-A')).toBeInTheDocument();
+    expect(searchAcceptHeaders).toHaveLength(2);
+    searchAcceptHeaders.forEach((header) => expect(header).toContain('text/event-stream'));
+
+    await act(async () => {
+      releaseSecond();
+      await sleep(0);
+    });
+
+    await screen.findByText('pt-BR-B');
+    await screen.findByText('en-B');
+    expect(
+      within(languageGroup('pt-BR')).getByText(subtitleGroupHeading(CATALOG.languages[0], 2)),
+    ).toBeInTheDocument();
+    expect(
+      within(languageGroup('en')).getByText(subtitleGroupHeading(CATALOG.languages[1], 2)),
+    ).toBeInTheDocument();
+    expect(
+      within(languageGroup('pt-BR'))
+        .getAllByTitle(/^pt-BR-/)
+        .map((row) => row.textContent),
+    ).toEqual(['pt-BR-B', 'pt-BR-A']);
+  });
+
+  it('runs exactly one default-language search when preferences are empty', async () => {
+    serveCatalog({
+      ...CATALOG,
+      defaultLanguage: 'pt-BR',
+      preferredLanguageCodes: [],
+    });
+    renderPlayer();
+
+    await waitFor(() => expect(searchQueries).toEqual(['pt-BR']));
+    expect(languageSelect().value).toBe('pt-BR');
+    expect(screen.getByRole('button', { name: SUBTITLE_ADD_LANGUAGE_LABEL })).toBeEnabled();
+  });
+
+  it('runs no automatic search when preferences are empty and default language is null', async () => {
+    serveCatalog(EMPTY_DEFAULT_CATALOG);
+    renderPlayer();
+
+    await waitFor(() => expect(languageSelect().value).toBe(''));
+    expect(searchQueries).toEqual([]);
+    expect(screen.getByRole('button', { name: SUBTITLE_ADD_LANGUAGE_LABEL })).toBeDisabled();
+  });
+
+  it('places added languages after preferred groups in add order', async () => {
+    const catalog = {
+      ...CATALOG,
+      preferredLanguageCodes: ['en'],
+      languages: [
+        ...CATALOG.languages,
+        { code: 'fr', englishName: 'French', nativeName: 'Français' },
+      ],
+    };
+    serveCatalog(catalog);
+    renderPlayer();
+    await waitFor(() => expect(searchQueries).toEqual(['en']));
+
+    fireEvent.change(languageSelect(), { target: { value: 'pt-BR' } });
+    fireEvent.click(screen.getByRole('button', { name: SUBTITLE_ADD_LANGUAGE_LABEL }));
+    await waitFor(() => expect(searchQueries).toContain('pt-BR'));
+    fireEvent.change(languageSelect(), { target: { value: 'fr' } });
+    fireEvent.click(screen.getByRole('button', { name: SUBTITLE_ADD_LANGUAGE_LABEL }));
+    await waitFor(() => expect(searchQueries).toContain('fr'));
+    const headings = within(region())
+      .getAllByRole('heading')
+      .filter((heading) => /\(\d+\)$/.test(heading.textContent ?? ''))
+      .map((heading) => heading.textContent);
+    expect(headings).toEqual([
+      subtitleGroupHeading(catalog.languages[1], 3),
+      subtitleGroupHeading(catalog.languages[0], 3),
+      subtitleGroupHeading(catalog.languages[2], 3),
+    ]);
+  });
+
+  it('keeps partial rows through an interrupted stream and retries only on demand', async () => {
+    let attempts = 0;
+    server.use(
+      http.get('*/api/movies/:id/subtitles/search', () => {
+        attempts += 1;
+        searchQueries.push('pt-BR');
+        if (attempts > 1) {
+          return streamResponse([
+            settledFrame(SEARCH, 'pt-BR', PROVIDER_A, [
+              candidate('partial', 'pt-BR', 'Dune.2021.PARTIAL-1', 90),
+              candidate('fresh', 'pt-BR', 'Dune.2021.FRESH', 95),
+            ]),
+            completedFrame(),
+          ]);
+        }
+        return streamResponse([
+          settledFrame(SEARCH, 'pt-BR', PROVIDER_A, [
+            candidate('partial', 'pt-BR', 'Dune.2021.PARTIAL-1', 90),
+          ]),
+        ]);
+      }),
+    );
+
+    renderPlayer();
+    expect(await screen.findByText('Dune.2021.PARTIAL-1')).toBeInTheDocument();
+    expect(await screen.findByText(SUBTITLE_SEARCH_INCOMPLETE_COPY)).toBeInTheDocument();
+    await act(async () => {
+      await sleep(40);
+    });
+    expect(searchQueries).toHaveLength(1);
+
+    fireEvent.click(within(region()).getByRole('button', { name: SUBTITLE_RETRY_SEARCH_LABEL }));
+    expect(await screen.findByText('Dune.2021.FRESH')).toBeInTheDocument();
+    expect(screen.getByText('Dune.2021.PARTIAL-1')).toBeInTheDocument();
+    expect(screen.queryByText(SUBTITLE_SEARCH_INCOMPLETE_COPY)).toBeNull();
+    expect(searchQueries).toHaveLength(2);
+  });
+
+  it('ignores stale search events when the media context changes', async () => {
+    server.use(
+      http.get('*/api/movies/:id/subtitles/search', async ({ params }) => {
+        const movieId = String(params.id);
+        searchQueries.push(movieId);
+        if (movieId === '1') await sleep(180);
+        return streamResponse([
+          settledFrame(SEARCH, 'pt-BR', PROVIDER_A, [
+            candidate(`media-${movieId}`, 'pt-BR', `Dune.2021.MEDIA-${movieId}`, 90),
+          ]),
+          completedFrame(),
+        ]);
+      }),
+    );
+
+    const view = renderPlayer();
+    await waitFor(() => expect(searchQueries).toEqual(['1']));
+    view.unmount();
+    renderPlayer({ movieId: 2 });
+    await screen.findByText('Dune.2021.MEDIA-2');
+    await act(async () => {
+      await sleep(250);
+    });
+    expect(screen.queryByText('Dune.2021.MEDIA-1')).toBeNull();
+  });
+
+  it('requires the stream Accept header and treats a pre-stream 409 as an error session', async () => {
+    serveSearchProblem(409, {
+      status: 409,
+      title: 'No usable providers',
+      reason: 'provider_not_configured',
+      traceId: 'trace-409',
+    });
+    renderPlayer();
+
+    expect(await screen.findByText(SUBTITLE_PROVIDER_FAILURE_COPY)).toBeInTheDocument();
+    expect(searchAcceptHeaders).toHaveLength(1);
+    expect(searchAcceptHeaders[0]).toContain('text/event-stream');
+    expect(screen.queryByRole('button', { name: /^Get subtitle / })).toBeNull();
+  });
+
+  it('parses split chunks, ignores unknown events and consumes both named payloads', async () => {
+    server.use(
+      http.get('*/api/movies/:id/subtitles/search', () => {
+        const settled = JSON.stringify({
+          provider: PROVIDER_A,
+          candidates: [candidate('chunked', 'pt-BR', 'Dune.2021.CHUNKED', 94)],
+          downloadAvailability: SEARCH.downloadAvailability,
+        } satisfies ProviderSettledEvent);
+        return streamResponse([
+          'event: unknown\ndata: {"ignored":true}\n\nevent: providerSet',
+          `tled\ndata: ${settled}\n\nevent: searchCompleted\ndata: ${JSON.stringify({ settledProviderCount: 1 })}\n\n`,
+        ]);
+      }),
+    );
+
+    renderPlayer();
+    expect(await screen.findByText('Dune.2021.CHUNKED')).toBeInTheDocument();
+    expect(await screen.findByText(SUBTITLE_READY_COPY)).toBeInTheDocument();
+    expect(screen.queryByText(/ignored/)).toBeNull();
+  });
+
+  it('shows first-event read-only candidates with reason, disabled Get and zero POSTs', async () => {
+    server.use(
+      http.get('*/api/movies/:id/subtitles/search', () =>
+        streamResponse([
+          settledFrame(
+            {
+              ...SEARCH,
+              downloadAvailability: { enabled: false, reason: 'library is read only' },
+            },
+            'pt-BR',
+            PROVIDER_A,
+            [candidate('hash', 'pt-BR', 'Dune.2021.HASH', 97, true)],
+          ),
+        ]),
+      ),
+    );
+
+    renderPlayer();
+    const row = await screen.findByText('Dune.2021.HASH');
+    expect(row.closest('li')).toHaveTextContent(PROVIDER_A.providerId);
+    expect(row.closest('li')).toHaveTextContent(SUBTITLE_HASH_MATCH_LABEL);
+    expect(
+      await screen.findByText(`${SUBTITLE_READ_ONLY_COPY} (library is read only)`),
+    ).toBeInTheDocument();
+    expect(await screen.findByText(SUBTITLE_SEARCH_INCOMPLETE_COPY)).toBeInTheDocument();
+    getButtons().forEach((button) => expect(button).toBeDisabled());
+
+    fireEvent.click(getButtons()[0]);
+    await act(async () => {
+      await sleep(30);
+    });
+    expect(downloadBodies).toEqual([]);
   });
 });

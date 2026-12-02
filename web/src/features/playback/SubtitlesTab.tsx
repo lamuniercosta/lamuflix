@@ -1,8 +1,10 @@
 import { useEffect, useId, type ChangeEvent } from 'react';
 import {
+  SUBTITLE_ADD_LANGUAGE_LABEL,
   SUBTITLE_CHOOSE_LANGUAGE_COPY,
   SUBTITLE_GETTING_COPY,
   SUBTITLE_GET_COPY,
+  SUBTITLE_HASH_MATCH_LABEL,
   SUBTITLE_INVALID_REQUEST_COPY,
   SUBTITLE_LANGUAGE_LABEL,
   SUBTITLE_LOCAL_TRACKS_LABEL,
@@ -17,10 +19,13 @@ import {
   SUBTITLE_RETRY_SEARCH_LABEL,
   SUBTITLE_SEARCHING_COPY,
   SUBTITLE_SEARCH_FAILURE_COPY,
+  SUBTITLE_SEARCH_INCOMPLETE_COPY,
   SUBTITLE_SEARCH_RATE_LIMITED_COPY,
   SUBTITLE_STALE_CANDIDATE_COPY,
   subtitleGetLabel,
+  subtitleGroupHeading,
   subtitleQuotaReachedResetCopy,
+  subtitleRetryLanguageLabel,
 } from './subtitleCopy';
 import SubtitleSelector from './SubtitleSelector';
 import {
@@ -29,10 +34,15 @@ import {
   formatResetTime,
   numericValue,
   type SubtitleCandidate,
+  type SubtitleLanguageOption,
   type SubtitleProblem,
   type SubtitleQuota,
 } from './subtitleAcquisition';
-import { useSubtitleAcquisition, type SubtitleAcquisition } from './useSubtitleAcquisition';
+import {
+  useSubtitleAcquisition,
+  type SubtitleAcquisition,
+  type SubtitleSearchGroup,
+} from './useSubtitleAcquisition';
 import type { SubtitlePlayback } from './useSubtitlePlayback';
 import './SubtitlesTab.css';
 
@@ -89,12 +99,17 @@ function readOnlyCopy(availability: { reason: string } | null): string {
     : SUBTITLE_READ_ONLY_COPY;
 }
 
-function statusCopy(acquisition: SubtitleAcquisition, readOnly: string | null): string | null {
+function statusCopy(
+  acquisition: SubtitleAcquisition,
+  group: SubtitleSearchGroup | undefined,
+  readOnly: string | null,
+): string | null {
   if (acquisition.downloadProblem) return downloadReasonCopy(acquisition.downloadProblem);
   if (acquisition.searchStatus === 'searching') return SUBTITLE_SEARCHING_COPY;
   if (acquisition.searchProblem) return searchReasonCopy(acquisition.searchProblem);
+  if (acquisition.searchStatus === 'incomplete') return readOnly ?? SUBTITLE_SEARCH_INCOMPLETE_COPY;
   if (acquisition.searchStatus === 'ready') {
-    if (acquisition.candidates.length === 0) return SUBTITLE_NO_RESULTS_COPY;
+    if ((group?.candidates.length ?? 0) === 0) return SUBTITLE_NO_RESULTS_COPY;
     if (readOnly) return readOnly;
     return SUBTITLE_READY_COPY;
   }
@@ -145,6 +160,12 @@ function CandidateList({
           <span className="subtitles-tab-release" tabIndex={0} title={candidate.releaseName}>
             {candidate.releaseName}
           </span>
+          <span className="subtitles-tab-provider">{candidate.providerId}</span>
+          {candidate.hashMatch ? (
+            <span className="subtitles-tab-hash" title={SUBTITLE_HASH_MATCH_LABEL}>
+              {SUBTITLE_HASH_MATCH_LABEL}
+            </span>
+          ) : null}
           <span className="subtitles-tab-metric">{formatMatchPercent(candidate.matchPercent)}</span>
           <span className="subtitles-tab-metric">{formatCount(candidate.downloadCount)}</span>
           <button
@@ -163,6 +184,13 @@ function CandidateList({
   );
 }
 
+function groupHeading(group: SubtitleSearchGroup, languages: readonly SubtitleLanguageOption[]) {
+  const option = languages.find((language) => language.code === group.language);
+  return option
+    ? subtitleGroupHeading(option, group.candidates.length)
+    : `${group.language} (${group.candidates.length})`;
+}
+
 export default function SubtitlesTab({ title, movieId, playback }: SubtitlesTabProps) {
   const acquisition = useSubtitleAcquisition(movieId);
   const statusId = useId();
@@ -174,12 +202,18 @@ export default function SubtitlesTab({ title, movieId, playback }: SubtitlesTabP
     if (downloaded) refreshAfterDownload(downloaded.track);
   }, [downloaded, refreshAfterDownload]);
 
+  const activeGroup =
+    acquisition.searchGroups.find((group) => group.language === acquisition.language) ??
+    acquisition.searchGroups[0];
+  const activeLanguage = activeGroup?.language ?? null;
   const readOnly =
     acquisition.availability?.enabled === false ? readOnlyCopy(acquisition.availability) : null;
   const downloading = acquisition.downloadingCandidateId !== null;
-  const searching = acquisition.searchStatus === 'searching';
-  const copy = statusCopy(acquisition, readOnly);
-  const retryable = acquisition.searchStatus === 'error' || acquisition.downloadProblem !== null;
+  const copy = statusCopy(acquisition, activeGroup, readOnly);
+  const retryable =
+    acquisition.searchStatus === 'error' ||
+    acquisition.searchStatus === 'incomplete' ||
+    acquisition.downloadProblem !== null;
 
   const handleLanguageChange = (event: ChangeEvent<HTMLSelectElement>) => {
     if (!event.target.value) return;
@@ -208,6 +242,15 @@ export default function SubtitlesTab({ title, movieId, playback }: SubtitlesTabP
             </option>
           ))}
         </select>
+        <button
+          type="button"
+          className="lamu-action-quiet"
+          aria-label={SUBTITLE_ADD_LANGUAGE_LABEL}
+          disabled={acquisition.catalogStatus !== 'ready' || acquisition.language === null}
+          onClick={() => acquisition.addLanguage(acquisition.language ?? '')}
+        >
+          {SUBTITLE_ADD_LANGUAGE_LABEL}
+        </button>
         <QuotaLine quota={acquisition.quota} />
       </div>
 
@@ -224,14 +267,45 @@ export default function SubtitlesTab({ title, movieId, playback }: SubtitlesTabP
         />
       </div>
 
-      <CandidateList
-        candidates={acquisition.candidates}
-        statusId={statusId}
-        downloadingId={acquisition.downloadingCandidateId}
-        disabled={readOnly !== null || downloading || searching}
-        searching={searching}
-        onGet={acquisition.getCandidate}
-      />
+      {acquisition.searchGroups.map((group) => {
+        const groupReadOnly =
+          group.availability?.enabled === false ? readOnlyCopy(group.availability) : null;
+        const showIncomplete =
+          group.status === 'incomplete' &&
+          (group.language !== activeLanguage || groupReadOnly !== null);
+        return (
+          <div className="subtitles-tab-group" key={group.language}>
+            <h3 className="subtitles-tab-heading">{groupHeading(group, acquisition.languages)}</h3>
+            {group.language !== activeLanguage && groupReadOnly ? (
+              <p className="subtitles-tab-status">{groupReadOnly}</p>
+            ) : null}
+            {group.language !== activeLanguage && group.problem ? (
+              <p className="subtitles-tab-status">{searchReasonCopy(group.problem)}</p>
+            ) : null}
+            {showIncomplete ? (
+              <p className="subtitles-tab-status">{SUBTITLE_SEARCH_INCOMPLETE_COPY}</p>
+            ) : null}
+            <CandidateList
+              candidates={group.candidates}
+              statusId={statusId}
+              downloadingId={acquisition.downloadingCandidateId}
+              disabled={groupReadOnly !== null || downloading || group.status === 'searching'}
+              searching={group.status === 'searching'}
+              onGet={acquisition.getCandidate}
+            />
+            {group.status !== 'ready' ? (
+              <button
+                type="button"
+                className="lamu-action-quiet"
+                aria-label={subtitleRetryLanguageLabel(group.language)}
+                onClick={() => acquisition.retrySearch(group.language)}
+              >
+                {SUBTITLE_RETRY_COPY}
+              </button>
+            ) : null}
+          </div>
+        );
+      })}
 
       <p id={statusId} className="subtitles-tab-status" role="status">
         {copy}
@@ -241,7 +315,7 @@ export default function SubtitlesTab({ title, movieId, playback }: SubtitlesTabP
           type="button"
           className="lamu-action-quiet"
           aria-label={SUBTITLE_RETRY_SEARCH_LABEL}
-          onClick={acquisition.retrySearch}
+          onClick={() => acquisition.retrySearch()}
         >
           {SUBTITLE_RETRY_COPY}
         </button>
