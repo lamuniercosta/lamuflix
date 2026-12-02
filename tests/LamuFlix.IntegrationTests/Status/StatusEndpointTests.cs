@@ -152,6 +152,126 @@ public sealed class StatusEndpointTests
         Names(livePayload).Where(name => name == "tmdb").ShouldHaveSingleItem();
     }
 
+    [Fact]
+    public async Task PostLive_WhenTwoCallersOverlap_RunsTheProbeOnceAndSharesTheResult()
+    {
+        // arrange
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gate = new GateLiveCheck(release.Task);
+        await using var host = new ApiHostFactory()
+            .WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IStatusCheck>();
+                services.AddSingleton<IStatusCheck>(gate);
+            }));
+        using var client = host.CreateClient();
+        var token = TestContext.Current.CancellationToken;
+
+        // act
+        var first = client.PostAsync("/api/status/live", null, token);
+        await gate.Entered.Task.WaitAsync(token);
+        var second = client.PostAsync("/api/status/live", null, token);
+        await Task.Delay(500, token);
+        release.TrySetResult();
+        using var firstResponse = await first;
+        using var secondResponse = await second;
+        var firstBody = await firstResponse.Content.ReadAsStringAsync(token);
+        var secondBody = await secondResponse.Content.ReadAsStringAsync(token);
+
+        // assert
+        firstResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
+        secondResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
+        gate.Calls.ShouldBe(1);
+        secondBody.ShouldBe(firstBody);
+    }
+
+    [Fact]
+    public async Task PostLive_WhenOneCallerCancels_TheOtherCallerStillCompletes()
+    {
+        // arrange
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gate = new GateLiveCheck(release.Task);
+        await using var host = new ApiHostFactory()
+            .WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IStatusCheck>();
+                services.AddSingleton<IStatusCheck>(gate);
+            }));
+        using var client = host.CreateClient();
+        using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+
+        // act
+        var cancelledCall = client.PostAsync("/api/status/live", null, cancelled.Token);
+        await gate.Entered.Task.WaitAsync(TestContext.Current.CancellationToken);
+        var survivingCall = client.PostAsync("/api/status/live", null, TestContext.Current.CancellationToken);
+        await Task.Delay(500, TestContext.Current.CancellationToken);
+        await cancelled.CancelAsync();
+        await Assert.ThrowsAsync<TaskCanceledException>(() => cancelledCall);
+        release.TrySetResult();
+        using var survivingResponse = await survivingCall;
+        var survivingBody = await survivingResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+
+        // assert
+        survivingResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
+        gate.Calls.ShouldBe(1);
+        using var payload = JsonDocument.Parse(survivingBody);
+        payload.RootElement.GetProperty("checks").EnumerateArray().ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task PostLive_WhenAProbeHangs_ReportsTimeoutForThatCheckOnly()
+    {
+        // arrange
+        await using var host = new ApiHostFactory(false, timeProvider: new ImmediateTimerTimeProvider())
+            .WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IStatusCheck>();
+                services.AddSingleton<IStatusCheck>(new HangingLiveCheck());
+                services.AddSingleton<IStatusCheck>(new FixedStatusCheck("healthy", StatusKind.Live, StatusState.Ok));
+            }));
+        using var client = host.CreateClient();
+
+        // act
+        var response = await client.PostAsync("/api/status/live", null, TestContext.Current.CancellationToken);
+        using var payload = JsonDocument.Parse(
+            await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+
+        // assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var checks = payload.RootElement.GetProperty("checks").EnumerateArray().ToArray();
+        var timedOut = checks.Single(check => check.GetProperty("name").GetString() == "hanging");
+        timedOut.GetProperty("state").GetString().ShouldBe("failing");
+        timedOut.GetProperty("summary").GetString().ShouldBe("The check timed out after 5 seconds.");
+        checks.Single(check => check.GetProperty("name").GetString() == "healthy")
+            .GetProperty("state").GetString().ShouldBe("ok");
+    }
+
+    [Fact]
+    public async Task PostLive_WhenAProbeThrows_EchoesNeitherExceptionNorSecret()
+    {
+        // arrange
+        await using var host = new ApiHostFactory()
+            .WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IStatusCheck>();
+                services.AddSingleton<IStatusCheck>(
+                    new ThrowingLiveCheck($"boom {Sentinel} https://secret.invalid/?key={Sentinel}"));
+            }));
+        using var client = host.CreateClient();
+
+        // act
+        var response = await client.PostAsync("/api/status/live", null, TestContext.Current.CancellationToken);
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+
+        // assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        body.ShouldNotContain(Sentinel);
+        using var payload = JsonDocument.Parse(body);
+        var check = payload.RootElement.GetProperty("checks").EnumerateArray().ShouldHaveSingleItem();
+        check.GetProperty("state").GetString().ShouldBe("failing");
+        check.GetProperty("summary").GetString().ShouldBe("The check could not be completed.");
+    }
+
     private static WebApplicationFactory<Program> Host(
         IEnumerable<KeyValuePair<string, string?>> settings,
         Action<IServiceCollection>? configure = null)
@@ -216,5 +336,87 @@ public sealed class StatusEndpointTests
 
         public Task<StatusCheck> RunAsync(CancellationToken ct) =>
             Task.FromResult(new StatusCheck(Name, Kind, state, "fixed summary", Fix));
+    }
+
+    private sealed class GateLiveCheck(Task release) : IStatusCheck
+    {
+        private int calls;
+
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public int Calls => Volatile.Read(ref calls);
+
+        public int Order => 1;
+
+        public string Name => "probe";
+
+        public StatusKind Kind => StatusKind.Live;
+
+        public string Fix => "fix";
+
+        public async Task<StatusCheck> RunAsync(CancellationToken ct)
+        {
+            Interlocked.Increment(ref calls);
+            Entered.TrySetResult();
+            await release.WaitAsync(ct);
+            return new StatusCheck(Name, Kind, StatusState.Ok, "fine", Fix);
+        }
+    }
+
+    private sealed class HangingLiveCheck : IStatusCheck
+    {
+        public int Order => 1;
+
+        public string Name => "hanging";
+
+        public StatusKind Kind => StatusKind.Live;
+
+        public string Fix => "fix";
+
+        public async Task<StatusCheck> RunAsync(CancellationToken ct)
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            return new StatusCheck(Name, Kind, StatusState.Ok, "fine", Fix);
+        }
+    }
+
+    private sealed class ThrowingLiveCheck(string message) : IStatusCheck
+    {
+        public int Order => 1;
+
+        public string Name => "broken";
+
+        public StatusKind Kind => StatusKind.Live;
+
+        public string Fix => "fix";
+
+        public Task<StatusCheck> RunAsync(CancellationToken ct) =>
+            Task.FromException<StatusCheck>(new InvalidOperationException(message));
+    }
+
+    private sealed class ImmediateTimerTimeProvider : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(2026, 12, 1, 10, 30, 0, TimeSpan.Zero);
+
+        public override ITimer CreateTimer(
+            TimerCallback callback,
+            object? state,
+            TimeSpan dueTime,
+            TimeSpan period)
+        {
+            callback(state);
+            return new NoopTimer();
+        }
+
+        private sealed class NoopTimer : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+
+            public void Dispose()
+            {
+            }
+
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
     }
 }
