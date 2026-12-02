@@ -5,6 +5,7 @@ using System.Net;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -18,6 +19,7 @@ internal static class OutboundHttpClientDefaultsExtensions
     private const string ResolutionFailedReason = "ResolutionFailed";
     private const string NoAddressesReason = "NoAddresses";
     private const string DialFailedReason = "DialFailed";
+    internal const string E2EOnlyRelaxSubtitlePrivateAddressesKey = "E2E_ALLOW_SUBTITLE_PRIVATE_ADDRESSES";
 
     internal static IServiceCollection AddOutboundHttpClientGuard(this IServiceCollection services)
     {
@@ -28,7 +30,11 @@ internal static class OutboundHttpClientDefaultsExtensions
         }
 
         services.AddSingleton(static _ => new GuardDefaultsMarker());
-        services.TryAddSingleton(static _ => new OutboundHttpGuardOptions());
+        services.TryAddSingleton(static provider => new OutboundHttpGuardOptions
+        {
+            RelaxSubtitlePrivateAddressDenials =
+                provider.GetService<IConfiguration>()?.GetValue<bool>(E2EOnlyRelaxSubtitlePrivateAddressesKey) ?? false,
+        });
         services.ConfigureHttpClientDefaults(static builder => builder
             .UseSocketsHttpHandler(ConfigureHandler)
             .ConfigureHttpClient(static client =>
