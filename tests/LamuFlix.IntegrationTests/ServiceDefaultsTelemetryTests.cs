@@ -326,6 +326,7 @@ public sealed class ServiceDefaultsTelemetryTests(PostgresFixture postgres, Rabb
             builder.UseSetting($"{RabbitMqOptions.SectionName}:{nameof(RabbitMqOptions.Password)}", rabbitMq.Options.Password);
             builder.UseSetting(EndpointVariable, otlpEndpoint);
             builder.UseSetting(ProtocolVariable, HttpProtobuf);
+            builder.UseSetting("OTEL_EXPORTER_OTLP_TIMEOUT", "30000");
         });
 
     private WebApplicationFactory<Program> CreateCompositionHost(WireMockServer stub, string importRoot) =>
@@ -399,6 +400,8 @@ public sealed class ServiceDefaultsTelemetryTests(PostgresFixture postgres, Rabb
         }
 
         // assert
+        EmitLogSignal(host);
+        loggerProvider.ForceFlush(FlushTimeoutMilliseconds);
         ReceivedBodyContaining(stub, LogsPath, RenderedLogBody).ShouldBeTrue();
     }
 
