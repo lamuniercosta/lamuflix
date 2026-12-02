@@ -126,3 +126,173 @@ On-the-day date: 2026-12-02 (local). Facts about the approach came from `recon-D
 - Terms table: copy the Phase 5 table above, including URLs, the 2026-12-01 check date and the verbatim wording.
 - Mutation row: `SKIPPED (scope-empty)` with the exact reason above.
 - Leftover volumes: none from the verification stack; pre-existing `lamuflix_ollama-models` untouched.
+
+## Phase 6 (T013 / T014) — closing evidence
+
+On-the-day date: 2026-12-02 (local). Worktree `F:/Dev/LamuFlix.worktrees/feature-DEV-559-readme-overhaul-and-update`, branch `feature/DEV-559-readme-overhaul-and-update`, HEAD `2c9c07c6`. The before inventory and before link/image counts are from `recon-DEV-559` at pickup HEAD `aa3bb4e7`; every after fact below was checked at `2c9c07c6`. No new tooling was added: counts, link checks and prose sweeps used read-only inline scans; the .NET gates used the repository scripts.
+
+### T013 — after heading inventory
+
+Before (pickup `aa3bb4e7`, `recon-DEV-559:36–78`):
+
+```text
+# LamuFlix
+## Features
+## Modernization (2018 → 2026)
+## Architecture
+## Run with Docker Compose
+  ### Provider API keys
+  ### TMDb collection membership
+## Windows daily-driver setup
+  ### Prerequisites
+  ### Configure
+  ### Start
+  ### Verify
+  ### Stop
+  ### Troubleshoot
+  ### Host Ollama on Windows
+  ### Local playback example (optional)
+## Home deployment (Kubernetes and GitOps)
+  ### Home provider settings and cutover
+## Subtitles
+## Ollama embedding model
+  ### Opt-in real-model test
+  ### Hung-test guard
+## Shared service fakes and operator test modes
+  ### Record and scrub a response
+  ### Fake mode with Compose
+  ### Fake mode with AppHost
+  ### Shared infrastructure, state and destinations
+  ### Opt-in Live and Ollama runs
+  ### Operator walkthrough (SC-007)
+## Operating a library-relative upgrade
+  ### Shared library configuration
+  ### Before you upgrade
+  ### Startup behaviour
+  ### Reading preflight failures
+  ### Existing backstops (no new interlock)
+  ### Alias retirement
+  ### Downgrade
+  ### EF migration composition recovery
+## Verification & Building
+## Observability
+## Architecture decisions
+## Local .NET tools
+```
+
+After, `README.md` at `2c9c07c6`:
+
+```text
+# LamuFlix
+## Quick start
+## What it does today
+## What it does not do
+## Operations
+## Data sources
+## Architecture
+## Features
+```
+
+After, destination headings (H1/H2; shell-comment lines inside fenced code blocks are not headings):
+
+| File | Headings |
+|---|---|
+| `docs/operations/docker-compose.md` | `# Run with Docker Compose`; `## Provider API keys`; `## TMDb collection membership` |
+| `docs/operations/windows-daily-driver.md` | `# Windows daily-driver setup`; `## Prerequisites`; `## Configure`; `## Start`; `## Verify`; `## Stop`; `## Troubleshoot`; `## Host Ollama on Windows`; `## Local playback example (optional)` |
+| `docs/operations/home-deployment.md` | `# Home deployment (Kubernetes and GitOps)`; `## Home provider settings and cutover` |
+| `docs/operations/subtitles.md` | `# Subtitles` |
+| `docs/operations/ollama-embeddings.md` | `# Ollama embedding model`; `## Opt-in real-model test`; `## Hung-test guard` |
+| `docs/operations/shared-service-fakes.md` | `# Shared service fakes and operator test modes`; `## Record and scrub a response`; `## Fake mode with Compose`; `## Fake mode with AppHost`; `## Shared infrastructure, state and destinations`; `## Opt-in Live and Ollama runs`; `## Operator walkthrough (SC-007)` |
+| `docs/operations/library-relative-upgrade.md` | `# Operating a library-relative upgrade`; `## Shared library configuration`; `## Before you upgrade`; `## Startup behaviour`; `## Reading preflight failures`; `## Existing backstops (no new interlock)`; `## Alias retirement`; `## Downgrade`; `## EF migration composition recovery` |
+| `docs/operations/verification.md` | `# Verification & Building` |
+| `docs/operations/observability.md` | `# Observability` |
+| `docs/operations/local-dotnet-tools.md` | `# Local .NET tools` |
+| `docs/architecture/modernization.md` | `# Modernization (2018 → 2026)`; `## Architecture` (story and inline C4) |
+| `docs/architecture/c4-container.md` | `# C4 Container diagram` |
+| `docs/architecture/README.md` | `# LamuFlix C4 architecture` |
+
+All before H2/H3 operation headings appear as the corresponding H1/H2 in their destination file. The former README `## Architecture` story and inline C4 are in `modernization.md`; README keeps a short `## Architecture` link section. The former `## Architecture decisions` section was replaced by the one-line `docs/adr/` link carrying the exact `constitution.md:650` phrase (P2). Review note for T015: the old ADR index sentence and link list were removed from README but were not reproduced in `docs/architecture/README.md` (that file is unchanged from `1b65320a`); T013 records this fact and makes no implementation change.
+
+### T013 — relative link and image counts
+
+The recon convention is recorded explicitly so the before/after numbers compare like with like: markdown link/image destinations that do not start with `http://`, `https://`, `#` or `mailto:`; image-target links are included in the link total, and the image-only total counts all `![...]` images (the CI badge is the third image before the move).
+
+| Snapshot | Relative link targets (image targets included) | Markdown images | Strict link targets / strict relative images |
+|---|---:|---:|---:|
+| Before `aa3bb4e7` (`recon-DEV-559:79`) | 41 | 3 | 39 / 2 |
+| After `2c9c07c6` | 19 | 2 | 18 / 1 |
+
+The strict figures use the same scan but exclude image syntax from the link count and exclude external images from the image count; the recon-reported 41/3 equals strict 39 links + 2 relative images / 3 total images, and the after figures are 18 + 1 / 2 on the same basis.
+
+### T013 — relative link and image resolution
+
+Checked files: `README.md`, all ten `docs/operations/*.md`, `docs/architecture/modernization.md`, `docs/architecture/c4-container.md`, `docs/architecture/README.md`, `src/LamuFlix.AppHost/README.md`. Relative targets were resolved against each source file's directory (files, directories and image files all accepted); in-file and cross-file `#anchors` were checked against destination heading slugs; external `http(s)` and `mailto` targets were excluded.
+
+| File | Checked targets |
+|---|---:|
+| `README.md` | 19 |
+| `docs/operations/docker-compose.md` | 3 |
+| `docs/operations/home-deployment.md` | 2 |
+| `docs/operations/library-relative-upgrade.md` | 1 |
+| `docs/operations/local-dotnet-tools.md` | 0 |
+| `docs/operations/observability.md` | 2 |
+| `docs/operations/ollama-embeddings.md` | 1 |
+| `docs/operations/shared-service-fakes.md` | 7 |
+| `docs/operations/subtitles.md` | 0 |
+| `docs/operations/verification.md` | 1 |
+| `docs/operations/windows-daily-driver.md` | 7 |
+| `docs/architecture/modernization.md` | 12 |
+| `docs/architecture/c4-container.md` | 0 |
+| `docs/architecture/README.md` | 2 |
+| `src/LamuFlix.AppHost/README.md` | 2 |
+| **Total** | **59** |
+
+Result: **59 checked, 0 unresolved**. This includes the re-pointed AppHost README sentence (`../../docs/operations/library-relative-upgrade.md`), the `observability.md` image `../observability/aspire-dashboard-traces.jpg`, and all links in `c4-container.md` and `modernization.md`.
+
+### T013 — prose sweep for README section-name references
+
+Scope: 153 files under `docs/` (excluding `docs/adr/` history), `src/**/README.md`, `docker/` and `scripts/`. `rg -n -i README` outside ADR history returned only `scripts/load/README.md:32` and `:104`, both self-references to that runbook; no stale reference to a removed README section was found. Old section names that still appear are intentional: promoted H1/H2 headings in destination docs, in-document links (for example `windows-daily-driver.md:12,103`, `shared-service-fakes.md:77`, `docker-compose.md:13`), and the `README.md:13` link labelled `Run with Docker Compose`, which now points at `docs/operations/docker-compose.md`. ADR history is exempt and was not edited.
+
+### T013 — ApiKey negative receipt
+
+`rg -n "ApiKey" README.md` → exit 1, no output. No `ApiKey` literal remains in the post-move README; configuration-key strings remain only in moved docs/tests.
+
+### T013 — gates and closing checks at `2c9c07c6`
+
+| Gate / command | Result | Evidence |
+|---|---|---|
+| `dotnet test tests/LamuFlix.UnitTests/LamuFlix.UnitTests.csproj --filter "FullyQualifiedName~SubtitleSetupDocumentationTests\|FullyQualifiedName~ProviderKeyDocumentationTests" --blame-hang --blame-hang-timeout 10m` | PASS, exit 0 | 7 passed / 0 failed / 0 skipped; no hang artifact |
+| `pwsh -NoProfile -Command "& ./scripts/run-roslyn-analyzers.ps1 -Files ..."` with both changed `.cs` files | PASS, exit 0 | "checking 2 file(s)"; no CA/IDE warnings on target files |
+| `pwsh -NoProfile -Command "& ./scripts/run-cyclomatic-complexity.ps1 -Files ..."` with both changed `.cs` files | PASS, exit 0 | "checking 2 file(s)"; harness default threshold (reported as > 15); no methods exceed it |
+| `pwsh -NoProfile -Command "& ./scripts/run-jetbrains-inspectcode.ps1 -Files ..."` with both changed `.cs` files | PASS, exit 0 | "analyzing 2 file(s)"; no WARNING+ issues; the pre-existing ASPIRE010 MSBuild warning is unrelated to the target files |
+| `dotnet format --verify-no-changes` | PASS, exit 0 | workspace-load warning only |
+| `npm run check:vocabulary` in `web/` | PASS, exit 0 | CI `vocabulary.yml` equivalent; no vocabulary findings |
+| Web gates other than `check:vocabulary` (`lint`, `tsc`, `npm test`, `build`) | SCOPE-EMPTY | `web/src` unchanged by this ticket; not claimed PASS or N/A (P4) |
+| Mutation | **SKIPPED (scope-empty)** | Reason: "no production C# under src/ changed" (P4) |
+| `git log --grep=DEV-558 --oneline -- README.md` | 0 commits | DEV-558 **verified-vacuous** per Q4 / `CONCLUSIONS.md`; no implementation task |
+
+Both changed C# files are `tests/LamuFlix.UnitTests/ProviderKeyDocumentationTests.cs` and `tests/LamuFlix.UnitTests/SubtitleSetupDocumentationTests.cs`. The three static gates were re-run with both files in one `-Files` argument after an initial invocation was observed to bind only the first file; the table above records the corrected two-file runs.
+
+### T013 — DEV-572 pre-PR re-check
+
+`git merge-base --is-ancestor bb417981 HEAD` → exit 0; the DEV-572 merge commit is in the delivery branch (and in `origin/main`). The Q7 wording is present at `README.md:36`: "No video transcoding." At this T013 check the branch was 10 commits ahead / 13 behind `origin/main` (tip `b32831af`); Rigger's final pre-PR rebase must repeat the ancestry/wording check if that rebase changes docs.
+
+### T013 — screenshot and PRODUCT.md re-confirmation
+
+`docs/images/library.png` is a 1440 x 1400 PNG, 335,731 bytes (under 1 MB), matching the T011 capture record. `PRODUCT.md` is tracked (`git ls-files --error-unmatch PRODUCT.md` exit 0) and was added in `2c9c07c6 DEV-559 - Seed stand-in screenshot and track scrubbed PRODUCT.md`.
+
+## T014 — nine Done-when evidence lines for the PR body
+
+| # | Done-when evidence | Location in this file / in the diff |
+|---|---|---|
+| 1 | Heading inventory, before and after | "T013 — after heading inventory" above; before from `recon-DEV-559:36–78` |
+| 2 | Before/after relative link-and-image counts | "T013 — relative link and image counts" above (41/3 → 19/2, recon convention; strict 39/2 → 18/1) |
+| 3 | Command table (file, command, ran or not run, result or reason) | Phase 4 "T008 — command table" above; Phase 5 command tables; new T013 gate table above (no `-v` teardown, no secrets, no LocalPlay) |
+| 4 | Terms URLs, dates checked, verbatim credit wording | Phase 5 "T010 — provider credits" table above (both checked 2026-12-01) |
+| 5 | Screenshot size under 1 MB | Phase 5 T011 section above and T013 re-confirmation (335,731 bytes, PNG 1440 x 1400) |
+| 6 | Corrected lines: README :5, README migration claim, `c4-container.md:15` | Phase 4 "T007 — currency corrections" above; current `README.md:5` says "OMDb and TMDb"; `docs/architecture/modernization.md:8` and `docs/architecture/c4-container.md:15` use the EF migrations path with no stale count; both C4 diagrams credit TMDb and fold the worker into the API |
+| 7 | `PRODUCT.md` tracked commit | Phase 5 T012 section above; `git ls-files` exit 0; commit `2c9c07c6` |
+| 8 | DEV-558 recorded verified-vacuous | "T013 — gates and closing checks" above (0 README commits; `CONCLUSIONS.md` Q4) |
+| 9 | README `ApiKey` negative receipt | "T013 — ApiKey negative receipt" above (exit 1, no output) |
+
+Carry-forward: copy the T013 tables above into the PR body together with the Phase 4 and Phase 5 tables already in this file. T015 (Size M Risk / Standards / Spec review) remains in scope and is not claimed here.
