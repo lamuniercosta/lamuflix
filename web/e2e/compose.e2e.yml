@@ -4,6 +4,7 @@ services:
       Ollama__Endpoint: http://127.0.0.1:${E2E_STUB_PORT}/
       Tmdb__Enabled: 'true'
       Subtitles__OpenSubtitles__BaseUrl: 'https://127.0.0.1:${E2E_STUB_TLS_PORT}/'
+      E2E_ALLOW_SUBTITLE_PRIVATE_ADDRESSES: 'true'
       SSL_CERT_FILE: /e2e/tls/cert.pem
     volumes:
       - ${LIBRARY_PATH}:/media/library
