@@ -21,7 +21,7 @@ namespace LamuFlix.UnitTests.Status;
 public sealed class CheapStatusCheckTests
 {
     private const string Sentinel = "SENTINEL-DO-NOT-EMIT";
-    private const string Root = "X:/library";
+    private static readonly string Root = Path.Combine(Path.GetTempPath(), "lamuflix-library-missing", "library");
 
     [Fact]
     public async Task LibraryFolder_CoversEveryReachableState()
@@ -31,10 +31,12 @@ public sealed class CheapStatusCheckTests
         var relative = Check(new LibraryOptions { RootPath = "library" }, new SubtitlesOptions(), FileSystem());
         var missing = Check(new LibraryOptions { RootPath = Root }, new SubtitlesOptions(), FileSystem());
         var sourceFile = FileSystem();
-        sourceFile.AddDirectory("X:/");
-        await sourceFile.File.WriteAllTextAsync("X:/movie.mkv", "video", TestContext.Current.CancellationToken);
+        var sourceRoot = Path.GetPathRoot(Root) ?? Path.DirectorySeparatorChar.ToString();
+        var moviePath = Path.Combine(sourceRoot, "movie.mkv");
+        sourceFile.AddDirectory(sourceRoot);
+        await sourceFile.File.WriteAllTextAsync(moviePath, "video", TestContext.Current.CancellationToken);
         var notDirectory = Check(
-            new LibraryOptions { RootPath = "X:/movie.mkv" },
+            new LibraryOptions { RootPath = moviePath },
             new SubtitlesOptions(),
             sourceFile);
         var readable = FileSystem();
