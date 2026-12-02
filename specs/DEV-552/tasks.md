@@ -32,7 +32,7 @@ description: "Task list for DEV-552 subtitle picker grouped search and batch dow
 
 **Purpose**: ADR accept + pickup verification before production edits
 
-- [ ] T001 After T000: Flip ADR `docs/adr/0053-incremental-subtitle-provider-results.md` status from Proposed to Accepted in the delivery sequence (Keel-owned ADR text; status transition only). Retain before-deliverable-merge expectation for stream behaviour (disposition item 6/8).
+- [X] T001 After T000: Flip ADR `docs/adr/0053-incremental-subtitle-provider-results.md` status from Proposed to Accepted in the delivery sequence (Keel-owned ADR text; status transition only). Retain before-deliverable-merge expectation for stream behaviour (disposition item 6/8).
 - [ ] T002 After T000: Pickup recon — verify DEV-551 landed consumer contract (provider identity, `providers[]`, closed states/reasons), DEV-551 **preflight** (no-usable → JSON 409 before stream), and landed fan-out/hash-read topology (concurrent languages × usable providers; conditional hash-to-title second call; retained hash reads per recon-DEV-552:4–7). Verify DEV-553 track-refresh path against Done when. Stop `needs recon:` or scoped Patron ruling if either gap blocks acceptance (Q6; disposition items 1–2).
 
 **Checkpoint**: Gate 1 + ADR Accept + dependency verification complete
