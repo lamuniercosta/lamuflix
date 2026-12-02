@@ -12,6 +12,22 @@ export const SUBTITLES_OPTIONS_EMPTY_COPY = 'Subtitle timing and style options w
 export const CLOSE_SUBTITLES_PANEL_LABEL = 'Close subtitles panel';
 export const SUBTITLE_RETRY_COPY = 'Retry';
 export const SUBTITLE_RETRY_SEARCH_LABEL = 'Retry subtitle search';
+export const SUBTITLE_ADD_LANGUAGE_LABEL = 'Add a language';
+export const SUBTITLE_HASH_MATCH_LABEL = 'Hash match';
+export const SUBTITLE_SEARCH_INCOMPLETE_COPY = 'Search interrupted. Partial results are shown.';
+
+interface SubtitleLanguageName {
+  englishName: string;
+  nativeName: string;
+}
+
+export function subtitleGroupHeading(language: SubtitleLanguageName, count: number): string {
+  return `${language.englishName} — ${language.nativeName} (${count})`;
+}
+
+export function subtitleRetryLanguageLabel(language: string): string {
+  return `Retry subtitle search for ${language}`;
+}
 
 export const SUBTITLE_LANGUAGE_LABEL = 'Search by language';
 export const SUBTITLE_CHOOSE_LANGUAGE_COPY = 'Choose a language to search for subtitles';
