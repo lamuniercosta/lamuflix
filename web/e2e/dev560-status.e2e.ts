@@ -27,11 +27,19 @@ test.describe('DEV-560 Status page', () => {
     test.setTimeout(context.waitBudgetMs * 2);
     const apiResponse = await request.get(`${context.baseURL}/api/status`);
     expect(apiResponse.status(), 'the Compose status endpoint is readable').toBe(200);
-    const payload = (await apiResponse.json()) as StatusResponse;
-    expect(payload.checks.length, 'the API reports dependency checks').toBeGreaterThan(0);
 
     await page.goto(context.baseURL);
+    // Compare against the response the page rendered, not the probe above: earlier specs leave
+    // enrichment running, so a check's last result can change between two GETs.
+    const pageStatus = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === '/api/status' && response.request().method() === 'GET',
+    );
     await page.getByRole('link', { name: 'Status' }).click();
+    const pageResponse = await pageStatus;
+    expect(pageResponse.status(), 'the page status request succeeds').toBe(200);
+    const payload = (await pageResponse.json()) as StatusResponse;
+    expect(payload.checks.length, 'the API reports dependency checks').toBeGreaterThan(0);
 
     await expect(page).toHaveURL(/\/status$/);
     await expect(page.getByRole('heading', { name: 'Status', level: 1 })).toBeVisible();
