@@ -15,6 +15,7 @@ import {
   SUBTITLE_LOCAL_TRACKS_LABEL,
   SUBTITLE_NO_RESULTS_COPY,
   SUBTITLE_PROVIDER_FAILURE_COPY,
+  SUBTITLE_PROVIDER_SUMMARY_LABEL,
   SUBTITLE_QUOTA_REACHED_COPY,
   SUBTITLE_QUOTA_UNAVAILABLE_COPY,
   SUBTITLE_READY_COPY,
@@ -1335,5 +1336,146 @@ describe('progressive grouped subtitle search', () => {
       await sleep(30);
     });
     expect(downloadBodies).toEqual([]);
+  });
+});
+
+describe('provider summaries and quota from search', () => {
+  const PROVIDER_A: SubtitleProviderOutcome = {
+    providerId: 'Provider-A',
+    state: 'ok',
+    reason: 'ok',
+    quota: { remainingDownloads: 9, resetAtUtc: null },
+  };
+  const PROVIDER_B: SubtitleProviderOutcome = {
+    providerId: 'Provider-B',
+    state: 'ok',
+    reason: 'ok',
+    quota: null,
+  };
+
+  function providerLine(list: HTMLElement, providerId: string): HTMLElement {
+    const line = within(list).getByText(providerId).closest('.subtitles-tab-provider-summary');
+    if (!(line instanceof HTMLElement)) throw new Error(`No provider line for ${providerId}`);
+    return line;
+  }
+
+  it('names failed providers with safe reasons beside successful language outcomes', async () => {
+    serveCatalog({ ...CATALOG, preferredLanguageCodes: ['pt-BR', 'en'] });
+    server.use(
+      http.get('*/api/movies/:id/subtitles/search', ({ request }) => {
+        const language = new URL(request.url).searchParams.get('language') ?? '';
+        searchQueries.push(language);
+        const primary: SubtitleProviderOutcome =
+          language === 'en'
+            ? PROVIDER_A
+            : {
+                providerId: PROVIDER_A.providerId,
+                state: 'timeout',
+                reason: 'provider_timeout',
+                quota: null,
+              };
+        const secondary: SubtitleProviderOutcome =
+          language === 'en'
+            ? {
+                providerId: PROVIDER_B.providerId,
+                state: 'failed',
+                reason: 'provider_unavailable',
+                quota: null,
+              }
+            : PROVIDER_B;
+        return streamResponse([
+          settledFrame(SEARCH, language, primary),
+          settledFrame(SEARCH, language, secondary),
+          completedFrame(2),
+        ]);
+      }),
+    );
+
+    renderPlayer();
+    await waitFor(() => expect(searchQueries.slice().sort()).toEqual(['en', 'pt-BR']));
+    const list = await within(region()).findByRole('list', {
+      name: SUBTITLE_PROVIDER_SUMMARY_LABEL,
+    });
+    expect(within(list).getByText('Provider-A')).toBeInTheDocument();
+    expect(within(list).getByText('English: available')).toBeInTheDocument();
+    expect(within(list).getByText('Portuguese (BR): timed out')).toBeInTheDocument();
+    expect(within(list).getByText('Provider-B')).toBeInTheDocument();
+    expect(within(list).getByText('English: unavailable')).toBeInTheDocument();
+    expect(within(list).getByText('Portuguese (BR): available')).toBeInTheDocument();
+  });
+
+  it('shows known search quota per provider and keeps unknown explicit', async () => {
+    server.use(
+      http.get('*/api/movies/:id/subtitles/search', ({ request }) => {
+        const language = new URL(request.url).searchParams.get('language') ?? '';
+        return streamResponse([
+          settledFrame(SEARCH, language, PROVIDER_A),
+          settledFrame(SEARCH, language, PROVIDER_B),
+          settledFrame(SEARCH, language, { ...PROVIDER_A, quota: null }),
+          settledFrame(SEARCH, language, {
+            ...PROVIDER_A,
+            quota: { remainingDownloads: 7, resetAtUtc: null },
+          }),
+          completedFrame(2),
+        ]);
+      }),
+    );
+
+    renderPlayer();
+    const list = await within(region()).findByRole('list', {
+      name: SUBTITLE_PROVIDER_SUMMARY_LABEL,
+    });
+    await waitFor(() =>
+      expect(
+        within(providerLine(list, 'Provider-A')).getByText(/Quota: 7 downloads left/),
+      ).toBeInTheDocument(),
+    );
+    const unknownLine = providerLine(list, 'Provider-B');
+    expect(within(unknownLine).getByText(SUBTITLE_QUOTA_UNAVAILABLE_COPY)).toBeInTheDocument();
+    expect(
+      within(providerLine(list, 'Provider-A')).queryByText(SUBTITLE_QUOTA_UNAVAILABLE_COPY),
+    ).toBeNull();
+  });
+
+  it('follows the last observed search quota when two language searches overlap', async () => {
+    serveCatalog({ ...CATALOG, preferredLanguageCodes: ['pt-BR', 'en'] });
+    let releaseLater!: () => void;
+    const laterSearch = new Promise<void>((resolve) => {
+      releaseLater = resolve;
+    });
+    server.use(
+      http.get('*/api/movies/:id/subtitles/search', async ({ request }) => {
+        const language = new URL(request.url).searchParams.get('language') ?? '';
+        searchQueries.push(language);
+        const provider =
+          language === 'en'
+            ? PROVIDER_A
+            : { ...PROVIDER_A, quota: { remainingDownloads: 3, resetAtUtc: null } };
+        if (language === 'pt-BR') await laterSearch;
+        return streamResponse([settledFrame(SEARCH, language, provider), completedFrame(2)]);
+      }),
+    );
+
+    renderPlayer();
+    await waitFor(() => expect(searchQueries.slice().sort()).toEqual(['en', 'pt-BR']));
+    const list = await within(region()).findByRole('list', {
+      name: SUBTITLE_PROVIDER_SUMMARY_LABEL,
+    });
+    await waitFor(() =>
+      expect(
+        within(providerLine(list, 'Provider-A')).getByText(/Quota: 9 downloads left/),
+      ).toBeInTheDocument(),
+    );
+
+    await act(async () => {
+      releaseLater();
+      await sleep(0);
+    });
+
+    await waitFor(() =>
+      expect(
+        within(providerLine(list, 'Provider-A')).getByText(/Quota: 3 downloads left/),
+      ).toBeInTheDocument(),
+    );
   });
 });

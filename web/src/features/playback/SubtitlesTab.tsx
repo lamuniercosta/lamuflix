@@ -10,6 +10,7 @@ import {
   SUBTITLE_LOCAL_TRACKS_LABEL,
   SUBTITLE_NO_RESULTS_COPY,
   SUBTITLE_PROVIDER_FAILURE_COPY,
+  SUBTITLE_PROVIDER_SUMMARY_LABEL,
   SUBTITLE_PROVIDER_TIMEOUT_COPY,
   SUBTITLE_QUOTA_REACHED_COPY,
   SUBTITLE_QUOTA_UNAVAILABLE_COPY,
@@ -25,6 +26,7 @@ import {
   subtitleGetLabel,
   subtitleGroupHeading,
   subtitleQuotaReachedResetCopy,
+  subtitleProviderOutcomeCopy,
   subtitleRetryLanguageLabel,
 } from './subtitleCopy';
 import SubtitleSelector from './SubtitleSelector';
@@ -41,6 +43,7 @@ import {
 import {
   useSubtitleAcquisition,
   type SubtitleAcquisition,
+  type SubtitleProviderSummary,
   type SubtitleSearchGroup,
 } from './useSubtitleAcquisition';
 import type { SubtitlePlayback } from './useSubtitlePlayback';
@@ -128,6 +131,38 @@ function QuotaLine({ quota }: { quota: SubtitleQuota | null }) {
         ? `Quota: ${count} downloads left, resets ${localReset}`
         : `Quota: ${count} downloads left`}
     </p>
+  );
+}
+
+function ProviderSummaries({
+  summaries,
+  languages,
+}: {
+  summaries: readonly SubtitleProviderSummary[];
+  languages: readonly SubtitleLanguageOption[];
+}) {
+  if (summaries.length === 0) return null;
+  return (
+    <ul className="subtitles-tab-providers" aria-label={SUBTITLE_PROVIDER_SUMMARY_LABEL}>
+      {summaries.map((summary) => (
+        <li key={summary.providerId} className="subtitles-tab-provider-summary">
+          <span className="subtitles-tab-provider-name">{summary.providerId}</span>
+          {summary.outcomes.map((outcome) => {
+            const option = languages.find((language) => language.code === outcome.language);
+            return (
+              <span key={outcome.language} className="subtitles-tab-provider-outcome">
+                {subtitleProviderOutcomeCopy(
+                  option?.englishName ?? outcome.language,
+                  outcome.state,
+                  outcome.reason,
+                )}
+              </span>
+            );
+          })}
+          <QuotaLine quota={summary.quota} />
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -251,7 +286,10 @@ export default function SubtitlesTab({ title, movieId, playback }: SubtitlesTabP
         >
           {SUBTITLE_ADD_LANGUAGE_LABEL}
         </button>
-        <QuotaLine quota={acquisition.quota} />
+        <ProviderSummaries
+          summaries={acquisition.providerSummaries}
+          languages={acquisition.languages}
+        />
       </div>
 
       <div className="subtitles-tab-tracks">

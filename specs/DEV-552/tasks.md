@@ -74,8 +74,8 @@ description: "Task list for DEV-552 subtitle picker grouped search and batch dow
 **Goal**: One provider line with per-language search outcomes; last-observed quota from search
 **Independent Test**: SC-004 search-outcome/quota cases (US2 scenario 1 and search half of scenario 2). US2 scenarios that depend on downloads/selection (download superseding search; selected spend / over-quota; download-then-stale-search) are covered by US3 T014/T016.
 
-- [ ] T012 [US2] In `SubtitlesTab.tsx` / `useSubtitleAcquisition.ts`, retain per-configured-provider **search** outcomes across overlapping language searches; show safe reasons; last observed quota from search with unknown staying unknown; prepare per-provider observation ordering so download precedence can supersede without late search overwriting quota (FR-013 search half; Q3; ASSUMPTIONS.md). Selection-driven spend and download-superseding observations are owned by US3 (T014/T016), not this slice.
-- [ ] T013 [US2] Extend `web/src/features/playback/subtitlesTab.test.tsx` for provider failure naming, known/unknown quota from search, and quota freshness under overlapping searches (SC-004 search outcomes). Do not require selection/batch UI here.
+- [X] T012 [US2] In `SubtitlesTab.tsx` / `useSubtitleAcquisition.ts`, retain per-configured-provider **search** outcomes across overlapping language searches; show safe reasons; last observed quota from search with unknown staying unknown; prepare per-provider observation ordering so download precedence can supersede without late search overwriting quota (FR-013 search half; Q3; ASSUMPTIONS.md). Selection-driven spend and download-superseding observations are owned by US3 (T014/T016), not this slice.
+- [X] T013 [US2] Extend `web/src/features/playback/subtitlesTab.test.tsx` for provider failure naming, known/unknown quota from search, and quota freshness under overlapping searches (SC-004 search outcomes). Do not require selection/batch UI here.
 
 **Checkpoint**: Provider/quota search summaries correct under overlap without depending on US3 selection
 

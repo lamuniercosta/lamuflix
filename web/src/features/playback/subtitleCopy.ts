@@ -38,6 +38,28 @@ export const SUBTITLE_GET_COPY = 'Get';
 export const SUBTITLE_GETTING_COPY = 'Getting…';
 export const SUBTITLE_LOCAL_TRACKS_LABEL = 'Local tracks';
 export const SUBTITLE_QUOTA_UNAVAILABLE_COPY = 'Downloads left: unavailable';
+export const SUBTITLE_PROVIDER_SUMMARY_LABEL = 'Subtitle providers';
+
+const PROVIDER_OUTCOME_COPY: Readonly<Record<string, string>> = {
+  ok: 'available',
+  off: 'off',
+  unsafe_base_url: 'unavailable',
+  provider_not_configured: 'not configured',
+  empty: 'no results',
+  search_rate_limited: 'rate-limited',
+  provider_timeout: 'timed out',
+  provider_unavailable: 'unavailable',
+  no_search_input: 'no search input',
+};
+
+export function subtitleProviderOutcomeCopy(
+  language: string,
+  state: string,
+  reason: string,
+): string {
+  const outcome = PROVIDER_OUTCOME_COPY[reason] ?? (state === 'ok' ? 'available' : 'unavailable');
+  return `${language}: ${outcome}`;
+}
 export const SUBTITLE_READ_ONLY_COPY = 'Downloads unavailable for this library';
 export const SUBTITLE_SEARCH_RATE_LIMITED_COPY =
   'Subtitle search is temporarily rate-limited. Try again in a moment.';

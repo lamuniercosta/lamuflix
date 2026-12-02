@@ -41,6 +41,26 @@
   color: var(--color-ink);
 }
 
+.subtitles-tab-providers {
+  display: grid;
+  gap: var(--lamu-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.subtitles-tab-provider-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--lamu-space-1) var(--lamu-space-3);
+  color: var(--color-ink);
+}
+
+.subtitles-tab-provider-name {
+  font-weight: 600;
+}
+
 .subtitles-tab-tracks {
   display: grid;
   gap: var(--lamu-space-2);
