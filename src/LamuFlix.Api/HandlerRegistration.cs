@@ -128,7 +128,11 @@ internal static class HandlerRegistration
     {
         services.Configure<OpenApiOptions>(
             "v1",
-            static options => options.AddSchemaTransformer<SubtitleProviderProblemDetailsSchemaTransformer>());
+            static options =>
+            {
+                options.AddSchemaTransformer<SubtitleProviderProblemDetailsSchemaTransformer>();
+                options.AddDocumentTransformer<SubtitleSearchStreamSchemaTransformer>();
+            });
         services.PostConfigure<ProblemDetailsOptions>(options =>
         {
             var applyTraceId = options.CustomizeProblemDetails;

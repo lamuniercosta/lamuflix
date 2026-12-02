@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Net.ServerSentEvents;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -20,6 +23,10 @@ internal static class SubtitleEndpoints
 {
     private const string CacheControlHeader = "Cache-Control";
     private const string NoStoreValue = "private, no-store";
+    private const string VaryHeader = "Vary";
+    private const string SseContentType = "text/event-stream";
+    private const string JsonContentType = "application/json";
+    private const string ProblemJsonContentType = "application/problem+json";
     private const string ContentTypeOptionsHeader = "X-Content-Type-Options";
     private const string NoSniffValue = "nosniff";
     private const string ContentDispositionHeader = "Content-Disposition";
@@ -40,7 +47,8 @@ internal static class SubtitleEndpoints
         api.MapGet("/movies/{id:int}/subtitles/search", SearchSubtitlesAsync)
             .WithName("SearchMovieSubtitles")
             .WithSummary("Search the subtitle provider for ranked candidates in one supported language.")
-            .Produces<SubtitleSearchResponse>()
+            .Produces<SubtitleSearchResponse>(StatusCodes.Status200OK, JsonContentType)
+            .Produces<SubtitleProviderSettledEventDto>(StatusCodes.Status200OK, SseContentType)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
@@ -108,10 +116,11 @@ internal static class SubtitleEndpoints
         return TypedResults.Ok(new SubtitleLanguagesResponse(
             result.DefaultLanguage,
             [.. result.Languages.Select(language =>
-                new SubtitleLanguageOptionDto(language.Code, language.EnglishName, language.NativeName))]));
+                new SubtitleLanguageOptionDto(language.Code, language.EnglishName, language.NativeName))],
+            [.. result.PreferredLanguageCodes]));
     }
 
-    private static async Task<Ok<SubtitleSearchResponse>> SearchSubtitlesAsync(
+    private static async Task<IResult> SearchSubtitlesAsync(
         int id,
         string language,
         HttpContext httpContext,
@@ -123,32 +132,130 @@ internal static class SubtitleEndpoints
 
         if (!MovieId.TryCreate(id, out var movieId))
         {
+            if (AcceptsEventStream(httpContext))
+            {
+                ForceJsonProblem(httpContext);
+            }
+
             throw new SubtitleRequestRejectedException($"Movie id '{id}' is not a valid movie identifier.");
         }
 
-        SearchSubtitlesResult result;
+        var progress = AcceptsEventStream(httpContext) ? new SubtitleSearchProgress() : null;
+        var query = new SearchSubtitlesQuery(movieId, language) { Progress = progress };
+        var search = RunSearchAsync(handler, query, recorder, cancellationToken);
+        if (progress is null)
+        {
+            return TypedResults.Ok(MapSearchResponse(await search));
+        }
+
+        httpContext.Response.ContentType = null;
+        ApplyHeader(httpContext, VaryHeader, "Accept");
+        SubtitleSearchPrepared prepared;
         try
         {
-            result = await handler.HandleAsync(new SearchSubtitlesQuery(movieId, language), cancellationToken);
+            prepared = await AwaitPreparationAsync(search, progress.Prepared, cancellationToken);
+        }
+        catch (Exception)
+        {
+            ForceJsonProblem(httpContext);
+            throw;
+        }
+
+        var availability = new SubtitleDownloadAvailabilityDto(
+            prepared.Availability.Enabled,
+            prepared.Availability.Reason);
+        return TypedResults.ServerSentEvents(StreamEvents(
+            progress,
+            prepared.ProviderCount,
+            availability,
+            search,
+            cancellationToken));
+    }
+
+    private static bool AcceptsEventStream(HttpContext httpContext) =>
+        httpContext.Request.Headers.Accept.Any(static value =>
+            value?.Contains(SseContentType, StringComparison.OrdinalIgnoreCase) == true);
+
+    private static void ForceJsonProblem(HttpContext httpContext)
+    {
+        httpContext.Response.ContentType = null;
+        httpContext.Request.Headers.Accept = ProblemJsonContentType;
+    }
+
+    private static async Task<SearchSubtitlesResult> RunSearchAsync(
+        IQueryHandler<SearchSubtitlesQuery, SearchSubtitlesResult> handler,
+        SearchSubtitlesQuery query,
+        ISubtitleStatusRecorder recorder,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await handler.HandleAsync(query, cancellationToken);
+            recorder.RecordSearch(true);
+            return result;
         }
         catch (Exception)
         {
             recorder.RecordSearch(false);
             throw;
         }
+    }
 
-        recorder.RecordSearch(true);
-        return TypedResults.Ok(new SubtitleSearchResponse(
-            [.. result.Candidates.Select(candidate => new SubtitleSearchCandidateDto(
-                candidate.CandidateId,
-                candidate.Language,
-                candidate.ReleaseName,
-                candidate.MatchPercent,
-                candidate.DownloadCount,
-                candidate.ProviderId))],
+    private static async Task<SubtitleSearchPrepared> AwaitPreparationAsync(
+        Task<SearchSubtitlesResult> search,
+        Task<SubtitleSearchPrepared> prepared,
+        CancellationToken cancellationToken)
+    {
+        if (await Task.WhenAny(search, prepared) == search)
+        {
+            await search;
+            if (!prepared.IsCompletedSuccessfully)
+            {
+                throw new InvalidOperationException("The subtitle search ended before the stream snapshot was taken.");
+            }
+        }
+
+        return await prepared.WaitAsync(cancellationToken);
+    }
+
+    private static SubtitleSearchResponse MapSearchResponse(SearchSubtitlesResult result) =>
+        new(
+            [.. result.Candidates.Select(MapCandidate)],
             new SubtitleQuotaDto(result.Quota.RemainingDownloads, result.Quota.ResetAtUtc),
             new SubtitleDownloadAvailabilityDto(result.DownloadEnabled, result.DownloadReason),
-            SubtitleProviderOutcomeWire.Map(result.ProviderOutcomes)));
+            SubtitleProviderOutcomeWire.Map(result.ProviderOutcomes));
+
+    private static SubtitleSearchCandidateDto MapCandidate(SubtitleSearchCandidate candidate) =>
+        new(
+            candidate.CandidateId,
+            candidate.Language,
+            candidate.ReleaseName,
+            candidate.MatchPercent,
+            candidate.DownloadCount,
+            candidate.ProviderId,
+            candidate.HashMatch);
+
+    private static async IAsyncEnumerable<SseItem<object>> StreamEvents(
+        SubtitleSearchProgress progress,
+        int settledProviderCount,
+        SubtitleDownloadAvailabilityDto availability,
+        Task<SearchSubtitlesResult> search,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        await foreach (var settlement in progress.Settlements.WithCancellation(cancellationToken).ConfigureAwait(false))
+        {
+            yield return new SseItem<object>(
+                new SubtitleProviderSettledEventDto(
+                    SubtitleProviderOutcomeWire.Map([settlement.Outcome])[0],
+                    [.. settlement.Candidates.Select(MapCandidate)],
+                    availability),
+                "providerSettled");
+        }
+
+        await search.WaitAsync(cancellationToken).ConfigureAwait(false);
+        yield return new SseItem<object>(
+            new SubtitleSearchStreamCompletedDto(settledProviderCount),
+            "searchCompleted");
     }
 
     private static async Task<Ok<SubtitleTrackDto[]>> ListSubtitleTracksAsync(

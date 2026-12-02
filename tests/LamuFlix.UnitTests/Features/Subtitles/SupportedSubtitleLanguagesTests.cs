@@ -68,6 +68,20 @@ public sealed class SupportedSubtitleLanguagesTests
     }
 
     [Fact]
+    public void OrderedFor_Preferences_AreCanonicalUniqueAndOrderedBeforeTheRemainingCatalog()
+    {
+        // act
+        var ordered = SupportedSubtitleLanguages.OrderedFor(["pob", "xx-YY", "en", "PT-BR", "eng"]);
+
+        // assert
+        ordered.Select(language => language.Code).Take(2).ShouldBe([PortugueseBrazil, "en"]);
+        ordered[2].Code.ShouldNotBe(PortugueseBrazil);
+        ordered[2].Code.ShouldNotBe("en");
+        ordered.Select(language => language.Code).Distinct(StringComparer.Ordinal).Count()
+            .ShouldBe(ordered.Count);
+    }
+
+    [Fact]
     public void All_CarriesUniqueCanonicalCodesWithBilingualNames()
     {
         // act

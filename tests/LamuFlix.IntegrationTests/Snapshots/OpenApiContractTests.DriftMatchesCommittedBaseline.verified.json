@@ -688,6 +688,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/SubtitleSearchResponse"
                 }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubtitleSearchResponse"
+                }
               }
             }
           },
@@ -3608,7 +3613,8 @@
       "SubtitleLanguagesResponse": {
         "required": [
           "defaultLanguage",
-          "languages"
+          "languages",
+          "preferredLanguageCodes"
         ],
         "type": "object",
         "properties": {
@@ -3622,6 +3628,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/SubtitleLanguageOptionDto"
+            }
+          },
+          "preferredLanguageCodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           }
         }
@@ -3653,6 +3665,28 @@
                 "$ref": "#/components/schemas/SubtitleQuotaDto"
               }
             ]
+          }
+        }
+      },
+      "SubtitleProviderSettledEventDto": {
+        "required": [
+          "provider",
+          "candidates",
+          "downloadAvailability"
+        ],
+        "type": "object",
+        "properties": {
+          "provider": {
+            "$ref": "#/components/schemas/SubtitleProviderOutcomeDto"
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubtitleSearchCandidateDto"
+            }
+          },
+          "downloadAvailability": {
+            "$ref": "#/components/schemas/SubtitleDownloadAvailabilityDto"
           }
         }
       },
@@ -3688,7 +3722,8 @@
           "releaseName",
           "matchPercent",
           "downloadCount",
-          "providerId"
+          "providerId",
+          "hashMatch"
         ],
         "type": "object",
         "properties": {
@@ -3719,6 +3754,9 @@
           },
           "providerId": {
             "type": "string"
+          },
+          "hashMatch": {
+            "type": "boolean"
           }
         }
       },
@@ -3748,6 +3786,18 @@
             "items": {
               "$ref": "#/components/schemas/SubtitleProviderOutcomeDto"
             }
+          }
+        }
+      },
+      "SubtitleSearchStreamCompletedDto": {
+        "required": [
+          "settledProviderCount"
+        ],
+        "type": "object",
+        "properties": {
+          "settledProviderCount": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },

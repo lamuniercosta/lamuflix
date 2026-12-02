@@ -12,6 +12,7 @@ using LamuFlix.Core.Pipeline;
 using LamuFlix.Core.Ports;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
+using Microsoft.Extensions.Logging.Abstractions;
 using OptionsFactory = Microsoft.Extensions.Options.Options;
 using ProviderOptionsAccessor = Microsoft.Extensions.Options.IOptions<LamuFlix.Core.Options.SubtitleProviderOptions>;
 
@@ -530,6 +531,90 @@ public sealed class SearchSubtitlesQueryHandlerTests
         activity.Status.ShouldBe(ActivityStatusCode.Error);
         activity.GetTagItem(TelemetryConstants.FailureCategoryTagName).ShouldBe(TelemetryConstants.FailedOutcome);
         ambient.GetTagItem(TelemetryConstants.MovieId).ShouldBe(424242);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(null, true)]
+    [InlineData(null, false)]
+    public async Task HandleAsync_ExplicitHashEvidence_PublicFlagIsTrueOnlyWhenAffirmative(
+        bool? explicitEvidence,
+        bool scoringHashMatch)
+    {
+        // arrange
+        Arrange();
+        provider.SearchAsync(Arg.Any<SubtitleSearch>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new SubtitleSearchResult(
+                [
+                    new SubtitleCandidate(101, "en", 4, scoringHashMatch, "Heat.1995.1080p-GROUP")
+                    {
+                        ExplicitHashMatch = explicitEvidence,
+                    },
+                ],
+                SubtitleQuota.Unknown)));
+        var handler = CreateHandler();
+
+        // act
+        var result = await handler.HandleAsync(
+            new SearchSubtitlesQuery(new MovieId(MovieIdValue), "en"),
+            CancellationToken.None);
+
+        // assert
+        var candidate = result.Candidates.ShouldHaveSingleItem();
+        candidate.HashMatch.ShouldBe(explicitEvidence == true);
+        candidate.MatchPercent.ShouldBe(
+            scoringHashMatch ? SubtitleMatchScorer.MovieHashMatchPercent : SubtitleMatchScorer.Score("Heat.1995.1080p", "Heat.1995.1080p-GROUP", false));
+    }
+
+    [Fact]
+    public async Task HandleAsync_ProviderLookupSnapshot_IsReadOnceBeforeTheFanOut()
+    {
+        // arrange
+        Arrange();
+        provider.SearchAsync(Arg.Any<SubtitleSearch>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new SubtitleSearchResult([], SubtitleQuota.Unknown)));
+        var availability = new SubtitleProviderAvailability(
+            "snapshot-provider",
+            Enabled: true,
+            Configured: true,
+            UnsafeBaseUrl: false,
+            [SubtitleSearchInputKind.MovieHash, SubtitleSearchInputKind.TitleAndYear],
+            TimeSpan.Zero,
+            TimeSpan.FromSeconds(1),
+            SubtitleProviderState.Ok,
+            SubtitleProviderReason.Ok);
+        var registration = new SubtitleProviderRegistration(provider, availability, TimeProvider.System);
+        var lookup = Substitute.For<SubtitleProviderLookup>(
+            // ReSharper disable once RedundantExplicitArrayCreation // NSubstitute params object[] requires a typed array
+            new ISubtitleProvider[] { provider },
+            new[] { SubtitleProviderConfiguration.Usable("snapshot-provider", availability.Capabilities, TimeSpan.Zero) },
+            Array.Empty<string>(),
+            TimeProvider.System,
+            NullLogger<SubtitleProviderLookup>.Instance);
+        lookup.Providers.Returns([registration]);
+        var handler = new SearchSubtitlesQueryHandler(
+            catalog,
+            scanner,
+            reader,
+            provider,
+            new SubtitleCandidateBinder(
+                TimeProvider.System,
+                new Random(20260304),
+                () => TimeSpan.FromMinutes(5),
+                () => 1000),
+            OptionsFactory.Create(new SubtitlesOptions { SaveEnabled = true, PreferredLanguages = [] }),
+            OptionsFactory.Create(ConfiguredProviderOptions()),
+            new SubtitleLinkHostRefusals(),
+            lookup);
+
+        // act
+        await handler.HandleAsync(
+            new SearchSubtitlesQuery(new MovieId(MovieIdValue), "en"),
+            CancellationToken.None);
+
+        // assert
+        _ = lookup.Received(1).Providers;
     }
 
     private static Activity StartActivity() => new Activity("test").Start();

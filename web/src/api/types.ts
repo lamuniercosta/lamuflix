@@ -420,12 +420,18 @@ export interface components {
     SubtitleLanguagesResponse: {
       defaultLanguage: null | string;
       languages: components["schemas"]["SubtitleLanguageOptionDto"][];
+      preferredLanguageCodes: string[];
     };
     SubtitleProviderOutcomeDto: {
       providerId: string;
       state: string;
       reason: string;
       quota: null | components["schemas"]["SubtitleQuotaDto"];
+    };
+    SubtitleProviderSettledEventDto: {
+      provider: components["schemas"]["SubtitleProviderOutcomeDto"];
+      candidates: components["schemas"]["SubtitleSearchCandidateDto"][];
+      downloadAvailability: components["schemas"]["SubtitleDownloadAvailabilityDto"];
     };
     SubtitleQuotaDto: {
       /** Format: int32 */
@@ -442,12 +448,17 @@ export interface components {
       /** Format: int32 */
       downloadCount: number | string;
       providerId: string;
+      hashMatch: boolean;
     };
     SubtitleSearchResponse: {
       candidates: components["schemas"]["SubtitleSearchCandidateDto"][];
       quota: components["schemas"]["SubtitleQuotaDto"];
       downloadAvailability: components["schemas"]["SubtitleDownloadAvailabilityDto"];
       providers: components["schemas"]["SubtitleProviderOutcomeDto"][];
+    };
+    SubtitleSearchStreamCompletedDto: {
+      /** Format: int32 */
+      settledProviderCount: number;
     };
     SubtitleTrackDto: {
       id: string;
@@ -773,6 +784,7 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["SubtitleSearchResponse"];
+          "text/event-stream": components["schemas"]["SubtitleSearchResponse"];
         };
       };
       /** @description Bad Request */

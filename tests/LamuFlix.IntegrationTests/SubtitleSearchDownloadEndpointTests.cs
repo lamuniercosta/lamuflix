@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -17,6 +18,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -76,6 +78,8 @@ public sealed class SubtitleSearchDownloadEndpointTests(ApiHostFactory factory)
         using var document = JsonDocument.Parse(body);
         var root = document.RootElement;
         root.GetProperty("defaultLanguage").GetString().ShouldBe("pt-BR");
+        root.GetProperty("preferredLanguageCodes").EnumerateArray()
+            .Select(code => code.GetString()).ShouldBe(["pt-BR", "en"]);
         var languages = root.GetProperty("languages").EnumerateArray().ToArray();
         languages[0].GetProperty("code").GetString().ShouldBe("pt-BR");
         languages[0].GetProperty("englishName").GetString().ShouldBe("Portuguese (BR)");
@@ -110,6 +114,7 @@ public sealed class SubtitleSearchDownloadEndpointTests(ApiHostFactory factory)
         AssertFrozenNoStore(response);
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
         document.RootElement.GetProperty("defaultLanguage").ValueKind.ShouldBe(JsonValueKind.Null);
+        document.RootElement.GetProperty("preferredLanguageCodes").GetArrayLength().ShouldBe(0);
         document.RootElement.GetProperty("languages").GetArrayLength().ShouldBeGreaterThan(20);
     }
 
@@ -126,7 +131,10 @@ public sealed class SubtitleSearchDownloadEndpointTests(ApiHostFactory factory)
                 [
                     new SubtitleCandidate(303, "en", 4, false, "Unrelated.Release-GROUP"),
                     new SubtitleCandidate(101, "en", 4, false, "Heat.1995.1080p.BluRay-GROUP"),
-                    new SubtitleCandidate(202, "en", 41, true, "Heat.1995.1080p.WEB-GROUP"),
+                    new SubtitleCandidate(202, "en", 41, true, "Heat.1995.1080p.WEB-GROUP")
+                    {
+                        ExplicitHashMatch = true,
+                    },
                 ],
                 new SubtitleQuota(17, new DateTimeOffset(2026, 3, 4, 5, 6, 7, TimeSpan.Zero)))));
         await using var host = CreateHost(library.Root, WritableProviderSettings());
@@ -151,8 +159,10 @@ public sealed class SubtitleSearchDownloadEndpointTests(ApiHostFactory factory)
             "Unrelated.Release-GROUP",
         ]);
         candidates[0].EnumerateObject().Select(property => property.Name).ShouldBe(
-            ["candidateId", "language", "releaseName", "matchPercent", "downloadCount", "providerId"],
+            ["candidateId", "language", "releaseName", "matchPercent", "downloadCount", "providerId", "hashMatch"],
             ignoreOrder: true);
+        candidates.Select(candidate => candidate.GetProperty("hashMatch").GetBoolean())
+            .ShouldBe([true, false, false]);
         candidates.ShouldAllBe(candidate =>
             candidate.GetProperty("providerId").GetString() == OpenSubtitlesSubtitleProvider.ProviderName);
         root.GetProperty("providers").EnumerateArray().Single().GetProperty("state").GetString().ShouldBe("ok");
@@ -1015,6 +1025,412 @@ public sealed class SubtitleSearchDownloadEndpointTests(ApiHostFactory factory)
         observed.ShouldNotBe(HttpStatusCode.GatewayTimeout);
         SubsFiles(library.Root).ShouldBeEmpty();
     }
+
+    [Fact]
+    public async Task GetSearch_StreamWithTwoProviders_FirstSettlementArrivesBeforeTheSecondAndTerminalFollows()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        using var library = new TemporaryLibrary();
+        library.WriteMoviePrimary(MovieFolder, PrimaryFileName);
+        DetailsReturning(KnownDetails(MovieFolder));
+        var slowRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fast = SearchProvider("fast-provider", 101, gate: null);
+        var slow = SearchProvider("slow-provider", 202, gate: slowRelease);
+        await using var host = CreateStreamHost(library.Root, Lookup(fast, slow));
+        using var client = host.CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Get, SearchRoute(KnownId, "en"));
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(SseMediaType));
+
+        // act
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+        using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(ct));
+        var firstEvent = await ReadSseEventAsync(reader, ct);
+        var slowSettledBeforeRelease = slowRelease.Task.IsCompleted;
+        slowRelease.TrySetResult();
+        var secondEvent = await ReadSseEventAsync(reader, ct);
+        var terminal = await ReadSseEventAsync(reader, ct);
+
+        // assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        response.Content.Headers.ContentType.ShouldNotBeNull().MediaType.ShouldBe(SseMediaType);
+        response.Headers.GetValues("Vary").ShouldContain("Accept");
+        AssertFrozenNoStore(response);
+        slowSettledBeforeRelease.ShouldBeFalse();
+        firstEvent.Name.ShouldBe("providerSettled");
+        secondEvent.Name.ShouldBe("providerSettled");
+        terminal.Name.ShouldBe("searchCompleted");
+        terminal.Data.GetProperty("settledProviderCount").GetInt32().ShouldBe(2);
+        var events = new[] { firstEvent, secondEvent };
+        events.Select(item => item.Data.GetProperty("provider").GetProperty("providerId").GetString())
+            .ShouldBe(["fast-provider", "slow-provider"]);
+        events.ShouldAllBe(item =>
+            item.Data.GetProperty("provider").GetProperty("state").GetString() == "ok"
+            && item.Data.GetProperty("candidates").GetArrayLength() == 1
+            && item.Data.GetProperty("candidates")[0].GetProperty("hashMatch").ValueKind == JsonValueKind.False
+            && item.Data.GetProperty("downloadAvailability").GetProperty("enabled").GetBoolean());
+    }
+
+    [Fact]
+    public async Task GetSearch_StreamAllUnusableProviders_ReturnsJsonConflictBeforeOpeningAStream()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        using var library = new TemporaryLibrary();
+        library.WriteMoviePrimary(MovieFolder, PrimaryFileName);
+        DetailsReturning(KnownDetails(MovieFolder));
+        var configuredProvider = SearchProvider("off-provider", 101, gate: null);
+        var lookup = new SubtitleProviderLookup(
+            [configuredProvider],
+            [new SubtitleProviderConfiguration(
+                configuredProvider.ProviderId,
+                Enabled: false,
+                Configured: true,
+                UnsafeBaseUrl: false,
+                configuredProvider.DeclaredCapabilities,
+                TimeSpan.Zero)],
+            [],
+            TimeProvider.System,
+            NullLogger<SubtitleProviderLookup>.Instance);
+        await using var host = CreateStreamHost(library.Root, lookup);
+        using var client = host.CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Get, SearchRoute(KnownId, "en"));
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(SseMediaType));
+
+        // act
+        using var response = await client.SendAsync(request, ct);
+
+        // assert
+        await AssertProblemAsync(response, HttpStatusCode.Conflict, "provider_not_configured", library.Root);
+        response.Content.Headers.ContentType.ShouldNotBeNull().MediaType.ShouldBe(ProblemDetailsJson);
+        await configuredProvider.DidNotReceiveWithAnyArgs().SearchAsync(
+            Arg.Any<SubtitleSearch>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("xx-YY", HttpStatusCode.BadRequest)]
+    [InlineData("", HttpStatusCode.UnprocessableEntity)]
+    public async Task GetSearch_StreamPreStreamValidationFailures_ReturnTheLegacyJsonProblems(
+        string language,
+        HttpStatusCode expectedStatus)
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        using var library = new TemporaryLibrary();
+        library.WriteMoviePrimary(MovieFolder, PrimaryFileName);
+        DetailsReturning(KnownDetails(MovieFolder));
+        var configuredProvider = SearchProvider("fast-provider", 101, gate: null);
+        await using var host = CreateStreamHost(library.Root, Lookup(configuredProvider));
+        using var client = host.CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Get, SearchRoute(KnownId, language));
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(SseMediaType));
+
+        // act
+        using var response = await client.SendAsync(request, ct);
+
+        // assert
+        await AssertProblemAsync(response, expectedStatus, "invalid_request", library.Root);
+        await configuredProvider.DidNotReceiveWithAnyArgs().SearchAsync(
+            Arg.Any<SubtitleSearch>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task GetSearch_StreamMissingMovie_ReturnsJsonNotFoundBeforeOpeningAStream()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        using var library = new TemporaryLibrary();
+        catalog.GetDetailsAsync(Arg.Any<MovieId>(), Arg.Any<CancellationToken>()).Returns((MovieDetails?)null);
+        await using var host = CreateStreamHost(library.Root, Lookup(SearchProvider("fast-provider", 101, null)));
+        using var client = host.CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Get, SearchRoute(KnownId, "en"));
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(SseMediaType));
+
+        // act
+        using var response = await client.SendAsync(request, ct);
+
+        // assert
+        await AssertProblemAsync(response, HttpStatusCode.NotFound, "movie_not_found", library.Root);
+    }
+
+    [Fact]
+    public async Task GetSearch_StreamMixedSnapshot_EmitsEveryProviderAndCountsOnlyTheSnapshot()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        using var library = new TemporaryLibrary();
+        library.WriteMoviePrimary(MovieFolder, PrimaryFileName);
+        DetailsReturning(KnownDetails(MovieFolder));
+        var first = SearchProvider("fast-provider", 101, null);
+        var second = SearchProvider("other-provider", 202, null);
+        var off = SearchProvider("off-provider", 303, null);
+        var lookup = new SubtitleProviderLookup(
+            [first, second, off],
+            [
+                SubtitleProviderConfiguration.Usable(first.ProviderId, first.DeclaredCapabilities, TimeSpan.Zero),
+                SubtitleProviderConfiguration.Usable(second.ProviderId, second.DeclaredCapabilities, TimeSpan.Zero),
+                new SubtitleProviderConfiguration(
+                    off.ProviderId,
+                    Enabled: false,
+                    Configured: true,
+                    UnsafeBaseUrl: false,
+                    off.DeclaredCapabilities,
+                    TimeSpan.Zero),
+            ],
+            [],
+            TimeProvider.System,
+            NullLogger<SubtitleProviderLookup>.Instance);
+        await using var host = CreateStreamHost(library.Root, lookup);
+        using var client = host.CreateClient();
+        using var request = StreamRequest(KnownId, "en");
+
+        // act
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+        using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(ct));
+        var events = new List<StreamEvent>();
+        for (var index = 0; index < 3; index += 1)
+        {
+            events.Add(await ReadSseEventAsync(reader, ct));
+        }
+
+        var terminal = await ReadSseEventAsync(reader, ct);
+
+        // assert
+        events.ShouldAllBe(item => item.Name == "providerSettled");
+        events.Select(item => item.Data.GetProperty("provider").GetProperty("providerId").GetString())
+            .ShouldBe(["fast-provider", "other-provider", "off-provider"]);
+        events[2].Data.GetProperty("provider").GetProperty("state").GetString().ShouldBe("off");
+        events[2].Data.GetProperty("candidates").GetArrayLength().ShouldBe(0);
+        terminal.Data.GetProperty("settledProviderCount").GetInt32().ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task GetSearch_StreamReadOnlyLibrary_RepeatsTheSameAvailabilityOnEverySettledEvent()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        using var library = new TemporaryLibrary();
+        library.WriteMoviePrimary(MovieFolder, PrimaryFileName);
+        DetailsReturning(KnownDetails(MovieFolder));
+        var settings = WritableProviderSettings();
+        settings[$"{SubtitlesOptions.SectionName}:{nameof(SubtitlesOptions.SaveEnabled)}"] = "false";
+        await using var host = CreateStreamHost(
+            library.Root,
+            Lookup(SearchProvider("first", 101, null), SearchProvider("second", 202, null)),
+            settings);
+        using var client = host.CreateClient();
+        using var request = StreamRequest(KnownId, "en");
+
+        // act
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+        using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(ct));
+        var first = await ReadSseEventAsync(reader, ct);
+        var second = await ReadSseEventAsync(reader, ct);
+
+        // assert
+        first.Data.GetProperty("downloadAvailability").GetRawText()
+            .ShouldBe(second.Data.GetProperty("downloadAvailability").GetRawText());
+        var availability = first.Data.GetProperty("downloadAvailability");
+        availability.GetProperty("enabled").GetBoolean().ShouldBeFalse();
+        availability.GetProperty("reason").GetString().ShouldBe("read_only_library");
+        first.Data.GetProperty("candidates").GetArrayLength().ShouldBe(1);
+    }
+
+    [Fact]
+    public void GeneratedApi_DeclaresBothStreamPayloadsAdditiveFieldsAndBothSuccessMediaTypes()
+    {
+        // arrange
+        var root = FindRepositoryRoot();
+        var openApiPath = Path.Combine(root, "web", "src", "api", "openapi.json");
+        var typesPath = Path.Combine(root, "web", "src", "api", "types.ts");
+
+        // act
+        using var document = JsonDocument.Parse(File.ReadAllText(openApiPath));
+        var types = File.ReadAllText(typesPath);
+
+        // assert
+        var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
+        var settled = schemas.GetProperty("SubtitleProviderSettledEventDto");
+        settled.GetProperty("required").EnumerateArray()
+            .Select(item => item.GetString()).ShouldContain("downloadAvailability");
+        settled.GetProperty("properties").GetProperty("downloadAvailability").GetProperty("$ref").GetString()
+            .ShouldBe("#/components/schemas/SubtitleDownloadAvailabilityDto");
+        schemas.GetProperty("SubtitleSearchStreamCompletedDto").GetProperty("properties")
+            .GetProperty("settledProviderCount").GetProperty("type").GetString().ShouldBe("integer");
+        schemas.GetProperty("SubtitleSearchCandidateDto").GetProperty("properties")
+            .GetProperty("hashMatch").GetProperty("type").GetString().ShouldBe("boolean");
+        schemas.GetProperty("SubtitleLanguagesResponse").GetProperty("properties")
+            .GetProperty("preferredLanguageCodes").GetProperty("type").GetString().ShouldBe("array");
+        document.RootElement.GetProperty("paths")
+            .GetProperty("/api/movies/{id}/subtitles/search").GetProperty("get")
+            .GetProperty("responses").GetProperty("200").GetProperty("content")
+            .EnumerateObject().Select(property => property.Name)
+            .ShouldBe(["application/json", "text/event-stream"], ignoreOrder: true);
+        types.ShouldContain("SubtitleProviderSettledEventDto");
+        types.ShouldContain("SubtitleSearchStreamCompletedDto");
+        types.ShouldContain("downloadAvailability");
+        types.ShouldContain("hashMatch");
+        types.ShouldContain("preferredLanguageCodes");
+    }
+
+    private static string FindRepositoryRoot()
+    {
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+        {
+            if (File.Exists(Path.Combine(directory.FullName, "Directory.Packages.props")))
+            {
+                return directory.FullName;
+            }
+        }
+
+        throw new InvalidOperationException("Could not locate the repository root.");
+    }
+
+    [Fact]
+    public async Task GetSearch_StreamClientAbort_CancelsOutstandingProviderAndStopsTitleFallback()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        using var library = new TemporaryLibrary();
+        library.WriteMoviePrimary(MovieFolder, PrimaryFileName);
+        await File.WriteAllBytesAsync(
+            Path.Combine(library.Root, MovieFolder, PrimaryFileName),
+            new byte[MovieHash.MinimumEligibleLength],
+            ct);
+        DetailsReturning(KnownDetails(MovieFolder));
+        var fast = SearchProvider("fast-provider", 101, null);
+        var aborted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var searchStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        var slow = CreateProviderStub();
+        slow.ProviderId.Returns("slow-provider");
+        slow.SearchAsync(Arg.Any<SubtitleSearch>(), Arg.Any<CancellationToken>())
+            .Returns(async invocation =>
+            {
+                // ReSharper disable once AccessToModifiedClosure // call count is intentionally shared with the stub
+                Interlocked.Increment(ref calls);
+                searchStarted.TrySetResult();
+                await using var registration = invocation.Arg<CancellationToken>().Register(
+                    static state =>
+                    {
+                        if (state is TaskCompletionSource source)
+                        {
+                            source.TrySetResult();
+                        }
+                    },
+                    aborted);
+                await aborted.Task.WaitAsync(TimeSpan.FromSeconds(10), invocation.Arg<CancellationToken>());
+                throw new OperationCanceledException(invocation.Arg<CancellationToken>());
+            });
+        await using var host = CreateStreamHost(library.Root, Lookup(fast, slow));
+        using var client = host.CreateClient();
+        using var request = StreamRequest(KnownId, "en");
+        using var cancellation = new CancellationTokenSource();
+
+        // act
+        using var response = await client.SendAsync(
+            request,
+            HttpCompletionOption.ResponseHeadersRead,
+            cancellation.Token);
+        using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(cancellation.Token));
+        var firstEvent = await ReadSseEventAsync(reader, cancellation.Token);
+        await searchStarted.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        await cancellation.CancelAsync();
+        await aborted.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
+
+        // assert
+        firstEvent.Name.ShouldBe("providerSettled");
+        Volatile.Read(ref calls).ShouldBe(1);
+    }
+
+    private const string SseMediaType = "text/event-stream";
+
+    private static HttpRequestMessage StreamRequest(int id, string language)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, SearchRoute(id, language));
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(SseMediaType));
+        return request;
+    }
+
+    private static ISubtitleProvider SearchProvider(string providerId, long fileId, TaskCompletionSource? gate)
+    {
+        var provider = CreateProviderStub();
+        provider.ProviderId.Returns(providerId);
+        provider.SearchAsync(Arg.Any<SubtitleSearch>(), Arg.Any<CancellationToken>())
+            .Returns(async invocation =>
+            {
+                if (gate is not null)
+                {
+                    await gate.Task.WaitAsync(invocation.Arg<CancellationToken>());
+                }
+
+                return new SubtitleSearchResult(
+                    [new SubtitleCandidate(fileId, "en", 1, false, $"{providerId}-release")],
+                    SubtitleQuota.Unknown);
+            });
+        return provider;
+    }
+
+    private static SubtitleProviderLookup Lookup(params ISubtitleProvider[] providers) =>
+        new(
+            providers,
+            [.. providers.Select(provider => SubtitleProviderConfiguration.Usable(
+                provider.ProviderId, provider.DeclaredCapabilities, TimeSpan.Zero))],
+            [],
+            TimeProvider.System,
+            NullLogger<SubtitleProviderLookup>.Instance);
+
+    private WebApplicationFactory<Program> CreateStreamHost(
+        string libraryRoot,
+        SubtitleProviderLookup lookup,
+        IReadOnlyDictionary<string, string?>? settings = null) =>
+        factory.WithWebHostBuilder(builder =>
+        {
+            var values = new Dictionary<string, string?>(StringComparer.Ordinal)
+            {
+                ["Features:LocalPlay"] = "false",
+                [$"{LibraryOptions.SectionName}:{nameof(LibraryOptions.RootPath)}"] = libraryRoot,
+            };
+            foreach (var setting in settings ?? WritableProviderSettings())
+            {
+                values[setting.Key] = setting.Value;
+            }
+
+            builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(values));
+            builder.ConfigureTestServices(services =>
+            {
+                services.AddSingleton(catalog);
+                services.AddSingleton(lookup);
+            });
+        });
+
+    private static async Task<StreamEvent> ReadSseEventAsync(StreamReader reader, CancellationToken cancellationToken)
+    {
+        string? name = null;
+        string? data = null;
+        while (await reader.ReadLineAsync(cancellationToken) is { } line)
+        {
+            if (line.Length == 0)
+            {
+                data.ShouldNotBeNull();
+                using var document = JsonDocument.Parse(data);
+                return new StreamEvent(name ?? string.Empty, document.RootElement.Clone());
+            }
+
+            if (line.StartsWith("event:", StringComparison.Ordinal))
+            {
+                name = line["event:".Length..].Trim();
+            }
+            else if (line.StartsWith("data:", StringComparison.Ordinal))
+            {
+                data = line["data:".Length..].Trim();
+            }
+        }
+
+        throw new InvalidOperationException("The stream ended before a complete event arrived.");
+    }
+
+    private sealed record StreamEvent(string Name, JsonElement Data);
 
     private static List<string> SubsFiles(string libraryRoot)
     {

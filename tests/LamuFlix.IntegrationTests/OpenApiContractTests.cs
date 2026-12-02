@@ -333,7 +333,7 @@ public sealed class OpenApiContractTests(ApiHostFactory factory) : IClassFixture
         candidate.GetProperty("required").EnumerateArray().Select(item => item.GetString())
             .ShouldBe(
             [
-                "candidateId", "language", "releaseName", "matchPercent", "downloadCount", "providerId",
+                "candidateId", "language", "releaseName", "matchPercent", "downloadCount", "providerId", "hashMatch",
             ],
             ignoreOrder: true);
 

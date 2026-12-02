@@ -174,6 +174,26 @@ public static class SupportedSubtitleLanguages
         return false;
     }
 
+    public static IReadOnlyList<string> PreferredCodes(IEnumerable<string>? preferredCodes)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var codes = new List<string>();
+        if (preferredCodes is null)
+        {
+            return codes;
+        }
+
+        foreach (var candidate in preferredCodes)
+        {
+            if (TryResolve(candidate, out var language) && seen.Add(language.Code))
+            {
+                codes.Add(language.Code);
+            }
+        }
+
+        return codes;
+    }
+
     public static IReadOnlyList<SubtitleLanguage> OrderedFor(IEnumerable<string>? preferredCodes)
     {
         var catalog = CatalogEntries();

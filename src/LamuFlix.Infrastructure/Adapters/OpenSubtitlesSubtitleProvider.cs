@@ -185,6 +185,7 @@ public sealed partial class OpenSubtitlesSubtitleProvider(
         {
             ProviderId = ProviderName,
             FileReference = string.Concat(ProviderName, ":file:", fileId.Value),
+            ExplicitHashMatch = hashSearch ? attributes.MovieHashMatch : null,
         };
     }
 
