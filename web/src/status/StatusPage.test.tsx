@@ -55,6 +55,7 @@ const CHEAP_CHECKS = [
   check('omdb', 'ok', 'Omdb:ApiKey is configured.', 'Check Omdb:ApiKey.', {
     lastResultAt: '2026-11-30T22:15:00Z',
   }),
+  check('tmdb', 'ok', 'Tmdb:ApiKey is configured.', 'Check Tmdb:Enabled and Tmdb:ApiKey.'),
 ];
 
 function renderPage() {
@@ -78,7 +79,7 @@ describe('StatusPage', () => {
     expect(await screen.findByRole('heading', { name: 'Status', level: 1 })).toBeInTheDocument();
     const list = await checksList();
     const rows = within(list).getAllByRole('listitem');
-    expect(rows).toHaveLength(4);
+    expect(rows).toHaveLength(5);
     expect(rows[0]).toHaveTextContent('Failing');
     expect(rows[0]).toHaveTextContent('library folder');
     expect(rows[0]).toHaveTextContent('Library:RootPath folder does not exist.');
@@ -90,6 +91,7 @@ describe('StatusPage', () => {
     expect(rows[3]).toHaveTextContent('Ok');
     expect(rows[3]).toHaveTextContent('Last result:');
     expect(within(rows[3]).getByText('Last result:').nextSibling).toHaveTextContent('2026');
+    expect(rows[4]).toHaveTextContent('tmdb');
   });
 
   it('shows the version, commit and key set from the generated contract', async () => {
@@ -131,6 +133,10 @@ describe('StatusPage', () => {
     expect(liveHandler).toHaveBeenCalledTimes(1);
     expect(screen.getByText('Library:RootPath folder does not exist.')).toBeInTheDocument();
     expect(await screen.findByText(/Live checks updated/)).toBeInTheDocument();
+    const list = await checksList();
+    expect(within(list).getAllByRole('listitem')).toHaveLength(5);
+    expect(within(list).getAllByText('tmdb')).toHaveLength(1);
+    expect(screen.queryByText('Tmdb:ApiKey is configured.')).not.toBeInTheDocument();
   });
 
   it('offers a retry when the cheap status request fails', async () => {
