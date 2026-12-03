@@ -206,6 +206,12 @@ Ready for Patron to set `gate1: provisional`. Rigger's Spec Kit PR contains only
 
 ---
 
+## T000 — Gate 1 Spec Kit merge receipt
+
+Rigger verified that Spec Kit PR #522 was MERGED at 2026-11-29T07:00:35Z. Merge commit: caa3ffd7ee45b77b101a46d041065c59fb1129e4. Head: feature/553-spec. Base: main. The owner merge completes ordinary Gate 1. Source: Maestri task note DEV-553:16–17.
+
+---
+
 ## T001 reanalysis — match percent source (post-rebase, HEAD 544e1058)
 
 [from Patron] DEV-553 T001 ruling: RETAIN Wanted 1 and Wanted 4; no 2.3(a) owner checkbox, no prerequisite ticket. Match percent is already authoritative in Core: capture it at download with SubtitleMatchScorer.Score; T001 unblocked.
@@ -214,3 +220,13 @@ Basis:
 - `src/LamuFlix.Core/Features/Subtitles/SubtitleMatchScorer.cs:12` — `Score(videoStem, releaseName, matchesMovieHash)` is the single, deterministic match-percent source; search already uses it (`SearchSubtitlesQueryHandler.cs:529`) and it reaches the viewer as `SubtitleSearchCandidateDto.MatchPercent` (`SubtitleEndpoints.cs:146`). Recon was right that `SubtitleCandidate` has no score member, but the score is derived, not provider-supplied, so nothing is missing from DEV-551.
 - Inputs are all on hand at download: `SubtitleCandidateBinding` keeps `ReleaseName` and `MatchesMovieHash` (`SubtitleCandidateBinder.cs:11-24`), and the movie's video stem is known to the download handler. Calling the same scorer is reuse, not a hand-rolled or inferred percent; no change to `SubtitleCandidate` and no new port member.
 - Forced by Wanted 1 (record match percent) and Wanted 4 (sort by it), so it stays in ticket scope (2.3(6) forced edit). Build MUST derive the video stem the same way search does (around `SearchSubtitlesQueryHandler.cs:529`) so the stored percent equals the one the viewer saw; if that stem is not reachable from the download path, stop as `needs recon`, not a new formula. Null match percent (Key Entities) stays for records without a computable score only.
+
+## T001 — Phase B pickup closure at bd0011db
+
+Wisp verified that DEV-551 delivery PR #553 was MERGED at 2026-12-02T21:26:38Z. Its merge commit 544e1058aa7d19f61257ae8eea4fb8c32cbdd174 is an ancestor of the reviewed pickup HEAD bd0011db134653d71163d3f2b49aea92dc722aef. Source: recon-DEV-553:54–61.
+
+Keel's read-only reanalysis of the brief, spec, plan and tasks at that HEAD found no blocking drift. Recon confirms the canonical provider ID, release name, language and hash-match evidence, plus the authorized implementation and test seams (recon-DEV-553:9–23,35–48). Under Patron's ruling above, T005/T006 use the existing SubtitleMatchScorer.Score at download with the same video-stem derivation as search and the bound release name and hash-match evidence. Persist null only when the score cannot be computed. This preserves Wanted 1 and 4, FR-002 and FR-010, and the existing task order without an owner checkbox.
+
+Recon found ADR 0054 available, constitution version 2.2.0 last amended 2026-11-28, and the current whitelist awaiting the T003 addition. T003 still delivers ADR acceptance, the Principle I MINOR amendment and the whitelist update with the port. Revalidate those governance inputs at the delivery rebase (Q6, T001, recon-DEV-553:41–44).
+
+All 18 functional requirements and six success criteria remain covered by T000–T019. T000 and T001 are complete. T002 is the next Build task.
