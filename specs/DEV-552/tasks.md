@@ -123,8 +123,8 @@ description: "Task list for DEV-552 subtitle picker grouped search and batch dow
 **Purpose**: Done when browser/screenshot receipts; optional CONTEXT term
 
 - [ ] T021 Browser e2e in existing suite: search, check two rows, submit once, verify two new tracks in the player through DEV-553 (SC-006; SMOKE-001)
-- [ ] T022 [P] Capture PR screenshot of home-library panel with at least two providers on (SC-007)
-- [ ] T023 [P] If spec domain vocabulary requires it, add **Hash Match** to `CONTEXT.md` without rewriting existing subtitle terms (Principle VIII; `brief.md` Files)
+- [X] T022 [P] Capture PR screenshot of home-library panel with at least two providers on (SC-007)
+- [X] T023 [P] If spec domain vocabulary requires it, add **Hash Match** to `CONTEXT.md` without rewriting existing subtitle terms (Principle VIII; `brief.md` Files)
 
 ---
 

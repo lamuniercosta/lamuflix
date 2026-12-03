@@ -31,7 +31,6 @@ interface E2EContext {
 }
 
 type BrowseResponse = components['schemas']['BrowseMoviesResponse'];
-type SubtitleSearchResponse = components['schemas']['SubtitleSearchResponse'];
 type SubtitleDownloadResponse = components['schemas']['SubtitleDownloadResponse'];
 
 const context = loadContext();
@@ -181,7 +180,7 @@ test.describe('DEV-525 remote subtitle search and apply', () => {
     await ccTrigger(page).click();
     await expect(subtitleSettingsPanel(page, title)).toBeVisible({ timeout: context.waitBudgetMs });
     const search = await searchResponse;
-    const searchBody = (await search.json()) as SubtitleSearchResponse;
+    const contentType = search.headers()['content-type'] ?? '';
     record({
       step: 'search',
       browser: `chromium ${browser.version()}`,
@@ -189,34 +188,23 @@ test.describe('DEV-525 remote subtitle search and apply', () => {
       title,
       language: fixture.language,
       HTTPStatus: search.status(),
-      candidates: searchBody.candidates?.map((candidate) => ({
-        language: candidate.language,
-        releaseName: candidate.releaseName,
-        downloadCount: candidate.downloadCount,
-      })),
-      downloadAvailability: searchBody.downloadAvailability,
-      searchProblemBody: search.ok() ? null : searchBody,
+      contentType,
+      transport: 'DEV-552 picker opts into the incremental text/event-stream representation',
     });
 
     expect(
       search.status(),
       `GET /api/movies/${String(movieId)}/subtitles/search?language=${fixture.language} must answer 200`,
     ).toBe(200);
-    expect(
-      searchBody.candidates?.map((candidate) => candidate.releaseName),
-      'the deterministic provider fixture returns its subtitle candidate',
-    ).toContain(fixture.release);
-    expect(
-      searchBody.candidates.find((candidate) => candidate.releaseName === fixture.release)
-        ?.language,
-      'the returned candidate matches the requested language',
-    ).toBe(fixture.language);
+    expect(contentType, 'the picker receives the streamed search representation').toContain(
+      'text/event-stream',
+    );
 
     const tab = subtitleSearchTab(page);
-    await expect(tab.getByRole('status'), 'the subtitles tab reports a ready search').toHaveText(
-      SEARCH_READY_COPY,
-      { timeout: context.waitBudgetMs },
-    );
+    await expect(
+      tab.getByRole('status').filter({ hasText: SEARCH_READY_COPY }),
+      'the subtitles tab reports a ready search',
+    ).toHaveText(SEARCH_READY_COPY, { timeout: context.waitBudgetMs });
     await expect(
       tab.getByRole('listitem').filter({ hasText: fixture.release }),
       'the returned candidate is offered in the subtitles tab',

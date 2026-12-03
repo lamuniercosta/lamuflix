@@ -261,6 +261,16 @@ export const SUBTITLE_PROVIDER_FIXTURE = {
   downloadCount: 1234,
   cueText: 'Fixture subtitle applied from the provider stub.',
   srt: `1\n${SRT_CUE_WINDOW}\nFixture subtitle applied from the provider stub.\n`,
+  // DEV-552 SMOKE-001 needs two selectable candidates in one batch on one movie.
+  additionalCandidates: [
+    {
+      fileId: 910527,
+      release: 'Big Buck Bunny 2008 720p DEV552-BATCH-SECOND',
+      downloadCount: 927,
+      cueText: 'Second subtitle applied from the provider stub.',
+      srt: `1\n${SRT_CUE_WINDOW}\nSecond subtitle applied from the provider stub.\n`,
+    },
+  ],
 };
 
 function writeSidecar(directory, track) {

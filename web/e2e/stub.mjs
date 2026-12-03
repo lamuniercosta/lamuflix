@@ -845,7 +845,37 @@ function searchEntries(subtitle) {
       featureType: 'Episode',
       title: subtitle.movieTitle,
     }),
+    ...extraSearchEntries(subtitle),
   ];
+}
+
+// DEV-552 batch fixture: additional Movie candidates for the same movie and language.
+function extraSearchEntries(subtitle) {
+  return (subtitle.additionalCandidates ?? []).map((entry) =>
+    searchEntry({
+      fileId: entry.fileId,
+      language: subtitle.language,
+      downloadCount: entry.downloadCount,
+      hd: true,
+      fps: 24,
+      release: entry.release,
+      featureType: 'Movie',
+      title: subtitle.movieTitle,
+    }),
+  );
+}
+
+function withExtraCandidates(body, subtitle, type) {
+  const extras = extraSearchEntries(subtitle).filter(
+    (entry) => type !== 'movie' || entry.attributes.feature_details.feature_type === 'Movie',
+  );
+  if (extras.length === 0) return body;
+  return {
+    ...body,
+    data: [...body.data, ...extras],
+    total_count: body.total_count + extras.length,
+    total_pages: 1,
+  };
 }
 
 function emptySearchBody() {
@@ -965,7 +995,11 @@ function handleSubtitleSearch(request, response, url, subtitle, sharedMappings, 
       sendApi(
         response,
         shared.status,
-        filterSharedSearchBody(shared.body, url.searchParams.get('type')),
+        withExtraCandidates(
+          filterSharedSearchBody(shared.body, url.searchParams.get('type')),
+          subtitle,
+          url.searchParams.get('type'),
+        ),
       );
       return;
     }
@@ -994,16 +1028,22 @@ async function handleSubtitleDownload(request, response, url, subtitle, sharedMa
   }
 
   const body = await readBody(request);
-  if (Number(body.file_id) !== subtitle.fileId) {
+  const candidate = [subtitle, ...(subtitle.additionalCandidates ?? [])].find(
+    (entry) => Number(entry.fileId) === Number(body.file_id),
+  );
+  if (!candidate) {
     recordSubtitleRequest(request, url, 'download-unknown-file-id');
     recordUnexpected(null, null, 'subtitle-download-file-id');
     sendJson(response, 406, { message: 'Invalid file_id' });
     return;
   }
 
-  const shared = sharedMappings.find((mapping) =>
-    matchesSharedMapping(mapping, url, request.method, apiPath),
-  );
+  const shared =
+    candidate === subtitle
+      ? sharedMappings.find((mapping) =>
+          matchesSharedMapping(mapping, url, request.method, apiPath),
+        )
+      : null;
   if (shared) {
     recordSubtitleRequest(request, url, 'download-accepted');
     sendApi(response, shared.status, shared.body);
@@ -1011,7 +1051,7 @@ async function handleSubtitleDownload(request, response, url, subtitle, sharedMa
   }
 
   recordSubtitleRequest(request, url, 'download-accepted');
-  sendApi(response, 200, subtitleDownloadBody(subtitle));
+  sendApi(response, 200, subtitleDownloadBody(candidate));
 }
 
 function handleSubtitleLink(request, response, url, subtitle) {
@@ -1039,8 +1079,11 @@ async function handleSubtitleProvider(request, response, url, subtitle) {
     return;
   }
 
-  if (url.pathname === subtitleLinkPath(subtitle)) {
-    handleSubtitleLink(request, response, url, subtitle);
+  const linked = [subtitle, ...(subtitle.additionalCandidates ?? [])].find(
+    (entry) => url.pathname === subtitleLinkPath(entry),
+  );
+  if (linked) {
+    handleSubtitleLink(request, response, url, linked);
     return;
   }
 

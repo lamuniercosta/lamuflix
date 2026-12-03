@@ -308,6 +308,12 @@ language code and one provider candidate. It is not a path, a URL or a raw provi
 ID, and it carries no cryptographic-security claim.
 _Avoid_: file id, provider link, download URL
 
+**Hash Match**
+Affirmative provider evidence that a Subtitle Candidate matched the movie hash, shown as a
+positive mark in the picker only when the provider explicitly reports it. It is distinct from
+Subtitle Match Percent, which is a ranking score; missing or negative evidence shows no mark.
+_Avoid_: match percent, confidence score, inferred match from release-name similarity
+
 **Local Subtitle Track**
 A discovered subtitle the viewer can select and play, including a downloaded SRT
 successfully published under `Subs\`. It is selectable independently of subtitle

@@ -372,6 +372,12 @@ function writeContext(fixture) {
       release: SUBTITLE_PROVIDER_FIXTURE.release,
       downloadCount: SUBTITLE_PROVIDER_FIXTURE.downloadCount,
       cueText: SUBTITLE_PROVIDER_FIXTURE.cueText,
+      additionalCandidates: SUBTITLE_PROVIDER_FIXTURE.additionalCandidates.map((candidate) => ({
+        fileId: candidate.fileId,
+        release: candidate.release,
+        downloadCount: candidate.downloadCount,
+        cueText: candidate.cueText,
+      })),
     },
     subtitleFixtures: {
       listed: {

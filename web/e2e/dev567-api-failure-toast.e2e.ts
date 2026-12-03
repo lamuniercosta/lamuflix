@@ -130,7 +130,7 @@ test.describe('DEV-567 API failure toasts', () => {
     failureGate.resolve();
     const failedResponse = await failedResponsePromise;
 
-    const inlineStatus = subtitleTab.getByRole('status');
+    const inlineStatus = subtitleTab.getByRole('status').filter({ hasText: INLINE_FAILURE_COPY });
     await expect(inlineStatus).toContainText(INLINE_FAILURE_COPY, {
       timeout: context.waitBudgetMs,
     });
