@@ -24,6 +24,8 @@ public sealed class DownloadSubtitleCommandHandler(
     IOptions<LibraryOptions> libraryOptions,
     ILogger<DownloadSubtitleCommandHandler> logger,
     SubtitleLinkHostRefusals refusals,
+    ISubtitleDownloadRecordStore downloadRecords,
+    TimeProvider timeProvider,
     SubtitleProviderLookup? lookup = null)
     : ICommandHandler<DownloadSubtitleCommand, DownloadSubtitleResult>
 {
@@ -104,9 +106,63 @@ public sealed class DownloadSubtitleCommandHandler(
                 "The subtitle could not be published to the Subs folder within the configured attempt ceiling.");
         }
 
+        var relativePath = SubtitleDownloadPath.Canonicalize(
+            string.Concat(SubsFilePrefix, published.FileName));
+        var track = BuildTrack(
+            command.Id,
+            target,
+            binding.Language,
+            relativePath);
+        var providerId = ResolveProviderId(binding);
+        var releaseName = string.IsNullOrWhiteSpace(binding.ReleaseName) ? null : binding.ReleaseName;
+
+        try
+        {
+            await downloadRecords.UpsertAsync(
+                new SubtitleDownloadProvenance(
+                    command.Id,
+                    relativePath,
+                    providerId,
+                    releaseName,
+                    binding.Language,
+                    binding.Candidate.MatchesMovieHash,
+                    MatchPercent(target.PrimaryFileName, binding),
+                    timeProvider.GetUtcNow()),
+                cancellationToken);
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(
+                exception,
+                "Failed to record subtitle download provenance for movie {MovieId} at {RelativePath}.",
+                command.Id.Value,
+                relativePath);
+            return new DownloadSubtitleResult(track, download.Quota);
+        }
+
         return new DownloadSubtitleResult(
-            BuildTrack(command.Id, target, binding.Language, published.FileName),
+            track with
+            {
+                Provider = string.IsNullOrWhiteSpace(providerId) ? null : providerId,
+                ReleaseName = releaseName,
+            },
             download.Quota);
+    }
+
+    private string ResolveProviderId(SubtitleCandidateBinding binding) =>
+        string.IsNullOrWhiteSpace(binding.ProviderId) ? provider.ProviderId : binding.ProviderId;
+
+    private static int? MatchPercent(string primaryFileName, SubtitleCandidateBinding binding)
+    {
+        if (!binding.Candidate.MatchesMovieHash && string.IsNullOrWhiteSpace(binding.ReleaseName))
+        {
+            return null;
+        }
+
+        return SubtitleMatchScorer.Score(
+            Path.GetFileNameWithoutExtension(primaryFileName),
+            binding.ReleaseName,
+            binding.Candidate.MatchesMovieHash);
     }
 
     private SubtitlePreparationTarget ResolveTarget(MovieDetails details)
@@ -220,16 +276,15 @@ public sealed class DownloadSubtitleCommandHandler(
         MovieId movieId,
         SubtitlePreparationTarget target,
         string languageCode,
-        string publishedFileName)
+        string relativePath)
     {
-        var relativeFileName = string.Concat(SubsFilePrefix, publishedFileName);
-        var token = SubtitleTrackToken.For(movieId, relativeFileName);
+        var token = SubtitleTrackToken.For(movieId, relativePath);
 
         foreach (var candidate in SubtitleSidecarDiscovery.Discover(
                      target.PrimaryFileName,
                      reader.EnumerateFiles(target.Folder)))
         {
-            if (string.Equals(candidate.FileName, relativeFileName, StringComparison.Ordinal))
+            if (string.Equals(candidate.FileName, relativePath, StringComparison.Ordinal))
             {
                 return new SubtitleTrack(token, candidate.Label, candidate.Language, candidate.IsDefault);
             }
