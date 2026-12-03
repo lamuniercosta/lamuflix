@@ -83,23 +83,23 @@ public sealed class SubtitleEndpointTests(ApiHostFactory factory)
         [
             "Default",
             "Default (2)",
+            "Heat.1995.1080p.forced",
+            "Subtitles",
             "English",
             "English (2)",
             "Portuguese (Brazil)",
             "Portuguese (Brazil) (2)",
-            "Heat.1995.1080p.forced",
-            "Subtitles",
         ]);
         tracks.Select(track => track.GetProperty("language").GetString()).ShouldBe(
         [
             "und",
             "und",
+            "und",
+            "und",
             "en",
             "en",
             "pt-BR",
             "pt-BR",
-            "und",
-            "und",
         ]);
         tracks.Select(track => track.GetProperty("isDefault").GetBoolean()).ShouldBe(
         [
