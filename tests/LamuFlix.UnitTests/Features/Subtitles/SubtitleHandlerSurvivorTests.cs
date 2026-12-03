@@ -43,7 +43,11 @@ public sealed class SubtitleHandlerSurvivorTests
     public async Task HandleAsync_NullTracksQuery_ThrowsArgumentNullException()
     {
         // arrange
-        var handler = new ListSubtitleTracksQueryHandler(catalog, scanner, reader);
+        var handler = new ListSubtitleTracksQueryHandler(
+            catalog,
+            scanner,
+            reader,
+            Substitute.For<ISubtitleDownloadRecordStore>());
 
         // act
         // ReSharper disable once NullableWarningSuppressionIsUsed deliberate null exercises the guard
