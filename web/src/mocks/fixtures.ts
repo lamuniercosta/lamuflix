@@ -317,8 +317,22 @@ const hlsInitData: Schemas['Stream'] = '';
 const hlsSegmentData: Schemas['Stream'] = '';
 
 const subtitleTracksData = [
-  { id: 'f8a2c1', label: 'English', language: 'en', isDefault: true },
-  { id: '9d3e70', label: 'Portuguese', language: 'pt', isDefault: false },
+  {
+    id: 'f8a2c1',
+    label: 'English',
+    language: 'en',
+    isDefault: true,
+    provider: null,
+    releaseName: null,
+  },
+  {
+    id: '9d3e70',
+    label: 'Portuguese',
+    language: 'pt',
+    isDefault: false,
+    provider: null,
+    releaseName: null,
+  },
 ] satisfies Schemas['SubtitleTrackDto'][];
 
 const subtitleContentData =
@@ -419,6 +433,8 @@ const subtitleDownloadData = {
     label: 'English',
     language: 'en',
     isDefault: false,
+    provider: null,
+    releaseName: null,
   },
   quota: { remainingDownloads: 16, resetAtUtc: '2026-03-04T05:06:07+00:00' },
 } satisfies Schemas['SubtitleDownloadResponse'];

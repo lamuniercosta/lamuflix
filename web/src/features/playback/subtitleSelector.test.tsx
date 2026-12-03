@@ -26,6 +26,8 @@ const ENGLISH: SubtitleTrackDto = {
   label: 'English',
   language: 'en',
   isDefault: true,
+  provider: null,
+  releaseName: null,
 };
 
 const PORTUGUESE: SubtitleTrackDto = {
@@ -33,6 +35,8 @@ const PORTUGUESE: SubtitleTrackDto = {
   label: 'Portuguese (Brazil)',
   language: 'pt-BR',
   isDefault: false,
+  provider: null,
+  releaseName: null,
 };
 
 const HOSTILE: SubtitleTrackDto = {
@@ -40,6 +44,8 @@ const HOSTILE: SubtitleTrackDto = {
   label: '<img src=x onerror=alert(1)> & "Dune.srt"',
   language: 'und',
   isDefault: false,
+  provider: null,
+  releaseName: null,
 };
 
 const VTT = 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHello.\n';
@@ -223,9 +229,30 @@ describe('subtitle track list states', () => {
 
   it('offers Off plus served labels in served order, with duplicate counters preserved', async () => {
     serveTracks([
-      { id: 'default', label: 'Default', language: 'und', isDefault: true },
-      { id: 'dup-a', label: 'English (2)', language: 'en', isDefault: false },
-      { id: 'dup-b', label: 'English (3)', language: 'en', isDefault: false },
+      {
+        id: 'default',
+        label: 'Default',
+        language: 'und',
+        isDefault: true,
+        provider: null,
+        releaseName: null,
+      },
+      {
+        id: 'dup-a',
+        label: 'English (2)',
+        language: 'en',
+        isDefault: false,
+        provider: null,
+        releaseName: null,
+      },
+      {
+        id: 'dup-b',
+        label: 'English (3)',
+        language: 'en',
+        isDefault: false,
+        provider: null,
+        releaseName: null,
+      },
     ]);
     renderPlayer();
 

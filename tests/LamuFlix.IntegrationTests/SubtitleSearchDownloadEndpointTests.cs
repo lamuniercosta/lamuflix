@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -22,6 +22,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Shouldly;
@@ -85,7 +86,7 @@ public sealed class SubtitleSearchDownloadEndpointTests(ApiHostFactory factory)
         var languages = root.GetProperty("languages").EnumerateArray().ToArray();
         languages[0].GetProperty("code").GetString().ShouldBe("pt-BR");
         languages[0].GetProperty("englishName").GetString().ShouldBe("Portuguese (BR)");
-        languages[0].GetProperty("nativeName").GetString().ShouldBe("Português (BR)");
+        languages[0].GetProperty("nativeName").GetString().ShouldBe("Portugu�s (BR)");
         languages[1].GetProperty("code").GetString().ShouldBe("en");
         languages.Select(language => language.GetProperty("code").GetString()).Distinct().Count()
             .ShouldBe(languages.Length);
@@ -1064,6 +1065,350 @@ public sealed class SubtitleSearchDownloadEndpointTests(ApiHostFactory factory)
     }
 
     [Fact]
+    public async Task PostDownload_KnownProvenance_ProjectsProviderAndReleaseAndKeepsDiscoveryLabel()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        const int movieId = 55301;
+        using var library = new TemporaryLibrary();
+        library.WriteMoviePrimary(MovieFolder, PrimaryFileName);
+        DetailsReturningFor(movieId, MovieFolder);
+        StubSearchAndDownload("Heat.1995.1080p.BluRay-GROUP");
+        await using var host = CreateHost(library.Root, WritableProviderSettings());
+        using var client = host.CreateClient();
+        var candidateId = await IssueCandidateAsync(client, movieId);
+
+        // act
+        using var posted = await client.PostAsync(DownloadRoute(movieId), DownloadBody(candidateId), ct);
+        var postedBody = await posted.Content.ReadAsStringAsync(ct);
+        using var listed = await client.GetAsync(ListRoute(movieId), ct);
+        var listedBody = await listed.Content.ReadAsStringAsync(ct);
+
+        // assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.Created, postedBody);
+        using var postedDocument = JsonDocument.Parse(postedBody);
+        var postedTrack = postedDocument.RootElement.GetProperty("track");
+        AssertNullableString(postedTrack, "provider", OpenSubtitlesSubtitleProvider.ProviderName);
+        AssertNullableString(postedTrack, "releaseName", "Heat.1995.1080p.BluRay-GROUP");
+        postedTrack.GetProperty("label").GetString().ShouldBe("English");
+        postedTrack.GetProperty("language").GetString().ShouldBe("en");
+        listed.StatusCode.ShouldBe(HttpStatusCode.OK, listedBody);
+        using var listedDocument = JsonDocument.Parse(listedBody);
+        var listedTrack = TrackById(
+            listedDocument.RootElement,
+            postedTrack.GetProperty("id").GetString().ShouldNotBeNull());
+        AssertNullableString(listedTrack, "provider", OpenSubtitlesSubtitleProvider.ProviderName);
+        AssertNullableString(listedTrack, "releaseName", "Heat.1995.1080p.BluRay-GROUP");
+        listedTrack.GetProperty("label").GetString().ShouldBe("English");
+        listedTrack.GetProperty("language").GetString().ShouldBe("en");
+    }
+
+    [Fact]
+    public async Task PostDownload_FailedProvenanceWrite_SerializesExplicitNullsOnDownloadAndList()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        const int movieId = 55302;
+        using var library = new TemporaryLibrary();
+        library.WriteMoviePrimary(MovieFolder, PrimaryFileName);
+        DetailsReturningFor(movieId, MovieFolder);
+        StubSearchAndDownload("Heat.1995.1080p.BluRay-GROUP");
+        var brokenStore = Substitute.For<ISubtitleDownloadRecordStore>();
+        brokenStore.UpsertAsync(Arg.Any<SubtitleDownloadProvenance>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new InvalidOperationException("provenance unavailable")));
+        brokenStore.ReadByMovieAsync(Arg.Any<MovieId>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<SubtitleDownloadProvenance>>([]));
+        await using var host = CreateHost(
+            library.Root,
+            WritableProviderSettings(),
+            downloadRecordStore: brokenStore);
+        using var client = host.CreateClient();
+        var candidateId = await IssueCandidateAsync(client, movieId);
+
+        // act
+        using var posted = await client.PostAsync(DownloadRoute(movieId), DownloadBody(candidateId), ct);
+        var postedBody = await posted.Content.ReadAsStringAsync(ct);
+        using var listed = await client.GetAsync(ListRoute(movieId), ct);
+        var listedBody = await listed.Content.ReadAsStringAsync(ct);
+
+        // assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.Created, postedBody);
+        File.Exists(Path.Combine(library.Root, MovieFolder, "Subs", "Heat.1995.1080p-en.srt"))
+            .ShouldBeTrue();
+        using var postedDocument = JsonDocument.Parse(postedBody);
+        var postedTrack = postedDocument.RootElement.GetProperty("track");
+        AssertNullableString(postedTrack, "provider", null);
+        AssertNullableString(postedTrack, "releaseName", null);
+        postedTrack.GetProperty("label").GetString().ShouldBe("English");
+        listed.StatusCode.ShouldBe(HttpStatusCode.OK, listedBody);
+        using var listedDocument = JsonDocument.Parse(listedBody);
+        var listedTrack = TrackById(
+            listedDocument.RootElement,
+            postedTrack.GetProperty("id").GetString().ShouldNotBeNull());
+        AssertNullableString(listedTrack, "provider", null);
+        AssertNullableString(listedTrack, "releaseName", null);
+        listedTrack.GetProperty("label").GetString().ShouldBe("English");
+    }
+
+    [Fact]
+    public async Task PostDownload_UnknownReleaseName_KeepsTheKnownProviderWithNullRelease()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        const int movieId = 55309;
+        using var library = new TemporaryLibrary();
+        library.WriteMoviePrimary(MovieFolder, PrimaryFileName);
+        DetailsReturningFor(movieId, MovieFolder);
+        StubSearchAndDownload(releaseName: null);
+        await using var host = CreateHost(library.Root, WritableProviderSettings());
+        using var client = host.CreateClient();
+        var candidateId = await IssueCandidateAsync(client, movieId);
+
+        // act
+        using var posted = await client.PostAsync(DownloadRoute(movieId), DownloadBody(candidateId), ct);
+
+        // assert
+        var body = await posted.Content.ReadAsStringAsync(ct);
+        posted.StatusCode.ShouldBe(HttpStatusCode.Created, body);
+        using var document = JsonDocument.Parse(body);
+        var track = document.RootElement.GetProperty("track");
+        AssertNullableString(track, "provider", OpenSubtitlesSubtitleProvider.ProviderName);
+        AssertNullableString(track, "releaseName", null);
+    }
+
+    [Fact]
+    public async Task List_PartialProvenance_ProjectsProviderAndReleaseIndependently()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        const int movieId = 55303;
+        using var library = new TemporaryLibrary();
+        library.WriteMoviePrimary(MovieFolder, PrimaryFileName);
+        library.WriteMovieFileForSubs(MovieFolder, "Heat.1995.1080p-en.srt", SidecarPayload());
+        library.WriteMovieFileForSubs(MovieFolder, "Heat.1995.1080p-en(1).srt", SidecarPayload());
+        DetailsReturningFor(movieId, MovieFolder);
+        await using var host = CreateHost(library.Root, ProviderSettings());
+        await SeedProvenanceAsync(
+            host, movieId, "Subs/Heat.1995.1080p-en.srt", "known-provider", releaseName: null);
+        await SeedProvenanceAsync(
+            host, movieId, "Subs/Heat.1995.1080p-en(1).srt", "   ", "Known release");
+        using var client = host.CreateClient();
+
+        // act
+        using var listed = await client.GetAsync(ListRoute(movieId), ct);
+
+        // assert
+        var body = await listed.Content.ReadAsStringAsync(ct);
+        listed.StatusCode.ShouldBe(HttpStatusCode.OK, body);
+        using var document = JsonDocument.Parse(body);
+        var tracks = document.RootElement.EnumerateArray().ToArray();
+        tracks.Length.ShouldBe(2);
+        var withProviderOnly = TrackByPath(tracks, movieId, "Subs/Heat.1995.1080p-en.srt");
+        AssertNullableString(withProviderOnly, "provider", "known-provider");
+        AssertNullableString(withProviderOnly, "releaseName", null);
+        var withReleaseOnly = TrackByPath(tracks, movieId, "Subs/Heat.1995.1080p-en(1).srt");
+        AssertNullableString(withReleaseOnly, "provider", null);
+        AssertNullableString(withReleaseOnly, "releaseName", "Known release");
+    }
+
+    [Fact]
+    public async Task List_TwoProviderEnglishDownloads_KeepDistinctProviderAndRelease()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        const int movieId = 55304;
+        using var library = new TemporaryLibrary();
+        library.WriteMoviePrimary(MovieFolder, PrimaryFileName);
+        library.WriteMovieFileForSubs(MovieFolder, "Heat.1995.1080p-en.srt", SidecarPayload());
+        DetailsReturningFor(movieId, MovieFolder);
+        var alpha = StubProvider("Alpha");
+        var beta = StubProvider("Beta");
+        await using var host = CreateHost(library.Root, TwoProviderSettings(), providers: [alpha, beta]);
+        using var client = host.CreateClient();
+        var binder = host.Services.GetRequiredService<SubtitleCandidateBinder>();
+        var alphaToken = IssueForProvider(binder, movieId, "Alpha", "Heat.1995.1080p-Alpha-GROUP");
+        var betaToken = IssueForProvider(binder, movieId, "Beta", "Heat.1995.1080p-Beta-GROUP");
+
+        // act
+        using var alphaDownload = await client.PostAsync(DownloadRoute(movieId), DownloadBody(alphaToken), ct);
+        using var betaDownload = await client.PostAsync(DownloadRoute(movieId), DownloadBody(betaToken), ct);
+        using var listed = await client.GetAsync(ListRoute(movieId), ct);
+
+        // assert
+        var alphaBody = await alphaDownload.Content.ReadAsStringAsync(ct);
+        var betaBody = await betaDownload.Content.ReadAsStringAsync(ct);
+        var listBody = await listed.Content.ReadAsStringAsync(ct);
+        alphaDownload.StatusCode.ShouldBe(HttpStatusCode.Created, alphaBody);
+        betaDownload.StatusCode.ShouldBe(HttpStatusCode.Created, betaBody);
+        listed.StatusCode.ShouldBe(HttpStatusCode.OK, listBody);
+        using var alphaDocument = JsonDocument.Parse(alphaBody);
+        using var betaDocument = JsonDocument.Parse(betaBody);
+        using var listDocument = JsonDocument.Parse(listBody);
+        var alphaTrack = alphaDocument.RootElement.GetProperty("track");
+        var betaTrack = betaDocument.RootElement.GetProperty("track");
+        AssertNullableString(alphaTrack, "provider", "Alpha");
+        AssertNullableString(alphaTrack, "releaseName", "Heat.1995.1080p-Alpha-GROUP");
+        AssertNullableString(betaTrack, "provider", "Beta");
+        AssertNullableString(betaTrack, "releaseName", "Heat.1995.1080p-Beta-GROUP");
+        var tracks = listDocument.RootElement.EnumerateArray().ToArray();
+        tracks.Length.ShouldBe(3);
+        tracks.ShouldAllBe(track => track.GetProperty("language").GetString() == "en");
+        var listedAlpha = TrackById(tracks, alphaTrack.GetProperty("id").GetString().ShouldNotBeNull());
+        var listedBeta = TrackById(tracks, betaTrack.GetProperty("id").GetString().ShouldNotBeNull());
+        AssertNullableString(listedAlpha, "provider", "Alpha");
+        AssertNullableString(listedAlpha, "releaseName", "Heat.1995.1080p-Alpha-GROUP");
+        AssertNullableString(listedBeta, "provider", "Beta");
+        AssertNullableString(listedBeta, "releaseName", "Heat.1995.1080p-Beta-GROUP");
+    }
+
+    [Fact]
+    public async Task List_HandAddedFilmEnSrt_KeepsTheDiscoveryLabelWithNullProvenance()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        const int movieId = 55305;
+        using var library = new TemporaryLibrary();
+        library.WriteMoviePrimary("Film (2024)", "Film.mkv");
+        library.WriteMovieFileForSubs("Film (2024)", "Film.en.srt", SidecarPayload());
+        DetailsReturningFor(movieId, "Film (2024)");
+        await using var host = CreateHost(library.Root, ProviderSettings());
+        using var client = host.CreateClient();
+
+        // act
+        using var listed = await client.GetAsync(ListRoute(movieId), ct);
+
+        // assert
+        var body = await listed.Content.ReadAsStringAsync(ct);
+        listed.StatusCode.ShouldBe(HttpStatusCode.OK, body);
+        using var document = JsonDocument.Parse(body);
+        var tracks = document.RootElement.EnumerateArray().ToArray();
+        tracks.Length.ShouldBe(1);
+        tracks[0].GetProperty("label").GetString().ShouldBe("English");
+        AssertNullableString(tracks[0], "provider", null);
+        AssertNullableString(tracks[0], "releaseName", null);
+    }
+
+    [Fact]
+    public async Task List_DeletedFile_IsOmittedWhileItsProvenanceRowRemains()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        const int movieId = 55306;
+        using var library = new TemporaryLibrary();
+        library.WriteMoviePrimary(MovieFolder, PrimaryFileName);
+        DetailsReturningFor(movieId, MovieFolder);
+        StubSearchAndDownload("Heat.1995.1080p.BluRay-GROUP");
+        await using var host = CreateHost(library.Root, WritableProviderSettings());
+        using var client = host.CreateClient();
+        var candidateId = await IssueCandidateAsync(client, movieId);
+        using var posted = await client.PostAsync(DownloadRoute(movieId), DownloadBody(candidateId), ct);
+        var postedBody = await posted.Content.ReadAsStringAsync(ct);
+        posted.StatusCode.ShouldBe(HttpStatusCode.Created, postedBody);
+        using var postedDocument = JsonDocument.Parse(postedBody);
+        var trackId = postedDocument.RootElement.GetProperty("track").GetProperty("id").GetString()
+            .ShouldNotBeNull();
+        File.Delete(Path.Combine(library.Root, MovieFolder, "Subs", "Heat.1995.1080p-en.srt"));
+
+        // act
+        using var listed = await client.GetAsync(ListRoute(movieId), ct);
+
+        // assert
+        var body = await listed.Content.ReadAsStringAsync(ct);
+        listed.StatusCode.ShouldBe(HttpStatusCode.OK, body);
+        using var document = JsonDocument.Parse(body);
+        document.RootElement.EnumerateArray()
+            .ShouldAllBe(track => track.GetProperty("id").GetString() != trackId);
+        using var scope = host.Services.CreateScope();
+        var rows = await scope.ServiceProvider.GetRequiredService<ISubtitleDownloadRecordStore>()
+            .ReadByMovieAsync(new MovieId(movieId), ct);
+        rows.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task PostDownload_ReusedPath_ReplacesTheProvenanceOnDownloadAndList()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        const int movieId = 55307;
+        using var library = new TemporaryLibrary();
+        library.WriteMoviePrimary(MovieFolder, PrimaryFileName);
+        DetailsReturningFor(movieId, MovieFolder);
+        await using var host = CreateHost(library.Root, WritableProviderSettings());
+        using var client = host.CreateClient();
+
+        StubSearchAndDownload("Heat.1995.1080p-Old-GROUP");
+        var oldToken = await IssueCandidateAsync(client, movieId);
+        using var oldDownload = await client.PostAsync(DownloadRoute(movieId), DownloadBody(oldToken), ct);
+        var oldBody = await oldDownload.Content.ReadAsStringAsync(ct);
+        oldDownload.StatusCode.ShouldBe(HttpStatusCode.Created, oldBody);
+        using var oldDocument = JsonDocument.Parse(oldBody);
+        var oldTrack = oldDocument.RootElement.GetProperty("track");
+        AssertNullableString(oldTrack, "releaseName", "Heat.1995.1080p-Old-GROUP");
+        File.Delete(Path.Combine(library.Root, MovieFolder, "Subs", "Heat.1995.1080p-en.srt"));
+
+        StubSearchAndDownload("Heat.1995.1080p-New-GROUP");
+        var newToken = await IssueCandidateAsync(client, movieId);
+
+        // act
+        using var newDownload = await client.PostAsync(DownloadRoute(movieId), DownloadBody(newToken), ct);
+        using var listed = await client.GetAsync(ListRoute(movieId), ct);
+
+        // assert
+        var newBody = await newDownload.Content.ReadAsStringAsync(ct);
+        var listBody = await listed.Content.ReadAsStringAsync(ct);
+        newDownload.StatusCode.ShouldBe(HttpStatusCode.Created, newBody);
+        listed.StatusCode.ShouldBe(HttpStatusCode.OK, listBody);
+        using var newDocument = JsonDocument.Parse(newBody);
+        using var listDocument = JsonDocument.Parse(listBody);
+        var newTrack = newDocument.RootElement.GetProperty("track");
+        newTrack.GetProperty("id").GetString().ShouldBe(oldTrack.GetProperty("id").GetString());
+        AssertNullableString(newTrack, "provider", OpenSubtitlesSubtitleProvider.ProviderName);
+        AssertNullableString(newTrack, "releaseName", "Heat.1995.1080p-New-GROUP");
+        var listedTrack = TrackById(
+            listDocument.RootElement,
+            newTrack.GetProperty("id").GetString().ShouldNotBeNull());
+        AssertNullableString(listedTrack, "provider", OpenSubtitlesSubtitleProvider.ProviderName);
+        AssertNullableString(listedTrack, "releaseName", "Heat.1995.1080p-New-GROUP");
+    }
+
+    [Fact]
+    public async Task SubsDownloadThenList_ReturnsTheSameTrackIdAndProvenance()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        const int movieId = 55308;
+        using var library = new TemporaryLibrary();
+        library.WriteMoviePrimary(MovieFolder, PrimaryFileName);
+        DetailsReturningFor(movieId, MovieFolder);
+        StubSearchAndDownload("Heat.1995.1080p-Subs-GROUP");
+        await using var host = CreateHost(library.Root, WritableProviderSettings());
+        using var client = host.CreateClient();
+        var candidateId = await IssueCandidateAsync(client, movieId);
+
+        // act
+        using var posted = await client.PostAsync(DownloadRoute(movieId), DownloadBody(candidateId), ct);
+        using var listed = await client.GetAsync(ListRoute(movieId), ct);
+
+        // assert
+        var postedBody = await posted.Content.ReadAsStringAsync(ct);
+        var listBody = await listed.Content.ReadAsStringAsync(ct);
+        posted.StatusCode.ShouldBe(HttpStatusCode.Created, postedBody);
+        listed.StatusCode.ShouldBe(HttpStatusCode.OK, listBody);
+        File.Exists(Path.Combine(library.Root, MovieFolder, "Subs", "Heat.1995.1080p-en.srt"))
+            .ShouldBeTrue();
+        using var postedDocument = JsonDocument.Parse(postedBody);
+        using var listDocument = JsonDocument.Parse(listBody);
+        var postedTrack = postedDocument.RootElement.GetProperty("track");
+        var listedTrack = TrackById(
+            listDocument.RootElement,
+            postedTrack.GetProperty("id").GetString().ShouldNotBeNull());
+        AssertNullableString(listedTrack, "provider", OpenSubtitlesSubtitleProvider.ProviderName);
+        AssertNullableString(listedTrack, "releaseName", "Heat.1995.1080p-Subs-GROUP");
+        listedTrack.GetProperty("label").GetString().ShouldBe(postedTrack.GetProperty("label").GetString());
+        listedTrack.GetProperty("id").GetString().ShouldBe(postedTrack.GetProperty("id").GetString());
+    }
+
+    [Fact]
     public async Task PostDownload_CallerCancellation_CleansStagingAndIsNotAGatewayTimeout()
     {
         // arrange
@@ -1570,6 +1915,114 @@ public sealed class SubtitleSearchDownloadEndpointTests(ApiHostFactory factory)
 
     private sealed record StreamEvent(string Name, JsonElement Data);
 
+    private static string ListRoute(int id) =>
+        string.Create(CultureInfo.InvariantCulture, $"/api/movies/{id}/subtitles");
+
+    private static void AssertNullableString(JsonElement parent, string property, string? expected)
+    {
+        var value = parent.GetProperty(property);
+        if (expected is null)
+        {
+            value.ValueKind.ShouldBe(JsonValueKind.Null);
+            return;
+        }
+
+        value.GetString().ShouldBe(expected);
+    }
+
+    private static JsonElement TrackById(JsonElement tracks, string id) =>
+        tracks.EnumerateArray().Single(track => track.GetProperty("id").GetString() == id);
+
+    private static JsonElement TrackById(JsonElement[] tracks, string id) =>
+        tracks.Single(track => track.GetProperty("id").GetString() == id);
+
+    private static JsonElement TrackByPath(JsonElement[] tracks, int movieId, string relativePath) =>
+        tracks.Single(track => track.GetProperty("id").GetString()
+            == SubtitleTrackToken.For(new MovieId(movieId), relativePath));
+
+    private void StubSearchAndDownload(string? releaseName)
+    {
+        provider.SearchAsync(Arg.Any<SubtitleSearch>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new SubtitleSearchResult(
+                [new SubtitleCandidate(101, "en", 4, false, releaseName)],
+                SubtitleQuota.Unknown)));
+        provider.DownloadAsync(Arg.Any<SubtitleCandidate>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new SubtitleDownload(SidecarPayload(), SubtitleQuota.Unknown)));
+    }
+
+    private static ISubtitleProvider StubProvider(string providerId)
+    {
+        var stub = Substitute.For<ISubtitleProvider>();
+        stub.ProviderId.Returns(providerId);
+        stub.DeclaredCapabilities.Returns(SubtitleSearchCapabilities.All);
+        stub.DownloadAsync(Arg.Any<SubtitleCandidate>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new SubtitleDownload(SidecarPayload(), SubtitleQuota.Unknown)));
+        return stub;
+    }
+
+    private static string IssueForProvider(
+        SubtitleCandidateBinder binder,
+        int movieId,
+        string providerId,
+        string releaseName) =>
+        binder.Issue(
+            new MovieId(movieId),
+            "en",
+            new SubtitleCandidate(101, "en", 4, false, releaseName)
+            {
+                ProviderId = providerId,
+                FileReference = $"{providerId}:file:101",
+            },
+            releaseName,
+            SubtitleQuota.Unknown);
+
+    private static Dictionary<string, string?> TwoProviderSettings()
+    {
+        var settings = new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            [$"{SubtitlesOptions.SectionName}:{nameof(SubtitlesOptions.SaveEnabled)}"] = "true",
+            [$"{SubtitlesOptions.SectionName}:{nameof(SubtitlesOptions.PreferredLanguages)}:0"] = "en",
+            [$"{SubtitlesOptions.SectionName}:{nameof(SubtitlesOptions.ProviderOrder)}:0"] = "Alpha",
+            [$"{SubtitlesOptions.SectionName}:{nameof(SubtitlesOptions.ProviderOrder)}:1"] = "Beta",
+        };
+        foreach (var providerId in new[] { "Alpha", "Beta" })
+        {
+            var section = $"{SubtitlesOptions.SectionName}:{providerId}:";
+            settings[section + nameof(SubtitleProviderOptions.Enabled)] = "true";
+            settings[section + nameof(SubtitleProviderOptions.ApiKey)] = SentinelKey;
+            settings[section + nameof(SubtitleProviderOptions.UserAgent)] = "LamuFlix/test";
+            settings[section + nameof(SubtitleProviderOptions.BaseUrl)] = "https://api.invalid/";
+            settings[section + nameof(SubtitleProviderOptions.DownloadAllowedHosts) + ":0"] = "dl.invalid";
+            settings[section + nameof(SubtitleProviderOptions.DownloadLinkHost)] = "dl.invalid";
+            settings[section + nameof(SubtitleProviderOptions.MaxDownloadBytes)] = "65536";
+            settings[section + nameof(SubtitleProviderOptions.RequestTimeout)] = "00:00:05";
+            settings[section + nameof(SubtitleProviderOptions.MinimumRequestGap)] = "00:00:00";
+        }
+
+        return settings;
+    }
+
+    private static async Task SeedProvenanceAsync(
+        WebApplicationFactory<Program> host,
+        int movieId,
+        string relativePath,
+        string providerId,
+        string? releaseName)
+    {
+        using var scope = host.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<ISubtitleDownloadRecordStore>().UpsertAsync(
+            new SubtitleDownloadProvenance(
+                new MovieId(movieId),
+                relativePath,
+                providerId,
+                releaseName,
+                "en",
+                MatchesMovieHash: true,
+                MatchPercent: 80,
+                new DateTimeOffset(2026, 12, 1, 10, 0, 0, TimeSpan.Zero)),
+            TestContext.Current.CancellationToken);
+    }
+
     private static List<string> SubsFiles(string libraryRoot)
     {
         var subs = Path.Combine(libraryRoot, MovieFolder, "Subs");
@@ -1639,7 +2092,13 @@ public sealed class SubtitleSearchDownloadEndpointTests(ApiHostFactory factory)
     }
 
     private void DetailsReturning(MovieDetails details) =>
-        catalog.GetDetailsAsync(new MovieId(KnownId), Arg.Any<CancellationToken>()).Returns(details);
+        DetailsReturningFor(KnownId, details);
+
+    private void DetailsReturningFor(int movieId, string storedPath) =>
+        DetailsReturningFor(movieId, KnownDetails(movieId, storedPath));
+
+    private void DetailsReturningFor(int movieId, MovieDetails details) =>
+        catalog.GetDetailsAsync(new MovieId(movieId), Arg.Any<CancellationToken>()).Returns(details);
 
     private static Dictionary<string, string?> PreferenceSettings(params string[] preferences) =>
         Preferences(ProviderSettings(), preferences);
@@ -1681,7 +2140,9 @@ public sealed class SubtitleSearchDownloadEndpointTests(ApiHostFactory factory)
         string libraryRoot,
         IReadOnlyDictionary<string, string?>? providerSettings = null,
         bool providerStub = true,
-        ApiHostFactory? hostFactory = null) =>
+        ApiHostFactory? hostFactory = null,
+        ISubtitleProvider[]? providers = null,
+        ISubtitleDownloadRecordStore? downloadRecordStore = null) =>
         (hostFactory ?? factory).WithWebHostBuilder(builder =>
         {
             var settings = new Dictionary<string, string?>(StringComparer.Ordinal)
@@ -1699,13 +2160,27 @@ public sealed class SubtitleSearchDownloadEndpointTests(ApiHostFactory factory)
             builder.ConfigureTestServices(services =>
             {
                 services.AddSingleton(catalog);
-                if (providerStub)
+                if (providers is not null)
+                {
+                    services.RemoveAll<ISubtitleProvider>();
+                    foreach (var registration in providers)
+                    {
+                        services.AddSingleton(registration);
+                    }
+                }
+                else if (providerStub)
                 {
                     services.AddSingleton(provider);
                 }
                 else
                 {
                     services.AddSingleton<ISubtitleProvider>(CreateTestSubtitleProvider);
+                }
+
+                if (downloadRecordStore is not null)
+                {
+                    services.RemoveAll<ISubtitleDownloadRecordStore>();
+                    services.AddScoped(_ => downloadRecordStore);
                 }
             });
         });
@@ -1736,8 +2211,11 @@ public sealed class SubtitleSearchDownloadEndpointTests(ApiHostFactory factory)
         "1\n00:00:01,000 --> 00:00:02,000\nhello subtitle\n"u8.ToArray();
 
     private static MovieDetails KnownDetails(string storedPath) =>
+        KnownDetails(KnownId, storedPath);
+
+    private static MovieDetails KnownDetails(int movieId, string storedPath) =>
         new(
-            new MovieId(KnownId),
+            new MovieId(movieId),
             "Heat",
             new LibraryPath(storedPath),
             new MediaFormat("mkv"),

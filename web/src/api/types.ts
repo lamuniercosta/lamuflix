@@ -465,6 +465,8 @@ export interface components {
       label: string;
       language: string;
       isDefault: boolean;
+      provider: null | string;
+      releaseName: null | string;
     };
     VersionDto: {
       release: null | string;

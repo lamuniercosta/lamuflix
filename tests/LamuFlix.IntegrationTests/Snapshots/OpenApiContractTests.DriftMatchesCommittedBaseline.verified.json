@@ -3813,7 +3813,9 @@
           "id",
           "label",
           "language",
-          "isDefault"
+          "isDefault",
+          "provider",
+          "releaseName"
         ],
         "type": "object",
         "properties": {
@@ -3828,6 +3830,18 @@
           },
           "isDefault": {
             "type": "boolean"
+          },
+          "provider": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "releaseName": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

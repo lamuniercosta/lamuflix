@@ -317,7 +317,13 @@ internal static class SubtitleEndpoints
 
         var result = await handler.HandleAsync(new ListSubtitleTracksQuery(movieId), cancellationToken);
         return TypedResults.Ok(result.Tracks
-            .Select(track => new SubtitleTrackDto(track.Id, track.Label, track.Language, track.IsDefault))
+            .Select(track => new SubtitleTrackDto(
+                track.Id,
+                track.Label,
+                track.Language,
+                track.IsDefault,
+                track.Provider,
+                track.ReleaseName))
             .ToArray());
     }
 
@@ -374,7 +380,13 @@ internal static class SubtitleEndpoints
         return TypedResults.Created(
             string.Create(CultureInfo.InvariantCulture, $"/api/movies/{id}/subtitles"),
             new SubtitleDownloadResponse(
-                new SubtitleTrackDto(track.Id, track.Label, track.Language, track.IsDefault),
+                new SubtitleTrackDto(
+                    track.Id,
+                    track.Label,
+                    track.Language,
+                    track.IsDefault,
+                    track.Provider,
+                    track.ReleaseName),
                 new SubtitleQuotaDto(result.Quota.RemainingDownloads, result.Quota.ResetAtUtc)));
     }
 

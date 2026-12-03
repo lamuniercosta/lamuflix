@@ -69,8 +69,22 @@ const EMPTY_DEFAULT_CATALOG: SubtitleLanguagesResponse = {
 };
 
 const TRACKS: SubtitleTrackDto[] = [
-  { id: 'token-pt', label: 'Dune (2021)-pt-BR', language: 'pt-BR', isDefault: true },
-  { id: 'token-pt-1', label: 'Dune (2021)-pt-BR(1)', language: 'pt-BR', isDefault: false },
+  {
+    id: 'token-pt',
+    label: 'Dune (2021)-pt-BR',
+    language: 'pt-BR',
+    isDefault: true,
+    provider: null,
+    releaseName: null,
+  },
+  {
+    id: 'token-pt-1',
+    label: 'Dune (2021)-pt-BR(1)',
+    language: 'pt-BR',
+    isDefault: false,
+    provider: null,
+    releaseName: null,
+  },
 ];
 
 const SEARCH: SubtitleSearchResponse = {
@@ -116,7 +130,14 @@ const SEARCH: SubtitleSearchResponse = {
 };
 
 const DOWNLOADED: SubtitleDownloadResponse = {
-  track: { id: 'token-new', label: 'Dune (2021)-pt-BR(2)', language: 'pt-BR', isDefault: false },
+  track: {
+    id: 'token-new',
+    label: 'Dune (2021)-pt-BR(2)',
+    language: 'pt-BR',
+    isDefault: false,
+    provider: null,
+    releaseName: null,
+  },
   quota: { remainingDownloads: 97, resetAtUtc: '2026-03-04T14:32:00+00:00' },
 };
 
