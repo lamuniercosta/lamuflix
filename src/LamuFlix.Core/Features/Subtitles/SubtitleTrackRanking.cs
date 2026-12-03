@@ -60,9 +60,9 @@ public static class SubtitleTrackRanking
         }
 
         var byScore = CompareScores(leftProvenance, rightProvenance);
-        if (byScore.HasValue)
+        if (byScore != 0)
         {
-            return byScore.Value;
+            return byScore;
         }
 
         return CompareRecency(leftProvenance, rightProvenance);
@@ -71,35 +71,19 @@ public static class SubtitleTrackRanking
     private static int CompareHash(SubtitleDownloadProvenance left, SubtitleDownloadProvenance right) =>
         right.MatchesMovieHash.CompareTo(left.MatchesMovieHash);
 
-    private static int? CompareScores(SubtitleDownloadProvenance left, SubtitleDownloadProvenance right)
+    private static int CompareScores(SubtitleDownloadProvenance left, SubtitleDownloadProvenance right)
     {
-        var presence = CompareScorePresence(left.MatchPercent, right.MatchPercent);
-        if (presence.HasValue)
+        if (left.MatchPercent.HasValue != right.MatchPercent.HasValue)
         {
-            return presence.Value;
+            return left.MatchPercent.HasValue ? -1 : 1;
         }
 
-        return CompareKnownScores(left.MatchPercent, right.MatchPercent);
-    }
-
-    private static int? CompareScorePresence(int? left, int? right)
-    {
-        if (left.HasValue != right.HasValue)
-        {
-            return left.HasValue ? -1 : 1;
-        }
-
-        return null;
-    }
-
-    private static int? CompareKnownScores(int? left, int? right)
-    {
-        if (left is { } knownLeft && right is { } knownRight && knownLeft != knownRight)
+        if (left.MatchPercent is { } knownLeft && right.MatchPercent is { } knownRight)
         {
             return knownRight.CompareTo(knownLeft);
         }
 
-        return null;
+        return 0;
     }
 
     private static int CompareRecency(SubtitleDownloadProvenance left, SubtitleDownloadProvenance right) =>
