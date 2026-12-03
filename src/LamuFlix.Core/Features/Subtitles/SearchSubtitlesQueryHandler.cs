@@ -332,8 +332,6 @@ public sealed class SearchSubtitlesQueryHandler(
         }
 
         using var timeout = NewTimeout(registration.Availability.RequestTimeout, clock);
-        // Pass the request token straight through when no provider deadline is configured, so a
-        // client abort reaches the provider and outbound HTTP without an extra linked source.
         CancellationTokenSource? linked = timeout is null
             ? null
             : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);

@@ -784,7 +784,7 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["SubtitleSearchResponse"];
-          "text/event-stream": components["schemas"]["SubtitleSearchResponse"];
+          "text/event-stream": components["schemas"]["SubtitleProviderSettledEventDto"] | components["schemas"]["SubtitleSearchStreamCompletedDto"];
         };
       };
       /** @description Bad Request */

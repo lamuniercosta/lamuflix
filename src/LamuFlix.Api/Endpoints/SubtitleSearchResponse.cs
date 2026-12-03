@@ -90,7 +90,14 @@ internal sealed class SubtitleSearchStreamSchemaTransformer : IOpenApiDocumentTr
                 },
                 [SseContentType] = new OpenApiMediaType
                 {
-                    Schema = SchemaReference(nameof(SubtitleSearchResponse), document),
+                    Schema = new OpenApiSchema
+                    {
+                        OneOf =
+                        [
+                            SchemaReference(nameof(SubtitleProviderSettledEventDto), document),
+                            SchemaReference(nameof(SubtitleSearchStreamCompletedDto), document),
+                        ],
+                    },
                 },
             };
         }
