@@ -84,27 +84,11 @@ public sealed class DownloadSubtitleCommandHandler(
         }
 
         var download = await boundProvider.DownloadAsync(binding.Candidate, cancellationToken);
-        if (download.Content.Length == 0 || download.Content.Length > settings.MaxSubtitleDownloadBytes)
-        {
-            throw new SubtitleProviderFailureException(
-                "The downloaded subtitle exceeds the configured size bound.");
-        }
+        EnsureDownloadWithinBound(download.Content, settings);
 
         EnsureValidSrt(download.Content, libraryOptions.Value);
 
-        var published = await store.PublishToSubsAsync(
-            target.Folder,
-            target.PrimaryFileName,
-            binding.Language,
-            download.Content,
-            settings.MaxSubtitlePublicationAttempts,
-            cancellationToken);
-
-        if (published.Outcome is not SubtitlePublishOutcome.Published)
-        {
-            throw new SubtitleReadOnlyLibraryException(
-                "The subtitle could not be published to the Subs folder within the configured attempt ceiling.");
-        }
+        var published = await PublishAsync(target, binding, download.Content, settings, cancellationToken);
 
         var relativePath = SubtitleDownloadPath.Canonicalize(
             string.Concat(SubsFilePrefix, published.FileName));
@@ -116,6 +100,62 @@ public sealed class DownloadSubtitleCommandHandler(
         var providerId = ResolveProviderId(binding);
         var releaseName = string.IsNullOrWhiteSpace(binding.ReleaseName) ? null : binding.ReleaseName;
 
+        return await RecordOrFallbackAsync(
+            command,
+            target,
+            binding,
+            track,
+            download,
+            providerId,
+            releaseName,
+            relativePath,
+            cancellationToken);
+    }
+
+    private static void EnsureDownloadWithinBound(byte[] content, SubtitlesOptions settings)
+    {
+        if (content.Length == 0 || content.Length > settings.MaxSubtitleDownloadBytes)
+        {
+            throw new SubtitleProviderFailureException(
+                "The downloaded subtitle exceeds the configured size bound.");
+        }
+    }
+
+    private async Task<SubtitlePublishResult> PublishAsync(
+        SubtitlePreparationTarget target,
+        SubtitleCandidateBinding binding,
+        byte[] content,
+        SubtitlesOptions settings,
+        CancellationToken cancellationToken)
+    {
+        var published = await store.PublishToSubsAsync(
+            target.Folder,
+            target.PrimaryFileName,
+            binding.Language,
+            content,
+            settings.MaxSubtitlePublicationAttempts,
+            cancellationToken);
+
+        if (published.Outcome is not SubtitlePublishOutcome.Published)
+        {
+            throw new SubtitleReadOnlyLibraryException(
+                "The subtitle could not be published to the Subs folder within the configured attempt ceiling.");
+        }
+
+        return published;
+    }
+
+    private async Task<DownloadSubtitleResult> RecordOrFallbackAsync(
+        DownloadSubtitleCommand command,
+        SubtitlePreparationTarget target,
+        SubtitleCandidateBinding binding,
+        SubtitleTrack track,
+        SubtitleDownload download,
+        string providerId,
+        string? releaseName,
+        string relativePath,
+        CancellationToken cancellationToken)
+    {
         try
         {
             await downloadRecords.UpsertAsync(
