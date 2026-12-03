@@ -986,6 +986,81 @@ public sealed class SubtitleSearchDownloadEndpointTests(ApiHostFactory factory)
     }
 
     [Fact]
+    public async Task PostDownload_ThreeDownloadsForOneLanguage_PublishThreeDistinctFilesAndTracks()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        using var library = new TemporaryLibrary();
+        library.WriteMoviePrimary(MovieFolder, PrimaryFileName);
+        DetailsReturning(KnownDetails(MovieFolder));
+        provider.SearchAsync(Arg.Any<SubtitleSearch>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new SubtitleSearchResult(
+                [
+                    new SubtitleCandidate(101, "en", 4, false, "Heat.1995.1080p.BluRay-GROUP"),
+                    new SubtitleCandidate(202, "en", 4, false, "Heat.1995.1080p.WEB-GROUP"),
+                    new SubtitleCandidate(303, "en", 4, false, "Heat.1995.1080p.HDTV-GROUP"),
+                ],
+                new SubtitleQuota(12, null))));
+        provider.DownloadAsync(Arg.Any<SubtitleCandidate>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new SubtitleDownload(SidecarPayload(), new SubtitleQuota(9, null))));
+        await using var host = CreateHost(library.Root, WritableProviderSettings());
+        using var client = host.CreateClient();
+        using var search = await client.GetAsync(SearchRoute(KnownId, "en"), ct);
+        search.StatusCode.ShouldBe(HttpStatusCode.OK);
+        using var searchDocument = JsonDocument.Parse(
+            await search.Content.ReadAsStringAsync(ct));
+        var candidateIds = searchDocument.RootElement.GetProperty("candidates").EnumerateArray()
+            .Select(candidate => candidate.GetProperty("candidateId").GetString().ShouldNotBeNull())
+            .ToArray();
+        candidateIds.Distinct().Count().ShouldBe(3);
+
+        // act
+        var trackIds = new List<string>();
+        foreach (var candidateId in candidateIds)
+        {
+            using var response = await client.PostAsync(
+                DownloadRoute(KnownId), DownloadBody(candidateId), ct);
+            var body = await response.Content.ReadAsStringAsync(ct);
+            response.StatusCode.ShouldBe(HttpStatusCode.Created, body);
+            using var document = JsonDocument.Parse(body);
+            var track = document.RootElement.GetProperty("track");
+            track.GetProperty("language").GetString().ShouldBe("en");
+            trackIds.Add(track.GetProperty("id").GetString().ShouldNotBeNull());
+        }
+
+        // assert
+        trackIds.Distinct().Count().ShouldBe(3);
+        var subs = Path.Combine(library.Root, MovieFolder, "Subs");
+        var expectedFiles = new[]
+        {
+            "Heat.1995.1080p-en.srt",
+            "Heat.1995.1080p-en(1).srt",
+            "Heat.1995.1080p-en(2).srt",
+        }.OrderBy(name => name, StringComparer.Ordinal).ToArray();
+        var published = Directory.GetFiles(subs, "*.srt")
+            .Select(path => Path.GetFileName(path).ShouldNotBeNull())
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToArray();
+        published.ShouldBe(expectedFiles);
+        foreach (var file in published)
+        {
+            (await File.ReadAllBytesAsync(Path.Combine(subs, file), ct)).ShouldBe(SidecarPayload());
+        }
+
+        using var list = await client.GetAsync(
+            string.Create(CultureInfo.InvariantCulture, $"/api/movies/{KnownId}/subtitles"),
+            ct);
+        list.StatusCode.ShouldBe(HttpStatusCode.OK);
+        using var listDocument = JsonDocument.Parse(await list.Content.ReadAsStringAsync(ct));
+        var listedIds = listDocument.RootElement.EnumerateArray()
+            .Select(track => track.GetProperty("id").GetString())
+            .ToArray();
+        listedIds.Length.ShouldBe(3);
+        listedIds.Distinct().Count().ShouldBe(3);
+        trackIds.All(id => listedIds.Contains(id)).ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task PostDownload_CallerCancellation_CleansStagingAndIsNotAGatewayTimeout()
     {
         // arrange
