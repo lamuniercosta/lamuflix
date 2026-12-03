@@ -1,5 +1,6 @@
 using System;
-using System.Collections.Immutable;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using LamuFlix.Core.Pipeline;
@@ -10,7 +11,8 @@ namespace LamuFlix.Core.Features.Subtitles;
 public sealed class ListSubtitleTracksQueryHandler(
     IMovieCatalog catalog,
     IMediaLibraryScanner scanner,
-    ILibraryFileReader reader)
+    ILibraryFileReader reader,
+    ISubtitleDownloadRecordStore downloadRecords)
     : IQueryHandler<ListSubtitleTracksQuery, ListSubtitleTracksResult>
 {
     public async Task<ListSubtitleTracksResult> HandleAsync(
@@ -27,17 +29,30 @@ public sealed class ListSubtitleTracksQueryHandler(
             var fileNames = reader.EnumerateFiles(movie.Folder);
             var sidecars = SubtitleSidecarDiscovery.Discover(movie.PrimaryFileName, fileNames);
 
-            var tracks = ImmutableList.CreateBuilder<SubtitleTrack>();
-            foreach (var sidecar in sidecars)
+            var entries = new List<SubtitleTrackRankingEntry>(sidecars.Count);
+            if (sidecars.Count > 0)
             {
-                tracks.Add(new SubtitleTrack(
-                    SubtitleTrackToken.For(query.Id, sidecar.FileName),
-                    sidecar.Label,
-                    sidecar.Language,
-                    sidecar.IsDefault));
+                var records = await downloadRecords.ReadByMovieAsync(query.Id, cancellationToken);
+                var byPath = records.ToDictionary(
+                    record => SubtitleDownloadPath.Canonicalize(record.RelativePath),
+                    StringComparer.Ordinal);
+
+                foreach (var sidecar in sidecars)
+                {
+                    byPath.TryGetValue(
+                        SubtitleDownloadPath.Canonicalize(sidecar.FileName),
+                        out var record);
+                    entries.Add(new SubtitleTrackRankingEntry(
+                        new SubtitleTrack(
+                            SubtitleTrackToken.For(query.Id, sidecar.FileName),
+                            sidecar.Label,
+                            sidecar.Language,
+                            sidecar.IsDefault),
+                        record));
+                }
             }
 
-            return new ListSubtitleTracksResult(tracks.ToImmutable());
+            return new ListSubtitleTracksResult(SubtitleTrackRanking.Rank(entries));
         }
         catch (Exception exception) when (exception is NotFoundException or ValidationException or LibraryFileAccessDeniedException)
         {
