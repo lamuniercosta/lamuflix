@@ -1397,6 +1397,7 @@ public sealed class SubtitleSearchDownloadEndpointTests(ApiHostFactory factory)
                     },
                     aborted);
                 // No token on WaitAsync: its own cancellation callback would race this registration.
+                // ReSharper disable once MethodSupportsCancellation // a token here would race the registration above
                 await aborted.Task.WaitAsync(TimeSpan.FromSeconds(10));
                 throw new OperationCanceledException(invocation.Arg<CancellationToken>());
             });
