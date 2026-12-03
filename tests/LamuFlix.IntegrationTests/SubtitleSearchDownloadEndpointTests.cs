@@ -14,6 +14,8 @@ using LamuFlix.Core.Features.Subtitles;
 using LamuFlix.Core.Options;
 using LamuFlix.Core.Ports;
 using LamuFlix.Infrastructure.Adapters;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
@@ -1394,23 +1396,29 @@ public sealed class SubtitleSearchDownloadEndpointTests(ApiHostFactory factory)
                         }
                     },
                     aborted);
-                await aborted.Task.WaitAsync(TimeSpan.FromSeconds(10), invocation.Arg<CancellationToken>());
+                // No token on WaitAsync: its own cancellation callback would race this registration.
+                await aborted.Task.WaitAsync(TimeSpan.FromSeconds(10));
                 throw new OperationCanceledException(invocation.Arg<CancellationToken>());
             });
-        await using var host = CreateStreamHost(library.Root, Lookup(fast, slow));
+        using var requestAbort = new CancellationTokenSource();
+        await using var host = CreateStreamHost(
+            library.Root,
+            Lookup(fast, slow),
+            abortToken: requestAbort.Token);
         using var client = host.CreateClient();
         using var request = StreamRequest(KnownId, "en");
-        using var cancellation = new CancellationTokenSource();
 
         // act
         using var response = await client.SendAsync(
             request,
             HttpCompletionOption.ResponseHeadersRead,
-            cancellation.Token);
-        using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(cancellation.Token));
-        var firstEvent = await ReadSseEventAsync(reader, cancellation.Token);
+            ct);
+        using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(ct));
+        var firstEvent = await ReadSseEventAsync(reader, ct);
         await searchStarted.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
-        await cancellation.CancelAsync();
+        // Drive RequestAborted directly: TestHost does not forward an HttpClient cancellation
+        // after response headers, so the client token alone never reaches the server.
+        await requestAbort.CancelAsync();
         await aborted.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
 
         // assert
@@ -1458,7 +1466,8 @@ public sealed class SubtitleSearchDownloadEndpointTests(ApiHostFactory factory)
     private WebApplicationFactory<Program> CreateStreamHost(
         string libraryRoot,
         SubtitleProviderLookup lookup,
-        IReadOnlyDictionary<string, string?>? settings = null) =>
+        IReadOnlyDictionary<string, string?>? settings = null,
+        CancellationToken? abortToken = null) =>
         factory.WithWebHostBuilder(builder =>
         {
             var values = new Dictionary<string, string?>(StringComparer.Ordinal)
@@ -1472,12 +1481,31 @@ public sealed class SubtitleSearchDownloadEndpointTests(ApiHostFactory factory)
             }
 
             builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(values));
+            if (abortToken is { } token)
+            {
+                builder.ConfigureTestServices(services =>
+                    services.AddSingleton<IStartupFilter>(new RequestAbortStartupFilter(token)));
+            }
+
             builder.ConfigureTestServices(services =>
             {
                 services.AddSingleton(catalog);
                 services.AddSingleton(lookup);
             });
         });
+
+    private sealed class RequestAbortStartupFilter(CancellationToken abortToken) : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use((context, nextMiddleware) =>
+            {
+                context.RequestAborted = abortToken;
+                return nextMiddleware(context);
+            });
+            next(app);
+        };
+    }
 
     private static async Task<StreamEvent> ReadSseEventAsync(StreamReader reader, CancellationToken cancellationToken)
     {

@@ -100,7 +100,7 @@ description: "Task list for DEV-552 subtitle picker grouped search and batch dow
 **Goal**: US4 acceptance is delivered by T007 then T003–T006; this phase is the regression hold while UI consumes the stream
 **Independent Test**: SC-008 retained green after UI wiring
 
-- [ ] T018 [US4] After UI wiring (T008–T017): Re-run stream/JSON/download contract suite from T007 and require green (SC-008 regression)
+- [X] T018 [US4] After UI wiring (T008–T017): Re-run stream/JSON/download contract suite from T007 and require green (SC-008 regression)
 
 **Checkpoint**: Stream contract still green with consumers attached
 

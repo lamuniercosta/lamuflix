@@ -331,13 +331,16 @@ public sealed class SearchSubtitlesQueryHandler(
             return new ProviderSettlement(preSettled, [], SubtitleQuota.Unknown);
         }
 
+        using var timeout = NewTimeout(registration.Availability.RequestTimeout, clock);
+        // Pass the request token straight through when no provider deadline is configured, so a
+        // client abort reaches the provider and outbound HTTP without an extra linked source.
+        CancellationTokenSource? linked = timeout is null
+            ? null
+            : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
         try
         {
-            using var timeout = NewTimeout(registration.Availability.RequestTimeout, clock);
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(
-                cancellationToken, timeout?.Token ?? CancellationToken.None);
             var settlement = await SearchInputsAsync(
-                registration, target, hash, languageCode, linked.Token);
+                registration, target, hash, languageCode, linked?.Token ?? cancellationToken);
             Observe(registration.ProviderId, settlement.Outcome);
             return settlement;
         }
@@ -348,6 +351,10 @@ public sealed class SearchSubtitlesQueryHandler(
         catch (Exception exception) when (IsProviderFailure(exception))
         {
             return SettleFailure(registration, exception, settleErrors);
+        }
+        finally
+        {
+            linked?.Dispose();
         }
     }
 
