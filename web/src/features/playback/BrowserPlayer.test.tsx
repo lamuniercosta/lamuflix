@@ -2348,6 +2348,9 @@ describe('BrowserPlayer Phase 2 volume boost', () => {
       rate: 1.25,
     };
     setPlaybackContinuity(oldElement, continuity);
+    await act(async () => {
+      await oldElement.play();
+    });
 
     rerender(<BrowserPlayer title="Dune" movieId={1} streamUrl={UNVERIFIED_MATCHING_STREAM} />);
     await waitForFreshElement(oldElement);
