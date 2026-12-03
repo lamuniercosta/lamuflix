@@ -65,6 +65,10 @@ export const SUBTITLE_SEARCH_RATE_LIMITED_COPY =
   'Subtitle search is temporarily rate-limited. Try again in a moment.';
 export const SUBTITLE_QUOTA_REACHED_COPY = 'Download quota reached.';
 export const SUBTITLE_STALE_CANDIDATE_COPY = 'That result expired. Search again.';
+export const SUBTITLE_BATCH_WAITING_COPY = 'Waiting';
+export const SUBTITLE_BATCH_DONE_COPY = 'Done';
+export const SUBTITLE_BATCH_FAILED_COPY = 'Failed';
+export const SUBTITLE_BATCH_EXPIRED_COPY = 'Expired — search again';
 export const SUBTITLE_PROVIDER_TIMEOUT_COPY = 'The subtitle provider timed out.';
 export const SUBTITLE_PROVIDER_FAILURE_COPY = 'The subtitle provider is unavailable.';
 export const SUBTITLE_INVALID_REQUEST_COPY = 'That subtitle request was not accepted.';
@@ -116,6 +120,22 @@ export function subtitlesRetryLabel(title: string): string {
 
 export function subtitleGetLabel(releaseName: string): string {
   return `Get subtitle ${releaseName}`;
+}
+
+export function subtitleDownloadSelectedLabel(count: number): string {
+  return `Download selected (${count})`;
+}
+
+export function subtitleSelectCandidateLabel(releaseName: string): string {
+  return `Select subtitle ${releaseName}`;
+}
+
+export function subtitleSelectedCountCopy(count: number): string {
+  return `${count} selected`;
+}
+
+export function subtitleSelectedSpendCopy(providerId: string, count: number): string {
+  return `${providerId}: ${count} selected`;
 }
 
 export function subtitleQuotaReachedResetCopy(localReset: string): string {

@@ -7,6 +7,10 @@ import { playerRegionLabel } from './playerCopy';
 import {
   SUBTITLES_LABEL,
   SUBTITLE_ADD_LANGUAGE_LABEL,
+  SUBTITLE_BATCH_DONE_COPY,
+  SUBTITLE_BATCH_EXPIRED_COPY,
+  SUBTITLE_BATCH_FAILED_COPY,
+  SUBTITLE_BATCH_WAITING_COPY,
   SUBTITLE_CHOOSE_LANGUAGE_COPY,
   SUBTITLE_GETTING_COPY,
   SUBTITLE_GET_COPY,
@@ -26,9 +30,12 @@ import {
   SUBTITLE_SEARCH_INCOMPLETE_COPY,
   SUBTITLE_SEARCH_RATE_LIMITED_COPY,
   SUBTITLE_STALE_CANDIDATE_COPY,
+  subtitleDownloadSelectedLabel,
   subtitleGetLabel,
   subtitleGroupHeading,
   subtitleRetryLanguageLabel,
+  subtitleSelectCandidateLabel,
+  subtitleSelectedSpendCopy,
 } from './subtitleCopy';
 import { server } from '../../test/server';
 import { installMediaStubs, type MediaStubHandle } from '../../test/mediaElement';
@@ -119,6 +126,7 @@ let catalogRequests = 0;
 let searchQueries: string[] = [];
 let searchAcceptHeaders: (string | null)[] = [];
 let downloadBodies: unknown[] = [];
+let trackListRequests: string[] = [];
 let owned: string[] = [];
 
 function renderPlayer(props: Partial<ComponentProps<typeof BrowserPlayer>> = {}) {
@@ -149,7 +157,10 @@ function serveCatalog(body: SubtitleLanguagesResponse = CATALOG) {
 
 function serveTracks(next: SubtitleTrackDto[] = TRACKS) {
   server.use(
-    http.get('*/api/movies/:id/subtitles', () => HttpResponse.json(next, { status: 200 })),
+    http.get('*/api/movies/:id/subtitles', ({ params }) => {
+      trackListRequests.push(String(params.id));
+      return HttpResponse.json(next, { status: 200 });
+    }),
   );
   server.use(
     http.get(
@@ -297,6 +308,7 @@ beforeEach(() => {
   searchQueries = [];
   searchAcceptHeaders = [];
   downloadBodies = [];
+  trackListRequests = [];
   owned = [];
   serveCatalog();
   serveTracks();
@@ -1477,5 +1489,463 @@ describe('provider summaries and quota from search', () => {
         within(providerLine(list, 'Provider-A')).getByText(/Quota: 3 downloads left/),
       ).toBeInTheDocument(),
     );
+  });
+});
+
+describe('subtitle batch download', () => {
+  const BATCH_PROVIDER_A: SubtitleProviderOutcome = {
+    providerId: 'Provider-A',
+    state: 'ok',
+    reason: 'ok',
+    quota: { remainingDownloads: 9, resetAtUtc: null },
+  };
+
+  function batchCandidate(
+    candidateId: string,
+    releaseName: string,
+    matchPercent: number,
+    providerId = BATCH_PROVIDER_A.providerId,
+    language = 'pt-BR',
+  ): SubtitleSearchResponse['candidates'][number] {
+    return {
+      candidateId,
+      language,
+      releaseName,
+      matchPercent,
+      downloadCount: 300,
+      providerId,
+      hashMatch: false,
+    };
+  }
+
+  function rowFor(releaseName: string): HTMLElement {
+    const row = screen.getByTitle(releaseName).closest('li');
+    if (!(row instanceof HTMLElement)) throw new Error(`No candidate row for ${releaseName}`);
+    return row;
+  }
+
+  function selectRows(releaseNames: readonly string[]): void {
+    for (const releaseName of releaseNames) {
+      fireEvent.click(within(rowFor(releaseName)).getByRole('checkbox'));
+    }
+  }
+
+  function submitBatch(count: number): void {
+    fireEvent.click(screen.getByRole('button', { name: subtitleDownloadSelectedLabel(count) }));
+  }
+
+  function problem(status: number, reason: string) {
+    return HttpResponse.json(
+      { status, reason },
+      { status, headers: { 'Content-Type': 'application/problem+json' } },
+    );
+  }
+
+  function serveBatchDownload(
+    reply: (candidateId: string, index: number) => Response | Promise<Response>,
+  ): void {
+    server.use(
+      http.post('*/api/movies/:id/subtitles/download', async ({ request }) => {
+        const body = (await request.json()) as { candidateId: string };
+        downloadBodies.push(body);
+        return reply(body.candidateId, downloadBodies.length - 1);
+      }),
+    );
+  }
+
+  function serveBatchSearch(candidates: readonly SubtitleSearchResponse['candidates'][number][]) {
+    server.use(
+      http.get('*/api/movies/:id/subtitles/search', ({ request }) => {
+        const language = new URL(request.url).searchParams.get('language') ?? 'pt-BR';
+        searchQueries.push(language);
+        return streamResponse([
+          settledFrame(SEARCH, language, BATCH_PROVIDER_A, [...candidates]),
+          completedFrame(),
+        ]);
+      }),
+    );
+  }
+
+  function providerLine(list: HTMLElement, providerId: string): HTMLElement {
+    const line = within(list).getByText(providerId).closest('.subtitles-tab-provider-summary');
+    if (!(line instanceof HTMLElement)) throw new Error(`No provider line for ${providerId}`);
+    return line;
+  }
+
+  it('posts three checked ids once in visual order and reloads tracks once', async () => {
+    serveBatchDownload((candidateId) =>
+      HttpResponse.json(
+        {
+          ...DOWNLOADED,
+          track: { ...DOWNLOADED.track, id: `track-${candidateId}`, label: `Track ${candidateId}` },
+        },
+        { status: 201 },
+      ),
+    );
+    renderPlayer();
+    await screen.findByText(SUBTITLE_READY_COPY);
+    const before = trackListRequests.filter((id) => id === '1').length;
+
+    selectRows(SEARCH.candidates.map((candidate) => candidate.releaseName));
+    submitBatch(3);
+
+    await waitFor(() =>
+      expect(downloadBodies).toEqual(
+        SEARCH.candidates.map((candidate) => ({ candidateId: candidate.candidateId })),
+      ),
+    );
+    await waitFor(() =>
+      expect(trackListRequests.filter((id) => id === '1')).toHaveLength(before + 1),
+    );
+    for (const candidate of SEARCH.candidates) {
+      expect(
+        within(rowFor(candidate.releaseName)).getByText(SUBTITLE_BATCH_DONE_COPY),
+      ).toBeInTheDocument();
+    }
+  });
+
+  it('marks failed and expired rows but still downloads later rows and reloads once', async () => {
+    serveBatchDownload((candidateId) => {
+      if (candidateId === 'cand-96') return problem(502, 'provider_unavailable');
+      if (candidateId === 'cand-82') return problem(400, 'stale_candidate');
+      return HttpResponse.json(DOWNLOADED, { status: 201 });
+    });
+    renderPlayer();
+    await screen.findByText(SUBTITLE_READY_COPY);
+    const before = trackListRequests.filter((id) => id === '1').length;
+
+    selectRows(SEARCH.candidates.map((candidate) => candidate.releaseName));
+    submitBatch(3);
+
+    await waitFor(() => expect(downloadBodies).toHaveLength(3));
+    expect(
+      within(rowFor('Dune.2021.1080p.BluRay.x264-GROUP')).getByText(
+        new RegExp(`^${SUBTITLE_BATCH_FAILED_COPY}`),
+      ),
+    ).toBeInTheDocument();
+    expect(rowFor('Dune.2021.1080p.BluRay.x264-GROUP')).toHaveTextContent(
+      SUBTITLE_PROVIDER_FAILURE_COPY,
+    );
+    expect(
+      within(rowFor('Dune.2021.WEB-DL.H264-OTHER')).getByText(SUBTITLE_BATCH_EXPIRED_COPY),
+    ).toBeInTheDocument();
+    expect(
+      within(rowFor('Dune.2021.HDCAM-LOW')).getByText(SUBTITLE_BATCH_DONE_COPY),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(trackListRequests.filter((id) => id === '1')).toHaveLength(before + 1),
+    );
+  });
+
+  it('recovers an expired row with an explicit re-search and a fresh candidate in a later batch', async () => {
+    const original = [
+      batchCandidate('expired', 'Batch-EXPIRED', 90),
+      batchCandidate('later', 'Batch-LATER', 80),
+    ];
+    serveBatchSearch(original);
+    serveBatchDownload(async (candidateId) => {
+      if (candidateId === 'later') await sleep(100);
+      if (candidateId === 'expired') return problem(400, 'stale_candidate');
+      return HttpResponse.json(DOWNLOADED, { status: 201 });
+    });
+    renderPlayer();
+    await screen.findByText('Batch-EXPIRED');
+    const before = trackListRequests.filter((id) => id === '1').length;
+
+    selectRows(['Batch-EXPIRED', 'Batch-LATER']);
+    submitBatch(2);
+    expect(await screen.findByText(SUBTITLE_BATCH_EXPIRED_COPY)).toBeInTheDocument();
+
+    server.use(
+      http.get('*/api/movies/:id/subtitles/search', ({ request }) => {
+        const language = new URL(request.url).searchParams.get('language') ?? 'pt-BR';
+        searchQueries.push(language);
+        const candidates =
+          language === 'en'
+            ? [batchCandidate('fresh', 'Batch-FRESH', 99, BATCH_PROVIDER_A.providerId, 'en')]
+            : original;
+        return streamResponse([
+          settledFrame(SEARCH, language, BATCH_PROVIDER_A, candidates),
+          completedFrame(),
+        ]);
+      }),
+    );
+    fireEvent.change(languageSelect(), { target: { value: 'en' } });
+    fireEvent.click(screen.getByRole('button', { name: SUBTITLE_ADD_LANGUAGE_LABEL }));
+    await screen.findByText('Batch-FRESH');
+    selectRows(['Batch-FRESH']);
+
+    await waitFor(() =>
+      expect(downloadBodies).toEqual([{ candidateId: 'expired' }, { candidateId: 'later' }]),
+    );
+    await waitFor(() =>
+      expect(trackListRequests.filter((id) => id === '1')).toHaveLength(before + 1),
+    );
+
+    submitBatch(1);
+    await waitFor(() =>
+      expect(downloadBodies).toEqual([
+        { candidateId: 'expired' },
+        { candidateId: 'later' },
+        { candidateId: 'fresh' },
+      ]),
+    );
+    expect(downloadBodies.filter((body) => JSON.stringify(body).includes('expired'))).toHaveLength(
+      1,
+    );
+    await waitFor(() =>
+      expect(trackListRequests.filter((id) => id === '1')).toHaveLength(before + 2),
+    );
+  });
+
+  it('reloads tracks once when every download in a batch fails', async () => {
+    serveBatchDownload(() => problem(502, 'provider_unavailable'));
+    renderPlayer();
+    await screen.findByText(SUBTITLE_READY_COPY);
+    const before = trackListRequests.filter((id) => id === '1').length;
+
+    selectRows([SEARCH.candidates[0].releaseName, SEARCH.candidates[1].releaseName]);
+    submitBatch(2);
+
+    await waitFor(() => expect(downloadBodies).toHaveLength(2));
+    expect(
+      within(rowFor(SEARCH.candidates[0].releaseName)).getByText(
+        new RegExp(`^${SUBTITLE_BATCH_FAILED_COPY}`),
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(rowFor(SEARCH.candidates[1].releaseName)).getByText(
+        new RegExp(`^${SUBTITLE_BATCH_FAILED_COPY}`),
+      ),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(trackListRequests.filter((id) => id === '1')).toHaveLength(before + 1),
+    );
+  });
+
+  it('ignores a superseded batch and performs zero track refreshes for the old media', async () => {
+    serveBatchDownload(async () => {
+      await sleep(150);
+      return HttpResponse.json(DOWNLOADED, { status: 201 });
+    });
+    const view = renderPlayer();
+    await screen.findByText(SUBTITLE_READY_COPY);
+    selectRows([SEARCH.candidates[0].releaseName]);
+    submitBatch(1);
+    await waitFor(() => expect(downloadBodies).toHaveLength(1));
+
+    view.rerender(<BrowserPlayer title="Dune" movieId={2} streamUrl="/api/movies/2/stream" />);
+    await waitFor(() => expect(searchQueries).toContain('pt-BR'));
+    await act(async () => {
+      await sleep(220);
+    });
+
+    expect(trackListRequests.filter((id) => id === '2')).toHaveLength(1);
+    expect(downloadBodies).toHaveLength(1);
+  });
+
+  it('keeps one active batch and preserves the submitted ids when results reorder', async () => {
+    const reordered = [
+      batchCandidate('batch-b', 'Batch-B', 96),
+      batchCandidate('batch-a', 'Batch-A', 80),
+    ];
+    serveBatchSearch(reordered);
+    serveBatchDownload(async () => {
+      await sleep(120);
+      return HttpResponse.json(DOWNLOADED, { status: 201 });
+    });
+    renderPlayer();
+    await screen.findByText('Batch-B');
+
+    selectRows(['Batch-B', 'Batch-A']);
+    serveBatchSearch([batchCandidate('batch-c', 'Batch-C', 99), ...reordered]);
+    fireEvent.click(screen.getByRole('button', { name: SUBTITLE_ADD_LANGUAGE_LABEL }));
+    await waitFor(() =>
+      expect(
+        within(languageGroup('pt-BR'))
+          .getAllByTitle(/^Batch-/)
+          .map((row) => row.getAttribute('title')),
+      ).toEqual(['Batch-C', 'Batch-B', 'Batch-A']),
+    );
+    expect(
+      within(languageGroup('pt-BR')).getByRole('checkbox', {
+        name: subtitleSelectCandidateLabel('Batch-A'),
+      }),
+    ).toBeChecked();
+    expect(
+      within(languageGroup('pt-BR')).getByRole('checkbox', {
+        name: subtitleSelectCandidateLabel('Batch-B'),
+      }),
+    ).toBeChecked();
+
+    submitBatch(2);
+    expect(within(rowFor('Batch-B')).getByText(SUBTITLE_BATCH_WAITING_COPY)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Download selected \(/ }));
+
+    serveBatchSearch([batchCandidate('batch-d', 'Batch-D', 100), ...reordered]);
+    fireEvent.click(screen.getByRole('button', { name: SUBTITLE_ADD_LANGUAGE_LABEL }));
+    await screen.findByText('Batch-D');
+
+    await waitFor(() => expect(downloadBodies).toHaveLength(2));
+    expect(downloadBodies).toEqual([{ candidateId: 'batch-b' }, { candidateId: 'batch-a' }]);
+  });
+
+  it('shows selected spend per provider and submits even above the observed quota', async () => {
+    const metered: SubtitleProviderOutcome = {
+      ...BATCH_PROVIDER_A,
+      quota: { remainingDownloads: 1, resetAtUtc: null },
+    };
+    const second: SubtitleProviderOutcome = {
+      providerId: 'Provider-B',
+      state: 'ok',
+      reason: 'ok',
+      quota: { remainingDownloads: 3, resetAtUtc: null },
+    };
+    server.use(
+      http.get('*/api/movies/:id/subtitles/search', () =>
+        streamResponse([
+          settledFrame(SEARCH, 'pt-BR', metered, [
+            batchCandidate('spend-a1', 'Spend-A1', 96),
+            batchCandidate('spend-a2', 'Spend-A2', 90),
+          ]),
+          settledFrame(SEARCH, 'pt-BR', second, [
+            batchCandidate('spend-b1', 'Spend-B1', 80, second.providerId),
+          ]),
+          completedFrame(2),
+        ]),
+      ),
+    );
+    serveBatchDownload((candidateId) =>
+      HttpResponse.json(
+        {
+          ...DOWNLOADED,
+          track: { ...DOWNLOADED.track, id: `track-${candidateId}`, label: `Track ${candidateId}` },
+        },
+        { status: 201 },
+      ),
+    );
+    renderPlayer();
+    await screen.findByText('Spend-A1');
+
+    selectRows(['Spend-A1', 'Spend-A2', 'Spend-B1']);
+    expect(
+      within(region()).getByText(subtitleSelectedSpendCopy('Provider-A', 2)),
+    ).toBeInTheDocument();
+    expect(
+      within(region()).getByText(subtitleSelectedSpendCopy('Provider-B', 1)),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: subtitleDownloadSelectedLabel(3) })).toBeEnabled();
+
+    submitBatch(3);
+    await waitFor(() => expect(downloadBodies).toHaveLength(3));
+  });
+
+  it('keeps a download quota observation ahead of an older search but lets a newer search update it', async () => {
+    serveCatalog({ ...CATALOG, preferredLanguageCodes: ['pt-BR', 'en'] });
+    let releaseStale!: () => void;
+    const staleSearch = new Promise<void>((resolve) => {
+      releaseStale = resolve;
+    });
+    let portugueseAttempts = 0;
+    server.use(
+      http.get('*/api/movies/:id/subtitles/search', async ({ request }) => {
+        const language = new URL(request.url).searchParams.get('language') ?? '';
+        searchQueries.push(language);
+        if (language === 'en') {
+          return streamResponse([
+            settledFrame(
+              SEARCH,
+              'en',
+              { ...BATCH_PROVIDER_A, quota: { remainingDownloads: 9, resetAtUtc: null } },
+              [batchCandidate('en-cand', 'EN-Row', 80, BATCH_PROVIDER_A.providerId, 'en')],
+            ),
+            completedFrame(),
+          ]);
+        }
+        portugueseAttempts += 1;
+        if (portugueseAttempts === 1) await staleSearch;
+        return streamResponse([
+          settledFrame(
+            SEARCH,
+            'pt-BR',
+            {
+              ...BATCH_PROVIDER_A,
+              quota: { remainingDownloads: portugueseAttempts === 1 ? 1 : 7, resetAtUtc: null },
+            },
+            [batchCandidate(`pt-${portugueseAttempts}`, `PT-Row-${portugueseAttempts}`, 90)],
+          ),
+          completedFrame(),
+        ]);
+      }),
+    );
+    serveBatchDownload(() =>
+      HttpResponse.json(
+        { ...DOWNLOADED, quota: { remainingDownloads: 5, resetAtUtc: null } },
+        { status: 201 },
+      ),
+    );
+    renderPlayer();
+    await screen.findByText('EN-Row');
+    const list = await within(region()).findByRole('list', {
+      name: SUBTITLE_PROVIDER_SUMMARY_LABEL,
+    });
+    await waitFor(() =>
+      expect(
+        within(providerLine(list, 'Provider-A')).getByText(/Quota: 9 downloads left/),
+      ).toBeInTheDocument(),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: subtitleGetLabel('EN-Row') }));
+    await waitFor(() =>
+      expect(
+        within(providerLine(list, 'Provider-A')).getByText(/Quota: 5 downloads left/),
+      ).toBeInTheDocument(),
+    );
+
+    await act(async () => {
+      releaseStale();
+      await sleep(30);
+    });
+    expect(
+      within(providerLine(list, 'Provider-A')).queryByText(/Quota: 1 downloads left/),
+    ).toBeNull();
+    expect(
+      within(providerLine(list, 'Provider-A')).getByText(/Quota: 5 downloads left/),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: SUBTITLE_ADD_LANGUAGE_LABEL }));
+    await waitFor(() =>
+      expect(
+        within(providerLine(list, 'Provider-A')).getByText(/Quota: 7 downloads left/),
+      ).toBeInTheDocument(),
+    );
+  });
+
+  it('disables batch download and issues zero posts under read-only availability', async () => {
+    server.use(
+      http.get('*/api/movies/:id/subtitles/search', ({ request }) => {
+        const language = new URL(request.url).searchParams.get('language') ?? 'pt-BR';
+        return streamResponse([
+          settledFrame(
+            { ...SEARCH, downloadAvailability: { enabled: false, reason: 'read_only_library' } },
+            language,
+            BATCH_PROVIDER_A,
+            SEARCH.candidates,
+          ),
+          completedFrame(),
+        ]);
+      }),
+    );
+    renderPlayer();
+    await screen.findByText(SUBTITLE_READ_ONLY_COPY);
+
+    selectRows([SEARCH.candidates[0].releaseName]);
+    const batch = screen.getByRole('button', { name: subtitleDownloadSelectedLabel(1) });
+    expect(batch).toBeDisabled();
+    fireEvent.click(batch);
+    await act(async () => {
+      await sleep(30);
+    });
+    expect(downloadBodies).toEqual([]);
   });
 });

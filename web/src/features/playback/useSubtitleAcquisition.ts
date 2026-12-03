@@ -43,6 +43,28 @@ interface SearchSession extends SubtitleSearchGroup {
   startedAt: number;
 }
 
+export type SubtitleBatchRowStatus = 'waiting' | 'done' | 'failed' | 'expired';
+
+export interface SubtitleBatchRow {
+  candidateId: string;
+  releaseName: string;
+  language: string;
+  providerId: string;
+  status: SubtitleBatchRowStatus;
+  problem: SubtitleProblem | null;
+}
+
+export interface SubtitleBatch {
+  rows: readonly SubtitleBatchRow[];
+  active: boolean;
+}
+
+export interface SubtitleBatchSettlement {
+  id: number;
+  movieId: number;
+  track: components['schemas']['SubtitleTrackDto'] | null;
+}
+
 export interface SubtitleProviderLanguageOutcome {
   language: string;
   state: string;
@@ -71,7 +93,12 @@ export interface SubtitleAcquisition {
   downloadProblem: SubtitleProblem | null;
   downloadingCandidateId: string | null;
   lastDownload: SubtitleDownloadOutcome | null;
+  selectedCandidateIds: readonly string[];
+  batch: SubtitleBatch | null;
+  settledBatch: SubtitleBatchSettlement | null;
   getCandidate: (candidateId: string) => void;
+  toggleCandidate: (candidateId: string) => void;
+  downloadSelected: () => void;
   retrySearch: (language?: string) => void;
   observeDownloadQuota: (providerId: string, quota: SubtitleQuota | null) => void;
 }
@@ -201,6 +228,9 @@ export function useSubtitleAcquisition(movieId: number | string): SubtitleAcquis
   const [downloadProblem, setDownloadProblem] = useState<SubtitleProblem | null>(null);
   const [downloadingCandidateId, setDownloadingCandidateId] = useState<string | null>(null);
   const [lastDownload, setLastDownload] = useState<SubtitleDownloadOutcome | null>(null);
+  const [selectedIds, setSelectedIds] = useState<readonly string[]>([]);
+  const [batch, setBatch] = useState<SubtitleBatch | null>(null);
+  const [settledBatch, setSettledBatch] = useState<SubtitleBatchSettlement | null>(null);
   const [providerQuotas, setProviderQuotas] = useState<
     Readonly<Record<string, SubtitleQuota | null>>
   >({});
@@ -210,6 +240,10 @@ export function useSubtitleAcquisition(movieId: number | string): SubtitleAcquis
   const downloadGeneration = useRef(0);
   const observationSequence = useRef(0);
   const downloadQuotaBarriers = useRef(new Map<string, number>());
+  const selectedCandidates = useRef(new Set<string>());
+  const activeBatchGeneration = useRef<number | null>(null);
+  const batchSequence = useRef(0);
+  const settlementSequence = useRef(0);
 
   useEffect(() => {
     const generation = catalogGeneration.current + 1;
@@ -220,6 +254,8 @@ export function useSubtitleAcquisition(movieId: number | string): SubtitleAcquis
     downloadGeneration.current += 1;
     observationSequence.current = 0;
     downloadQuotaBarriers.current.clear();
+    selectedCandidates.current = new Set<string>();
+    activeBatchGeneration.current = null;
 
     void (async () => {
       setCatalog(INITIAL_CATALOG);
@@ -229,6 +265,9 @@ export function useSubtitleAcquisition(movieId: number | string): SubtitleAcquis
       setDownloadProblem(null);
       setDownloadingCandidateId(null);
       setLastDownload(null);
+      setSelectedIds([]);
+      setBatch(null);
+      setSettledBatch(null);
       let failure: unknown;
       let next: CatalogSnapshot;
       try {
@@ -289,6 +328,123 @@ export function useSubtitleAcquisition(movieId: number | string): SubtitleAcquis
       startedAt > (downloadQuotaBarriers.current.get(providerId) ?? -1),
     [],
   );
+
+  const toggleCandidate = useCallback((candidateId: string) => {
+    const next = new Set(selectedCandidates.current);
+    if (next.has(candidateId)) next.delete(candidateId);
+    else next.add(candidateId);
+    selectedCandidates.current = next;
+    setSelectedIds([...next]);
+  }, []);
+
+  const downloadSelected = useCallback(() => {
+    if (activeBatchGeneration.current !== null) return;
+    const ids = sessions
+      .flatMap((session) => rankCandidates(session.candidates))
+      .map((candidate) => candidate.candidateId)
+      .filter(
+        (candidateId, index, all) =>
+          selectedCandidates.current.has(candidateId) && all.indexOf(candidateId) === index,
+      );
+    if (ids.length === 0) return;
+    if (
+      sessions.some(
+        (session) =>
+          session.availability?.enabled === false &&
+          session.candidates.some((candidate) =>
+            selectedCandidates.current.has(candidate.candidateId),
+          ),
+      )
+    ) {
+      return;
+    }
+
+    const details = new Map<string, SubtitleBatchRow>();
+    for (const session of sessions) {
+      for (const candidate of session.candidates) {
+        if (!selectedCandidates.current.has(candidate.candidateId)) continue;
+        details.set(candidate.candidateId, {
+          candidateId: candidate.candidateId,
+          releaseName: candidate.releaseName,
+          language: session.language,
+          providerId: candidate.providerId,
+          status: 'waiting',
+          problem: null,
+        });
+      }
+    }
+    const rows = ids.map(
+      (candidateId) =>
+        details.get(candidateId) ?? {
+          candidateId,
+          releaseName: candidateId,
+          language: '',
+          providerId: '',
+          status: 'waiting' as const,
+          problem: null,
+        },
+    );
+
+    const generation = catalogGeneration.current;
+    activeBatchGeneration.current = generation;
+    batchSequence.current += 1;
+    selectedCandidates.current = new Set<string>();
+    setSelectedIds([]);
+    setBatch({ rows, active: true });
+
+    void (async () => {
+      const progress = [...rows];
+      let track: components['schemas']['SubtitleTrackDto'] | null = null;
+      for (let index = 0; index < rows.length; index += 1) {
+        if (generation !== catalogGeneration.current) return;
+        const row = rows[index];
+        let rowProblem: SubtitleProblem | null = null;
+        let rowQuota: SubtitleQuota | null = null;
+        let downloaded = false;
+        try {
+          const result = await client.POST('/api/movies/{id}/subtitles/download', {
+            params: { path: { id: numericId } },
+            body: { candidateId: row.candidateId },
+          });
+          if (result.error !== undefined || result.response.status >= 400) {
+            rowProblem = readSubtitleProblem(result.error);
+          } else {
+            downloaded = true;
+            rowQuota = result.data.quota ?? null;
+            track ??= result.data.track;
+          }
+        } catch (error) {
+          rowProblem = UNREACHABLE_PROBLEM;
+          reportApiFailure(markApiTransportFailure(error));
+        }
+        if (generation !== catalogGeneration.current) return;
+        if (rowProblem?.reason === 'stale_candidate') {
+          progress[index] = { ...row, status: 'expired', problem: rowProblem };
+        } else if (rowProblem) {
+          progress[index] = { ...row, status: 'failed', problem: rowProblem };
+        } else {
+          progress[index] = { ...row, status: 'done', problem: null };
+        }
+        if (rowProblem?.quota) observeDownloadQuota(row.providerId, rowProblem.quota);
+        else if (downloaded) observeDownloadQuota(row.providerId, rowQuota);
+        if (downloaded && row.language) {
+          setSessions((current) =>
+            current.map((session) =>
+              session.language === row.language
+                ? { ...session, quota: rowQuota ?? session.quota }
+                : session,
+            ),
+          );
+        }
+        setBatch({ rows: [...progress], active: true });
+      }
+      if (generation !== catalogGeneration.current) return;
+      activeBatchGeneration.current = null;
+      setBatch((current) => (current ? { ...current, active: false } : current));
+      settlementSequence.current += 1;
+      setSettledBatch({ id: settlementSequence.current, movieId: numericId, track });
+    })();
+  }, [numericId, observeDownloadQuota, sessions]);
 
   const startSearch = useCallback(
     (session: SearchSession) => {
@@ -551,6 +707,8 @@ export function useSubtitleAcquisition(movieId: number | string): SubtitleAcquis
       if (!session || (session.status !== 'ready' && session.status !== 'incomplete')) return;
       if (session.availability?.enabled === false) return;
       const downloadLanguage = session.language;
+      const providerId =
+        session.candidates.find((item) => item.candidateId === candidateId)?.providerId ?? '';
       downloadGeneration.current += 1;
       const generation = downloadGeneration.current;
       setDownloadingCandidateId(candidateId);
@@ -582,10 +740,12 @@ export function useSubtitleAcquisition(movieId: number | string): SubtitleAcquis
         if (failure !== undefined) reportApiFailure(failure);
         setDownloadingCandidateId(null);
         if (problem) {
+          if (problem.quota) observeDownloadQuota(providerId, problem.quota);
           setDownloadProblem(problem);
           return;
         }
         if (outcome) {
+          observeDownloadQuota(providerId, outcome.quota);
           setLastDownload(outcome);
           setSessions((current) =>
             current.map((session) =>
@@ -597,7 +757,7 @@ export function useSubtitleAcquisition(movieId: number | string): SubtitleAcquis
         }
       })();
     },
-    [downloadingCandidateId, numericId, sessions],
+    [downloadingCandidateId, numericId, observeDownloadQuota, sessions],
   );
 
   return {
@@ -616,7 +776,12 @@ export function useSubtitleAcquisition(movieId: number | string): SubtitleAcquis
     downloadProblem,
     downloadingCandidateId,
     lastDownload,
+    selectedCandidateIds: selectedIds,
+    batch,
+    settledBatch,
     getCandidate,
+    toggleCandidate,
+    downloadSelected,
     retrySearch,
     observeDownloadQuota,
   };

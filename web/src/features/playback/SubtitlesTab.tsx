@@ -1,6 +1,10 @@
-import { useEffect, useId, type ChangeEvent } from 'react';
+import { useEffect, useId, useRef, type ChangeEvent } from 'react';
 import {
   SUBTITLE_ADD_LANGUAGE_LABEL,
+  SUBTITLE_BATCH_DONE_COPY,
+  SUBTITLE_BATCH_EXPIRED_COPY,
+  SUBTITLE_BATCH_FAILED_COPY,
+  SUBTITLE_BATCH_WAITING_COPY,
   SUBTITLE_CHOOSE_LANGUAGE_COPY,
   SUBTITLE_GETTING_COPY,
   SUBTITLE_GET_COPY,
@@ -23,11 +27,15 @@ import {
   SUBTITLE_SEARCH_INCOMPLETE_COPY,
   SUBTITLE_SEARCH_RATE_LIMITED_COPY,
   SUBTITLE_STALE_CANDIDATE_COPY,
+  subtitleDownloadSelectedLabel,
   subtitleGetLabel,
   subtitleGroupHeading,
   subtitleQuotaReachedResetCopy,
   subtitleProviderOutcomeCopy,
   subtitleRetryLanguageLabel,
+  subtitleSelectCandidateLabel,
+  subtitleSelectedCountCopy,
+  subtitleSelectedSpendCopy,
 } from './subtitleCopy';
 import SubtitleSelector from './SubtitleSelector';
 import {
@@ -43,6 +51,7 @@ import {
 import {
   useSubtitleAcquisition,
   type SubtitleAcquisition,
+  type SubtitleBatchRow,
   type SubtitleProviderSummary,
   type SubtitleSearchGroup,
 } from './useSubtitleAcquisition';
@@ -100,6 +109,21 @@ function readOnlyCopy(availability: { reason: string } | null): string {
   return reason && reason !== 'read_only_library'
     ? `${SUBTITLE_READ_ONLY_COPY} (${reason})`
     : SUBTITLE_READ_ONLY_COPY;
+}
+
+function batchRowCopy(row: SubtitleBatchRow): string {
+  switch (row.status) {
+    case 'waiting':
+      return SUBTITLE_BATCH_WAITING_COPY;
+    case 'done':
+      return SUBTITLE_BATCH_DONE_COPY;
+    case 'expired':
+      return SUBTITLE_BATCH_EXPIRED_COPY;
+    case 'failed':
+      return row.problem
+        ? `${SUBTITLE_BATCH_FAILED_COPY}: ${downloadReasonCopy(row.problem)}`
+        : SUBTITLE_BATCH_FAILED_COPY;
+  }
 }
 
 function statusCopy(
@@ -171,15 +195,23 @@ function CandidateList({
   statusId,
   downloadingId,
   disabled,
+  selectionDisabled,
   searching,
+  selectedIds,
+  batchRows,
   onGet,
+  onToggle,
 }: {
   candidates: readonly SubtitleCandidate[];
   statusId: string;
   downloadingId: string | null;
   disabled: boolean;
+  selectionDisabled: boolean;
   searching: boolean;
+  selectedIds: readonly string[];
+  batchRows: Readonly<Record<string, SubtitleBatchRow>>;
   onGet: (candidateId: string) => void;
+  onToggle: (candidateId: string) => void;
 }) {
   if (candidates.length === 0) return null;
   return (
@@ -192,6 +224,14 @@ function CandidateList({
     >
       {candidates.map((candidate) => (
         <li key={candidate.candidateId} className="subtitles-tab-candidate">
+          <input
+            type="checkbox"
+            className="subtitles-tab-candidate-select"
+            aria-label={subtitleSelectCandidateLabel(candidate.releaseName)}
+            checked={selectedIds.includes(candidate.candidateId)}
+            disabled={selectionDisabled}
+            onChange={() => onToggle(candidate.candidateId)}
+          />
           <span className="subtitles-tab-release" tabIndex={0} title={candidate.releaseName}>
             {candidate.releaseName}
           </span>
@@ -203,6 +243,11 @@ function CandidateList({
           ) : null}
           <span className="subtitles-tab-metric">{formatMatchPercent(candidate.matchPercent)}</span>
           <span className="subtitles-tab-metric">{formatCount(candidate.downloadCount)}</span>
+          {batchRows[candidate.candidateId] ? (
+            <span className="subtitles-tab-batch-row" role="status">
+              {batchRowCopy(batchRows[candidate.candidateId])}
+            </span>
+          ) : null}
           <button
             type="button"
             className="lamu-action-quiet"
@@ -232,10 +277,33 @@ export default function SubtitlesTab({ title, movieId, playback }: SubtitlesTabP
   const languageId = useId();
 
   const downloaded = acquisition.lastDownload;
-  const { refreshAfterDownload } = playback;
+  const { refreshAfterDownload, retryList } = playback;
   useEffect(() => {
     if (downloaded) refreshAfterDownload(downloaded.track);
   }, [downloaded, refreshAfterDownload]);
+
+  const batchRefresh = useRef({ refreshAfterDownload, retryList });
+  useEffect(() => {
+    batchRefresh.current = { refreshAfterDownload, retryList };
+  }, [refreshAfterDownload, retryList]);
+  useEffect(() => {
+    const settled = acquisition.settledBatch;
+    if (!settled || settled.movieId !== movieId) return;
+    if (settled.track) batchRefresh.current.refreshAfterDownload(settled.track);
+    else batchRefresh.current.retryList();
+  }, [acquisition.settledBatch, movieId]);
+
+  const batchRows: Record<string, SubtitleBatchRow> = {};
+  for (const row of acquisition.batch?.rows ?? []) batchRows[row.candidateId] = row;
+  const selectedCount = acquisition.selectedCandidateIds.length;
+  const batchReadOnly = acquisition.searchGroups.some(
+    (group) => group.availability?.enabled === false,
+  );
+  const selectedSpend = new Map<string, number>();
+  for (const candidate of acquisition.candidates) {
+    if (!acquisition.selectedCandidateIds.includes(candidate.candidateId)) continue;
+    selectedSpend.set(candidate.providerId, (selectedSpend.get(candidate.providerId) ?? 0) + 1);
+  }
 
   const activeGroup =
     acquisition.searchGroups.find((group) => group.language === acquisition.language) ??
@@ -292,6 +360,26 @@ export default function SubtitlesTab({ title, movieId, playback }: SubtitlesTabP
         />
       </div>
 
+      <div className="subtitles-tab-batch">
+        <button
+          type="button"
+          className="lamu-action-quiet"
+          aria-label={subtitleDownloadSelectedLabel(selectedCount)}
+          disabled={batchReadOnly || selectedCount === 0 || acquisition.batch?.active === true}
+          onClick={acquisition.downloadSelected}
+        >
+          {subtitleDownloadSelectedLabel(selectedCount)}
+        </button>
+        <p className="subtitles-tab-status" role="status" aria-live="polite">
+          {subtitleSelectedCountCopy(selectedCount)}
+        </p>
+        {Array.from(selectedSpend, ([providerId, count]) => (
+          <p key={providerId} className="subtitles-tab-status">
+            {subtitleSelectedSpendCopy(providerId, count)}
+          </p>
+        ))}
+      </div>
+
       <div className="subtitles-tab-tracks">
         <p className="subtitles-tab-heading">{SUBTITLE_LOCAL_TRACKS_LABEL}</p>
         <SubtitleSelector
@@ -328,8 +416,12 @@ export default function SubtitlesTab({ title, movieId, playback }: SubtitlesTabP
               statusId={statusId}
               downloadingId={acquisition.downloadingCandidateId}
               disabled={groupReadOnly !== null || downloading || group.status === 'searching'}
+              selectionDisabled={groupReadOnly !== null || acquisition.batch?.active === true}
               searching={group.status === 'searching'}
+              selectedIds={acquisition.selectedCandidateIds}
+              batchRows={batchRows}
               onGet={acquisition.getCandidate}
+              onToggle={acquisition.toggleCandidate}
             />
             {group.status !== 'ready' ? (
               <button
