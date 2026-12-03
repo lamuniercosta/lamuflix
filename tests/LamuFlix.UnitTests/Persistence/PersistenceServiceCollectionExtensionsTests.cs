@@ -134,6 +134,20 @@ public sealed class PersistenceServiceCollectionExtensionsTests
     }
 
     [Fact]
+    public void AddLamuFlixPersistence_RegistersScopedSubtitleDownloadRecordStore()
+    {
+        // arrange
+        var services = RegisteredServices(Configuration(Valid()));
+
+        // act
+        var store = services.Single(descriptor => descriptor.ServiceType == typeof(ISubtitleDownloadRecordStore));
+
+        // assert
+        store.ImplementationType.ShouldBe(typeof(EfSubtitleDownloadStore));
+        store.Lifetime.ShouldBe(ServiceLifetime.Scoped);
+    }
+
+    [Fact]
     public void AddLamuFlixPersistence_PreRegisteredClock_SurvivesTheCall()
     {
         // arrange

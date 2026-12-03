@@ -1,6 +1,39 @@
 <!--
 SYNC IMPACT REPORT
 ==================
+Version change: 2.2.0 → 2.3.0 (MINOR: Principle I closed port enumeration adds
+ISubtitleDownloadRecordStore for DEV-553 downloaded subtitle provenance; ADR 0054 Accepted)
+
+Amendment 2.3.0 (2026-12-03), DEV-553 scoped Principle I application:
+  Authority: Patron T001 ruling in specs/DEV-553/CONCLUSIONS.md (retain Wanted 1
+    and 4; use SubtitleMatchScorer.Score at download) and Q6 ruling (one Core
+    download-record port with ADR, MINOR amendment and ArchitectureTests guard),
+    Gate 1 owner merge of Spec Kit PR #522, and verified DEV-551 delivery merge
+    PR #553. ADR 0054 is available in docs/adr and accepted by this amendment.
+  ADR: docs/adr/0054-subtitle-download-record-persistence-port.md is Accepted and
+    delivered atomically with the port definition, the EF adapter and the
+    ArchitectureTests whitelist entry.
+  Modified principles:
+    I. Ports and Adapters: append ISubtitleDownloadRecordStore to the closed
+       named-port enumeration; retain every existing port, the BCL/M.E.AI
+       abstractions, the ADR requirement and the matching guard test entry.
+  Added sections: none
+  Removed sections: none
+  Templates reviewed (no updates required):
+    .specify/templates/constitution-template.md — Governance placeholder; no port list.
+    .specify/templates/plan-template.md — Constitution Check derives current principles.
+    .specify/templates/spec-template.md — no named-port inventory.
+    .specify/templates/tasks-template.md — generic ADR/constitution tasks only.
+    .specify/templates/checklist-template.md — no port enumeration.
+  Runtime guidance reviewed (no updates required):
+    README.md, AGENTS.md and specs/PRODUCT.md — no duplicated closed port list.
+  Migration / follow-up:
+    One ticket-owned PostgreSQL table for subtitle download provenance with a
+    composite unique key and atomic upsert; migration and snapshot ship with the
+    adapter. No other schema change. This amendment alone claims no gate or
+    runtime PASS.
+  Deferred placeholders / template follow-up: none
+
 Version change: 2.1.0 → 2.2.0 (MINOR: Principle VII SubDL acquisition options and
 multi-provider search/download 409 rules; DEV-554; cites DEV-501 / ADR 0041)
 
@@ -694,7 +727,7 @@ Project reference rules are strict and unidirectional:
   `IMovieFolderImporter`, `IMediaPlayerLauncher`,
   `IRecommendationCandidateSource`, `IRecommendationProfileSource`, `IPlaybackHistory`, `IMovieFeaturesRepository`,
   `IEnrichmentOutbox`, `IEnrichmentStatusNotifier`, `IOmdbRequestGate`, `IThumbnailGenerator`,
-  `ISubtitleProvider`, `ISubtitleSidecarStore`, `IStreamConversionService`, and the BCL/M.E.AI
+  `ISubtitleProvider`, `ISubtitleSidecarStore`, `IStreamConversionService`, `ISubtitleDownloadRecordStore`, and the BCL/M.E.AI
   abstractions `TimeProvider` and `IEmbeddingGenerator<string, Embedding<float>>`. Adding a port requires an ADR.
 - These rules MUST be enforced by `LamuFlix.ArchitectureTests`; a violation fails the build.
 
@@ -1187,4 +1220,4 @@ WHAT is built; this constitution owns HOW), the constitution prevails.
 Non-compliant code MUST be blocked from merging unless an amendment is simultaneously submitted
 and approved.
 
-**Version**: 2.2.0 | **Ratified**: 2026-09-21 | **Last Amended**: 2026-11-28
+**Version**: 2.3.0 | **Ratified**: 2026-09-21 | **Last Amended**: 2026-12-03
