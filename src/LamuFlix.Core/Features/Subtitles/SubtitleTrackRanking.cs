@@ -32,58 +32,40 @@ public static class SubtitleTrackRanking
     }
 
     private static SubtitleTrack Project(SubtitleTrackRankingEntry entry) =>
-        entry.Track with
-        {
-            Provider = NullIfBlank(entry.Provenance?.ProviderId),
-            ReleaseName = NullIfBlank(entry.Provenance?.ReleaseName),
-        };
-
-    private static string? NullIfBlank(string? value) =>
-        string.IsNullOrWhiteSpace(value) ? null : value;
+        entry.Track.WithProvenance(entry.Provenance);
 
     private static int Compare(SubtitleTrackRankingEntry left, SubtitleTrackRankingEntry right)
     {
-        if (left.Provenance is { } leftProvenance)
-        {
-            if (right.Provenance is { } rightProvenance)
-            {
-                var byHash = CompareHash(leftProvenance, rightProvenance);
-                if (byHash != 0)
-                {
-                    return byHash;
-                }
-
-                var byScore = CompareScores(leftProvenance, rightProvenance);
-                if (byScore.HasValue)
-                {
-                    return byScore.Value;
-                }
-
-                return CompareRecency(leftProvenance, rightProvenance);
-            }
-        }
-
-        return ComparePresence(left.Provenance, right.Provenance) ?? 0;
-    }
-
-    private static int? ComparePresence(SubtitleDownloadProvenance? left, SubtitleDownloadProvenance? right)
-    {
-        if (left is null && right is null)
+        if (left.Provenance is null && right.Provenance is null)
         {
             return 0;
         }
 
-        if (left is null)
+        if (left.Provenance is null)
         {
             return 1;
         }
 
-        if (right is null)
+        if (right.Provenance is null)
         {
             return -1;
         }
 
-        return null;
+        var leftProvenance = left.Provenance;
+        var rightProvenance = right.Provenance;
+        var byHash = CompareHash(leftProvenance, rightProvenance);
+        if (byHash != 0)
+        {
+            return byHash;
+        }
+
+        var byScore = CompareScores(leftProvenance, rightProvenance);
+        if (byScore.HasValue)
+        {
+            return byScore.Value;
+        }
+
+        return CompareRecency(leftProvenance, rightProvenance);
     }
 
     private static int CompareHash(SubtitleDownloadProvenance left, SubtitleDownloadProvenance right) =>
