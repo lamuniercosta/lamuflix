@@ -97,19 +97,17 @@ public sealed class DownloadSubtitleCommandHandler(
             target,
             binding.Language,
             relativePath);
-        var providerId = ResolveProviderId(binding);
-        var releaseName = string.IsNullOrWhiteSpace(binding.ReleaseName) ? null : binding.ReleaseName;
-
-        return await RecordOrFallbackAsync(
-            command,
-            target,
-            binding,
-            track,
-            download,
-            providerId,
-            releaseName,
+        var provenance = new SubtitleDownloadProvenance(
+            command.Id,
             relativePath,
-            cancellationToken);
+            ResolveProviderId(binding),
+            string.IsNullOrWhiteSpace(binding.ReleaseName) ? null : binding.ReleaseName,
+            binding.Language,
+            binding.Candidate.MatchesMovieHash,
+            MatchPercent(target.PrimaryFileName, binding),
+            timeProvider.GetUtcNow());
+
+        return await RecordOrFallbackAsync(provenance, track, download.Quota, cancellationToken);
     }
 
     private static void EnsureDownloadWithinBound(byte[] content, SubtitlesOptions settings)
@@ -146,47 +144,26 @@ public sealed class DownloadSubtitleCommandHandler(
     }
 
     private async Task<DownloadSubtitleResult> RecordOrFallbackAsync(
-        DownloadSubtitleCommand command,
-        SubtitlePreparationTarget target,
-        SubtitleCandidateBinding binding,
+        SubtitleDownloadProvenance provenance,
         SubtitleTrack track,
-        SubtitleDownload download,
-        string providerId,
-        string? releaseName,
-        string relativePath,
+        SubtitleQuota quota,
         CancellationToken cancellationToken)
     {
         try
         {
-            await downloadRecords.UpsertAsync(
-                new SubtitleDownloadProvenance(
-                    command.Id,
-                    relativePath,
-                    providerId,
-                    releaseName,
-                    binding.Language,
-                    binding.Candidate.MatchesMovieHash,
-                    MatchPercent(target.PrimaryFileName, binding),
-                    timeProvider.GetUtcNow()),
-                cancellationToken);
+            await downloadRecords.UpsertAsync(provenance, cancellationToken);
         }
         catch (Exception exception)
         {
             logger.LogError(
                 exception,
                 "Failed to record subtitle download provenance for movie {MovieId} at {RelativePath}.",
-                command.Id.Value,
-                relativePath);
-            return new DownloadSubtitleResult(track, download.Quota);
+                provenance.MovieId.Value,
+                provenance.RelativePath);
+            return new DownloadSubtitleResult(track, quota);
         }
 
-        return new DownloadSubtitleResult(
-            track with
-            {
-                Provider = string.IsNullOrWhiteSpace(providerId) ? null : providerId,
-                ReleaseName = releaseName,
-            },
-            download.Quota);
+        return new DownloadSubtitleResult(track.WithProvenance(provenance), quota);
     }
 
     private string ResolveProviderId(SubtitleCandidateBinding binding) =>

@@ -21,33 +21,6 @@ import type { components } from '../../api/types';
 
 type SubtitleTrackDto = components['schemas']['SubtitleTrackDto'];
 
-const ENGLISH: SubtitleTrackDto = {
-  id: 'token-en',
-  label: 'English',
-  language: 'en',
-  isDefault: true,
-  provider: null,
-  releaseName: null,
-};
-
-const PORTUGUESE: SubtitleTrackDto = {
-  id: 'token-pob',
-  label: 'Portuguese (Brazil)',
-  language: 'pt-BR',
-  isDefault: false,
-  provider: null,
-  releaseName: null,
-};
-
-const HOSTILE: SubtitleTrackDto = {
-  id: 'token-hostile',
-  label: '<img src=x onerror=alert(1)> & "Dune.srt"',
-  language: 'und',
-  isDefault: false,
-  provider: null,
-  releaseName: null,
-};
-
 function track(
   id: string,
   label: string,
@@ -57,6 +30,16 @@ function track(
 ): SubtitleTrackDto {
   return { id, label, language, isDefault: false, provider, releaseName };
 }
+
+const ENGLISH: SubtitleTrackDto = { ...track('token-en', 'English', 'en'), isDefault: true };
+
+const PORTUGUESE: SubtitleTrackDto = track('token-pob', 'Portuguese (Brazil)', 'pt-BR');
+
+const HOSTILE: SubtitleTrackDto = track(
+  'token-hostile',
+  '<img src=x onerror=alert(1)> & "Dune.srt"',
+  'und',
+);
 
 const VTT = 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHello.\n';
 
@@ -239,30 +222,9 @@ describe('subtitle track list states', () => {
 
   it('offers Off plus served labels in served order, with duplicate counters preserved', async () => {
     serveTracks([
-      {
-        id: 'default',
-        label: 'Default',
-        language: 'und',
-        isDefault: true,
-        provider: null,
-        releaseName: null,
-      },
-      {
-        id: 'dup-a',
-        label: 'English (2)',
-        language: 'en',
-        isDefault: false,
-        provider: null,
-        releaseName: null,
-      },
-      {
-        id: 'dup-b',
-        label: 'English (3)',
-        language: 'en',
-        isDefault: false,
-        provider: null,
-        releaseName: null,
-      },
+      { ...track('default', 'Default', 'und'), isDefault: true },
+      track('dup-a', 'English (2)', 'en'),
+      track('dup-b', 'English (3)', 'en'),
     ]);
     renderPlayer();
 
