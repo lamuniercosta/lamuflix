@@ -18,6 +18,8 @@ const TRACK: SubtitleTrackDto = {
   label: 'English',
   language: 'en',
   isDefault: true,
+  provider: null,
+  releaseName: null,
 };
 const VTT =
   'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nFirst line\n\n00:00:04.000 --> 00:00:05.000\nThird line\n';

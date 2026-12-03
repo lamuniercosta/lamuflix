@@ -464,14 +464,20 @@ public sealed class OpenApiContractTests(ApiHostFactory factory) : IClassFixture
             .GetProperty("SubtitleTrackDto");
         dto.GetProperty("type").GetString().ShouldBe("object");
         dto.GetProperty("required").EnumerateArray().Select(item => item.GetString())
-            .ShouldBe(["id", "label", "language", "isDefault"], ignoreOrder: true);
+            .ShouldBe(
+                ["id", "label", "language", "isDefault", "provider", "releaseName"],
+                ignoreOrder: true);
         var properties = dto.GetProperty("properties");
         properties.EnumerateObject().Select(property => property.Name)
-            .ShouldBe(["id", "label", "language", "isDefault"], ignoreOrder: true);
+            .ShouldBe(
+                ["id", "label", "language", "isDefault", "provider", "releaseName"],
+                ignoreOrder: true);
         properties.GetProperty("id").GetProperty("type").GetString().ShouldBe("string");
         properties.GetProperty("label").GetProperty("type").GetString().ShouldBe("string");
         properties.GetProperty("language").GetProperty("type").GetString().ShouldBe("string");
         properties.GetProperty("isDefault").GetProperty("type").GetString().ShouldBe("boolean");
+        SchemaTypes(properties.GetProperty("provider")).ShouldBe(["null", "string"], ignoreOrder: true);
+        SchemaTypes(properties.GetProperty("releaseName")).ShouldBe(["null", "string"], ignoreOrder: true);
     }
 
     [Fact]
