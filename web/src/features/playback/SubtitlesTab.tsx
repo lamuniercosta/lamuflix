@@ -275,6 +275,7 @@ export default function SubtitlesTab({ title, movieId, playback }: SubtitlesTabP
   const acquisition = useSubtitleAcquisition(movieId);
   const statusId = useId();
   const languageId = useId();
+  const selectionCountId = useId();
 
   const downloaded = acquisition.lastDownload;
   const { refreshAfterDownload, retryList } = playback;
@@ -365,12 +366,19 @@ export default function SubtitlesTab({ title, movieId, playback }: SubtitlesTabP
           type="button"
           className="lamu-action-quiet"
           aria-label={subtitleDownloadSelectedLabel(selectedCount)}
+          aria-describedby={selectionCountId}
           disabled={batchReadOnly || selectedCount === 0 || acquisition.batch?.active === true}
           onClick={acquisition.downloadSelected}
         >
           {subtitleDownloadSelectedLabel(selectedCount)}
         </button>
-        <p className="subtitles-tab-status" role="status" aria-live="polite">
+        <p
+          id={selectionCountId}
+          className="subtitles-tab-status"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+        >
           {subtitleSelectedCountCopy(selectedCount)}
         </p>
         {Array.from(selectedSpend, ([providerId, count]) => (
