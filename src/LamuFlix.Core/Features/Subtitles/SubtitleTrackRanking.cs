@@ -43,31 +43,85 @@ public static class SubtitleTrackRanking
 
     private static int Compare(SubtitleTrackRankingEntry left, SubtitleTrackRankingEntry right)
     {
-        if (left.Provenance is null || right.Provenance is null)
+        if (left.Provenance is { } leftProvenance)
         {
-            return left.Provenance is null ? (right.Provenance is null ? 0 : 1) : -1;
+            if (right.Provenance is { } rightProvenance)
+            {
+                var byHash = CompareHash(leftProvenance, rightProvenance);
+                if (byHash != 0)
+                {
+                    return byHash;
+                }
+
+                var byScore = CompareScores(leftProvenance, rightProvenance);
+                if (byScore.HasValue)
+                {
+                    return byScore.Value;
+                }
+
+                return CompareRecency(leftProvenance, rightProvenance);
+            }
         }
 
-        var byHash = right.Provenance.MatchesMovieHash.CompareTo(left.Provenance.MatchesMovieHash);
-        if (byHash != 0)
+        return ComparePresence(left.Provenance, right.Provenance) ?? 0;
+    }
+
+    private static int? ComparePresence(SubtitleDownloadProvenance? left, SubtitleDownloadProvenance? right)
+    {
+        if (left is null && right is null)
         {
-            return byHash;
+            return 0;
         }
 
-        var leftScore = left.Provenance.MatchPercent;
-        var rightScore = right.Provenance.MatchPercent;
-        if (leftScore.HasValue != rightScore.HasValue)
+        if (left is null)
         {
-            return leftScore.HasValue ? -1 : 1;
+            return 1;
         }
 
-        if (leftScore is { } knownLeft && rightScore is { } knownRight && knownLeft != knownRight)
+        if (right is null)
+        {
+            return -1;
+        }
+
+        return null;
+    }
+
+    private static int CompareHash(SubtitleDownloadProvenance left, SubtitleDownloadProvenance right) =>
+        right.MatchesMovieHash.CompareTo(left.MatchesMovieHash);
+
+    private static int? CompareScores(SubtitleDownloadProvenance left, SubtitleDownloadProvenance right)
+    {
+        var presence = CompareScorePresence(left.MatchPercent, right.MatchPercent);
+        if (presence.HasValue)
+        {
+            return presence.Value;
+        }
+
+        return CompareKnownScores(left.MatchPercent, right.MatchPercent);
+    }
+
+    private static int? CompareScorePresence(int? left, int? right)
+    {
+        if (left.HasValue != right.HasValue)
+        {
+            return left.HasValue ? -1 : 1;
+        }
+
+        return null;
+    }
+
+    private static int? CompareKnownScores(int? left, int? right)
+    {
+        if (left is { } knownLeft && right is { } knownRight && knownLeft != knownRight)
         {
             return knownRight.CompareTo(knownLeft);
         }
 
-        return right.Provenance.DownloadedAtUtc.CompareTo(left.Provenance.DownloadedAtUtc);
+        return null;
     }
+
+    private static int CompareRecency(SubtitleDownloadProvenance left, SubtitleDownloadProvenance right) =>
+        right.DownloadedAtUtc.CompareTo(left.DownloadedAtUtc);
 
     private sealed record RankedEntry(SubtitleTrackRankingEntry Value, int Index);
 }
