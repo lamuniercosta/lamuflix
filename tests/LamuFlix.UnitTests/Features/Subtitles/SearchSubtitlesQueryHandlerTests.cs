@@ -418,6 +418,42 @@ public sealed class SearchSubtitlesQueryHandlerTests
     }
 
     [Fact]
+    public async Task HandleAsync_RequestCanceled_CancelsProviderSearchAndStopsTitleFallback()
+    {
+        // arrange
+        Arrange();
+        var canceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var searchStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var searches = 0;
+        provider.SearchAsync(Arg.Any<SubtitleSearch>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                Interlocked.Increment(ref searches);
+                searchStarted.TrySetResult();
+                using var registration = call.Arg<CancellationToken>().Register(
+                    static state => ((TaskCompletionSource)state!).TrySetResult(),
+                    canceled);
+                // No token on WaitAsync: its own cancellation callback would race this registration.
+                await canceled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                return new SubtitleSearchResult([], SubtitleQuota.Unknown);
+            });
+        using var requestAbort = new CancellationTokenSource();
+        var handler = CreateHandler();
+
+        // act
+        var search = handler.HandleAsync(
+            new SearchSubtitlesQuery(new MovieId(MovieIdValue), "en"),
+            requestAbort.Token);
+        await searchStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await requestAbort.CancelAsync();
+
+        // assert
+        await Should.ThrowAsync<OperationCanceledException>(search);
+        canceled.Task.IsCompleted.ShouldBeTrue();
+        Volatile.Read(ref searches).ShouldBe(1);
+    }
+
+    [Fact]
     public async Task HandleAsync_EqualMatchPercents_OrdersByDownloadCount()
     {
         // arrange
