@@ -48,6 +48,16 @@ const HOSTILE: SubtitleTrackDto = {
   releaseName: null,
 };
 
+function track(
+  id: string,
+  label: string,
+  language: string,
+  provider: string | null = null,
+  releaseName: string | null = null,
+): SubtitleTrackDto {
+  return { id, label, language, isDefault: false, provider, releaseName };
+}
+
 const VTT = 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHello.\n';
 
 let media: MediaStubHandle;
@@ -290,6 +300,74 @@ describe('subtitle track list states', () => {
     const writes = setItem.mock.calls.filter(([key]) => /subtitle/i.test(String(key)));
     expect(writes).toEqual([]);
     expect(checkedLabel()).toBe(ENGLISH.label);
+  });
+});
+
+describe('subtitle language groups and composed labels', () => {
+  it('groups by the wire language in first-appearance order and keeps incoming order inside each group', async () => {
+    serveTracks([
+      track('pt-1', 'Dune PT one', 'pt-BR', 'OpenSubtitles', 'Dune PT one release'),
+      track('en-1', 'Dune EN one', 'en', 'SubDL', 'Dune EN one release'),
+      track('pt-2', 'Film.pt-BR', 'pt-BR'),
+      track('en-2', 'Dune EN two', 'en', 'OpenSubtitles', 'Dune EN two release'),
+    ]);
+    renderPlayer();
+
+    await openPanel();
+    const selector = group() as HTMLElement;
+    expect(
+      within(selector)
+        .getAllByRole('heading')
+        .map((heading) => heading.textContent),
+    ).toEqual(['pt-BR', 'en']);
+    expect(trackIds()).toEqual(['', 'pt-1', 'pt-2', 'en-1', 'en-2']);
+    expect(trackLabels()).toEqual([
+      SUBTITLES_OFF_COPY,
+      'Dune PT one release · OpenSubtitles',
+      'Film.pt-BR',
+      'Dune EN one release · SubDL',
+      'Dune EN two release · OpenSubtitles',
+    ]);
+  });
+
+  it('composes only complete provenance and keeps a hand-added track selectable', async () => {
+    serveTracks([
+      track('complete', 'discovery label', 'en', 'OpenSubtitles', 'Release name'),
+      track('provider-only', 'provider fallback', 'en', 'SubDL', null),
+      track('release-only', 'release fallback', 'en', null, 'Release only'),
+      track('empty-provider', 'empty fallback', 'en', '', 'Empty release'),
+      track('manual', 'Film.en.srt', 'en'),
+    ]);
+    renderPlayer();
+
+    await openPanel();
+    expect(trackLabels()).toEqual([
+      SUBTITLES_OFF_COPY,
+      'Release name · OpenSubtitles',
+      'provider fallback',
+      'release fallback',
+      'empty fallback',
+      'Film.en.srt',
+    ]);
+
+    fireEvent.click(within(group() as HTMLElement).getByRole('radio', { name: 'Film.en.srt' }));
+    await waitFor(() =>
+      expect(
+        within(group() as HTMLElement).getByRole('radio', { name: 'Film.en.srt' }),
+      ).toHaveAttribute('aria-checked', 'true'),
+    );
+  });
+
+  it('renders one Off radio outside every language group', async () => {
+    serveTracks([track('en', 'English', 'en'), track('pt', 'Portuguese', 'pt-BR')]);
+    renderPlayer();
+
+    await openPanel();
+    const selector = group() as HTMLElement;
+    const off = within(selector).getAllByRole('radio', { name: SUBTITLES_OFF_COPY });
+    expect(off).toHaveLength(1);
+    expect(off[0].closest('[role="group"]')).toBeNull();
+    expect(within(selector).getAllByRole('group')).toHaveLength(2);
   });
 });
 
