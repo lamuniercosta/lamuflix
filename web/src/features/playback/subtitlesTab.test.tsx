@@ -35,6 +35,7 @@ import {
   subtitleGroupHeading,
   subtitleRetryLanguageLabel,
   subtitleSelectCandidateLabel,
+  subtitleSelectedCountCopy,
   subtitleSelectedSpendCopy,
 } from './subtitleCopy';
 import { server } from '../../test/server';
@@ -1947,5 +1948,54 @@ describe('subtitle batch download', () => {
       await sleep(30);
     });
     expect(downloadBodies).toEqual([]);
+  });
+});
+
+describe('subtitle selection accessibility', () => {
+  it('labels every candidate checkbox with its release name', async () => {
+    renderPlayer();
+    await screen.findByText(SUBTITLE_READY_COPY);
+    fireEvent.change(languageSelect(), { target: { value: 'en' } });
+    fireEvent.click(screen.getByRole('button', { name: SUBTITLE_ADD_LANGUAGE_LABEL }));
+    await screen.findByText(`${SEARCH.candidates[0].releaseName}-en`);
+
+    expect(within(region()).getAllByRole('checkbox')).toHaveLength(SEARCH.candidates.length * 2);
+    for (const candidate of SEARCH.candidates) {
+      for (const releaseName of [candidate.releaseName, `${candidate.releaseName}-en`]) {
+        const checkbox = within(region()).getByRole('checkbox', {
+          name: subtitleSelectCandidateLabel(releaseName),
+        });
+        expect(checkbox).toBeEnabled();
+        expect(checkbox).not.toBeChecked();
+      }
+    }
+  });
+
+  it('announces the selection count on the batch control as rows are checked', async () => {
+    renderPlayer();
+    await screen.findByText(SUBTITLE_READY_COPY);
+
+    const batch = within(region()).getByRole('button', {
+      name: subtitleDownloadSelectedLabel(0),
+    });
+    const announcedId = batch.getAttribute('aria-describedby');
+    expect(announcedId).toBeTruthy();
+    const announcement = document.getElementById(announcedId as string);
+    expect(announcement).toHaveTextContent(subtitleSelectedCountCopy(0));
+    expect(announcement).toHaveAttribute('aria-live', 'polite');
+    expect(announcement).toHaveAttribute('aria-atomic', 'true');
+
+    for (const candidate of SEARCH.candidates.slice(0, 2)) {
+      fireEvent.click(
+        within(region()).getByRole('checkbox', {
+          name: subtitleSelectCandidateLabel(candidate.releaseName),
+        }),
+      );
+    }
+
+    expect(
+      within(region()).getByRole('button', { name: subtitleDownloadSelectedLabel(2) }),
+    ).toBeEnabled();
+    expect(announcement).toHaveTextContent(subtitleSelectedCountCopy(2));
   });
 });

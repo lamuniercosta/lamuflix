@@ -111,8 +111,8 @@ description: "Task list for DEV-552 subtitle picker grouped search and batch dow
 **Goal**: Labeled checkboxes; announced selection count
 **Independent Test**: SC-009
 
-- [ ] T019 [US5] After T014: Ensure accessible checkbox labels and announced selection count on the batch control in `SubtitlesTab.tsx` / `subtitleCopy.ts` (FR-015; Wanted 10)
-- [ ] T020 [US5] Extend `web/src/features/playback/subtitlesTab.test.tsx` for accessible labels and announced count (SC-009)
+- [X] T019 [US5] After T014: Ensure accessible checkbox labels and announced selection count on the batch control in `SubtitlesTab.tsx` / `subtitleCopy.ts` (FR-015; Wanted 10)
+- [X] T020 [US5] Extend `web/src/features/playback/subtitlesTab.test.tsx` for accessible labels and announced count (SC-009)
 
 **Checkpoint**: Accessibility bar covered
 
