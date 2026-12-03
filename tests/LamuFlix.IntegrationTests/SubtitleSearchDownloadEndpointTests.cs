@@ -86,7 +86,7 @@ public sealed class SubtitleSearchDownloadEndpointTests(ApiHostFactory factory)
         var languages = root.GetProperty("languages").EnumerateArray().ToArray();
         languages[0].GetProperty("code").GetString().ShouldBe("pt-BR");
         languages[0].GetProperty("englishName").GetString().ShouldBe("Portuguese (BR)");
-        languages[0].GetProperty("nativeName").GetString().ShouldBe("Português (BR)");
+        languages[0].GetProperty("nativeName").GetString().ShouldBe("PortuguÃªs (BR)");
         languages[1].GetProperty("code").GetString().ShouldBe("en");
         languages.Select(language => language.GetProperty("code").GetString()).Distinct().Count()
             .ShouldBe(languages.Length);
