@@ -145,6 +145,7 @@ internal static class SubtitleEndpoints
         var search = RunSearchAsync(handler, query, recorder, cancellationToken);
         if (progress is null)
         {
+            ApplyHeader(httpContext, VaryHeader, "Accept");
             return TypedResults.Ok(MapSearchResponse(await search));
         }
 
@@ -172,9 +173,52 @@ internal static class SubtitleEndpoints
             cancellationToken));
     }
 
-    private static bool AcceptsEventStream(HttpContext httpContext) =>
-        httpContext.Request.Headers.Accept.Any(static value =>
-            value?.Contains(SseContentType, StringComparison.OrdinalIgnoreCase) == true);
+    private static bool AcceptsEventStream(HttpContext httpContext)
+    {
+        foreach (var value in httpContext.Request.Headers.Accept)
+        {
+            if (value is null)
+            {
+                continue;
+            }
+
+            foreach (var range in value.Split(','))
+            {
+                if (IsPositiveSseRange(range))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsPositiveSseRange(string range)
+    {
+        var parts = range.Split(';');
+        if (!parts[0].Trim().Equals(SseContentType, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var quality = 1.0;
+        for (var index = 1; index < parts.Length; index++)
+        {
+            var parameter = parts[index].Trim();
+            if (parameter.StartsWith("q=", StringComparison.OrdinalIgnoreCase) &&
+                double.TryParse(
+                    parameter.Substring(2).Trim(),
+                    NumberStyles.Float,
+                    CultureInfo.InvariantCulture,
+                    out var parsed))
+            {
+                quality = parsed;
+            }
+        }
+
+        return quality > 0;
+    }
 
     private static void ForceJsonProblem(HttpContext httpContext)
     {

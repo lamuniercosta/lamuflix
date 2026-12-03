@@ -440,7 +440,6 @@ public sealed class SearchSubtitlesQueryHandlerTests
                         }
                     },
                     canceled);
-                // No token on WaitAsync: its own cancellation callback would race this registration.
                 await canceled.Task.WaitAsync(TimeSpan.FromSeconds(5));
                 return new SubtitleSearchResult([], SubtitleQuota.Unknown);
             });

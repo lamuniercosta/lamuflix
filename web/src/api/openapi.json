@@ -691,7 +691,14 @@
               },
               "text/event-stream": {
                 "schema": {
-                  "$ref": "#/components/schemas/SubtitleSearchResponse"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SubtitleProviderSettledEventDto"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SubtitleSearchStreamCompletedDto"
+                    }
+                  ]
                 }
               }
             }

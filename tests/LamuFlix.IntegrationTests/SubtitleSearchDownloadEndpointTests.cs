@@ -149,6 +149,7 @@ public sealed class SubtitleSearchDownloadEndpointTests(ApiHostFactory factory)
         // assert
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         AssertFrozenNoStore(response);
+        response.Headers.GetValues("Vary").ShouldContain("Accept");
         using var document = JsonDocument.Parse(body);
         var root = document.RootElement;
         root.EnumerateObject().Select(property => property.Name)
@@ -1149,6 +1150,32 @@ public sealed class SubtitleSearchDownloadEndpointTests(ApiHostFactory factory)
     }
 
     [Fact]
+    public async Task GetSearch_RefusedEventStreamWithJsonAccepted_ReturnsTheJsonEnvelope()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        using var library = new TemporaryLibrary();
+        library.WriteMoviePrimary(MovieFolder, PrimaryFileName);
+        DetailsReturning(KnownDetails(MovieFolder));
+        provider.SearchAsync(Arg.Any<SubtitleSearch>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new SubtitleSearchResult(
+                [new SubtitleCandidate(101, "en", 4, false, "Heat.1995.1080p.BluRay-GROUP")],
+                SubtitleQuota.Unknown)));
+        await using var host = CreateHost(library.Root, WritableProviderSettings());
+        using var client = host.CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Get, SearchRoute(KnownId, "en"));
+        request.Headers.TryAddWithoutValidation("Accept", "application/json, text/event-stream;q=0");
+
+        // act
+        using var response = await client.SendAsync(request, ct);
+
+        // assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        response.Content.Headers.ContentType.ShouldNotBeNull().MediaType.ShouldBe("application/json");
+        response.Headers.GetValues("Vary").ShouldContain("Accept");
+    }
+
+    [Fact]
     public async Task GetSearch_StreamAllUnusableProviders_ReturnsJsonConflictBeforeOpeningAStream()
     {
         // arrange
@@ -1338,11 +1365,21 @@ public sealed class SubtitleSearchDownloadEndpointTests(ApiHostFactory factory)
             .GetProperty("hashMatch").GetProperty("type").GetString().ShouldBe("boolean");
         schemas.GetProperty("SubtitleLanguagesResponse").GetProperty("properties")
             .GetProperty("preferredLanguageCodes").GetProperty("type").GetString().ShouldBe("array");
-        document.RootElement.GetProperty("paths")
+        var success = document.RootElement.GetProperty("paths")
             .GetProperty("/api/movies/{id}/subtitles/search").GetProperty("get")
-            .GetProperty("responses").GetProperty("200").GetProperty("content")
-            .EnumerateObject().Select(property => property.Name)
+            .GetProperty("responses").GetProperty("200").GetProperty("content");
+        success.EnumerateObject().Select(property => property.Name)
             .ShouldBe(["application/json", "text/event-stream"], ignoreOrder: true);
+        success.GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString()
+            .ShouldBe("#/components/schemas/SubtitleSearchResponse");
+        success.GetProperty("text/event-stream").GetProperty("schema").GetProperty("oneOf")
+            .EnumerateArray().Select(item => item.GetProperty("$ref").GetString())
+            .ShouldBe(
+            [
+                "#/components/schemas/SubtitleProviderSettledEventDto",
+                "#/components/schemas/SubtitleSearchStreamCompletedDto",
+            ],
+            ignoreOrder: true);
         types.ShouldContain("SubtitleProviderSettledEventDto");
         types.ShouldContain("SubtitleSearchStreamCompletedDto");
         types.ShouldContain("downloadAvailability");
@@ -1396,7 +1433,6 @@ public sealed class SubtitleSearchDownloadEndpointTests(ApiHostFactory factory)
                         }
                     },
                     aborted);
-                // No token on WaitAsync: its own cancellation callback would race this registration.
                 // ReSharper disable once MethodSupportsCancellation // a token here would race the registration above
                 await aborted.Task.WaitAsync(TimeSpan.FromSeconds(10));
                 throw new OperationCanceledException(invocation.Arg<CancellationToken>());
@@ -1417,8 +1453,6 @@ public sealed class SubtitleSearchDownloadEndpointTests(ApiHostFactory factory)
         using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(ct));
         var firstEvent = await ReadSseEventAsync(reader, ct);
         await searchStarted.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
-        // Drive RequestAborted directly: TestHost does not forward an HttpClient cancellation
-        // after response headers, so the client token alone never reaches the server.
         await requestAbort.CancelAsync();
         await aborted.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
 

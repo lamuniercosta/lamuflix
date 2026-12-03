@@ -312,6 +312,15 @@ public sealed class OpenApiContractTests(ApiHostFactory factory) : IClassFixture
         responses.GetProperty("200").GetProperty("content").GetProperty("application/json")
             .GetProperty("schema").GetProperty("$ref").GetString()
             .ShouldBe("#/components/schemas/SubtitleSearchResponse");
+        responses.GetProperty("200").GetProperty("content").GetProperty("text/event-stream")
+            .GetProperty("schema").GetProperty("oneOf")
+            .EnumerateArray().Select(item => item.GetProperty("$ref").GetString())
+            .ShouldBe(
+            [
+                "#/components/schemas/SubtitleProviderSettledEventDto",
+                "#/components/schemas/SubtitleSearchStreamCompletedDto",
+            ],
+            ignoreOrder: true);
         foreach (var status in new[] { "400", "403", "404", "409", "422", "429", "500", "502", "504" })
         {
             responses.GetProperty(status).GetProperty("content")
