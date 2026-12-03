@@ -162,7 +162,7 @@ Ordering per `brief.md` Task order and Q8. No dependency cycle. Do not start Pha
 **Independent Test**: CONTEXT diff against Wanted 6; discovery already proven byte-stable in T011.
 **Order**: After Phase 6.
 
-- [ ] T019 [US5] **Build lane**. After T018: Update `CONTEXT.md` Local Subtitle Track so a downloaded track carries its provider and release name (Wanted 6); do not alter recognition-policy entries.
+- [X] T019 [US5] **Build lane**. After T018: Update `CONTEXT.md` Local Subtitle Track so a downloaded track carries its provider and release name (Wanted 6); do not alter recognition-policy entries.
 
 **Checkpoint**: Local Build complete after T019. Gate 1 was already satisfied before Build (T000 blocks T001+). Do not claim delivery merge readiness or that Gauge Phase 3 step 5 itself is hosted. Discovery regression remains T011’s proof; gate-only scripts are Gauge’s.
 
