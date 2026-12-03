@@ -203,3 +203,14 @@ Ready for Patron to set `gate1: provisional`. Rigger's Spec Kit PR contains only
 - `/speckit-analyze` clean and all 12 plan-challenge findings dispositioned (PLAN FROZEN above); `checklists/requirements.md` User-Visible Outcome items ticked; DRAFTING_RECEIPT `needs decision: none`.
 - No §2.3(a) trigger: scope is ticket Wanted 1–6 / Done when (Q10); no §2.3(b) trigger: the port follows constitution Principle I's ADR route (Q6), which is compliance, not departure.
 - Spec PR carries `specs/DEV-553/**` only; ADR 0054 stays proposed for Build (Ledger 2). Owner Gate 1 = user merge; Build also waits on DEV-551 delivery and T001 pickup (Q8).
+
+---
+
+## T001 reanalysis — match percent source (post-rebase, HEAD 544e1058)
+
+[from Patron] DEV-553 T001 ruling: RETAIN Wanted 1 and Wanted 4; no 2.3(a) owner checkbox, no prerequisite ticket. Match percent is already authoritative in Core: capture it at download with SubtitleMatchScorer.Score; T001 unblocked.
+
+Basis:
+- `src/LamuFlix.Core/Features/Subtitles/SubtitleMatchScorer.cs:12` — `Score(videoStem, releaseName, matchesMovieHash)` is the single, deterministic match-percent source; search already uses it (`SearchSubtitlesQueryHandler.cs:529`) and it reaches the viewer as `SubtitleSearchCandidateDto.MatchPercent` (`SubtitleEndpoints.cs:146`). Recon was right that `SubtitleCandidate` has no score member, but the score is derived, not provider-supplied, so nothing is missing from DEV-551.
+- Inputs are all on hand at download: `SubtitleCandidateBinding` keeps `ReleaseName` and `MatchesMovieHash` (`SubtitleCandidateBinder.cs:11-24`), and the movie's video stem is known to the download handler. Calling the same scorer is reuse, not a hand-rolled or inferred percent; no change to `SubtitleCandidate` and no new port member.
+- Forced by Wanted 1 (record match percent) and Wanted 4 (sort by it), so it stays in ticket scope (2.3(6) forced edit). Build MUST derive the video stem the same way search does (around `SearchSubtitlesQueryHandler.cs:529`) so the stored percent equals the one the viewer saw; if that stem is not reachable from the download path, stop as `needs recon`, not a new formula. Null match percent (Key Entities) stays for records without a computable score only.
