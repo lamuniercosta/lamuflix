@@ -432,6 +432,48 @@ namespace LamuFlix.Infrastructure.Persistence.Migrations
                     b.ToTable("playback_events", (string)null);
                 });
 
+            modelBuilder.Entity("LamuFlix.Infrastructure.Persistence.Records.SubtitleDownloadRecord", b =>
+                {
+                    b.Property<int>("MovieId")
+                        .HasColumnType("integer")
+                        .HasColumnName("movie_id");
+
+                    b.Property<string>("RelativePath")
+                        .HasColumnType("text")
+                        .HasColumnName("relative_path");
+
+                    b.Property<DateTimeOffset>("DownloadedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("downloaded_at_utc");
+
+                    b.Property<string>("Language")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("language");
+
+                    b.Property<int?>("MatchPercent")
+                        .HasColumnType("integer")
+                        .HasColumnName("match_percent");
+
+                    b.Property<bool>("MatchesMovieHash")
+                        .HasColumnType("boolean")
+                        .HasColumnName("matches_movie_hash");
+
+                    b.Property<string>("ProviderId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("provider_id");
+
+                    b.Property<string>("ReleaseName")
+                        .HasColumnType("text")
+                        .HasColumnName("release_name");
+
+                    b.HasKey("MovieId", "RelativePath")
+                        .HasName("PK_subtitle_downloads");
+
+                    b.ToTable("subtitle_downloads", (string)null);
+                });
+
             modelBuilder.Entity("LamuFlix.Infrastructure.Persistence.Records.WriterRecord", b =>
                 {
                     b.Property<int>("Id")

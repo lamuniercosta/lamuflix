@@ -58,9 +58,9 @@ public sealed class MovieLibraryPathGateTests(PostgresFixture fixture) : IClassF
         // assert
         var migrations = context.Database.GetMigrations().ToArray();
         migrations[0].ShouldEndWith("_Initial");
-        migrations[^1].ShouldEndWith("_AddOutsideLibraryCandidateEvidence");
+        migrations[^1].ShouldEndWith("_AddSubtitleDownloads");
         migrations.ShouldNotContain(name => name.Contains("LibraryPathKeyActivation", StringComparison.Ordinal));
-        migrations.Length.ShouldBe(21);
+        migrations.Length.ShouldBe(22);
     }
 
     [Fact]

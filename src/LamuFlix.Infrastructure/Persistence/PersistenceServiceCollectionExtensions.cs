@@ -92,6 +92,7 @@ public static class PersistenceServiceCollectionExtensions
         services.TryAddScoped<ICandidateEvidenceWriter, CandidateEvidenceWriter>();
         services.TryAddSingleton<CandidateEvidenceFlightRegistry>();
         services.TryAddScoped<IOutsideLibraryEvidenceResolver, OutsideLibraryEvidenceResolver>();
+        services.TryAddScoped<ISubtitleDownloadRecordStore, EfSubtitleDownloadStore>();
         services.AddScoped<MovieLibraryPathMigrationGate>();
 
         return services;
