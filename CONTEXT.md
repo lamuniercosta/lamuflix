@@ -316,8 +316,10 @@ _Avoid_: match percent, confidence score, inferred match from release-name simil
 
 **Local Subtitle Track**
 A discovered subtitle the viewer can select and play, including a downloaded SRT
-successfully published under `Subs\`. It is selectable independently of subtitle
-download availability.
+successfully published under `Subs\`. A downloaded track carries the provider and
+release name recorded with its successful download; hand-added or otherwise unrecorded
+tracks keep their discovery-derived filename label. It is selectable independently of
+subtitle download availability.
 _Avoid_: downloaded subtitle as distinct from a local track, remote candidate
 
 **Subtitle Match Percent**
