@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using LamuFlix.Core.Domain;
@@ -30,6 +31,7 @@ public sealed class DownloadSubtitleCommandHandlerTests
     private readonly ILibraryFileReader reader = Substitute.For<ILibraryFileReader>();
     private readonly ISubtitleSidecarStore store = Substitute.For<ISubtitleSidecarStore>();
     private readonly ISubtitleProvider provider = Substitute.For<ISubtitleProvider>();
+    private readonly ISubtitleDownloadRecordStore downloadRecords = Substitute.For<ISubtitleDownloadRecordStore>();
     private readonly SubtitleCandidateBinder binder = new(
         TimeProvider.System,
         new Random(20261112),
@@ -989,6 +991,162 @@ public sealed class DownloadSubtitleCommandHandlerTests
             Arg.Any<SubtitleCandidate>(), Arg.Any<CancellationToken>());
     }
 
+    [Theory]
+    [InlineData("throw")]
+    [InlineData("ambiguous")]
+    [InlineData("cancelled")]
+    public async Task HandleAsync_FailedAmbiguousOrCancelledUpsert_KeepsPublishedFileAndReturnsFallback(string failureKind)
+    {
+        // arrange
+        Arrange();
+        ArrangePublication();
+        ArrangeDownload();
+        var candidateId = binder.Issue(
+            new MovieId(MovieIdValue),
+            "en",
+            Candidate() with { ProviderId = "Alpha" },
+            ReleaseName);
+        Exception failure = failureKind switch
+        {
+            "ambiguous" => new InvalidOperationException("ambiguous download record write"),
+            "cancelled" => new OperationCanceledException(),
+            _ => new InvalidOperationException("download record store unavailable"),
+        };
+        downloadRecords.UpsertAsync(Arg.Any<SubtitleDownloadProvenance>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(failure);
+        var recording = new RecordingLogger();
+        var handler = CreateHandler(logger: recording);
+
+        // act
+        var result = await handler.HandleAsync(
+            new DownloadSubtitleCommand(new MovieId(MovieIdValue), candidateId),
+            CancellationToken.None);
+
+        // assert
+        result.Track.Provider.ShouldBeNull();
+        result.Track.ReleaseName.ShouldBeNull();
+        result.Track.Label.ShouldBe("English");
+        result.Track.Language.ShouldBe("en");
+        result.Track.Id.ShouldBe(SubtitleTrackToken.For(
+            new MovieId(MovieIdValue), "Subs/Heat.1995.1080p-en.srt"));
+        await downloadRecords.Received(1).UpsertAsync(
+            Arg.Any<SubtitleDownloadProvenance>(), Arg.Any<CancellationToken>());
+        await store.Received(1).PublishToSubsAsync(
+            Arg.Any<LibraryPath>(),
+            PrimaryFileName,
+            "en",
+            Arg.Any<ReadOnlyMemory<byte>>(),
+            Arg.Any<int>(),
+            Arg.Any<CancellationToken>());
+        var errors = recording.Entries
+            .Where(entry => entry.Level == LogLevel.Error)
+            .ToList();
+        errors.ShouldNotBeEmpty();
+        errors[0].Message.ShouldContain(MovieIdValue.ToString());
+        errors[0].Message.ShouldContain("Subs/Heat.1995.1080p-en.srt");
+    }
+
+    [Fact]
+    public async Task HandleAsync_PublicationFailure_WritesNoDownloadRecord()
+    {
+        // arrange
+        Arrange();
+        ArrangeDownload();
+        var candidateId = IssueCandidate();
+        store.PublishToSubsAsync(
+                Arg.Any<LibraryPath>(),
+                Arg.Any<string>(),
+                Arg.Any<string>(),
+                Arg.Any<ReadOnlyMemory<byte>>(),
+                Arg.Any<int>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(SubtitlePublishResult.AttemptsExhausted()));
+        var handler = CreateHandler();
+
+        // act
+        await Should.ThrowAsync<SubtitleReadOnlyLibraryException>(() => handler.HandleAsync(
+            new DownloadSubtitleCommand(new MovieId(MovieIdValue), candidateId),
+            CancellationToken.None));
+
+        // assert
+        await downloadRecords.DidNotReceiveWithAnyArgs().UpsertAsync(
+            Arg.Any<SubtitleDownloadProvenance>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HandleAsync_SuccessfulPublication_RecordsEvidenceAndProjectsProviderRelease(bool matchesMovieHash)
+    {
+        // arrange
+        Arrange();
+        ArrangePublication();
+        ArrangeDownload();
+        var clock = new MutableTimeProvider(new DateTimeOffset(2026, 12, 3, 12, 34, 56, TimeSpan.Zero));
+        var candidateId = binder.Issue(
+            new MovieId(MovieIdValue),
+            "en",
+            Candidate() with { ProviderId = "Alpha", MatchesMovieHash = matchesMovieHash },
+            ReleaseName);
+        var handler = CreateHandler(timeProvider: clock);
+
+        // act
+        var result = await handler.HandleAsync(
+            new DownloadSubtitleCommand(new MovieId(MovieIdValue), candidateId),
+            CancellationToken.None);
+
+        // assert
+        await downloadRecords.Received(1).UpsertAsync(
+            Arg.Is<SubtitleDownloadProvenance>(download =>
+                download.MovieId == new MovieId(MovieIdValue)
+                && download.RelativePath == "Subs/Heat.1995.1080p-en.srt"
+                && download.ProviderId == "Alpha"
+                && download.ReleaseName == ReleaseName
+                && download.Language == "en"
+                && download.MatchesMovieHash == matchesMovieHash
+                && download.MatchPercent == SubtitleMatchScorer.Score("Heat.1995.1080p", ReleaseName, matchesMovieHash)
+                && download.DownloadedAtUtc == clock.GetUtcNow()),
+            Arg.Any<CancellationToken>());
+        result.Track.Provider.ShouldBe("Alpha");
+        result.Track.ReleaseName.ShouldBe(ReleaseName);
+        result.Track.Label.ShouldBe("English");
+        result.Track.Language.ShouldBe("en");
+        result.Track.IsDefault.ShouldBeFalse();
+        result.Track.Id.ShouldBe(SubtitleTrackToken.For(new MovieId(MovieIdValue), "Subs/Heat.1995.1080p-en.srt"));
+    }
+
+    [Fact]
+    public async Task HandleAsync_UnknownMatchPercent_StillRecordsDownloadWithNullScore()
+    {
+        // arrange
+        Arrange();
+        ArrangePublication();
+        ArrangeDownload();
+        var candidateId = binder.Issue(
+            new MovieId(MovieIdValue),
+            "en",
+            Candidate() with { ProviderId = "Alpha", ReleaseName = null, MatchesMovieHash = false },
+            string.Empty);
+        var handler = CreateHandler();
+
+        // act
+        var result = await handler.HandleAsync(
+            new DownloadSubtitleCommand(new MovieId(MovieIdValue), candidateId),
+            CancellationToken.None);
+
+        // assert
+        await downloadRecords.Received(1).UpsertAsync(
+            Arg.Is<SubtitleDownloadProvenance>(download =>
+                download.MatchPercent == null
+                && download.ReleaseName == null
+                && download.RelativePath == "Subs/Heat.1995.1080p-en.srt"
+                && download.ProviderId == "Alpha"),
+            Arg.Any<CancellationToken>());
+        result.Track.Provider.ShouldBe("Alpha");
+        result.Track.ReleaseName.ShouldBeNull();
+        result.Track.Label.ShouldBe("English");
+    }
+
     private static Activity StartActivity() => new Activity("test").Start();
 
     private static List<Activity> CaptureStoppedActivities(string operationName, int movieId)
@@ -1061,6 +1219,10 @@ public sealed class DownloadSubtitleCommandHandlerTests
     private string IssueCandidate(SubtitleQuota? quota = null) =>
         binder.Issue(new MovieId(MovieIdValue), "en", Candidate(), ReleaseName, quota ?? SubtitleQuota.Unknown);
 
+    private void ArrangeDownload() =>
+        provider.DownloadAsync(Arg.Any<SubtitleCandidate>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new SubtitleDownload(SidcarPayload, SubtitleQuota.Unknown)));
+
     private void ArrangePublication() =>
         store.PublishToSubsAsync(
                 Arg.Any<LibraryPath>(),
@@ -1104,6 +1266,7 @@ public sealed class DownloadSubtitleCommandHandlerTests
         int maxAttempts = SubtitlesOptions.DefaultMaxSubtitlePublicationAttempts,
         ILogger<DownloadSubtitleCommandHandler>? logger = null,
         SubtitleLinkHostRefusals? refusals = null,
+        TimeProvider? timeProvider = null,
         SubtitleProviderLookup? lookup = null) =>
         new(
             catalog,
@@ -1129,6 +1292,8 @@ public sealed class DownloadSubtitleCommandHandlerTests
             }),
             logger ?? NullLogger<DownloadSubtitleCommandHandler>.Instance,
             refusals ?? new SubtitleLinkHostRefusals(),
+            downloadRecords,
+            timeProvider ?? TimeProvider.System,
             lookup);
 
     private static Microsoft.Extensions.Options.IOptions<SubtitleProviderOptions> UnconfiguredProviderOptions()
