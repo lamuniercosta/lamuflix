@@ -240,7 +240,15 @@ export function useSubtitlePlayback(movieId: number | string): SubtitlePlayback 
           const merged = loaded.some((entry) => entry.id === track.id)
             ? loaded
             : [...loaded, track];
-          setSnapshot((current) => ({ ...current, tracks: merged }));
+          const refreshed = loaded.find((entry) => entry.id === track.id) ?? null;
+          setSnapshot((current) => ({
+            ...current,
+            tracks: merged,
+            selection:
+              refreshed && current.selection && current.selection.attempt === attempt
+                ? { ...current.selection, label: refreshed.label, language: refreshed.language }
+                : current.selection,
+          }));
         }
         if (!ownedUrl) {
           attemptRef.current += 1;

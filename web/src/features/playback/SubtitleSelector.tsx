@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useId, useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import {
   SUBTITLES_EMPTY_COPY,
   SUBTITLES_LOADING_COPY,
@@ -29,7 +29,32 @@ interface TrackChoice {
   label: string;
 }
 
+interface LanguageGroup {
+  language: string;
+  tracks: SubtitleTrack[];
+}
+
 const OFF_CHOICE: TrackChoice = { id: null, label: SUBTITLES_OFF_COPY };
+
+function displayLabel(track: SubtitleTrack): string {
+  const { provider, releaseName } = track;
+  return provider?.trim() && releaseName?.trim() ? `${releaseName} · ${provider}` : track.label;
+}
+
+function groupByLanguage(tracks: readonly SubtitleTrack[]): LanguageGroup[] {
+  const groups: LanguageGroup[] = [];
+  const byLanguage = new Map<string, LanguageGroup>();
+  for (const track of tracks) {
+    let group = byLanguage.get(track.language);
+    if (!group) {
+      group = { language: track.language, tracks: [] };
+      byLanguage.set(track.language, group);
+      groups.push(group);
+    }
+    group.tracks.push(track);
+  }
+  return groups;
+}
 
 export default function SubtitleSelector({
   title,
@@ -41,6 +66,7 @@ export default function SubtitleSelector({
   onRetryList,
 }: SubtitleSelectorProps) {
   const groupRef = useRef<HTMLDivElement | null>(null);
+  const headingId = useId();
 
   if (listStatus === 'error') {
     return (
@@ -80,10 +106,14 @@ export default function SubtitleSelector({
     );
   }
 
+  const languageGroups = groupByLanguage(tracks);
   const choices: TrackChoice[] = [
     OFF_CHOICE,
-    ...tracks.map((track) => ({ id: track.id, label: track.label })),
+    ...languageGroups.flatMap((group) =>
+      group.tracks.map((track) => ({ id: track.id, label: displayLabel(track) })),
+    ),
   ];
+  const choiceIndexById = new Map(choices.slice(1).map((choice, index) => [choice.id, index + 1]));
   const activeIndex = Math.max(
     0,
     choices.findIndex((choice) => choice.id === selectedId),
@@ -148,6 +178,29 @@ export default function SubtitleSelector({
     onSelect(choices[index].id);
   };
 
+  const renderChoice = (choice: TrackChoice, index: number) => {
+    const checked = choice.id === selectedId || (index === 0 && selectedId === null);
+    return (
+      <button
+        key={choice.id ?? 'off'}
+        type="button"
+        role="radio"
+        aria-checked={checked}
+        aria-label={choice.label}
+        data-track-id={choice.id ?? ''}
+        tabIndex={index === activeIndex ? 0 : -1}
+        className="subtitle-selector-option"
+        onClick={() => onSelect(choice.id)}
+        onKeyDown={(event) => handleKeyDown(event, index)}
+      >
+        <span className="subtitle-selector-check" aria-hidden="true">
+          {checked ? '✓' : ''}
+        </span>
+        <span className="subtitle-selector-option-label">{choice.label}</span>
+      </button>
+    );
+  };
+
   return (
     <div className="subtitle-selector">
       <div
@@ -156,28 +209,23 @@ export default function SubtitleSelector({
         role="radiogroup"
         aria-label={subtitleSelectLabel(title)}
       >
-        {choices.map((choice, index) => {
-          const checked = choice.id === selectedId || (index === 0 && selectedId === null);
-          return (
-            <button
-              key={choice.id ?? 'off'}
-              type="button"
-              role="radio"
-              aria-checked={checked}
-              aria-label={choice.label}
-              data-track-id={choice.id ?? ''}
-              tabIndex={index === activeIndex ? 0 : -1}
-              className="subtitle-selector-option"
-              onClick={() => onSelect(choice.id)}
-              onKeyDown={(event) => handleKeyDown(event, index)}
-            >
-              <span className="subtitle-selector-check" aria-hidden="true">
-                {checked ? '✓' : ''}
-              </span>
-              <span className="subtitle-selector-option-label">{choice.label}</span>
-            </button>
-          );
-        })}
+        {renderChoice(OFF_CHOICE, 0)}
+        {languageGroups.map((group, groupIndex) => (
+          <div
+            key={group.language}
+            role="group"
+            aria-labelledby={`${headingId}-${groupIndex}`}
+            className="subtitle-selector-language"
+          >
+            <h3 id={`${headingId}-${groupIndex}`} className="subtitle-selector-language-heading">
+              {group.language}
+            </h3>
+            {group.tracks.map((track) => {
+              const index = choiceIndexById.get(track.id) ?? 0;
+              return renderChoice({ id: track.id, label: displayLabel(track) }, index);
+            })}
+          </div>
+        ))}
       </div>
       {contentStatus === 'error' ? (
         <p className="subtitle-selector-status" role="status">

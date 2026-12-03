@@ -1,4 +1,12 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComponentProps } from 'react';
@@ -42,6 +50,7 @@ import { server } from '../../test/server';
 import { installMediaStubs, type MediaStubHandle } from '../../test/mediaElement';
 import type { components } from '../../api/types';
 import { client } from '../../api/client';
+import { useSubtitlePlayback } from './useSubtitlePlayback';
 import ApiFailureToastHost from '../../ui/ApiFailureToastHost';
 import { apiFailureToastQueue, type ApiFailureToastQueue } from '../../ui/apiFailureToastQueue';
 
@@ -139,6 +148,11 @@ const DOWNLOADED: SubtitleDownloadResponse = {
     releaseName: null,
   },
   quota: { remainingDownloads: 97, resetAtUtc: '2026-03-04T14:32:00+00:00' },
+};
+
+const RELOADED_DOWNLOADED: SubtitleTrackDto = {
+  ...DOWNLOADED.track,
+  label: 'Dune (2021)-pt-BR(2) relabeled',
 };
 
 const VTT = 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHello.\n';
@@ -770,6 +784,146 @@ describe('subtitle download states', () => {
       expect(row?.querySelector('[role="radio"]')).toBeNull();
       expect(row?.textContent).not.toMatch(/active/i);
     }
+  });
+});
+
+describe('subtitle download refresh selection', () => {
+  it('keeps the downloaded track selected through a reload that reorders and relabels it', async () => {
+    let listCalls = 0;
+    server.use(
+      http.get('*/api/movies/:id/subtitles', () => {
+        listCalls += 1;
+        return HttpResponse.json(listCalls === 1 ? TRACKS : [RELOADED_DOWNLOADED, ...TRACKS], {
+          status: 200,
+        });
+      }),
+    );
+    renderPlayer();
+    await screen.findByText(SUBTITLE_READY_COPY);
+
+    fireEvent.click(getButtons()[0]);
+
+    await waitFor(() => expect(listCalls).toBeGreaterThanOrEqual(2));
+    await waitFor(() => {
+      const options = within(region()).getAllByRole('radio');
+      expect(options.map((option) => option.getAttribute('data-track-id'))).toEqual([
+        '',
+        RELOADED_DOWNLOADED.id,
+        TRACKS[0].id,
+        TRACKS[1].id,
+      ]);
+      expect(options[1]).toHaveAttribute('aria-checked', 'true');
+      expect(options[1]).toHaveAttribute('aria-label', RELOADED_DOWNLOADED.label);
+    });
+  });
+
+  it('keeps a newer manual choice made during an in-flight refresh', async () => {
+    let listCalls = 0;
+    server.use(
+      http.get('*/api/movies/:id/subtitles', async () => {
+        listCalls += 1;
+        if (listCalls === 1) return HttpResponse.json(TRACKS, { status: 200 });
+        await new Promise((resolve) => setTimeout(resolve, 180));
+        return HttpResponse.json([DOWNLOADED.track, ...TRACKS], { status: 200 });
+      }),
+    );
+    renderPlayer();
+    await screen.findByText(SUBTITLE_READY_COPY);
+
+    fireEvent.click(getButtons()[0]);
+    await waitFor(() => expect(listCalls).toBe(2));
+    fireEvent.click(within(region()).getByRole('radio', { name: TRACKS[0].label }));
+
+    await waitFor(() =>
+      expect(within(region()).getByRole('radio', { name: TRACKS[0].label })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      ),
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 240));
+    });
+    expect(within(region()).getByRole('radio', { name: TRACKS[0].label })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+  });
+
+  it('keeps explicit Off chosen during an in-flight refresh', async () => {
+    let listCalls = 0;
+    server.use(
+      http.get('*/api/movies/:id/subtitles', async () => {
+        listCalls += 1;
+        if (listCalls === 1) return HttpResponse.json(TRACKS, { status: 200 });
+        await new Promise((resolve) => setTimeout(resolve, 180));
+        return HttpResponse.json([DOWNLOADED.track, ...TRACKS], { status: 200 });
+      }),
+    );
+    renderPlayer();
+    await screen.findByText(SUBTITLE_READY_COPY);
+
+    fireEvent.click(getButtons()[0]);
+    await waitFor(() => expect(listCalls).toBe(2));
+    fireEvent.click(within(region()).getByRole('radio', { name: 'Off' }));
+
+    await waitFor(() =>
+      expect(within(region()).getByRole('radio', { name: 'Off' })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      ),
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 240));
+    });
+    expect(within(region()).getByRole('radio', { name: 'Off' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+  });
+
+  it('preserves the existing absent-track merge when the refreshed list omits the download', async () => {
+    let listCalls = 0;
+    server.use(
+      http.get('*/api/movies/:id/subtitles', () => {
+        listCalls += 1;
+        return HttpResponse.json(TRACKS, { status: 200 });
+      }),
+    );
+    renderPlayer();
+    await screen.findByText(SUBTITLE_READY_COPY);
+
+    fireEvent.click(getButtons()[0]);
+    await waitFor(() => expect(listCalls).toBeGreaterThanOrEqual(2));
+    await waitFor(() => {
+      const options = within(region()).getAllByRole('radio');
+      expect(options.map((option) => option.getAttribute('data-track-id'))).toEqual([
+        '',
+        TRACKS[0].id,
+        TRACKS[1].id,
+        DOWNLOADED.track.id,
+      ]);
+      expect(options[3]).toHaveAttribute('aria-checked', 'true');
+    });
+  });
+
+  it('carries refreshed server metadata into the downloaded selection by track id', async () => {
+    let listCalls = 0;
+    server.use(
+      http.get('*/api/movies/:id/subtitles', () => {
+        listCalls += 1;
+        return HttpResponse.json(listCalls === 1 ? TRACKS : [RELOADED_DOWNLOADED, ...TRACKS], {
+          status: 200,
+        });
+      }),
+    );
+    const { result } = renderHook(() => useSubtitlePlayback(1));
+    await waitFor(() => expect(result.current.listStatus).toBe('ready'));
+
+    act(() => result.current.refreshAfterDownload(DOWNLOADED.track));
+
+    await waitFor(() => expect(result.current.selection?.trackId).toBe(DOWNLOADED.track.id));
+    await waitFor(() => expect(result.current.selection?.label).toBe(RELOADED_DOWNLOADED.label));
+    expect(result.current.tracks[0]).toEqual(RELOADED_DOWNLOADED);
   });
 });
 
