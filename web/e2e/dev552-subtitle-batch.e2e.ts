@@ -94,6 +94,14 @@ async function readTrackLabels(page: Page): Promise<string[]> {
     });
 }
 
+async function readTrackIds(page: Page, title: string): Promise<string[]> {
+  return trackGroup(page, title)
+    .locator('[data-track-id]')
+    .evaluateAll((elements) =>
+      elements.map((element) => (element as HTMLElement).dataset.trackId ?? ''),
+    );
+}
+
 async function isPaused(page: Page): Promise<boolean> {
   return playerRegion(page)
     .locator('video')
@@ -132,9 +140,10 @@ test.describe('DEV-552 grouped subtitle picker batch', () => {
     const search = await searchResponse;
     expect(search.ok(), 'the opt-in search stream opens').toBe(true);
 
-    const seededTracks = trackGroup(page, title).locator('[data-track-id]');
-    await expect.poll(() => seededTracks.count(), { timeout: e2e.waitBudgetMs }).toBeGreaterThan(0);
-    const tracksBefore = await readTrackLabels(page);
+    await expect
+      .poll(async () => (await readTrackIds(page, title)).length, { timeout: e2e.waitBudgetMs })
+      .toBeGreaterThan(0);
+    const tracksBefore = await readTrackIds(page, title);
 
     const tab = subtitleSearchTab(page);
     const firstCheckbox = tab.getByRole('checkbox', {
@@ -197,8 +206,22 @@ test.describe('DEV-552 grouped subtitle picker batch', () => {
         { timeout: e2e.waitBudgetMs },
       )
       .toBe(true);
-    const tracksAfter = await readTrackLabels(page);
-    await expect(seededTracks).toHaveCount(tracksBefore.length + 2, { timeout: e2e.waitBudgetMs });
+    const newTrackIds = downloadBodies.map((body) => body.track.id);
+    await expect
+      .poll(
+        async () => {
+          const ids = await readTrackIds(page, title);
+          return newTrackIds.filter((id) => ids.includes(id)).length;
+        },
+        { timeout: e2e.waitBudgetMs },
+      )
+      .toBe(2);
+    const tracksAfter = await readTrackIds(page, title);
+    expect(
+      newTrackIds.some((id) => tracksBefore.includes(id)),
+      'the batch track IDs were not in the baseline player list',
+    ).toBe(false);
+    const labelsAfter = await readTrackLabels(page);
 
     record('dev552-subtitle-batch.json', {
       movieId,
@@ -212,7 +235,8 @@ test.describe('DEV-552 grouped subtitle picker batch', () => {
       })),
       tracksBefore: tracksBefore.length,
       tracksAfter: tracksAfter.length,
-      newTrackLabels: publishedLabels.filter((label) => tracksAfter.includes(label)),
+      newTrackIds,
+      newTrackLabels: publishedLabels.filter((label) => labelsAfter.includes(label)),
     });
   });
 
