@@ -428,10 +428,17 @@ public sealed class SearchSubtitlesQueryHandlerTests
         provider.SearchAsync(Arg.Any<SubtitleSearch>(), Arg.Any<CancellationToken>())
             .Returns(async call =>
             {
+                // ReSharper disable once AccessToModifiedClosure // call count is intentionally shared with the stub
                 Interlocked.Increment(ref searches);
                 searchStarted.TrySetResult();
-                using var registration = call.Arg<CancellationToken>().Register(
-                    static state => ((TaskCompletionSource)state!).TrySetResult(),
+                await using var registration = call.Arg<CancellationToken>().Register(
+                    static state =>
+                    {
+                        if (state is TaskCompletionSource source)
+                        {
+                            source.TrySetResult();
+                        }
+                    },
                     canceled);
                 // No token on WaitAsync: its own cancellation callback would race this registration.
                 await canceled.Task.WaitAsync(TimeSpan.FromSeconds(5));
