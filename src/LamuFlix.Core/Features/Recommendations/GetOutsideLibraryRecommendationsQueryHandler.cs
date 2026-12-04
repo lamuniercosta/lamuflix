@@ -27,15 +27,17 @@ public sealed class GetOutsideLibraryRecommendationsQueryHandler(
         var cards = snapshot.AdmittedCards ?? OutsideLibraryRanking.Rank(snapshot, options.Value);
         if (cards.Count == 0)
         {
-            LogEmpty(snapshot);
+            LogEmpty(snapshot, cards);
         }
 
         return cards;
     }
 
-    private void LogEmpty(OutsideLibraryRecommendationSnapshot snapshot)
+    private void LogEmpty(OutsideLibraryRecommendationSnapshot snapshot, IReadOnlyList<OutsideLibraryRecommendation> served)
     {
-        var ranked = OutsideLibraryRanking.Rank(snapshot, options.Value).Count;
+        var ranked = snapshot.AdmittedCards is null
+            ? served.Count
+            : OutsideLibraryRanking.Rank(snapshot, options.Value).Count;
         string reason;
         if (snapshot.Contributions.Count == 0)
         {
@@ -44,6 +46,10 @@ public sealed class GetOutsideLibraryRecommendationsQueryHandler(
         else if (ranked == 0)
         {
             reason = "no-ranked-candidates";
+        }
+        else if (snapshot.AdmittedCards is not null)
+        {
+            reason = "no-admitted-candidates";
         }
         else
         {
