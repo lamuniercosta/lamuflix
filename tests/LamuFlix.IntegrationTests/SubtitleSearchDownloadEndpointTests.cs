@@ -1784,9 +1784,8 @@ public sealed class SubtitleSearchDownloadEndpointTests(ApiHostFactory factory)
                         }
                     },
                     aborted);
-                // ReSharper disable once MethodSupportsCancellation // a token here would race the registration above
-                await aborted.Task.WaitAsync(TimeSpan.FromSeconds(10));
-                throw new OperationCanceledException(invocation.Arg<CancellationToken>());
+                await Task.Delay(Timeout.InfiniteTimeSpan, invocation.Arg<CancellationToken>());
+                return new SubtitleSearchResult([], SubtitleQuota.Unknown);
             });
         using var requestAbort = new CancellationTokenSource();
         await using var host = CreateStreamHost(
@@ -1801,9 +1800,11 @@ public sealed class SubtitleSearchDownloadEndpointTests(ApiHostFactory factory)
             request,
             HttpCompletionOption.ResponseHeadersRead,
             ct);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        response.Content.Headers.ContentType.ShouldNotBeNull().MediaType.ShouldBe(SseMediaType);
+        await searchStarted.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
         using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(ct));
         var firstEvent = await ReadSseEventAsync(reader, ct);
-        await searchStarted.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
         await requestAbort.CancelAsync();
         await aborted.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
 
