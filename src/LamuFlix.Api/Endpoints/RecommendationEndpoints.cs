@@ -14,12 +14,15 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace LamuFlix.Api.Endpoints;
 
 internal static class RecommendationEndpoints
 {
+    private const string LoggerCategory = "LamuFlix.Api.Endpoints.RecommendationEndpoints";
+
     private const int DefaultTake = 10;
     private const string TakeKey = "take";
     private const string OffsetKey = "offset";
@@ -52,12 +55,14 @@ internal static class RecommendationEndpoints
     private static async Task<Ok<OutsideLibraryRecommendation[]>> GetOutsideLibraryRecommendationsAsync(
         IQueryHandler<GetOutsideLibraryRecommendationsQuery, IReadOnlyList<OutsideLibraryRecommendation>> handler,
         IOptions<TmdbOptions> tmdb,
+        ILoggerFactory loggerFactory,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
         if (!tmdb.Value.Enabled || string.IsNullOrWhiteSpace(tmdb.Value.ApiKey))
         {
+            RecommendationEndpointLog.TmdbDisabled(loggerFactory.CreateLogger(LoggerCategory));
             return TypedResults.Ok<OutsideLibraryRecommendation[]>([]);
         }
 

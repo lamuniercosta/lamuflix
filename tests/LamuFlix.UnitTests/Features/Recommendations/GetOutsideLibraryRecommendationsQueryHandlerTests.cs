@@ -6,6 +6,7 @@ using LamuFlix.Core.Domain;
 using LamuFlix.Core.Features.Recommendations;
 using LamuFlix.Core.Options;
 using LamuFlix.Core.Ports;
+using Microsoft.Extensions.Logging;
 using NSubstitute;
 
 namespace LamuFlix.UnitTests.Features.Recommendations;
@@ -115,23 +116,127 @@ public sealed class GetOutsideLibraryRecommendationsQueryHandlerTests
         failure.CancellationToken.ShouldBe(cancellation.Token);
     }
 
-    private static GetOutsideLibraryRecommendationsQueryHandler Handler(IRecommendationCandidateSource source) =>
-        new(source, Microsoft.Extensions.Options.Options.Create(new RecommendationOptions()));
-
-    private static OutsideLibraryRecommendationSnapshot Snapshot()
+    [Fact]
+    public async Task HandleAsync_EmptySnapshot_LogsNoContributions()
     {
-        OutsideLibraryRecommendationContribution Seed(int sourceId) =>
-            new(
-                new MovieId(sourceId),
-                "Seed",
-                Review.Liked,
-                false,
-                false,
-                100,
-                "Candidate",
-                2001,
-                null);
+        // arrange
+        var source = Substitute.For<IRecommendationCandidateSource>();
+        source.GetOutsideLibraryRecommendationsAsync(Arg.Any<CancellationToken>())
+            .Returns(new OutsideLibraryRecommendationSnapshot([], []));
+        var logger = Substitute.For<ILogger<GetOutsideLibraryRecommendationsQueryHandler>>();
+        var handler = Handler(source, logger);
 
-        return new OutsideLibraryRecommendationSnapshot([Seed(1), Seed(2)], []);
+        // act
+        var result = await handler.HandleAsync(
+            new GetOutsideLibraryRecommendationsQuery(),
+            TestContext.Current.CancellationToken);
+
+        // assert
+        result.ShouldBeEmpty();
+        ShouldLogEmptyReason(logger, "no-contributions");
     }
+
+    [Fact]
+    public async Task HandleAsync_UntitledContributions_LogsNoRankedCandidates()
+    {
+        // arrange
+        var source = Substitute.For<IRecommendationCandidateSource>();
+        source.GetOutsideLibraryRecommendationsAsync(Arg.Any<CancellationToken>())
+            .Returns(new OutsideLibraryRecommendationSnapshot([Seed(1, null), Seed(2, null)], []));
+        var logger = Substitute.For<ILogger<GetOutsideLibraryRecommendationsQueryHandler>>();
+        var handler = Handler(source, logger);
+
+        // act
+        var result = await handler.HandleAsync(
+            new GetOutsideLibraryRecommendationsQuery(),
+            TestContext.Current.CancellationToken);
+
+        // assert
+        result.ShouldBeEmpty();
+        ShouldLogEmptyReason(logger, "no-ranked-candidates");
+    }
+
+    [Fact]
+    public async Task HandleAsync_RankedCandidatesFilteredOut_LogsAllCandidatesFiltered()
+    {
+        // arrange
+        var source = Substitute.For<IRecommendationCandidateSource>();
+        source.GetOutsideLibraryRecommendationsAsync(Arg.Any<CancellationToken>())
+            .Returns(new OutsideLibraryRecommendationSnapshot(
+                [Seed(1), Seed(2)],
+                [],
+                []));
+        var logger = Substitute.For<ILogger<GetOutsideLibraryRecommendationsQueryHandler>>();
+        var handler = Handler(source, logger);
+
+        // act
+        var result = await handler.HandleAsync(
+            new GetOutsideLibraryRecommendationsQuery(),
+            TestContext.Current.CancellationToken);
+
+        // assert
+        result.ShouldBeEmpty();
+        ShouldLogEmptyReason(logger, "all-candidates-filtered");
+    }
+
+    [Fact]
+    public async Task HandleAsync_NonEmptyResult_DoesNotLogEmpty()
+    {
+        // arrange
+        var source = Substitute.For<IRecommendationCandidateSource>();
+        source.GetOutsideLibraryRecommendationsAsync(Arg.Any<CancellationToken>())
+            .Returns(Snapshot());
+        var logger = Substitute.For<ILogger<GetOutsideLibraryRecommendationsQueryHandler>>();
+        var handler = Handler(source, logger);
+
+        // act
+        var result = await handler.HandleAsync(
+            new GetOutsideLibraryRecommendationsQuery(),
+            TestContext.Current.CancellationToken);
+
+        // assert
+        result.ShouldHaveSingleItem();
+        logger.DidNotReceiveWithAnyArgs().Log(
+            LogLevel.Information,
+            Arg.Any<EventId>(),
+            Arg.Any<object>(),
+            Arg.Any<Exception?>(),
+            Arg.Any<Func<object, Exception?, string>>());
+    }
+
+    private static void ShouldLogEmptyReason(
+        ILogger<GetOutsideLibraryRecommendationsQueryHandler> logger,
+        string reason) =>
+        logger.Received(1).Log(
+            LogLevel.Information,
+            Arg.Any<EventId>(),
+            Arg.Is<object>(state => MatchesReason(state, reason)),
+            Arg.Any<Exception?>(),
+            Arg.Any<Func<object, Exception?, string>>());
+
+    private static bool MatchesReason(object? state, string reason) =>
+        state?.ToString()?.Contains(reason, StringComparison.Ordinal) == true;
+
+    private static GetOutsideLibraryRecommendationsQueryHandler Handler(
+        IRecommendationCandidateSource source,
+        ILogger<GetOutsideLibraryRecommendationsQueryHandler>? logger = null) =>
+        new(
+            source,
+            Microsoft.Extensions.Options.Options.Create(new RecommendationOptions()),
+            logger ?? Substitute.For<ILogger<GetOutsideLibraryRecommendationsQueryHandler>>());
+
+    private static OutsideLibraryRecommendationContribution Seed(int sourceId, string? title = "Candidate") =>
+        new(
+            new MovieId(sourceId),
+            "Seed",
+            Review.Liked,
+            false,
+            false,
+            100,
+            title,
+            2001,
+            null);
+
+    private static OutsideLibraryRecommendationSnapshot Snapshot() =>
+        new([Seed(1), Seed(2)], []);
 }
