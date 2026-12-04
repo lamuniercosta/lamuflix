@@ -1,10 +1,11 @@
 import { useId } from 'react';
+import TmdbAttribution, { TMDB_TERMS_URL } from '../../ui/TmdbAttribution';
 import { useOutsideLibraryRecommendations, type OutsideLibraryCard } from './outsideLibraryApi';
 import { tmdbMoviePageUrl, tmdbPosterUrl } from './outsideLibraryUrls';
 import './OutsideLibrarySection.css';
 
 export const OUTSIDE_LIBRARY_HEADING = 'Not in your library yet';
-export const TMDB_TERMS_URL = 'https://www.themoviedb.org/api-terms-of-use';
+export { TMDB_TERMS_URL };
 
 function OutsideLibraryPoster({ card }: { card: OutsideLibraryCard }) {
   const posterUrl = tmdbPosterUrl(card.posterPath);
@@ -55,13 +56,9 @@ export default function OutsideLibrarySection() {
         <h2 id={headingId} className="outside-library-heading">
           {OUTSIDE_LIBRARY_HEADING}
         </h2>
-        <p className="outside-library-credit">
-          This product uses{' '}
-          <a href={TMDB_TERMS_URL} aria-label="TMDB API terms of use">
-            TMDB
-          </a>{' '}
-          and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.
-        </p>
+        <div className="outside-library-credit">
+          <TmdbAttribution />
+        </div>
       </div>
       <ul className="outside-library-cards">
         {data.map((card) => (

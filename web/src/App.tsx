@@ -29,6 +29,7 @@ import type { components } from './api/types';
 import type { EnrichmentStatusSubscription } from './library/useEnrichmentStatus';
 import { AmbientProvider } from './ui/AmbientProvider';
 import { CloseIcon, RetryIcon, SearchIcon } from './ui/icons';
+import TmdbAttribution from './ui/TmdbAttribution';
 
 function shellSearchId(prefix: string): string {
   return `${prefix}-shell-search`;
@@ -61,17 +62,9 @@ function VersionLine() {
   }
 
   return (
-    <footer
-      className="lamu-app-footer"
-      style={{
-        padding: 'var(--lamu-space-6) var(--lamu-gutter) 0',
-        textAlign: 'right',
-        fontSize: '0.75rem',
-        opacity: 0.7,
-      }}
-    >
-      <span className="lamu-version-line">{formatVersionLine(data)}</span>
-    </footer>
+    <span className="lamu-version-line" style={{ opacity: 0.7 }}>
+      {formatVersionLine(data)}
+    </span>
   );
 }
 
@@ -414,7 +407,21 @@ export default function App({ enrichmentStatus }: AppProps) {
                 </LibraryErrorBoundary>
               </main>
             )}
-            <VersionLine />
+            <footer
+              className="lamu-app-footer"
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 'var(--lamu-space-3)',
+                padding: 'var(--lamu-space-6) var(--lamu-gutter) 0',
+                fontSize: '0.75rem',
+              }}
+            >
+              <TmdbAttribution />
+              <VersionLine />
+            </footer>
           </div>
         </div>
         <BulkImportDialog open={importOpen} onClose={closeImport} />
