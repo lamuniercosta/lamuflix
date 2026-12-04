@@ -1,10 +1,11 @@
 #Requires -Version 7.0
 # Renders docker/api.settings.json from docker/api.settings.example.json and a dedicated
-# test-key env file holding OMDB_API_KEY and TMDB_API_KEY. The test-key file is required:
+# test-key env file holding OMDB_API_KEY and TMDB_API_KEY, and optionally SUBDL_API_KEY. The test-key file is required:
 # the script never falls back to the home deployment secret source, so home production
 # keys cannot be rendered into Compose settings labeled as test keys. Existing
 # non-provider settings are preserved; OMDb is required and TMDb renders an explicit
-# empty key when the source omits it. Never prints secret values.
+# empty key when the source omits it. SubDL is turned on only by a non-blank SUBDL_API_KEY; otherwise it
+# renders off with an explicit empty key. Never prints secret values.
 #
 # Usage: pwsh -NoProfile -File scripts/New-ComposeApiSettings.ps1 -SecretSourcePath <test-keys-file> [-SettingsPath <file>] [-WhatIf]
 # Exit 0 on success, 1 on failure.
@@ -52,14 +53,22 @@ try {
     $omdb = Read-ProviderKey -Path $SecretSourcePath -Key 'OMDB_API_KEY'
     if ([string]::IsNullOrWhiteSpace($omdb)) { throw 'OMDB_API_KEY not found in secret source file' }
     $tmdb = Read-ProviderKey -Path $SecretSourcePath -Key 'TMDB_API_KEY'
+    $subdl = Read-ProviderKey -Path $SecretSourcePath -Key 'SUBDL_API_KEY'
 
     $settings = Get-Content -LiteralPath $templatePath -Raw | ConvertFrom-Json
     if (($null -eq $settings.Omdb) -or ($null -eq $settings.Tmdb)) { throw "template is missing the Omdb or Tmdb section: $templatePath" }
+    $templateSubtitles = $settings.PSObject.Properties['Subtitles']
+    if (($null -eq $templateSubtitles) -or ($null -eq $templateSubtitles.Value.PSObject.Properties['SubDl'])) { throw "template is missing the Subtitles:SubDl section: $templatePath" }
+    $templateSubDl = $templateSubtitles.Value.SubDl
     if (Test-Path -LiteralPath $SettingsPath -PathType Leaf) {
         $settings = Merge-ExistingSettings -Template $settings -Path $SettingsPath
     }
+    if ($null -eq $settings.Subtitles.PSObject.Properties['SubDl']) {
+        $settings.Subtitles | Add-Member -NotePropertyName 'SubDl' -NotePropertyValue $templateSubDl
+    }
     $settings.Omdb.ApiKey = $omdb
     $settings.Tmdb.ApiKey = $tmdb
+    Set-SubDlKey -SubDl $settings.Subtitles.SubDl -ApiKey $subdl
     $settings | Add-Member -NotePropertyName 'ProviderKeys' -NotePropertyValue ([pscustomobject]@{ KeySet = 'test' }) -Force
 
     if ($WhatIf) {

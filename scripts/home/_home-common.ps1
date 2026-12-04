@@ -5,8 +5,10 @@
 #   clusterName, libraryPath, backupPath, webPort (3100), argoPort (3180)
 # Optional keys:
 #   kubeconfigPath   default <opsRoot>\kubeconfig. Must not be the user's ~\.kube\config.
-#   secretSourcePath env-style file holding OMDB_API_KEY, TMDB_API_KEY and OPENSUBTITLES_API_KEY (values are never printed);
-#     TMDB_API_KEY is optional and an absent or blank value renders an explicit empty Tmdb:ApiKey in generated settings
+#   secretSourcePath env-style file holding OMDB_API_KEY, TMDB_API_KEY, OPENSUBTITLES_API_KEY and SUBDL_API_KEY (values are never printed);
+#     TMDB_API_KEY is optional and an absent or blank value renders an explicit empty Tmdb:ApiKey in generated settings;
+#     SUBDL_API_KEY is optional: a non-blank value renders Subtitles:SubDl:Enabled true with that key, an absent or blank
+#     value renders Enabled false with an explicit empty Subtitles:SubDl:ApiKey
 #   releaseJsonPath  RELEASE.json written by promote-home, read by Get-HomeStatus
 #   kind, kubectl, docker   executables, default from PATH
 #   waitSeconds      default 900
@@ -198,6 +200,17 @@ function Read-ProviderKey {
     $value = Read-EnvValue -Path $Path -Key $Key
     if ($null -eq $value) { return '' }
     return $value.Trim()
+}
+
+# SUBDL_API_KEY is optional: a non-blank key turns SubDL on, an absent or blank key leaves it off with an explicit empty key.
+function Set-SubDlKey {
+    param([Parameter(Mandatory)]$SubDl, [AllowEmptyString()][string]$ApiKey)
+    $hasKey = -not [string]::IsNullOrWhiteSpace($ApiKey)
+    $values = [ordered]@{ Enabled = $hasKey; ApiKey = ($hasKey ? $ApiKey : '') }
+    foreach ($name in $values.Keys) {
+        if ($SubDl.PSObject.Properties[$name]) { $SubDl.$name = $values[$name] }
+        else { $SubDl | Add-Member -NotePropertyName $name -NotePropertyValue $values[$name] }
+    }
 }
 
 # Same digest as deploy/k8s/base (postgres) and phase2-decisions. Used only to run pg_restore -l on the host.

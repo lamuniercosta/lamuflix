@@ -29,7 +29,7 @@ $library = Join-Path $root 'library'
 $backups = Join-Path $root 'backups'
 New-Item -ItemType Directory -Force -Path $library, $backups | Out-Null
 $sourceEnv = Join-Path $root 'source.env'
-Write-TestText -Path $sourceEnv -Text "OMDB_API_KEY=omdb-test-value`nTMDB_API_KEY=tmdb-test-value`nOPENSUBTITLES_API_KEY=opensubtitles-test-value`n"
+Write-TestText -Path $sourceEnv -Text "OMDB_API_KEY=omdb-test-value`nTMDB_API_KEY=tmdb-test-value`nOPENSUBTITLES_API_KEY=opensubtitles-test-value`nSUBDL_API_KEY=subdl-test-value`n"
 $sourceEnvNoOmdb = Join-Path $root 'source-no-omdb.env'
 Write-TestText -Path $sourceEnvNoOmdb -Text "TMDB_API_KEY=tmdb-test-value`n"
 $sourceEnvNoTmdb = Join-Path $root 'source-no-tmdb.env'
@@ -37,7 +37,7 @@ Write-TestText -Path $sourceEnvNoTmdb -Text "OMDB_API_KEY=omdb-test-value`nOPENS
 $sourceEnvEmptyTmdb = Join-Path $root 'source-empty-tmdb.env'
 Write-TestText -Path $sourceEnvEmptyTmdb -Text "OMDB_API_KEY=omdb-test-value`nTMDB_API_KEY=`nOPENSUBTITLES_API_KEY=opensubtitles-test-value`n"
 $sourceEnvWhitespaceTmdb = Join-Path $root 'source-whitespace-tmdb.env'
-Write-TestText -Path $sourceEnvWhitespaceTmdb -Text "OMDB_API_KEY=omdb-test-value`nTMDB_API_KEY=   `nOPENSUBTITLES_API_KEY=opensubtitles-test-value`n"
+Write-TestText -Path $sourceEnvWhitespaceTmdb -Text "OMDB_API_KEY=omdb-test-value`nTMDB_API_KEY=   `nOPENSUBTITLES_API_KEY=opensubtitles-test-value`nSUBDL_API_KEY=   `n"
 
 function New-Ops {
     param([string]$Name)
@@ -47,7 +47,7 @@ function New-Ops {
 }
 
 function Assert-HomeSettingsChannel {
-    param([string]$Label, $Result, [string]$OpsPath, [string]$ExpectedTmdbKey)
+    param([string]$Label, $Result, [string]$OpsPath, [string]$ExpectedTmdbKey, [string]$ExpectedSubDlKey)
     $secretsDir = Join-Path $OpsPath 'secrets'
     $settingsPath = Join-Path $secretsDir 'api.settings.json'
     $tmdbEnvPath = Join-Path $secretsDir 'tmdb.env'
@@ -61,6 +61,8 @@ function Assert-HomeSettingsChannel {
     $templateTmdb = $template.PSObject.Properties['Tmdb'] ? $template.Tmdb : $null
     $provider = $settings.Subtitles.PSObject.Properties['OpenSubtitles'] ? $settings.Subtitles.OpenSubtitles : $null
     $templateProvider = $template.Subtitles.PSObject.Properties['OpenSubtitles'] ? $template.Subtitles.OpenSubtitles : $null
+    $subDl = $settings.Subtitles.PSObject.Properties['SubDl'] ? $settings.Subtitles.SubDl : $null
+    $templateSubDl = $template.Subtitles.PSObject.Properties['SubDl'] ? $template.Subtitles.SubDl : $null
 
     Assert-Case "${Label}: home subtitle defaults preserved" ((([bool]$settings.Subtitles.SaveEnabled) -eq $true) -and ((@($settings.Subtitles.PreferredLanguages) -join ',') -eq 'pt-BR,en'))
     Assert-Case "${Label}: OMDb key copied from source" ([string]$settings.Omdb.ApiKey -eq 'omdb-test-value')
@@ -73,6 +75,9 @@ function Assert-HomeSettingsChannel {
     Assert-Case "${Label}: OpenSubtitles allowlist contains api and www download hosts" (($null -ne $provider) -and (@($provider.DownloadAllowedHosts) -contains 'api.opensubtitles.com') -and (@($provider.DownloadAllowedHosts) -contains 'www.opensubtitles.com'))
     Assert-Case "${Label}: OpenSubtitles DownloadLinkHost is www.opensubtitles.com" (($null -ne $provider) -and ([string]$provider.DownloadLinkHost -eq 'www.opensubtitles.com'))
     Assert-Case "${Label}: OpenSubtitles fields come from the settings template" (($null -ne $provider) -and ($null -ne $templateProvider) -and ([string]$provider.UserAgent -eq [string]$templateProvider.UserAgent) -and ((@($provider.DownloadAllowedHosts) -join ',') -eq (@($templateProvider.DownloadAllowedHosts) -join ',')) -and ([long]$provider.MaxDownloadBytes -eq [long]$templateProvider.MaxDownloadBytes) -and ([string]$provider.RequestTimeout -eq [string]$templateProvider.RequestTimeout))
+    Assert-Case "${Label}: SubDL key is explicit and matches the source" (($null -ne $subDl) -and ($subDl.PSObject.Properties.Name -contains 'ApiKey') -and ([string]$subDl.ApiKey -eq $ExpectedSubDlKey))
+    Assert-Case "${Label}: SubDL enabled only with a source key" (($null -ne $subDl) -and (([bool]$subDl.Enabled) -eq ($ExpectedSubDlKey -ne '')))
+    Assert-Case "${Label}: SubDL endpoint, hosts and limits come from the settings template" (($null -ne $subDl) -and ($null -ne $templateSubDl) -and ([string]$subDl.BaseUrl -eq [string]$templateSubDl.BaseUrl) -and ((@($subDl.SearchAllowedHosts) -join ',') -eq (@($templateSubDl.SearchAllowedHosts) -join ',')) -and ((@($subDl.DownloadAllowedHosts) -join ',') -eq (@($templateSubDl.DownloadAllowedHosts) -join ',')) -and ([long]$subDl.MaxCompressedArchiveBytes -eq [long]$templateSubDl.MaxCompressedArchiveBytes) -and ([long]$subDl.MaxExpandedArchiveBytes -eq [long]$templateSubDl.MaxExpandedArchiveBytes) -and ([int]$subDl.MaxArchiveEntries -eq [int]$templateSubDl.MaxArchiveEntries) -and ([string]$subDl.RequestTimeout -eq [string]$templateSubDl.RequestTimeout))
     Assert-Case "${Label}: api-settings published from generated settings" (Test-LogHas $Result 'create secret generic api-settings --from-file=appsettings\.Production\.json=.*api\.settings\.json')
     Assert-Case "${Label}: no tmdb.env written" (-not (Test-Path -LiteralPath $tmdbEnvPath))
     Assert-Case "${Label}: no tmdb-credentials published" (-not (Test-LogHas $Result 'create secret generic tmdb-credentials'))
@@ -80,7 +85,7 @@ function Assert-HomeSettingsChannel {
     $publishes = @(@($Result.Log) | Where-Object { $_ -match 'create secret generic ' }).Count
     Assert-Case "${Label}: only four Secrets published" ($publishes -eq 4) "found $publishes"
     $combined = $Result.Output + "`n" + ($Result.Log -join "`n")
-    Assert-Case "${Label}: secret values are not printed" (-not ($combined.Contains('omdb-test-value') -or $combined.Contains('tmdb-test-value') -or $combined.Contains('opensubtitles-test-value')))
+    Assert-Case "${Label}: secret values are not printed" (-not ($combined.Contains('omdb-test-value') -or $combined.Contains('tmdb-test-value') -or $combined.Contains('opensubtitles-test-value') -or $combined.Contains('subdl-test-value')))
 }
 
 function Invoke-TmdbKeyCase {
@@ -91,7 +96,7 @@ function Invoke-TmdbKeyCase {
     Write-StubRules -Path $rules -Rules $freshRules
     $result = Invoke-HomeCase -Script $target -Arguments @('-ConfigPath', $cfg, '-ArgoManifestPath', $argoManifest) -BinDir $bin -LogPath $log -RulesPath $rules
     Assert-Case "${Label}: exit 0" ($result.ExitCode -eq 0) "exit $($result.ExitCode): $($result.Output)"
-    Assert-HomeSettingsChannel -Label $Label -Result $result -OpsPath $ops -ExpectedTmdbKey $ExpectedKey
+    Assert-HomeSettingsChannel -Label $Label -Result $result -OpsPath $ops -ExpectedTmdbKey $ExpectedKey -ExpectedSubDlKey ''
 }
 
 $freshRules = @(
@@ -139,7 +144,7 @@ $dashLeaked = ($dashKey.Length -gt 0) -and (($r1.Output.Contains($dashKey)) -or 
 Assert-Case 'fresh: dashboard api key value is not printed or logged' (-not $dashLeaked)
 Assert-Case 'fresh: subtitle saving is enabled for the home library' ([bool]$settings.Subtitles.SaveEnabled -eq $true)
 Assert-Case 'fresh: subtitle preferred languages are pt-BR then en' ((@($settings.Subtitles.PreferredLanguages) -join ',') -eq 'pt-BR,en')
-Assert-HomeSettingsChannel -Label 'present' -Result $r1 -OpsPath $ops1 -ExpectedTmdbKey 'tmdb-test-value'
+Assert-HomeSettingsChannel -Label 'present' -Result $r1 -OpsPath $ops1 -ExpectedTmdbKey 'tmdb-test-value' -ExpectedSubDlKey 'subdl-test-value'
 
 # Case 1a: TMDb key absent from the operator source; settings still carry TMDb enabled with an explicit empty key
 Invoke-TmdbKeyCase -Label 'absent' -SourcePath $sourceEnvNoTmdb -ExpectedKey ''
@@ -155,7 +160,7 @@ Assert-Case 'fresh: OpenSubtitles key copied from source' (($null -ne $provider)
 Assert-Case 'fresh: OpenSubtitles endpoint is the production https API' (($null -ne $provider) -and ([string]$provider.BaseUrl -eq 'https://api.opensubtitles.com'))
 Assert-Case 'fresh: OpenSubtitles allows the API and www download hosts' (($null -ne $provider) -and ((@($provider.DownloadAllowedHosts) -join ',') -eq 'api.opensubtitles.com,www.opensubtitles.com'))
 Assert-Case 'fresh: OpenSubtitles keeps a download ceiling and timeout' (($null -ne $provider) -and ([long]$provider.MaxDownloadBytes -gt 0) -and ([string]$provider.RequestTimeout -ne ''))
-Assert-Case 'fresh: secret values are not printed' ((-not $r1.Output.Contains($pgSecret)) -and (-not $r1.Output.Contains('omdb-test-value')) -and (-not $r1.Output.Contains('tmdb-test-value')) -and (-not $r1.Output.Contains('opensubtitles-test-value')))
+Assert-Case 'fresh: secret values are not printed' ((-not $r1.Output.Contains($pgSecret)) -and (-not $r1.Output.Contains('omdb-test-value')) -and (-not $r1.Output.Contains('tmdb-test-value')) -and (-not $r1.Output.Contains('opensubtitles-test-value')) -and (-not $r1.Output.Contains('subdl-test-value')))
 Assert-Case 'fresh: secret values are not in the call log' ((-not (($r1.Log -join "`n").Contains($pgSecret))))
 
 # Case 2: rerun on the same ops folder with the cluster present
