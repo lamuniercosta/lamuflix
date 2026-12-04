@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Globalization;
 using System.Linq;
@@ -10,7 +9,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using LamuFlix.Core.Domain;
 using LamuFlix.Core.Options;
-using LamuFlix.Core.Pipeline;
 using LamuFlix.Core.Ports;
 using LamuFlix.Infrastructure.Adapters;
 using Microsoft.Extensions.DependencyInjection;
@@ -316,20 +314,6 @@ public sealed class MetadataProviderLookupTests(MetadataProviderProbe probe) : I
     }
 
     [Fact]
-    public async Task FindAsync_MovieNotFoundError_ReturnsNotFound()
-    {
-        // arrange
-        StubBody(200, NotFoundBody);
-        var services = probe.BuildServices();
-
-        // act
-        var result = await FindAsync(services, "Nonexistent", TestContext.Current.CancellationToken);
-
-        // assert
-        result.ShouldBeOfType<MetadataLookupResult.NotFound>();
-    }
-
-    [Fact]
     public async Task FindAsync_OtherProviderError_ReturnsFailedInvalidResponse()
     {
         // arrange
@@ -412,24 +396,6 @@ public sealed class MetadataProviderLookupTests(MetadataProviderProbe probe) : I
 
         // assert
         Category(result).ShouldBe(EnrichmentFailureCategory.InvalidResponse);
-    }
-
-    [Fact]
-    public async Task FindAsync_Unauthorized_ReturnsFailedInvalidResponseAfterOneRequestWithAdviceLog()
-    {
-        // arrange
-        StubBody(401, string.Empty);
-        var services = probe.BuildServices();
-
-        // act
-        var result = await FindAsync(services, "Solaris", TestContext.Current.CancellationToken);
-
-        // assert
-        Category(result).ShouldBe(EnrichmentFailureCategory.InvalidResponse);
-        probe.RequestCount.ShouldBe(1);
-        probe.Logs.Entries.ShouldContain(entry => entry.Message.Contains(
-            "Check the OMDb API key configuration.",
-            StringComparison.Ordinal));
     }
 
     [Theory]
@@ -536,94 +502,6 @@ public sealed class MetadataProviderLookupTests(MetadataProviderProbe probe) : I
     }
 
     [Fact]
-    public async Task FindAsync_AcrossOutcomes_NeverTagsAnActivityWithTheApiKey()
-    {
-        // arrange
-        var services = probe.BuildServices();
-
-        // act
-        using var capture = new ActivityCapture(TelemetryConstants.ActivitySourceName, "System.Net.Http");
-        await ExerciseEveryOutcomeAsync(services);
-
-        // assert
-        var corpus = string.Join("\n", capture.Activities.Select(Describe));
-        corpus.ShouldNotContain(MetadataProviderProbe.SentinelApiKey);
-    }
-
-    [Fact]
-    public async Task FindAsync_UnderAmbientActivity_OpensExactlyOneMetadataLookupSpanWithoutOutcomeTags()
-    {
-        // arrange
-        StubBody(200, FullBody);
-        var services = probe.BuildServices();
-
-        // act
-        using var capture = new ActivityCapture(TelemetryConstants.ActivitySourceName);
-        using var ambient = new Activity("test.ambient").Start();
-        await FindAsync(services, "Blade Runner", TestContext.Current.CancellationToken);
-
-        // assert
-        var spans = LookupSpans(capture, ambient.TraceId);
-        spans.Count.ShouldBe(1);
-        spans[0].ParentId.ShouldBe(ambient.Id);
-        spans[0].GetTagItem(TelemetryConstants.ErrorType).ShouldBeNull();
-        spans[0].Status.ShouldBe(ActivityStatusCode.Unset);
-        spans[0].Tags.Any(tag => tag.Key.Contains("status", StringComparison.OrdinalIgnoreCase)).ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task FindAsync_WhenFailed_TagsTheSpanWithTheCategoryCode()
-    {
-        // arrange
-        StubBody(500, string.Empty);
-        var services = probe.BuildServices();
-
-        // act
-        using var capture = new ActivityCapture(TelemetryConstants.ActivitySourceName);
-        using var ambient = new Activity("test.ambient").Start();
-        await FindAsync(services, "Solaris", TestContext.Current.CancellationToken);
-
-        // assert
-        var spans = LookupSpans(capture, ambient.TraceId);
-        spans.Count.ShouldBe(1);
-        spans[0].GetTagItem(TelemetryConstants.ErrorType)
-            .ShouldBe(EnrichmentFailureCategory.ProviderUnavailable.Code);
-        spans[0].Status.ShouldBe(ActivityStatusCode.Error);
-    }
-
-    [Fact]
-    public async Task FindAsync_AFindingLookup_RecordsExactlyOneDurationMeasurementWithOnlyTheProviderTag()
-    {
-        // arrange
-        StubBody(200, FullBody);
-        using var lookup = new ControlledLookup(probe, TimeSpan.FromSeconds(1.5), cancelAtBoundary: false);
-        using var capture = new ApplicationMetricCapture(DurationInstrumentName);
-
-        // act
-        var result = await lookup.FindAsync("Blade Runner", TestContext.Current.CancellationToken);
-
-        // assert
-        result.ShouldBeOfType<MetadataLookupResult.Found>();
-        AssertExactlyOneProviderDuration(capture.Measurements, 1.5);
-    }
-
-    [Fact]
-    public async Task FindAsync_AFailingLookup_RecordsExactlyOneDurationMeasurementWithOnlyTheProviderTag()
-    {
-        // arrange
-        StubBody(400, string.Empty);
-        using var lookup = new ControlledLookup(probe, TimeSpan.FromSeconds(2.5), cancelAtBoundary: false);
-        using var capture = new ApplicationMetricCapture(DurationInstrumentName);
-
-        // act
-        var result = await lookup.FindAsync("Solaris", TestContext.Current.CancellationToken);
-
-        // assert
-        Category(result).ShouldBe(EnrichmentFailureCategory.InvalidResponse);
-        AssertExactlyOneProviderDuration(capture.Measurements, 2.5);
-    }
-
-    [Fact]
     public async Task FindAsync_ACancellationDuringTheLookup_RecordsExactlyOneDurationMeasurementWithOnlyTheProviderTag()
     {
         // arrange
@@ -637,29 +515,6 @@ public sealed class MetadataProviderLookupTests(MetadataProviderProbe probe) : I
         // assert
         await Should.ThrowAsync<OperationCanceledException>(() => pending);
         AssertExactlyOneProviderDuration(capture.Measurements, 0.75);
-    }
-
-    [Fact]
-    public async Task FindAsync_AFailingLookup_TagsTheSpanWithTheCategoryCodeAndRecordsExactlyOneDurationMeasurement()
-    {
-        // arrange
-        StubBody(500, string.Empty);
-        using var lookup = new ControlledLookup(probe, TimeSpan.FromSeconds(1.25), cancelAtBoundary: false);
-        using var capture = new ActivityCapture(TelemetryConstants.ActivitySourceName);
-        using var metrics = new ApplicationMetricCapture(DurationInstrumentName);
-        using var ambient = new Activity("test.ambient").Start();
-
-        // act
-        var result = await lookup.FindAsync("Solaris", TestContext.Current.CancellationToken);
-
-        // assert
-        Category(result).ShouldBe(EnrichmentFailureCategory.ProviderUnavailable);
-        var spans = LookupSpans(capture, ambient.TraceId);
-        spans.Count.ShouldBe(1);
-        spans[0].GetTagItem(TelemetryConstants.ErrorType)
-            .ShouldBe(EnrichmentFailureCategory.ProviderUnavailable.Code);
-        spans[0].Status.ShouldBe(ActivityStatusCode.Error);
-        AssertExactlyOneProviderDuration(metrics.Measurements, 1.25);
     }
 
     [Fact]
@@ -1016,19 +871,6 @@ public sealed class MetadataProviderLookupTests(MetadataProviderProbe probe) : I
     private static IReadOnlyList<string> NullField(bool isNull, string name) =>
         isNull ? [name] : [];
 
-    private static IReadOnlyList<Activity> LookupSpans(ActivityCapture capture, ActivityTraceId traceId) =>
-        [.. capture.Activities.Where(activity =>
-            string.Equals(activity.DisplayName, TelemetryConstants.MetadataLookup, StringComparison.Ordinal)
-            && activity.TraceId == traceId)];
-
-    private static string Describe(Activity activity) =>
-        string.Join(
-            "\n",
-            [activity.DisplayName,
-             activity.OperationName,
-             activity.StatusDescription,
-             .. activity.Tags.Select(tag => $"{tag.Key}={tag.Value}")]);
-
     private static void AssertExactlyOneProviderDuration(IReadOnlyList<CapturedMetric> measurements, double expectedSeconds)
     {
         var measured = measurements.ShouldHaveSingleItem();
@@ -1150,37 +992,4 @@ public sealed class MetadataProviderLookupTests(MetadataProviderProbe probe) : I
     }
 
     private sealed record CapturedMetric(Instrument Instrument, object Value, KeyValuePair<string, object?>[] Tags);
-
-    private sealed class ActivityCapture : IDisposable
-    {
-        private readonly ConcurrentBag<Activity> activities = [];
-        private readonly ActivityListener listener;
-
-        public ActivityCapture(params string[] sourceNames)
-        {
-            listener = new ActivityListener
-            {
-                ShouldListenTo = source => Array.IndexOf(sourceNames, source.Name) >= 0,
-                Sample = AlwaysSample,
-                ActivityStopped = activity => activities.Add(activity),
-            };
-            ActivitySource.AddActivityListener(listener);
-        }
-
-        private static ActivitySamplingResult AlwaysSample(ref ActivityCreationOptions<ActivityContext> _) =>
-            ActivitySamplingResult.AllData;
-
-        public IReadOnlyList<Activity> Activities
-        {
-            get
-            {
-                lock (activities)
-                {
-                    return [.. activities];
-                }
-            }
-        }
-
-        public void Dispose() => listener.Dispose();
-    }
 }

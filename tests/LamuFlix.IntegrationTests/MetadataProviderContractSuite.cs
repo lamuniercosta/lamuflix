@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -17,6 +18,7 @@ namespace LamuFlix.IntegrationTests;
 
 public abstract class MetadataProviderContractSuite : ProviderContractHarness
 {
+    private const string ApplicationMeterName = "LamuFlix";
     private const string DurationInstrumentName = "lamuflix.enrichment.duration";
     private static readonly DateTimeOffset FixedNow = new(2026, 3, 4, 5, 6, 7, TimeSpan.Zero);
     private static readonly TimeSpan RetryAfterDelay = TimeSpan.FromSeconds(1);
@@ -292,18 +294,91 @@ public abstract class MetadataProviderContractSuite : ProviderContractHarness
 
         // assert
         Metadata(result).Title.ShouldBe(ExpectedTitle);
-        activities.LookupSpans(ambient.TraceId.ToHexString()).Count.ShouldBe(1);
+        var spans = activities.LookupSpans(ambient.TraceId.ToHexString());
+        spans.Count.ShouldBe(1);
+        spans[0].Source.Name.ShouldBe(TelemetryConstants.ActivitySourceName);
+        spans[0].ParentId.ShouldBe(ambient.Id);
+        spans[0].GetTagItem(TelemetryConstants.ErrorType).ShouldBeNull();
+        spans[0].Status.ShouldBe(ActivityStatusCode.Unset);
         var duration = metrics.Measurements
             .Where(measurement => measurement.Tags.Any(tag =>
                 string.Equals(tag.Key, TelemetryConstants.ProviderTagName, StringComparison.Ordinal)
                 && string.Equals(tag.Value?.ToString(), ProviderTagValue, StringComparison.Ordinal)))
             .ShouldHaveSingleItem();
         duration.Instrument.Name.ShouldBe(DurationInstrumentName);
+        duration.Instrument.Meter.Name.ShouldBe(ApplicationMeterName);
+        duration.Instrument.ShouldBeOfType<Histogram<double>>().Unit.ShouldBe("s");
+        duration.Tags.ShouldHaveSingleItem().Key.ShouldBe(TelemetryConstants.ProviderTagName);
         var corpus = string.Join("\n", activities.Activities.SelectMany(Fragments));
         corpus.ShouldNotContain(FakeApiKey);
         corpus.ShouldNotContain(Uri.EscapeDataString(FakeApiKey));
         corpus.ShouldNotContain(ExpectedTitle);
         corpus.ShouldNotContain(ExpectedImdbId);
+    }
+
+    [Fact]
+    public async Task FailedLookup_TagsTheSpanWithTheFailureCategoryAndRecordsOneDuration()
+    {
+        // arrange
+        StubStatus(500);
+        await using var host = BuildProviderHost(ServerBaseUrl);
+        using var activities = new SecondaryActivityCapture(TelemetryConstants.ActivitySourceName);
+        using var metrics = new SecondaryMetricCapture(DurationInstrumentName);
+        using var ambient = new Activity("contract.failed.ambient").Start();
+
+        // act
+        var result = await ResolveProvider(host)
+            .FindAsync(ByTitle, TestContext.Current.CancellationToken);
+
+        // assert
+        Category(result).ShouldBe(EnrichmentFailureCategory.ProviderUnavailable);
+        var span = activities.LookupSpans(ambient.TraceId.ToHexString()).ShouldHaveSingleItem();
+        span.GetTagItem(TelemetryConstants.ErrorType)
+            .ShouldBe(EnrichmentFailureCategory.ProviderUnavailable.Code);
+        span.Status.ShouldBe(ActivityStatusCode.Error);
+        var duration = metrics.Measurements
+            .Where(measurement => measurement.Tags.Any(tag =>
+                string.Equals(tag.Key, TelemetryConstants.ProviderTagName, StringComparison.Ordinal)
+                && string.Equals(tag.Value?.ToString(), ProviderTagValue, StringComparison.Ordinal)))
+            .ShouldHaveSingleItem();
+        duration.Instrument.Name.ShouldBe(DurationInstrumentName);
+    }
+
+    [Fact]
+    public async Task AcrossOutcomes_NeverExposesTheKeyTitleOrImdbIdInTelemetry()
+    {
+        // arrange
+        using var activities = new SecondaryActivityCapture(
+            TelemetryConstants.ActivitySourceName,
+            "System.Net.Http");
+
+        // act
+        await Exercise(StubFoundByImdbId, ByImdbId);
+        Server.Reset();
+        await Exercise(StubUnauthorized, ByTitle);
+        Server.Reset();
+        await Exercise(() => StubStatus(500), ByTitle);
+
+        // assert
+        var corpus = string.Join("\n", activities.Activities.SelectMany(Fragments));
+        corpus.ShouldNotContain(FakeApiKey);
+        corpus.ShouldNotContain(Uri.EscapeDataString(FakeApiKey));
+        corpus.ShouldNotContain(ExpectedTitle);
+        var lookupCorpus = string.Join("\n", activities.Activities
+            .Where(activity => string.Equals(
+                activity.Source.Name,
+                TelemetryConstants.ActivitySourceName,
+                StringComparison.Ordinal))
+            .SelectMany(Fragments));
+        lookupCorpus.ShouldNotContain(ExpectedImdbId);
+
+        async Task Exercise(Action stub, MetadataLookup lookup)
+        {
+            stub();
+            await using var host = BuildProviderHost(ServerBaseUrl);
+            _ = await ResolveProvider(host)
+                .FindAsync(lookup, TestContext.Current.CancellationToken);
+        }
     }
 
     private MetadataLookup ByTitle => new(ExpectedTitle, null);

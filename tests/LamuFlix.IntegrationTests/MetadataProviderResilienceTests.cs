@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Threading;
@@ -26,7 +25,6 @@ public sealed class MetadataProviderResilienceTests(MetadataProviderProbe probe)
     private const int MaxRetryAttempts = 3;
     private static readonly string NotFoundBody = LoopbackWireMock.Body("omdb", "not-found");
     private static readonly string SearchBody = LoopbackWireMock.Body("omdb", "solaris-search");
-    private static readonly TimeSpan Tolerance = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan RetryAfterDelay = TimeSpan.FromSeconds(1);
 
     public static TheoryData<string, int> PhysicalAttemptMatrices => new()
@@ -47,161 +45,6 @@ public sealed class MetadataProviderResilienceTests(MetadataProviderProbe probe)
     }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-
-    [Fact]
-    public async Task FindAsync_AlwaysRateLimited_ReturnsFailedRateLimitedAfterEveryAttempt()
-    {
-        // arrange
-        StubStatus(429);
-        var services = probe.BuildServices();
-
-        // act
-        var result = await FindAsync(services, TestContext.Current.CancellationToken);
-
-        // assert
-        Category(result).ShouldBe(EnrichmentFailureCategory.RateLimited);
-        probe.RequestCount.ShouldBe(1 + MaxRetryAttempts);
-    }
-
-    [Fact]
-    public async Task FindAsync_AlwaysServerError_ReturnsFailedProviderUnavailableAfterEveryAttempt()
-    {
-        // arrange
-        StubStatus(500);
-        var services = probe.BuildServices();
-
-        // act
-        var result = await FindAsync(services, TestContext.Current.CancellationToken);
-
-        // assert
-        Category(result).ShouldBe(EnrichmentFailureCategory.ProviderUnavailable);
-        probe.RequestCount.ShouldBe(1 + MaxRetryAttempts);
-    }
-
-    [Fact]
-    public async Task FindAsync_TransientServerErrorThenSuccess_ReturnsFoundAfterExactlyTwoRequests()
-    {
-        // arrange
-        StubTransientThenSuccess();
-        var services = probe.BuildServices();
-
-        // act
-        var result = await FindAsync(services, TestContext.Current.CancellationToken);
-
-        // assert
-        result.ShouldBeOfType<MetadataLookupResult.Found>();
-        probe.RequestCount.ShouldBe(2);
-    }
-
-    [Fact]
-    public async Task FindAsync_RetryAfterHeader_WaitsAtLeastTheHeaderDelay()
-    {
-        // arrange
-        StubRetryAfterThenSuccess();
-        var services = probe.BuildServices();
-        var clock = Stopwatch.StartNew();
-
-        // act
-        var result = await FindAsync(services, TestContext.Current.CancellationToken);
-
-        // assert
-        clock.Stop();
-        result.ShouldBeOfType<MetadataLookupResult.Found>();
-        probe.RequestCount.ShouldBe(2);
-        clock.Elapsed.ShouldBeGreaterThanOrEqualTo(RetryAfterDelay - Tolerance);
-    }
-
-    [Fact]
-    public async Task FindAsync_RetryAfterBeyondTheTotalBudget_ReturnsFailedProviderUnavailableWithoutASecondRequest()
-    {
-        // arrange
-        StubStatus(429, RetryAfterDelay * 30);
-        var services = probe.BuildServices();
-
-        // act
-        var result = await FindAsync(services, TestContext.Current.CancellationToken);
-
-        // assert
-        Category(result).ShouldBe(EnrichmentFailureCategory.ProviderUnavailable);
-        probe.RequestCount.ShouldBe(1);
-    }
-
-    [Fact]
-    public async Task FindAsync_ResponseSlowerThanTheAttemptTimeout_ReturnsFailedProviderUnavailable()
-    {
-        // arrange
-        using var slow = LoopbackWireMock.Start();
-        slow.Given(Request.Create().UsingGet())
-            .RespondWith(Response.Create().WithStatusCode(200).WithDelay(TimeSpan.FromSeconds(2)).WithBody(FoundBody));
-        var services = probe.BuildServices(new Dictionary<string, string?>
-        {
-            [$"{OmdbOptions.SectionName}:{nameof(OmdbOptions.BaseUrl)}"] = slow.Urls[0],
-        });
-
-        // act
-        var result = await FindAsync(services, TestContext.Current.CancellationToken);
-
-        // assert
-        Category(result).ShouldBe(EnrichmentFailureCategory.ProviderUnavailable);
-    }
-
-    [Fact]
-    public async Task FindAsync_UnreachableServer_ReturnsFailedProviderUnavailable()
-    {
-        // arrange
-        var dead = LoopbackWireMock.Start();
-        var deadUrl = dead.Urls[0];
-        dead.Stop();
-        dead.Dispose();
-        var services = probe.BuildServices(new Dictionary<string, string?>
-        {
-            [$"{OmdbOptions.SectionName}:{nameof(OmdbOptions.BaseUrl)}"] = deadUrl,
-        });
-
-        // act
-        var result = await FindAsync(services, TestContext.Current.CancellationToken);
-
-        // assert
-        Category(result).ShouldBe(EnrichmentFailureCategory.ProviderUnavailable);
-    }
-
-    [Fact]
-    public async Task FindAsync_WhenTheBreakerOpens_ReturnsFailedProviderUnavailableWithoutANewRequest()
-    {
-        // arrange
-        StubStatus(500);
-        var services = probe.BuildServices(new Dictionary<string, string?>
-        {
-            [MetadataProviderProbe.Resilience(nameof(MetadataProviderResilienceOptions.MinimumThroughput))] = "2",
-        });
-
-        // act
-        var opening = await FindAsync(services, TestContext.Current.CancellationToken);
-        var requestsBeforeOpenCircuit = probe.RequestCount;
-        var open = await FindAsync(services, TestContext.Current.CancellationToken);
-
-        // assert
-        Category(opening).ShouldBe(EnrichmentFailureCategory.ProviderUnavailable);
-        Category(open).ShouldBe(EnrichmentFailureCategory.ProviderUnavailable);
-        requestsBeforeOpenCircuit.ShouldBeGreaterThanOrEqualTo(2);
-        probe.RequestCount.ShouldBe(requestsBeforeOpenCircuit);
-    }
-
-    [Fact]
-    public async Task FindAsync_CancelledDuringTheBackoffWait_ThrowsOperationCanceled()
-    {
-        // arrange
-        StubStatus(500, RetryAfterDelay);
-        var services = probe.BuildServices();
-        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
-        var token = cancellation.Token;
-
-        // act
-        var act = () => FindAsync(services, token);
-
-        // assert
-        await Should.ThrowAsync<OperationCanceledException>(act);
-    }
 
     [Theory]
     [MemberData(nameof(PhysicalAttemptMatrices))]
@@ -529,19 +372,5 @@ public sealed class MetadataProviderResilienceTests(MetadataProviderProbe probe)
             .InScenario("transient")
             .WhenStateIs("recovered")
             .RespondWith(Response.Create().WithStatusCode(200).WithBody(FoundBody));
-    }
-
-    private void StubRetryAfterThenSuccess()
-    {
-        probe.Server
-            .Given(Request.Create().UsingGet())
-            .InScenario("throttled")
-            .WillSetStateTo("allowed")
-            .RespondWith(Response.Create().WithStatusCode(429).WithHeader("Retry-After", "1"));
-        probe.Server
-            .Given(Request.Create().UsingGet())
-            .InScenario("throttled")
-            .WhenStateIs("allowed")
-.RespondWith(Response.Create().WithStatusCode(200).WithBody(FoundBody));
     }
 }
