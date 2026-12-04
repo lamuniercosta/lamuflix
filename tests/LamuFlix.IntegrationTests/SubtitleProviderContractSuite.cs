@@ -22,7 +22,7 @@ using Xunit;
 
 namespace LamuFlix.IntegrationTests;
 
-public abstract class SubtitleProviderContractSuite : IDisposable
+public abstract class SubtitleProviderContractSuite : ProviderContractHarness, IDisposable
 {
     private const string SearchPath = "/api/v1/subtitles";
     private const string DownloadPath = "/api/v1/download";
@@ -34,11 +34,11 @@ public abstract class SubtitleProviderContractSuite : IDisposable
     private const string SearchPattern = "^/api/v1/subtitles/?$";
     private const string LinkPattern = "^/download/.+";
 
-    private readonly WireMockServer api = LoopbackWireMock.StartHttps();
+    private WireMockServer api => Server;
     private readonly WireMockServer links = LoopbackWireMock.StartHttps();
     private readonly List<IDisposable> disposables = [];
 
-    protected SubtitleProviderContractSuite()
+    protected SubtitleProviderContractSuite() : base(useHttps: true)
     {
         api.Given(Request.Create().WithPath(new RegexMatcher(SearchPattern)).UsingGet())
             .RespondWith(Response.Create().WithStatusCode(200).WithBody(SearchBody()));
@@ -61,8 +61,7 @@ public abstract class SubtitleProviderContractSuite : IDisposable
             disposable.Dispose();
         }
 
-        api.Stop();
-        api.Dispose();
+        StopServer();
         links.Stop();
         links.Dispose();
     }
