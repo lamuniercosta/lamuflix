@@ -1,0 +1,19 @@
+.tmdb-attribution {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lamu-space-2);
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.tmdb-attribution-logo {
+  display: block;
+  width: 4.5rem;
+  height: auto;
+}
+
+.tmdb-attribution-copy a {
+  text-underline-offset: 0.2em;
+}
