@@ -75,10 +75,15 @@ public sealed class SearchSubtitlesQueryHandler(
         ReportPrepared(query, registrations);
 
         var clock = timeProvider ?? TimeProvider.System;
-        if (registrations.Count == 1 && query.Progress is null)
+        var usable = registrations.Where(static registration => registration.Availability.IsUsable).ToArray();
+        if (usable.Length == 1
+            && (registrations.Count == 1
+                || registrations.Any(static registration => !registration.Availability.Configured))
+            && query.Progress is null)
         {
-            return await SearchLegacyAsync(
-                query.Id, registrations[0], target, hash, language.Code, clock, cancellationToken);
+            var legacy = await SearchLegacyAsync(
+                query.Id, usable[0], registrations, target, hash, language.Code, clock, cancellationToken);
+            return WithAllProviderOutcomes(legacy, registrations);
         }
 
         var settlements = await Task.WhenAll(registrations.Select(async registration =>
@@ -265,6 +270,7 @@ public sealed class SearchSubtitlesQueryHandler(
     private async Task<SearchSubtitlesResult> SearchLegacyAsync(
         MovieId movieId,
         SubtitleProviderRegistration registration,
+        IReadOnlyList<SubtitleProviderRegistration> registrations,
         SubtitlePreparationTarget target,
         MovieHashLookup hash,
         string languageCode,
@@ -280,7 +286,10 @@ public sealed class SearchSubtitlesQueryHandler(
         catch (Exception exception) when (IsProviderFailure(exception))
         {
             var outcome = FailureOutcome(registration.ProviderId, exception);
-            Attach(exception, [outcome]);
+            var outcomes = registrations
+                .Select(candidate => ReferenceEquals(candidate, registration) ? outcome : PreSettled(candidate))
+                .ToArray();
+            Attach(exception, outcomes);
             Observe(registration.ProviderId, outcome);
             throw;
         }
@@ -306,6 +315,25 @@ public sealed class SearchSubtitlesQueryHandler(
             _ => new SubtitleProviderOutcome(
                 providerId, SubtitleProviderState.Failed, SubtitleProviderReason.ProviderUnavailable),
         };
+
+    private SearchSubtitlesResult WithAllProviderOutcomes(
+        SearchSubtitlesResult result,
+        IReadOnlyList<SubtitleProviderRegistration> registrations)
+    {
+        var byId = result.ProviderOutcomes.ToDictionary(outcome => outcome.ProviderId, StringComparer.Ordinal);
+        var outcomes = registrations.Select(registration =>
+        {
+            if (byId.TryGetValue(registration.ProviderId, out var outcome))
+            {
+                return outcome;
+            }
+
+            var preSettled = PreSettled(registration);
+            Observe(registration.ProviderId, preSettled);
+            return preSettled;
+        }).ToArray();
+        return result with { ProviderOutcomes = outcomes };
+    }
 
     private static SubtitleProviderOutcome PreSettled(SubtitleProviderRegistration registration) =>
         new(
@@ -416,22 +444,23 @@ public sealed class SearchSubtitlesQueryHandler(
         MovieHashLookup hash)
     {
         var inputs = new List<SearchInput>(4);
-        TryAddHash(inputs, capabilities, hash);
-        TryAddImdb(inputs, capabilities, target, hash);
-        TryAddTmdb(inputs, capabilities, target, hash);
-        TryAddTitle(inputs, capabilities, target, hash);
+        TryAddHash(inputs, capabilities, hash, target.Year);
+        TryAddImdb(inputs, capabilities, target, hash, target.Year);
+        TryAddTmdb(inputs, capabilities, target, hash, target.Year);
+        TryAddTitle(inputs, capabilities, target, hash, target.Year);
         return inputs;
     }
 
     private static void TryAddHash(
         List<SearchInput> inputs,
         IReadOnlyList<SubtitleSearchInputKind> capabilities,
-        MovieHashLookup hash)
+        MovieHashLookup hash,
+        int? year)
     {
         if (capabilities.Contains(SubtitleSearchInputKind.MovieHash)
             && !string.IsNullOrWhiteSpace(hash.MovieHash))
         {
-            inputs.Add(new SearchInput(hash.MovieHash, hash.FileLength, null, null, null));
+            inputs.Add(new SearchInput(hash.MovieHash, hash.FileLength, null, null, null, year));
         }
     }
 
@@ -439,12 +468,13 @@ public sealed class SearchSubtitlesQueryHandler(
         List<SearchInput> inputs,
         IReadOnlyList<SubtitleSearchInputKind> capabilities,
         SubtitlePreparationTarget target,
-        MovieHashLookup hash)
+        MovieHashLookup hash,
+        int? year)
     {
         if (capabilities.Contains(SubtitleSearchInputKind.ImdbId)
             && !string.IsNullOrWhiteSpace(target.ImdbId))
         {
-            inputs.Add(new SearchInput(null, hash.FileLength, null, target.ImdbId, null));
+            inputs.Add(new SearchInput(null, hash.FileLength, null, target.ImdbId, null, year));
         }
     }
 
@@ -452,11 +482,12 @@ public sealed class SearchSubtitlesQueryHandler(
         List<SearchInput> inputs,
         IReadOnlyList<SubtitleSearchInputKind> capabilities,
         SubtitlePreparationTarget target,
-        MovieHashLookup hash)
+        MovieHashLookup hash,
+        int? year)
     {
         if (capabilities.Contains(SubtitleSearchInputKind.TmdbId) && target.TmdbId is > 0)
         {
-            inputs.Add(new SearchInput(null, hash.FileLength, null, null, target.TmdbId));
+            inputs.Add(new SearchInput(null, hash.FileLength, null, null, target.TmdbId, year));
         }
     }
 
@@ -464,12 +495,13 @@ public sealed class SearchSubtitlesQueryHandler(
         List<SearchInput> inputs,
         IReadOnlyList<SubtitleSearchInputKind> capabilities,
         SubtitlePreparationTarget target,
-        MovieHashLookup hash)
+        MovieHashLookup hash,
+        int? year)
     {
         if (capabilities.Contains(SubtitleSearchInputKind.TitleAndYear)
             && !string.IsNullOrWhiteSpace(target.Title))
         {
-            inputs.Add(new SearchInput(null, hash.FileLength, target.Title, null, null));
+            inputs.Add(new SearchInput(null, hash.FileLength, target.Title, null, null, year));
         }
     }
 
@@ -489,6 +521,7 @@ public sealed class SearchSubtitlesQueryHandler(
             Capabilities = registration.Availability.Capabilities,
             ImdbId = input.ImdbId,
             TmdbId = input.TmdbId,
+            Year = input.Year,
         };
 
         try
@@ -632,7 +665,8 @@ public sealed class SearchSubtitlesQueryHandler(
         long FileSize,
         string? Title,
         string? ImdbId,
-        int? TmdbId);
+        int? TmdbId,
+        int? Year);
 
     private sealed record ProviderSettlement(
         SubtitleProviderOutcome Outcome,

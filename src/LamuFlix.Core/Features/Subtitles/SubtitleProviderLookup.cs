@@ -16,7 +16,9 @@ public sealed record SubtitleProviderConfiguration(
     bool UnsafeBaseUrl,
     IReadOnlyList<SubtitleSearchInputKind> Capabilities,
     TimeSpan MinimumRequestGap,
-    TimeSpan RequestTimeout = default)
+    TimeSpan RequestTimeout = default,
+    bool HasCredential = true,
+    bool KeyedInvalidIsUnusable = false)
 {
     public static SubtitleProviderConfiguration Usable(
         string providerId,
@@ -197,7 +199,7 @@ public class SubtitleProviderLookup
             : configuration.UnsafeBaseUrl
                 ? (SubtitleProviderState.Unusable, SubtitleProviderReason.UnsafeBaseUrl)
                 : !configuration.Configured
-                    ? (SubtitleProviderState.Off, SubtitleProviderReason.ProviderNotConfigured)
+                    ? ClassifyUnconfigured(configuration)
                     : (SubtitleProviderState.Ok, SubtitleProviderReason.Ok);
 
         if (state == SubtitleProviderState.Unusable)
@@ -216,6 +218,14 @@ public class SubtitleProviderLookup
             state,
             reason);
     }
+
+    private static (SubtitleProviderState State, SubtitleProviderReason Reason) ClassifyUnconfigured(
+        SubtitleProviderConfiguration configuration) =>
+        !configuration.HasCredential && configuration.KeyedInvalidIsUnusable
+            ? (SubtitleProviderState.Off, SubtitleProviderReason.Off)
+            : configuration.HasCredential && configuration.KeyedInvalidIsUnusable
+                ? (SubtitleProviderState.Unusable, SubtitleProviderReason.ProviderNotConfigured)
+                : (SubtitleProviderState.Off, SubtitleProviderReason.ProviderNotConfigured);
 
     private static IReadOnlyList<SubtitleProviderRegistration> Order(
         IReadOnlyDictionary<string, SubtitleProviderRegistration> registrations,

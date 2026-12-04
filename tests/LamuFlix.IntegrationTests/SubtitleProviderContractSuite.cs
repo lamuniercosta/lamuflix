@@ -24,14 +24,19 @@ namespace LamuFlix.IntegrationTests;
 
 public abstract class SubtitleProviderContractSuite : IDisposable
 {
-    private const string SearchPath = "/api/v1/subtitles";
-    private const string DownloadPath = "/api/v1/download";
+    protected virtual string SearchPath => "/api/v1/subtitles";
+
+    protected virtual string DownloadPath => "/api/v1/download";
     private const string Srt = "1\n00:00:01,000 --> 00:00:03,000\nhello\n";
-    private const string ApiKeyHeader = "Api-Key";
     protected static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(5);
     protected const long MaxDownloadBytes = 4096;
+    protected virtual string ApiKeyHeader => "Api-Key";
 
-    private const string SearchPattern = "^/api/v1/subtitles/?$";
+    protected virtual IReadOnlyList<SubtitleSearchInputKind> ExpectedCapabilities =>
+        [SubtitleSearchInputKind.MovieHash, SubtitleSearchInputKind.TitleAndYear];
+
+    protected virtual string SearchPattern => "^/api/v1/subtitles/?$";
+
     private const string LinkPattern = "^/download/.+";
 
     private readonly WireMockServer api = LoopbackWireMock.StartHttps();
@@ -40,15 +45,24 @@ public abstract class SubtitleProviderContractSuite : IDisposable
 
     protected SubtitleProviderContractSuite()
     {
-        api.Given(Request.Create().WithPath(new RegexMatcher(SearchPattern)).UsingGet())
-            .RespondWith(Response.Create().WithStatusCode(200).WithBody(SearchBody()));
-        api.Given(Request.Create().WithPath(DownloadPath).UsingPost())
-            .RespondWith(Response.Create().WithStatusCode(200).WithBody(DownloadBody()));
+        ConfigureApiStubs();
         links.Given(Request.Create().WithPath(new RegexMatcher(LinkPattern)).UsingGet())
             .RespondWith(Response.Create().WithStatusCode(200).WithBody(Srt));
     }
 
     protected abstract string ExpectedProviderId { get; }
+
+    protected virtual void ConfigureApiStubs()
+    {
+        api.Given(Request.Create().WithPath(new RegexMatcher(SearchPattern)).UsingGet())
+            .RespondWith(Response.Create().WithStatusCode(200).WithBody(SearchBody()));
+        api.Given(Request.Create().WithPath(DownloadPath).UsingPost())
+            .RespondWith(Response.Create().WithStatusCode(200).WithBody(DownloadBody()));
+    }
+
+    protected WireMockServer Api => api;
+
+    protected WireMockServer Links => links;
 
     private string ApiBaseUrl => api.Urls[0];
 
@@ -68,30 +82,29 @@ public abstract class SubtitleProviderContractSuite : IDisposable
     }
 
     [Fact]
-    public void Provider_declares_identity_and_search_kinds()
+    public virtual void Provider_declares_identity_and_search_kinds()
     {
         // act
         var provider = CreateProvider(Configuration());
 
         // assert
         provider.ProviderId.ShouldBe(ExpectedProviderId);
-        provider.DeclaredCapabilities.ShouldContain(SubtitleSearchInputKind.MovieHash);
-        provider.DeclaredCapabilities.ShouldContain(SubtitleSearchInputKind.TitleAndYear);
+        foreach (var capability in ExpectedCapabilities)
+        {
+            provider.DeclaredCapabilities.ShouldContain(capability);
+        }
     }
 
     [Fact]
-    public async Task Search_by_declared_kinds_returns_candidates_with_provider_identity_and_outcome()
+    public virtual async Task Search_by_declared_kinds_returns_candidates_with_provider_identity_and_outcome()
     {
         // arrange
         var provider = CreateProvider(Configuration());
 
         // act
-        var byHash = await provider.SearchAsync(
-            new SubtitleSearch("a1b2c3d4e5f60718", 4_000_000, null, ["en"]),
-            TestContext.Current.CancellationToken);
-        var byTitle = await provider.SearchAsync(
-            new SubtitleSearch(null, 900, "Thing", ["en"]),
-            TestContext.Current.CancellationToken);
+        var searches = DeclaredKindSearches();
+        var byHash = await provider.SearchAsync(searches[0], TestContext.Current.CancellationToken);
+        var byTitle = await provider.SearchAsync(searches[1], TestContext.Current.CancellationToken);
 
         // assert
         byHash.Candidates.Count.ShouldBe(1);
@@ -115,7 +128,7 @@ public abstract class SubtitleProviderContractSuite : IDisposable
 
         // act
         var act = () => provider.SearchAsync(
-            new SubtitleSearch("a1b2c3d4e5f60718", 4_000_000, null, ["en"]),
+            DeclaredKindSearches()[0],
             TestContext.Current.CancellationToken);
 
         // assert
@@ -134,7 +147,7 @@ public abstract class SubtitleProviderContractSuite : IDisposable
 
         // act
         var act = () => provider.SearchAsync(
-            new SubtitleSearch("a1b2c3d4e5f60718", 4_000_000, null, ["en"]),
+            DeclaredKindSearches()[0],
             TestContext.Current.CancellationToken);
 
         // assert
@@ -150,7 +163,7 @@ public abstract class SubtitleProviderContractSuite : IDisposable
 
         // act
         var act = () => provider.SearchAsync(
-            new SubtitleSearch("a1b2c3d4e5f60718", 4_000_000, null, ["en"]),
+            DeclaredKindSearches()[0],
             TestContext.Current.CancellationToken);
 
         // assert
@@ -158,7 +171,7 @@ public abstract class SubtitleProviderContractSuite : IDisposable
     }
 
     [Fact]
-    public async Task Download_in_cap_srt_succeeds_and_carries_provider_identity()
+    public virtual async Task Download_in_cap_srt_succeeds_and_carries_provider_identity()
     {
         // arrange
         var provider = CreateProvider(Configuration());
@@ -176,7 +189,7 @@ public abstract class SubtitleProviderContractSuite : IDisposable
     }
 
     [Fact]
-    public async Task Download_oversize_body_is_rejected()
+    public virtual async Task Download_oversize_body_is_rejected()
     {
         // arrange
         OverrideLink(Response.Create()
@@ -192,7 +205,7 @@ public abstract class SubtitleProviderContractSuite : IDisposable
     }
 
     [Fact]
-    public async Task Download_non_srt_body_is_rejected()
+    public virtual async Task Download_non_srt_body_is_rejected()
     {
         // arrange
         OverrideLink(Response.Create().WithStatusCode(200).WithBody("<html><body>not a subtitle</body></html>"));
@@ -214,7 +227,7 @@ public abstract class SubtitleProviderContractSuite : IDisposable
 
         // act
         var act = () => provider.SearchAsync(
-            new SubtitleSearch("a1b2c3d4e5f60718", 4_000_000, null, ["en"]),
+            DeclaredKindSearches()[0],
             TestContext.Current.CancellationToken);
 
         // assert
@@ -233,7 +246,7 @@ public abstract class SubtitleProviderContractSuite : IDisposable
 
         // act
         var act = () => provider.SearchAsync(
-            new SubtitleSearch("a1b2c3d4e5f60718", 4_000_000, null, ["en"]),
+            DeclaredKindSearches()[0],
             TestContext.Current.CancellationToken);
 
         // assert
@@ -242,7 +255,7 @@ public abstract class SubtitleProviderContractSuite : IDisposable
     }
 
     [Fact]
-    public async Task Initial_destination_outside_the_allow_list_is_refused_before_any_contact()
+    public virtual async Task Initial_destination_outside_the_allow_list_is_refused_before_any_contact()
     {
         // arrange
         var provider = CreateProvider(Configuration() with
@@ -253,7 +266,7 @@ public abstract class SubtitleProviderContractSuite : IDisposable
 
         // act
         var act = () => provider.SearchAsync(
-            new SubtitleSearch("a1b2c3d4e5f60718", 4_000_000, null, ["en"]),
+            DeclaredKindSearches()[0],
             TestContext.Current.CancellationToken);
 
         // assert
@@ -262,7 +275,7 @@ public abstract class SubtitleProviderContractSuite : IDisposable
     }
 
     [Fact]
-    public async Task Credential_headers_never_reach_the_download_host()
+    public virtual async Task Credential_headers_never_reach_the_download_host()
     {
         // arrange
         var provider = CreateProvider(Configuration());
@@ -282,6 +295,12 @@ public abstract class SubtitleProviderContractSuite : IDisposable
         }
     }
 
+    protected virtual IReadOnlyList<SubtitleSearch> DeclaredKindSearches() =>
+    [
+        new SubtitleSearch("a1b2c3d4e5f60718", 4_000_000, null, ["en"]),
+        new SubtitleSearch(null, 900, "Thing", ["en"]),
+    ];
+
     protected sealed record ProviderConfiguration(
         string BaseUrl,
         string[] AllowedHosts,
@@ -294,17 +313,17 @@ public abstract class SubtitleProviderContractSuite : IDisposable
 
     protected abstract ISubtitleProvider CreateProvider(ProviderConfiguration configuration);
 
-    protected static SubtitleCandidate Candidate() => new(101, "en", 7, MatchesMovieHash: true)
+    protected virtual SubtitleCandidate Candidate() => new(101, "en", 7, MatchesMovieHash: true)
     {
         FileReference = "contract:file:101",
     };
 
-    protected static string SearchBody() =>
+    protected virtual string SearchBody() =>
         """
         {"data":[{"attributes":{"language":"en","download_count":7,"moviehash_match":true,"release":"Thing.2021.1080p","files":[{"file_id":101,"file_name":"thing.srt"}]}}]}
         """;
 
-    protected string DownloadBody() =>
+    protected virtual string DownloadBody() =>
         $"{{\"link\":\"{LinkBaseUrl}/download/a/subfile/101\",\"remaining\":3,\"reset_time_utc\":\"2026-03-04T23:59:59Z\"}}";
 
     protected void OverrideSearch(IResponseBuilder response)
@@ -384,7 +403,7 @@ public sealed class OpenSubtitlesContractTests : SubtitleProviderContractSuite
 
         // act
         var act = () => provider.SearchAsync(
-            new SubtitleSearch("a1b2c3d4e5f60718", 4_000_000, null, ["en"]),
+            DeclaredKindSearches()[0],
             TestContext.Current.CancellationToken);
 
         // assert
@@ -430,7 +449,7 @@ public sealed class CredentialFreeSubtitleContractTests : SubtitleProviderContra
             AllowPlainHttp = true,
         });
         var result = await provider.SearchAsync(
-            new SubtitleSearch("a1b2c3d4e5f60718", 4_000_000, null, ["en"]),
+            DeclaredKindSearches()[0],
             TestContext.Current.CancellationToken);
 
         // assert
@@ -447,7 +466,7 @@ public sealed class CredentialFreeSubtitleContractTests : SubtitleProviderContra
 
         // act
         var act = () => provider.SearchAsync(
-            new SubtitleSearch("a1b2c3d4e5f60718", 4_000_000, null, ["en"]),
+            DeclaredKindSearches()[0],
             TestContext.Current.CancellationToken);
 
         // assert
@@ -476,7 +495,7 @@ public sealed class CredentialFreeSubtitleContractTests : SubtitleProviderContra
 
         // act
         var act = () => provider.SearchAsync(
-            new SubtitleSearch("a1b2c3d4e5f60718", 4_000_000, null, ["en"]),
+            DeclaredKindSearches()[0],
             TestContext.Current.CancellationToken);
 
         // assert
@@ -505,7 +524,7 @@ public sealed class CredentialFreeSubtitleContractTests : SubtitleProviderContra
 
         // act
         var act = () => provider.SearchAsync(
-            new SubtitleSearch("a1b2c3d4e5f60718", 4_000_000, null, ["en"]),
+            DeclaredKindSearches()[0],
             TestContext.Current.CancellationToken);
 
         // assert

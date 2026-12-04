@@ -169,7 +169,13 @@ public sealed class SubtitleSearchDownloadEndpointTests(ApiHostFactory factory)
             .ShouldBe([true, false, false]);
         candidates.ShouldAllBe(candidate =>
             candidate.GetProperty("providerId").GetString() == OpenSubtitlesSubtitleProvider.ProviderName);
-        root.GetProperty("providers").EnumerateArray().Single().GetProperty("state").GetString().ShouldBe("ok");
+        var providerRows = root.GetProperty("providers").EnumerateArray().ToArray();
+        providerRows.ShouldContain(row =>
+            row.GetProperty("providerId").GetString() == OpenSubtitlesSubtitleProvider.ProviderName
+            && row.GetProperty("state").GetString() == "ok");
+        providerRows.ShouldContain(row =>
+            row.GetProperty("providerId").GetString() == SubDlSubtitleProvider.ProviderName
+            && row.GetProperty("state").GetString() == "off");
         candidates[0].GetProperty("matchPercent").GetInt32().ShouldBe(100);
         candidates[0].GetProperty("language").GetString().ShouldBe("en");
         candidates[0].GetProperty("downloadCount").GetInt32().ShouldBe(41);
