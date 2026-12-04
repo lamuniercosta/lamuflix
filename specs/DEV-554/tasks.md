@@ -111,7 +111,7 @@ Ordering per `brief.md` Task order, Step 3.3, and Step 6 Quill fix list. No depe
 **Purpose**: Meet size-M backend quality bar under the brief closing bar on the delivery diff.
 **Checkpoint**: Actual gate verdicts recorded for the delivery diff; review dispositions under Q7; no undeserved PASS. (Rebased-head ship gates are T017, not T014.)
 
-- [ ] T013 **Cog**. After T010–T012: Run refactor gate `./scripts/run-cyclomatic-complexity.ps1 -Threshold` from `harness.yml` refactor setting on changed production C#; extract helpers as needed; no threshold edits.
+- [X] T013 **Cog**. After T010–T012: Run refactor gate `./scripts/run-cyclomatic-complexity.ps1 -Threshold` from `harness.yml` refactor setting on changed production C#; extract helpers as needed; no threshold edits.
 - [ ] T014 **Gauge**. After T013: Run size-M backend matrix on the **initial delivery diff** — Roslyn, cyclomatic complexity, InspectCode, property tests, vulnerable packages, format, `dotnet test`; mutation for production C# scope at harness threshold with **actual** verdict preserved; on mutation share/span failure, **correct deficient tests** while retaining configured thresholds; web gates `SKIPPED (scope-empty)` if no web files (`brief.md` Gates; Q6; SC-006; Step 6 fix 7). T014 does **not** satisfy the rebased-head ship checkpoint.
 - [ ] T015 **Size M review**. After T014: Risk (Sentry), Standards (Ledger), Spec (Compass) against the closing bar — block on Critical/High with concrete scenario or any demonstrated acceptance/credential/archive safety violation; disposition all other findings; max two rounds / two fix commits per round (Q7).
 

@@ -688,8 +688,8 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
             listener = new ActivityListener
             {
                 ShouldListenTo = _ => true,
-                SampleUsingParentId = (ref ActivityCreationOptions<string> _) => ActivitySamplingResult.AllData,
-                Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+                SampleUsingParentId = (ref _) => ActivitySamplingResult.AllData,
+                Sample = (ref _) => ActivitySamplingResult.AllData,
                 ActivityStopped = activity => entries.Enqueue(Describe(activity)),
             };
             ActivitySource.AddActivityListener(listener);

@@ -39,17 +39,23 @@ public sealed record SubtitlePreparationTarget(
 
         var primary = ResolvePrimaryVideo(scanner, details.Path);
 
-        return new SubtitlePreparationTarget(
+        return BuildTarget(details, primary);
+    }
+
+    private static SubtitlePreparationTarget BuildTarget(MovieDetails details, PrimaryVideo primary) =>
+        new(
             details.Path,
             primary.Path,
             Path.GetFileName(primary.Path.Value),
             details.Title)
         {
             ImdbId = details.Metadata?.ImdbId?.Value,
-            TmdbId = details.Metadata is { TmdbId: > 0 } metadata ? metadata.TmdbId : null,
+            TmdbId = ResolveTmdbId(details),
             Year = details.Metadata?.ReleaseYear?.Value,
         };
-    }
+
+    private static int? ResolveTmdbId(MovieDetails details) =>
+        details.Metadata is { TmdbId: > 0 } metadata ? metadata.TmdbId : null;
 
     private static PrimaryVideo ResolvePrimaryVideo(IMediaLibraryScanner scanner, LibraryPath folder)
     {
