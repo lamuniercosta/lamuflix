@@ -16,8 +16,9 @@ using Xunit;
 
 namespace LamuFlix.IntegrationTests;
 
-public abstract class MetadataProviderContractSuite : ProviderContractHarness
+public abstract class MetadataProviderContractSuite : ProviderContractHarness, IDisposable
 {
+    public void Dispose() => StopServer();
     private const string ApplicationMeterName = "LamuFlix";
     private const string DurationInstrumentName = "lamuflix.enrichment.duration";
     private static readonly DateTimeOffset FixedNow = new(2026, 3, 4, 5, 6, 7, TimeSpan.Zero);
@@ -421,6 +422,16 @@ public abstract class MetadataProviderContractSuite : ProviderContractHarness
         {
             yield return tag.Key;
             yield return tag.Value?.ToString() ?? string.Empty;
+        }
+
+        foreach (var activityEvent in activity.Events)
+        {
+            yield return activityEvent.Name;
+            foreach (var tag in activityEvent.Tags)
+            {
+                yield return tag.Key;
+                yield return tag.Value?.ToString() ?? string.Empty;
+            }
         }
     }
 }
