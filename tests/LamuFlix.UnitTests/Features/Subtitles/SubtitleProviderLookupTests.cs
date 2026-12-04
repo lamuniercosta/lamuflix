@@ -186,6 +186,89 @@ public sealed class SubtitleProviderLookupTests
         logger.Messages.ShouldNotContain(message => message.Contains("unknown_provider_order", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(false, SubtitleProviderState.Off, SubtitleProviderReason.Off)]
+    [InlineData(true, SubtitleProviderState.Unusable, SubtitleProviderReason.ProviderNotConfigured)]
+    public void Lookup_marks_a_keyed_invalid_archive_provider_without_guessing(
+        bool hasCredential,
+        SubtitleProviderState state,
+        SubtitleProviderReason reason)
+    {
+        // arrange
+        var configuration = new SubtitleProviderConfiguration(
+            Alpha,
+            Enabled: true,
+            Configured: false,
+            UnsafeBaseUrl: false,
+            SupportedCapabilities(),
+            TimeSpan.Zero,
+            HasCredential: hasCredential,
+            KeyedInvalidIsUnusable: true);
+
+        // act
+        var lookup = Lookup(new CapturingLogger(), [], configuration);
+        lookup.TryGet(Alpha, out var provider).ShouldBeTrue();
+
+        // assert
+        provider.Availability.State.ShouldBe(state);
+        provider.Availability.Reason.ShouldBe(reason);
+        provider.Availability.IsUsable.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Lookup_skips_providers_with_blank_ids_before_classification()
+    {
+        // arrange
+        var logger = new CapturingLogger();
+
+        // act
+        var lookup = new SubtitleProviderLookup(
+            [new StubProvider(" "), new StubProvider(Alpha)],
+            [
+                SubtitleProviderConfiguration.Usable(Alpha, SupportedCapabilities(), TimeSpan.Zero),
+                SubtitleProviderConfiguration.Usable(" ", SupportedCapabilities(), TimeSpan.Zero),
+            ],
+            [],
+            TimeProvider.System,
+            logger);
+
+        // assert
+        lookup.TryGet(" ", out _).ShouldBeFalse();
+        lookup.Providers.Select(provider => provider.ProviderId).ShouldBe([Alpha]);
+    }
+
+    [Fact]
+    public void Lookup_returns_an_unlisted_provider_as_off_with_all_safety_flags_clear()
+    {
+        // act
+        var lookup = new SubtitleProviderLookup(
+            [new StubProvider(Alpha)],
+            [],
+            [],
+            TimeProvider.System,
+            new CapturingLogger());
+        lookup.TryGet(Alpha, out var provider).ShouldBeTrue();
+
+        // assert
+        provider.Availability.Enabled.ShouldBeFalse();
+        provider.Availability.Configured.ShouldBeFalse();
+        provider.Availability.UnsafeBaseUrl.ShouldBeFalse();
+        provider.Availability.IsUsable.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Lookup_reserve_for_an_unknown_provider_completes_without_spacing()
+    {
+        // arrange
+        var lookup = Lookup(new CapturingLogger(), []);
+
+        // act
+        await lookup.ReserveAsync("missing", CancellationToken.None);
+
+        // assert
+        lookup.TryGet("missing", out _).ShouldBeFalse();
+    }
+
     private static IReadOnlyList<SubtitleSearchInputKind> SupportedCapabilities() =>
         [SubtitleSearchInputKind.MovieHash, SubtitleSearchInputKind.TitleAndYear];
 
