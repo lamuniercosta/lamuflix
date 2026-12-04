@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using LamuFlix.Core.Options;
 using LamuFlix.Core.Pipeline;
 using LamuFlix.Core.Ports;
@@ -40,9 +39,7 @@ public sealed class MetadataProviderContractTests : MetadataProviderContractSuit
         Uri baseUrl,
         IDictionary<string, string?>? overrides = null)
     {
-        var settings = overrides is null
-            ? new Dictionary<string, string?>(StringComparer.Ordinal)
-            : new Dictionary<string, string?>(overrides, StringComparer.Ordinal);
+        var settings = CopySettings(overrides);
         settings[$"{OmdbOptions.SectionName}:{nameof(OmdbOptions.ApiKey)}"] = FakeApiKey;
         settings[$"{OmdbOptions.SectionName}:{nameof(OmdbOptions.BaseUrl)}"] = baseUrl.ToString();
         return probe.BuildServices(settings);
@@ -65,9 +62,7 @@ public sealed class MetadataProviderContractTests : MetadataProviderContractSuit
         var response = Response.Create().WithStatusCode(statusCode);
         if (retryAfter is not null)
         {
-            response = response.WithHeader(
-                "Retry-After",
-                ((int)retryAfter.Value.TotalSeconds).ToString(CultureInfo.InvariantCulture));
+            response = response.WithHeader("Retry-After", RetryAfterSeconds(retryAfter.Value));
         }
 
         if (delay is not null)
