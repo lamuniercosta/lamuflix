@@ -101,7 +101,7 @@ public sealed class SubDlSharedContractTests : SubtitleProviderContractSuite
         // assert
         Encoding.UTF8.GetString(result.Content).ShouldContain("hello");
         result.ProviderId.ShouldBe(ExpectedProviderId);
-        Api.LogEntries.ShouldHaveSingleItem().RequestMessage!.Path.ShouldBe(SubDlDownloadPath);
+        Api.LogEntries.ShouldHaveSingleItem().RequestMessage.ShouldNotBeNull().Path.ShouldBe(SubDlDownloadPath);
     }
 
     public override async Task Download_oversize_body_is_rejected()

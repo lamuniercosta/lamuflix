@@ -21,7 +21,6 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
-using Microsoft.Extensions.Logging;
 using NSubstitute;
 using Shouldly;
 using WireMock.RequestBuilders;
@@ -114,7 +113,7 @@ public sealed class SubDlProviderRegistrationAndCompositionTests : IDisposable
     public async Task Search_with_blank_OpenSubtitles_and_valid_SubDL_returns200_without409()
     {
         // arrange
-        using var host = CreateHost();
+        await using var host = CreateHost();
         using var client = host.CreateClient();
 
         // act
@@ -142,7 +141,7 @@ public sealed class SubDlProviderRegistrationAndCompositionTests : IDisposable
         SubtitleProviderReason reason)
     {
         // arrange
-        using var host = CreateHost(new Dictionary<string, string?>
+        await using var host = CreateHost(new Dictionary<string, string?>
         {
             [$"{ArchiveSubtitleProviderOptions.SectionName}:{nameof(ArchiveSubtitleProviderOptions.ApiKey)}"] = apiKey,
             [$"{ArchiveSubtitleProviderOptions.SectionName}:{nameof(ArchiveSubtitleProviderOptions.Enabled)}"] = enabled,
@@ -167,14 +166,14 @@ public sealed class SubDlProviderRegistrationAndCompositionTests : IDisposable
         ready.StatusCode.ShouldNotBe(HttpStatusCode.Unauthorized);
         ready.StatusCode.ShouldNotBe(HttpStatusCode.Forbidden);
         health.Status.ShouldBe(HealthStatus.Healthy);
-        health.Data.Values.ShouldNotContain(value => value.ToString()!.Contains(ApiKey, StringComparison.Ordinal));
+        health.Data.Values.ShouldNotContain(value => (value.ToString() ?? string.Empty).Contains(ApiKey, StringComparison.Ordinal));
     }
 
     [Fact]
     public async Task Keyed_invalid_SubDL_is_unusable_redacted_and_keeps_health_probes_reachable()
     {
         // arrange
-        using var host = CreateHost(new Dictionary<string, string?>
+        await using var host = CreateHost(new Dictionary<string, string?>
         {
             [$"{ArchiveSubtitleProviderOptions.SectionName}:{nameof(ArchiveSubtitleProviderOptions.MaxArchiveEntries)}"] = "0",
         });
@@ -196,7 +195,7 @@ public sealed class SubDlProviderRegistrationAndCompositionTests : IDisposable
         ready.StatusCode.ShouldNotBe(HttpStatusCode.Unauthorized);
         ready.StatusCode.ShouldNotBe(HttpStatusCode.Forbidden);
         health.Status.ShouldBe(HealthStatus.Healthy);
-        health.Data.Values.ShouldNotContain(value => value.ToString()!.Contains(ApiKey, StringComparison.Ordinal));
+        health.Data.Values.ShouldNotContain(value => (value.ToString() ?? string.Empty).Contains(ApiKey, StringComparison.Ordinal));
         api.LogEntries.ShouldBeEmpty();
     }
 
@@ -204,7 +203,7 @@ public sealed class SubDlProviderRegistrationAndCompositionTests : IDisposable
     public async Task Download_with_a_chosen_invalid_provider_returns409_after_read_only_precedence()
     {
         // arrange
-        using var host = CreateHost(new Dictionary<string, string?>
+        await using var host = CreateHost(new Dictionary<string, string?>
         {
             [$"{ArchiveSubtitleProviderOptions.SectionName}:{nameof(ArchiveSubtitleProviderOptions.ApiKey)}"] = string.Empty,
         });
@@ -237,7 +236,7 @@ public sealed class SubDlProviderRegistrationAndCompositionTests : IDisposable
     public async Task Composition_publishes_a_valid_selected_srt_and_reports_unknown_quota()
     {
         // arrange
-        using var host = CreateHost();
+        await using var host = CreateHost();
         using var client = host.CreateClient();
         var candidateId = await SearchCandidateIdAsync(client);
 
@@ -267,7 +266,7 @@ public sealed class SubDlProviderRegistrationAndCompositionTests : IDisposable
         // arrange
         api.Given(Request.Create().WithPath(ArchivePath).UsingGet())
             .RespondWith(Response.Create().WithStatusCode(200).WithBody(Zip("invalid-subtitle.txt", "not a subtitle")));
-        using var host = CreateHost();
+        await using var host = CreateHost();
         using var client = host.CreateClient();
         var candidateId = await SearchCandidateIdAsync(client);
 

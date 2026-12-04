@@ -45,6 +45,7 @@ public abstract class SubtitleProviderContractSuite : IDisposable
 
     protected SubtitleProviderContractSuite()
     {
+        // ReSharper disable once VirtualMemberCallInConstructor // Test-suite template method: Api is assigned before this call and overrides only add stubs.
         ConfigureApiStubs();
         links.Given(Request.Create().WithPath(new RegexMatcher(LinkPattern)).UsingGet())
             .RespondWith(Response.Create().WithStatusCode(200).WithBody(Srt));
