@@ -75,14 +75,10 @@ public sealed class SearchSubtitlesQueryHandler(
         ReportPrepared(query, registrations);
 
         var clock = timeProvider ?? TimeProvider.System;
-        var usable = registrations.Where(static registration => registration.Availability.IsUsable).ToArray();
-        if (usable.Length == 1
-            && (registrations.Count == 1
-                || registrations.Any(static registration => !registration.Availability.Configured))
-            && query.Progress is null)
+        if (SingleLegacyRegistration(registrations, query) is { } legacyRegistration)
         {
             var legacy = await SearchLegacyAsync(
-                query.Id, usable[0], registrations, target, hash, language.Code, clock, cancellationToken);
+                query.Id, legacyRegistration, registrations, target, hash, language.Code, clock, cancellationToken);
             return WithAllProviderOutcomes(legacy, registrations);
         }
 
@@ -266,6 +262,34 @@ public sealed class SearchSubtitlesQueryHandler(
         Exception exception,
         IReadOnlyList<SubtitleProviderOutcome> outcomes) =>
         SubtitleProviderOutcomeCarrier.Attach(exception, outcomes);
+
+    private static SubtitleProviderRegistration? SingleLegacyRegistration(
+        IReadOnlyList<SubtitleProviderRegistration> registrations,
+        SearchSubtitlesQuery query)
+    {
+        if (query.Progress is not null)
+        {
+            return null;
+        }
+
+        var usable = registrations.Where(static registration => registration.Availability.IsUsable).ToArray();
+        if (usable.Length != 1)
+        {
+            return null;
+        }
+
+        if (registrations.Count == 1)
+        {
+            return usable[0];
+        }
+
+        if (registrations.Any(static registration => !registration.Availability.Configured))
+        {
+            return usable[0];
+        }
+
+        return null;
+    }
 
     private async Task<SearchSubtitlesResult> SearchLegacyAsync(
         MovieId movieId,
