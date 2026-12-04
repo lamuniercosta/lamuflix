@@ -47,6 +47,17 @@
       "DownloadAllowedHosts": ["api.opensubtitles.com", "www.opensubtitles.com"],
       "MaxDownloadBytes": 1048576,
       "RequestTimeout": "00:00:15"
+    },
+    "SubDl": {
+      "Enabled": false,
+      "ApiKey": "",
+      "BaseUrl": "https://api.subdl.com",
+      "SearchAllowedHosts": ["api.subdl.com"],
+      "DownloadAllowedHosts": ["api.subdl.com"],
+      "MaxCompressedArchiveBytes": 8388608,
+      "MaxExpandedArchiveBytes": 33554432,
+      "MaxArchiveEntries": 128,
+      "RequestTimeout": "00:00:15"
     }
   },
   "StreamConversion": {

@@ -9,6 +9,7 @@ public sealed class SubtitleSetupDocumentationTests
     private const string RootMarkerFileName = "Directory.Packages.props";
     private const int RootWalkLimit = 8;
     private const string ApiSettingsExampleRelativePath = "docker/api.settings.example.json";
+    private const string ReadmeRelativePath = "README.md";
     private const string DocsDirectoryName = "docs";
     private const string OperationsDirectoryName = "operations";
     private const string SubtitlesFileName = "subtitles.md";
@@ -16,6 +17,7 @@ public sealed class SubtitleSetupDocumentationTests
     private const string SaveEnabledPropertyName = "SaveEnabled";
     private const string PreferredLanguagesPropertyName = "PreferredLanguages";
     private const string ProviderSectionName = "OpenSubtitles";
+    private const string ArchiveProviderSectionName = "SubDl";
     private const string ApiKeyPropertyName = "ApiKey";
 
     private static readonly string[] DemoServingDocumentation =
@@ -89,6 +91,60 @@ public sealed class SubtitleSetupDocumentationTests
     }
 
     [Fact]
+    public void ApiSettingsExample_SubDlSection_IsOffWithEmptyKeyAndApprovedCaps()
+    {
+        // arrange
+        using var document = JsonDocument.Parse(ReadApiSettingsExample());
+        var provider = document.RootElement.GetProperty(SubtitlesSectionName).GetProperty(ArchiveProviderSectionName);
+
+        // act & assert
+        provider.GetProperty("Enabled").GetBoolean().ShouldBeFalse();
+        provider.GetProperty(ApiKeyPropertyName).GetString().ShouldBe(string.Empty);
+        provider.GetProperty("BaseUrl").GetString().ShouldStartWith("https://");
+        provider.GetProperty("SearchAllowedHosts").GetArrayLength().ShouldBeGreaterThan(0);
+        provider.GetProperty("DownloadAllowedHosts").GetArrayLength().ShouldBeGreaterThan(0);
+        provider.GetProperty("MaxCompressedArchiveBytes").GetInt64().ShouldBe(8 * 1024 * 1024);
+        provider.GetProperty("MaxExpandedArchiveBytes").GetInt64().ShouldBe(32 * 1024 * 1024);
+        provider.GetProperty("MaxArchiveEntries").GetInt32().ShouldBe(128);
+        provider.GetProperty("RequestTimeout").GetString().ShouldBe("00:00:15");
+    }
+
+    [Fact]
+    public void Readme_DocumentsSubDlSettingsChannelsAndEffectiveDisabledBehaviour()
+    {
+        // arrange
+        var readme = ReadReadme();
+        string[] required =
+        [
+            "Subtitles:SubDl:ApiKey",
+            "Subtitles:SubDl:Enabled",
+            "Subtitles:SubDl:BaseUrl",
+            "Subtitles:SubDl:SearchAllowedHosts",
+            "Subtitles:SubDl:DownloadAllowedHosts",
+            "Subtitles:SubDl:MaxCompressedArchiveBytes",
+            "Subtitles:SubDl:MaxExpandedArchiveBytes",
+            "Subtitles:SubDl:MaxArchiveEntries",
+            "Subtitles:SubDl:RequestTimeout",
+            "8388608",
+            "33554432",
+            "128",
+            "effectively disabled",
+            "zero outbound calls",
+            "redacted misconfigured provider state",
+            "dotnet user-secrets",
+            "docker/api.settings.json",
+            "Kubernetes `api-settings` Secret",
+            "Never commit a key value",
+        ];
+
+        // act & assert
+        foreach (var entry in required)
+        {
+            readme.Contains(entry, StringComparison.Ordinal).ShouldBeTrue($"README.md must document '{entry}'.");
+        }
+    }
+
+    [Fact]
     public void SubtitlesDoc_DocumentsReadOnlyDemoServingWithoutAcquisition()
     {
         // arrange
@@ -143,6 +199,9 @@ public sealed class SubtitleSetupDocumentationTests
 
     private static string ReadApiSettingsExample() =>
         File.ReadAllText(Path.Combine(FindRepositoryRoot(), ApiSettingsExampleRelativePath));
+
+    private static string ReadReadme() =>
+        File.ReadAllText(Path.Combine(FindRepositoryRoot(), ReadmeRelativePath));
 
     private static string ReadSubtitlesDoc() =>
         File.ReadAllText(Path.Combine(FindRepositoryRoot(), DocsDirectoryName, OperationsDirectoryName, SubtitlesFileName));
