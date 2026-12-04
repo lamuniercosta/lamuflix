@@ -63,8 +63,11 @@ function New-ApiSettingsFile {
     $tmdb = Read-ProviderKey -Path $Cfg.SecretSourcePath -Key 'TMDB_API_KEY'
     $opensubtitles = Read-ProviderKey -Path $Cfg.SecretSourcePath -Key 'OPENSUBTITLES_API_KEY'
     if ([string]::IsNullOrWhiteSpace($opensubtitles)) { throw 'OPENSUBTITLES_API_KEY not found in secretSourcePath' }
+    $subdl = Read-ProviderKey -Path $Cfg.SecretSourcePath -Key 'SUBDL_API_KEY'
 
     $settings = Get-Content -LiteralPath $example -Raw | ConvertFrom-Json
+    $subtitlesSection = $settings.PSObject.Properties['Subtitles']
+    if (($null -eq $subtitlesSection) -or ($null -eq $subtitlesSection.Value.PSObject.Properties['SubDl'])) { throw "template is missing the Subtitles:SubDl section: $example" }
     $settings.PSObject.Properties.Remove('OTEL_EXPORTER_OTLP_ENDPOINT')
     $settings.ConnectionStrings.DefaultConnection = "Host=postgres;Database=lamuflix;Username=$($pg['POSTGRES_USER']);Password=$($pg['POSTGRES_PASSWORD'])"
     $settings.RabbitMq.UserName = $rmq['RABBITMQ_DEFAULT_USER']
@@ -76,6 +79,7 @@ function New-ApiSettingsFile {
     $settings.Subtitles.OpenSubtitles.ApiKey = $opensubtitles
     $settings.Subtitles.OpenSubtitles.DownloadAllowedHosts = @('api.opensubtitles.com', 'www.opensubtitles.com')
     $settings.Subtitles.OpenSubtitles | Add-Member -NotePropertyName 'DownloadLinkHost' -NotePropertyValue 'www.opensubtitles.com' -Force
+    Set-SubDlKey -SubDl $settings.Subtitles.SubDl -ApiKey $subdl
     $settings | Add-Member -NotePropertyName 'ProviderKeys' -NotePropertyValue ([pscustomobject]@{ KeySet = 'prod' }) -Force
 
     Write-TextFileUtf8 -Path (Join-Path $SecretsDir 'api.settings.json') -Text ($settings | ConvertTo-Json -Depth 20)

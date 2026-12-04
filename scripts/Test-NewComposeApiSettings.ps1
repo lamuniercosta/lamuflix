@@ -22,6 +22,11 @@ $sourceNoTmdb = Join-Path $root 'source-no-tmdb.env'
 Write-TestText -Path $sourceNoTmdb -Text "OMDB_API_KEY=omdb-test-value`n"
 $sourceBlankTmdb = Join-Path $root 'source-blank-tmdb.env'
 Write-TestText -Path $sourceBlankTmdb -Text "OMDB_API_KEY=omdb-test-value`nTMDB_API_KEY=   `n"
+$sourceSubDl = Join-Path $root 'source-subdl.env'
+Write-TestText -Path $sourceSubDl -Text "OMDB_API_KEY=omdb-test-value`nTMDB_API_KEY=tmdb-test-value`nSUBDL_API_KEY=subdl-test-value`n"
+$sourceBlankSubDl = Join-Path $root 'source-blank-subdl.env'
+Write-TestText -Path $sourceBlankSubDl -Text "OMDB_API_KEY=omdb-test-value`nSUBDL_API_KEY=   `n"
+$templateSettings = Get-Content -LiteralPath $templatePath -Raw | ConvertFrom-Json
 
 function Invoke-ComposeSettingsCase {
     param([string]$SettingsPath, [string[]]$ExtraArgs = @())
@@ -41,7 +46,8 @@ if (Test-Path -LiteralPath $settings1) {
     Assert-Case 'fresh render: TMDb enablement from the template' (([bool]$s1.Tmdb.Enabled) -eq $true)
     Assert-Case 'fresh render: compose key set is test' ([string]$s1.ProviderKeys.KeySet -eq 'test')
     Assert-Case 'fresh render: connection string from the template' ([string]$s1.ConnectionStrings.DefaultConnection -match '^Host=postgres')
-    Assert-Case 'fresh render: template has no secret values' ((Get-Content -LiteralPath $templatePath -Raw) -notmatch 'omdb-test-value|tmdb-test-value')
+    Assert-Case 'fresh render: template has no secret values' ((Get-Content -LiteralPath $templatePath -Raw) -notmatch 'omdb-test-value|tmdb-test-value|subdl-test-value')
+    Assert-Case 'fresh render: SubDL off without a source key' ((([bool]$s1.Subtitles.SubDl.Enabled) -eq $false) -and ([string]$s1.Subtitles.SubDl.ApiKey -eq '') -and ($s1.Subtitles.SubDl.PSObject.Properties.Name -contains 'ApiKey'))
 }
 
 # Case 2: existing settings keep their non-provider values; provider keys are replaced from the source.
@@ -53,6 +59,8 @@ $existing.Library.RootPath = '/media/videos'
 $existing.Subtitles.OpenSubtitles.ApiKey = 'subs-test-value'
 $existing.Omdb.ApiKey = 'stale-omdb'
 $existing.Tmdb.ApiKey = 'stale-tmdb'
+$existing.Subtitles.SubDl.ApiKey = 'stale-subdl'
+$existing.Subtitles.SubDl.Enabled = $true
 New-Item -ItemType Directory -Force -Path (Split-Path $settings2) | Out-Null
 [System.IO.File]::WriteAllText($settings2, ($existing | ConvertTo-Json -Depth 20), [System.Text.UTF8Encoding]::new($false))
 $r2 = Invoke-ComposeSettingsCase -SettingsPath $settings2 -ExtraArgs @('-SecretSourcePath', $sourceFull)
@@ -66,6 +74,7 @@ if ($r2.ExitCode -eq 0) {
     Assert-Case 'existing settings: library root preserved' ([string]$s2.Library.RootPath -eq '/media/videos')
     Assert-Case 'existing settings: subtitle key preserved' ([string]$s2.Subtitles.OpenSubtitles.ApiKey -eq 'subs-test-value')
     Assert-Case 'existing settings: compose key set is test' ([string]$s2.ProviderKeys.KeySet -eq 'test')
+    Assert-Case 'existing settings: SubDL key cleared when the source has none' (([string]$s2.Subtitles.SubDl.ApiKey -eq '') -and (([bool]$s2.Subtitles.SubDl.Enabled) -eq $false))
 }
 
 # Case 3: OMDb key absent from the source; fail closed without touching the settings file.
@@ -117,8 +126,45 @@ Assert-Case 'blank -SecretSourcePath: nothing written' (-not (Test-Path -Literal
 $gitignore = Get-Content -LiteralPath (Join-Path $repoRoot '.gitignore') -Raw
 Assert-Case 'compose settings path stays git-ignored' ($gitignore -match '(?m)^/docker/api\.settings\.json\s*$')
 
-$combined = $r1.Output + "`n" + $r2.Output + "`n" + $r3.Output + "`n" + $r4.Output + "`n" + $r5.Output + "`n" + $r6.Output + "`n" + $r7.Output + "`n" + $r8.Output
-Assert-Case 'secret values are never printed' (-not ($combined.Contains('omdb-test-value') -or $combined.Contains('tmdb-test-value') -or $combined.Contains('subs-test-value') -or $combined.Contains('fix-pw') -or $combined.Contains('local-rabbit')))
+# Case 10: SUBDL_API_KEY in the source turns SubDL on; other SubDL fields come from the template.
+$settings10 = Join-Path $root 'case-subdl/api.settings.json'
+$r10 = Invoke-ComposeSettingsCase -SettingsPath $settings10 -ExtraArgs @('-SecretSourcePath', $sourceSubDl)
+Assert-Case 'SubDL key: exit 0' ($r10.ExitCode -eq 0) "exit $($r10.ExitCode)"
+if ($r10.ExitCode -eq 0) {
+    $sd10 = (Get-Content -LiteralPath $settings10 -Raw | ConvertFrom-Json).Subtitles.SubDl
+    $tsd = $templateSettings.Subtitles.SubDl
+    Assert-Case 'SubDL key: key copied from source' ([string]$sd10.ApiKey -eq 'subdl-test-value')
+    Assert-Case 'SubDL key: provider enabled' (([bool]$sd10.Enabled) -eq $true)
+    Assert-Case 'SubDL key: endpoint, hosts and limits from the template' (([string]$sd10.BaseUrl -eq [string]$tsd.BaseUrl) -and ((@($sd10.SearchAllowedHosts) -join ',') -eq (@($tsd.SearchAllowedHosts) -join ',')) -and ((@($sd10.DownloadAllowedHosts) -join ',') -eq (@($tsd.DownloadAllowedHosts) -join ',')) -and ([long]$sd10.MaxCompressedArchiveBytes -eq [long]$tsd.MaxCompressedArchiveBytes) -and ([long]$sd10.MaxExpandedArchiveBytes -eq [long]$tsd.MaxExpandedArchiveBytes) -and ([int]$sd10.MaxArchiveEntries -eq [int]$tsd.MaxArchiveEntries) -and ([string]$sd10.RequestTimeout -eq [string]$tsd.RequestTimeout))
+}
+
+# Case 11: existing settings whose Subtitles section predates SubDL gain the template SubDL section.
+$settings11 = Join-Path $root 'case-subdl-missing/api.settings.json'
+$existing11 = Get-Content -LiteralPath $templatePath -Raw | ConvertFrom-Json
+$existing11.Subtitles.PSObject.Properties.Remove('SubDl')
+$existing11.Subtitles.OpenSubtitles.ApiKey = 'subs-test-value'
+New-Item -ItemType Directory -Force -Path (Split-Path $settings11) | Out-Null
+[System.IO.File]::WriteAllText($settings11, ($existing11 | ConvertTo-Json -Depth 20), [System.Text.UTF8Encoding]::new($false))
+$r11 = Invoke-ComposeSettingsCase -SettingsPath $settings11 -ExtraArgs @('-SecretSourcePath', $sourceSubDl)
+Assert-Case 'SubDL section missing: exit 0' ($r11.ExitCode -eq 0) "exit $($r11.ExitCode)"
+if ($r11.ExitCode -eq 0) {
+    $s11 = Get-Content -LiteralPath $settings11 -Raw | ConvertFrom-Json
+    Assert-Case 'SubDL section missing: section added with the source key' (($s11.Subtitles.PSObject.Properties.Name -contains 'SubDl') -and ([string]$s11.Subtitles.SubDl.ApiKey -eq 'subdl-test-value') -and (([bool]$s11.Subtitles.SubDl.Enabled) -eq $true))
+    Assert-Case 'SubDL section missing: endpoint from the template' ([string]$s11.Subtitles.SubDl.BaseUrl -eq [string]$templateSettings.Subtitles.SubDl.BaseUrl)
+    Assert-Case 'SubDL section missing: OpenSubtitles key preserved' ([string]$s11.Subtitles.OpenSubtitles.ApiKey -eq 'subs-test-value')
+}
+
+# Case 12: a blank SUBDL_API_KEY leaves SubDL off.
+$settings12 = Join-Path $root 'case-blank-subdl/api.settings.json'
+$r12 = Invoke-ComposeSettingsCase -SettingsPath $settings12 -ExtraArgs @('-SecretSourcePath', $sourceBlankSubDl)
+Assert-Case 'blank SubDL key: exit 0' ($r12.ExitCode -eq 0) "exit $($r12.ExitCode)"
+if ($r12.ExitCode -eq 0) {
+    $sd12 = (Get-Content -LiteralPath $settings12 -Raw | ConvertFrom-Json).Subtitles.SubDl
+    Assert-Case 'blank SubDL key: provider off with an explicit empty key' ((([bool]$sd12.Enabled) -eq $false) -and ([string]$sd12.ApiKey -eq ''))
+}
+
+$combined = $r1.Output + "`n" + $r2.Output + "`n" + $r3.Output + "`n" + $r4.Output + "`n" + $r5.Output + "`n" + $r6.Output + "`n" + $r7.Output + "`n" + $r8.Output + "`n" + $r10.Output + "`n" + $r11.Output + "`n" + $r12.Output
+Assert-Case 'secret values are never printed' (-not ($combined.Contains('omdb-test-value') -or $combined.Contains('tmdb-test-value') -or $combined.Contains('subs-test-value') -or $combined.Contains('fix-pw') -or $combined.Contains('local-rabbit') -or $combined.Contains('subdl-test-value') -or $combined.Contains('stale-subdl')))
 
 Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
 $failures = Get-CaseFailureCount

@@ -13,7 +13,7 @@ Mappings use only `method`, `path` or `urlPath`, functional query parameters, `s
 
 ## Record and scrub a response
 
-1. Hold any test key in your ignored test-key file or process environment: `OMDB_API_KEY`, `TMDB_API_KEY`, or `OPENSUBTITLES_API_KEY` for Compose settings rendering; `LAMUFLIX_TEST_OMDB_API_KEY`, `LAMUFLIX_TEST_TMDB_API_KEY`, or `LAMUFLIX_TEST_OPENSUBTITLES_API_KEY` for Live smokes below. Never write a value into a tracked file.
+1. Hold any test key in your ignored test-key file or process environment: `OMDB_API_KEY`, `TMDB_API_KEY`, `OPENSUBTITLES_API_KEY`, or `SUBDL_API_KEY` for Compose settings rendering; `LAMUFLIX_TEST_OMDB_API_KEY`, `LAMUFLIX_TEST_TMDB_API_KEY`, or `LAMUFLIX_TEST_OPENSUBTITLES_API_KEY` for Live smokes below. Never write a value into a tracked file.
 2. Capture one response, then save only the mapping and optional detached body under `tests/fakes/<service>/mappings/` and `tests/fakes/<service>/bodies/`. Replace credential values with the non-secret `fake-key` placeholder and strip account names, download links and tokens. Credential-only query values are excluded from matching, not copied into fixtures.
 3. Before staging, run the repository's existing gitleaks rules over `tests/fakes/` and do a manual review for account data; record only redacted outcomes. The delivery head must also carry the hosted gitleaks result from `.github/workflows/gitleaks.yml`.
 
