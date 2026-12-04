@@ -38,4 +38,6 @@ public sealed record SubtitleSearch(
     public string? ImdbId { get; init; }
 
     public int? TmdbId { get; init; }
+
+    public int? Year { get; init; }
 }

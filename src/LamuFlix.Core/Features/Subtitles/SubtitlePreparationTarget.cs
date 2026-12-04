@@ -18,6 +18,8 @@ public sealed record SubtitlePreparationTarget(
 
     public int? TmdbId { get; private init; }
 
+    public int? Year { get; private init; }
+
     public static async Task<SubtitlePreparationTarget> ResolveAsync(
         IMovieCatalog catalog,
         IMediaLibraryScanner scanner,
@@ -45,6 +47,7 @@ public sealed record SubtitlePreparationTarget(
         {
             ImdbId = details.Metadata?.ImdbId?.Value,
             TmdbId = details.Metadata is { TmdbId: > 0 } metadata ? metadata.TmdbId : null,
+            Year = details.Metadata?.ReleaseYear?.Value,
         };
     }
 

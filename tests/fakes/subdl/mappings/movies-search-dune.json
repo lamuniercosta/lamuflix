@@ -1,0 +1,10 @@
+{
+  "method": "GET",
+  "path": "/api/v2/movies/search",
+  "query": {
+    "q": "Dune",
+    "type": "movie"
+  },
+  "status": 200,
+  "bodyFileName": "bodies/movies-search-dune.json"
+}

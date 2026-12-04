@@ -80,11 +80,12 @@ public sealed class SubtitleAcquisitionOptionsCompositionTests(ApiHostFactory fa
         using var scope = factory.Services.CreateScope();
 
         // act
-        var provider = scope.ServiceProvider.GetService<ISubtitleProvider>();
+        var providers = scope.ServiceProvider.GetServices<ISubtitleProvider>().ToArray();
         var options = scope.ServiceProvider.GetService<IOptions<SubtitleProviderOptions>>();
 
         // assert
-        provider.ShouldBeOfType<OpenSubtitlesSubtitleProvider>();
+        providers.ShouldContain(provider => provider is OpenSubtitlesSubtitleProvider);
+        providers.ShouldContain(provider => provider is SubDlSubtitleProvider);
         options.ShouldNotBeNull();
     }
 

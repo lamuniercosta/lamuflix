@@ -1,0 +1,12 @@
+{
+  "method": "GET",
+  "path": "/api/v2/subtitles/nAbc-123/download",
+  "query": {},
+  "status": 200,
+  "bodyFileName": "bodies/download-archive.json",
+  "headers": {
+    "X-RateLimit-Limit": "100",
+    "X-RateLimit-Remaining": "42",
+    "X-RateLimit-Reset": "1700000000"
+  }
+}

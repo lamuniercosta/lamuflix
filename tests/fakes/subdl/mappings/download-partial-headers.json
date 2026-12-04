@@ -1,0 +1,10 @@
+{
+  "method": "GET",
+  "path": "/api/v2/subtitles/nPartial/download",
+  "query": {},
+  "status": 200,
+  "bodyFileName": "bodies/download-archive.json",
+  "headers": {
+    "X-RateLimit-Remaining": "42"
+  }
+}
