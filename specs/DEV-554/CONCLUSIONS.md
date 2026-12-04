@@ -197,3 +197,10 @@ Ready for Phase 2 step 7 commit and draft PR preparation. Include the narrow Pri
 - The search text parameter is `q`, and there is no year query parameter, so the year is filtered on the client. A result with a missing or non-matching `year`, or no match at all, yields no candidates. Do not fall back to `film_name` without a year. Authentication is the same API-key header as the subtitle endpoints (recon-DEV-554:70). No new dependency, route, DTO or schema is involved.
 
 **T005+: UNLOCKED.** Wisp confirmed that Movie & TV search documents both `sd_id` and `year` (https://subdl.com/developers#movies-search; recon-DEV-554:62-74). That meets the r2 condition, so no structural blocker applies. Q2 download quota stays on the `Unknown` fallback, as in the T001 pickup ruling above.
+
+## 2026-12-04 - PR #556 container-build red (Trivy CVE-2026-76642) - ruling: option A
+Verdict: out of scope for DEV-554; pre-existing main CI drift; file a follow-up, do not fix in this PR, do not park.
+- Evidence (task note DEV-554 lines 49-50, Cog-verified): identical Trivy failure on main scheduled run 47266782987 (04:28Z); CVE-2026-76642 MEDIUM in util-linux of pinned dotnet/aspnet:10.0 noble; DEV-554 diff touches no Dockerfile, CI workflow, or package file; all other checks and local gates pass.
+- Option B rejected: editing Dockerfile.api or a CI workflow is a tracked file the ticket does not name and no DEV-554 AC or gate forces (role rules, care item 6); it would add delivery outside the ticket scope.
+- Option C rejected: DEV-554 is not the cause, so parking it fixes nothing; main is red independently.
+- Follow-up: Rigger files a Bug, title Main CI red since 2026-12-04 - Trivy CVE-2026-76642 util-linux in aspnet:10.0 base image, top of the ready queue per the Main-CI-red rule. DEV-554 proceeds to awaiting-merge with a PR comment linking the follow-up; the merge decision on a red non-ticket check is the user's.
