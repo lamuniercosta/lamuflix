@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -658,6 +658,212 @@ public sealed class SearchSubtitlesQueryHandlerTests
         // assert
         _ = lookup.Received(1).Providers;
     }
+
+    [Fact]
+    public async Task HandleAsync_Success_ReportsPreparedAndCompletesTheProgressStream()
+    {
+        // arrange
+        Arrange();
+        RecordSearches(new SubtitleSearchResult([], SubtitleQuota.Unknown));
+        var handler = CreateHandler();
+        var progress = new SubtitleSearchProgress();
+
+        // act
+        var result = await handler.HandleAsync(
+            new SearchSubtitlesQuery(new MovieId(MovieIdValue), "en") { Progress = progress },
+            CancellationToken.None);
+
+        // assert
+        var prepared = await progress.Prepared;
+        prepared.ProviderCount.ShouldBe(1);
+        prepared.Availability.Enabled.ShouldBeTrue();
+        prepared.Availability.Reason.ShouldBe(string.Empty);
+        var settlements = new List<SubtitleSearchSettlement>();
+        await foreach (var reported in progress.Settlements)
+        {
+            settlements.Add(reported);
+        }
+        var settlement = settlements.ShouldHaveSingleItem();
+        settlement.Outcome.State.ShouldBe(SubtitleProviderState.Ok);
+        result.Candidates.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task HandleAsync_MisconfiguredProvider_CompletesTheProgressStreamWithTheError()
+    {
+        // arrange
+        Arrange();
+        var handler = CreateHandler(providerConfigured: false);
+        var progress = new SubtitleSearchProgress();
+
+        // act
+        var act = () => handler.HandleAsync(
+            new SearchSubtitlesQuery(new MovieId(MovieIdValue), "en") { Progress = progress },
+            CancellationToken.None);
+
+        // assert
+        await Should.ThrowAsync<SubtitleProviderNotConfiguredException>(act);
+        var settlements = new List<SubtitleSearchSettlement>();
+        await Should.ThrowAsync<SubtitleProviderNotConfiguredException>(async () =>
+        {
+            await foreach (var reported in progress.Settlements)
+            {
+                settlements.Add(reported);
+            }
+        });
+        settlements.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task HandleAsync_HashOnlyCapabilities_SkipsTheTitleSearch()
+    {
+        // arrange
+        Arrange();
+        provider.DeclaredCapabilities.Returns([SubtitleSearchInputKind.MovieHash]);
+        var searches = RecordSearches(new SubtitleSearchResult([], SubtitleQuota.Unknown));
+        var handler = CreateHandler();
+
+        // act
+        var result = await handler.HandleAsync(new SearchSubtitlesQuery(new MovieId(MovieIdValue), "en"), CancellationToken.None);
+
+        // assert
+        var search = searches.ShouldHaveSingleItem();
+        search.MovieHash.ShouldNotBeNullOrWhiteSpace();
+        result.Candidates.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task HandleAsync_MultipleUsableProviders_ReportsEachSettlementOnTheProgressStream()
+    {
+        // arrange
+        Arrange();
+        provider.SearchAsync(Arg.Any<SubtitleSearch>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new SubtitleSearchResult([], SubtitleQuota.Unknown)));
+        var capabilities = new[] { SubtitleSearchInputKind.MovieHash, SubtitleSearchInputKind.TitleAndYear };
+        var lookup = Substitute.For<SubtitleProviderLookup>(
+            // ReSharper disable once RedundantExplicitArrayCreation // NSubstitute params object[] requires a typed array
+            new ISubtitleProvider[] { provider },
+            new[]
+            {
+                SubtitleProviderConfiguration.Usable("first-provider", capabilities, TimeSpan.Zero),
+                SubtitleProviderConfiguration.Usable("second-provider", capabilities, TimeSpan.Zero),
+            },
+            Array.Empty<string>(),
+            TimeProvider.System,
+            NullLogger<SubtitleProviderLookup>.Instance);
+        lookup.Providers.Returns(
+        [
+            UsableRegistration("first-provider", capabilities),
+            UsableRegistration("second-provider", capabilities),
+        ]);
+        var handler = HandlerWithLookup(lookup);
+        var progress = new SubtitleSearchProgress();
+
+        // act
+        var result = await handler.HandleAsync(
+            new SearchSubtitlesQuery(new MovieId(MovieIdValue), "en") { Progress = progress },
+            CancellationToken.None);
+
+        // assert
+        var prepared = await progress.Prepared;
+        prepared.ProviderCount.ShouldBe(2);
+        var settlements = new List<SubtitleSearchSettlement>();
+        await foreach (var settlement in progress.Settlements)
+        {
+            settlements.Add(settlement);
+        }
+        settlements.Count.ShouldBe(2);
+        settlements.ShouldAllBe(settlement => settlement.Outcome.State == SubtitleProviderState.Ok);
+        result.ProviderOutcomes.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task HandleAsync_SingleUsableAmongSeveral_UsesTheLegacyPathAndCarriesBothOutcomes()
+    {
+        // arrange
+        Arrange();
+        provider.SearchAsync(Arg.Any<SubtitleSearch>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new SubtitleProviderFailureException("unusable search response"));
+        var capabilities = new[] { SubtitleSearchInputKind.MovieHash, SubtitleSearchInputKind.TitleAndYear };
+        var lookup = Substitute.For<SubtitleProviderLookup>(
+            // ReSharper disable once RedundantExplicitArrayCreation // NSubstitute params object[] requires a typed array
+            new ISubtitleProvider[] { provider },
+            new[]
+            {
+                SubtitleProviderConfiguration.Usable("usable-provider", capabilities, TimeSpan.Zero),
+                SubtitleProviderConfiguration.Usable("off-provider", capabilities, TimeSpan.Zero),
+            },
+            Array.Empty<string>(),
+            TimeProvider.System,
+            NullLogger<SubtitleProviderLookup>.Instance);
+        lookup.Providers.Returns(
+        [
+            UsableRegistration("usable-provider", capabilities),
+            new SubtitleProviderRegistration(
+                provider,
+                new SubtitleProviderAvailability(
+                    "off-provider",
+                    Enabled: true,
+                    Configured: false,
+                    UnsafeBaseUrl: false,
+                    capabilities,
+                    TimeSpan.Zero,
+                    TimeSpan.FromSeconds(1),
+                    SubtitleProviderState.Off,
+                    SubtitleProviderReason.ProviderNotConfigured),
+                TimeProvider.System),
+        ]);
+        var handler = HandlerWithLookup(lookup);
+
+        // act
+        var exception = await Should.ThrowAsync<SubtitleProviderFailureException>(() => handler.HandleAsync(
+            new SearchSubtitlesQuery(new MovieId(MovieIdValue), "en"),
+            CancellationToken.None));
+
+        // assert
+        SubtitleProviderOutcomeCarrier.TryRead(exception, out var outcomes).ShouldBeTrue();
+        outcomes.Select(outcome => outcome.ProviderId).ShouldBe(["usable-provider", "off-provider"]);
+        outcomes[0].State.ShouldBe(SubtitleProviderState.Failed);
+        outcomes[0].Reason.ShouldBe(SubtitleProviderReason.ProviderUnavailable);
+        outcomes[1].State.ShouldBe(SubtitleProviderState.Off);
+    }
+
+    private SubtitleProviderRegistration UsableRegistration(
+        string providerId,
+        IReadOnlyList<SubtitleSearchInputKind> capabilities) =>
+        new(
+            provider,
+            new SubtitleProviderAvailability(
+                providerId,
+                Enabled: true,
+                Configured: true,
+                UnsafeBaseUrl: false,
+                capabilities,
+                TimeSpan.Zero,
+                TimeSpan.FromSeconds(1),
+                SubtitleProviderState.Ok,
+                SubtitleProviderReason.Ok),
+            TimeProvider.System);
+
+    private SearchSubtitlesQueryHandler HandlerWithLookup(SubtitleProviderLookup lookup) =>
+        new(
+            catalog,
+            scanner,
+            reader,
+            provider,
+            new SubtitleCandidateBinder(
+                TimeProvider.System,
+                new Random(20260304),
+                () => TimeSpan.FromMinutes(5),
+                () => 1000),
+            OptionsFactory.Create(new SubtitlesOptions
+            {
+                SaveEnabled = true,
+                PreferredLanguages = [],
+            }),
+            OptionsFactory.Create(ConfiguredProviderOptions()),
+            new SubtitleLinkHostRefusals(),
+            lookup);
 
     private static Activity StartActivity() => new Activity("test").Start();
 
