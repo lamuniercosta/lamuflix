@@ -118,6 +118,10 @@ Keel re-verified Quill repair round 2 (DRAFTING_RECEIPT § Repair round 2) again
 - `checklists/requirements.md` User-Visible Outcome ticked; spec says Nothing visible with reason (no ui tag).
 - §2.3 envelope holds: named `SubtitleProviderOptions` instance with two added fields inside the existing record (Q1), existing refusal service extended, no dependency/project/schema/API/LocalPlay change (Q4); vendor-tag and second-capture paths stay conditional STOPs (D7, D12).
 
+## Gate 1 merge receipt (T000)
+
+**Gate 1 passed.** DEV-555 Spec Kit PR #524 was merged into main at `b1b9b56a`. The Phase A base was `6bd8be67`. The Conductor records the merge and the presence of `specs/DEV-555/` on main in the Maestri task note `DEV-555:3`.
+
 ## T001 pickup rulings (Patron, HEAD a6d75ea7)
 
 - **R-T001-1 — T002 fixture destination: `tests/fakes/bsplayer/{bodies,mappings}/`.** Basis: recon-DEV-555:6-7 (DEV-549 left no SOAP folder; every tracked provider fake lives at `tests/fakes/<provider>/`, OpenSubtitles as `bodies/` + `mappings/`); plan.md:21 and :150 already name `tests/fakes/` as the preferred layout. Scrubbed recordings only; D10 (no media/binary) unchanged. Not a new top-level folder, so no §2.3 item.
