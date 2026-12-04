@@ -156,7 +156,7 @@ Delivery proves Stryker scores on both adapter production files do not drop unde
 ### Key Entities
 
 - **Contract suite**: Abstract shared cases over `IMetadataProvider`.
-- **Adapter fixture**: Thin OMDb or TMDb derived runner supplying DI registration, options, WireMock stubs, and expected ordinary-401 outcome hooks.
+- **Adapter fixture**: Thin derived runner (`MetadataProviderContractTests` for OMDb or `SecondaryMetadataProviderContractTests` for TMDb) supplying DI registration, options, WireMock stubs, and expected ordinary-401 outcome hooks.
 - **Twin inventory**: Mapping from removed adapter-family test to contract case, required before removal and carried in the PR body.
 
 ## Success Criteria *(mandatory)*
