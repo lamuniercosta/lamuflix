@@ -50,6 +50,26 @@ The SPA is served at http://localhost:3000. Current release: [v0.1.0 in CHANGELO
 - [Observability](docs/operations/observability.md)
 - [Local .NET tools](docs/operations/local-dotnet-tools.md)
 
+### SubDL subtitle acquisition (opt-in)
+
+SubDL is a movie-only subtitle provider behind the existing subtitle search and download surfaces. Enable it deliberately with `Subtitles:SubDl` settings; the tracked `docker/api.settings.example.json` ships an empty `Subtitles:SubDl:ApiKey` and `Subtitles:SubDl:Enabled: false`.
+
+| Setting | Purpose |
+| --- | --- |
+| `Subtitles:SubDl:Enabled` | Opt-in switch; `false` leaves the provider off. |
+| `Subtitles:SubDl:ApiKey` | Secret sent as `X-API-Key` only to the validated HTTPS origin; never committed. |
+| `Subtitles:SubDl:BaseUrl` | Absolute HTTPS provider origin; its bare host must appear in both allowlists. |
+| `Subtitles:SubDl:SearchAllowedHosts` | Bare hosts allowed for search requests. |
+| `Subtitles:SubDl:DownloadAllowedHosts` | Bare hosts allowed for ZIP downloads and credential-free redirects. |
+| `Subtitles:SubDl:MaxCompressedArchiveBytes` | Required positive compressed cap; example and home value `8388608` (8 MiB). |
+| `Subtitles:SubDl:MaxExpandedArchiveBytes` | Required positive aggregate expanded cap; example and home value `33554432` (32 MiB). |
+| `Subtitles:SubDl:MaxArchiveEntries` | Required positive entry cap; example and home value `128`. |
+| `Subtitles:SubDl:RequestTimeout` | Positive request timeout, for example `00:00:15`. |
+
+With `Enabled=false` or an empty or blank `ApiKey`, SubDL is effectively disabled: no startup failure and zero outbound calls. Enabled with a key but invalid settings (non-HTTPS `BaseUrl`, missing allowed host, or missing or non-positive cap) still allows startup, makes zero outbound calls, and reports a redacted misconfigured provider state; the key is never shown. Settings are validated before any outbound use.
+
+Supply the key only through an approved credential channel: `dotnet user-secrets set "Subtitles:SubDl:ApiKey" "<your key>" --project src/LamuFlix.Api` for local runs, the ignored `docker/api.settings.json` for Compose, or the home Kubernetes `api-settings` Secret for the cluster. Never commit a key value to `docker/api.settings.example.json`, `.env.example`, or any other tracked file.
+
 ## Data sources
 
 - OMDb — "All content licensed under CC BY-NC 4.0." and "This site is not endorsed by or affiliated with IMDb.com." ([terms](https://www.omdbapi.com/legal.htm), [site](https://www.omdbapi.com/)).

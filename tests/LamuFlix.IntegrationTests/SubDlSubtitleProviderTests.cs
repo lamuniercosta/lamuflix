@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -10,6 +13,7 @@ using System.Threading.Tasks;
 using LamuFlix.Core.Options;
 using LamuFlix.Core.Ports;
 using LamuFlix.Infrastructure.Adapters;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -26,6 +30,10 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
     private const string ApiKeyHeader = "X-API-Key";
     private const string SentinelKey = "sentinel-subdl-key";
     private const string ArchivePath = "/api/v2/subtitles/nAbc-123/download";
+    private const string UntrustedEntryMarker = "untrusted-entry-marker";
+    private const string UntrustedUrlMarker = "untrusted-url-marker";
+    private const string UntrustedIdMarker = "untrusted-id-marker";
+    private const string UntrustedQuotaMarker = "untrusted-quota-marker";
 
     private readonly WireMockServer api = LoopbackWireMock.StartHttps();
     private readonly List<WireMockServer> servers = [];
@@ -357,6 +365,198 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
     }
 
     [Fact]
+    public void Log_capture_detects_a_sentinel_at_every_level()
+    {
+        // arrange
+        var logger = new CapturingLogger();
+        var levels = Enum.GetValues<LogLevel>().Where(level => level != LogLevel.None).ToArray();
+
+        // act
+        foreach (var level in levels)
+        {
+            logger.Log(level, default, SentinelKey, null, static (state, _) => state);
+        }
+
+        // assert
+        logger.Entries.Select(entry => entry.Level).ShouldBe(levels);
+        logger.Entries.ShouldAllBe(entry => entry.Message.Contains(SentinelKey, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Sentinel_stays_out_of_diagnostics_on_a_successful_exchange()
+    {
+        // arrange
+        var logger = new CapturingLogger();
+        using var traces = new TraceCapture();
+        var provider = CreateProvider(api, logger: logger);
+
+        // act
+        var search = await provider.SearchAsync(
+            new SubtitleSearch(null, 900, null, ["en"]) { ImdbId = "tt15239678" },
+            TestContext.Current.CancellationToken);
+        var download = await provider.DownloadAsync(
+            search.Candidates.ShouldHaveSingleItem(),
+            TestContext.Current.CancellationToken);
+
+        // assert
+        download.Content.ShouldNotBeEmpty();
+        AssertNoLeak([SentinelKey], logger, traces);
+    }
+
+    [Fact]
+    public async Task Sentinel_and_untrusted_response_text_stay_out_of_an_upstream_failure()
+    {
+        // arrange
+        const string failedId = "ttUpstreamFailure";
+        api.Given(Request.Create().WithPath("/api/v2/subtitles/search").WithParam("imdb_id", failedId).UsingGet())
+            .RespondWith(Response.Create().WithStatusCode(500)
+                .WithHeader("X-Upstream-Echo", string.Concat(SentinelKey, "-", UntrustedUrlMarker))
+                .WithBody(string.Concat("{\"error\":\"", SentinelKey, " ", UntrustedUrlMarker, "\"}")));
+        var logger = new CapturingLogger();
+        using var traces = new TraceCapture();
+        var provider = CreateProvider(api, logger: logger);
+
+        // act
+        var act = () => provider.SearchAsync(
+            new SubtitleSearch(null, 900, null, ["en"]) { ImdbId = failedId },
+            TestContext.Current.CancellationToken);
+        var error = await Should.ThrowAsync<SubtitleProviderFailureException>(act);
+
+        // assert
+        error.Message.ShouldBe("The subtitle provider rejected the request.");
+        AssertNoLeak([SentinelKey, UntrustedUrlMarker], logger, traces, error.ToString());
+    }
+
+    [Fact]
+    public async Task Download_sends_the_sentinel_only_on_the_initial_redirect_hop()
+    {
+        // arrange
+        var first = StartServer();
+        var second = StartServer();
+        second.Given(Request.Create().WithPath(ArchivePath).UsingGet())
+            .RespondWith(Response.Create().WithStatusCode(200).WithBody(ArchiveBytes()));
+        first.Given(Request.Create().WithPath(ArchivePath).UsingGet())
+            .RespondWith(Response.Create().WithStatusCode(302)
+                .WithHeader("Location", second.Urls[0] + ArchivePath));
+        api.Given(Request.Create().WithPath(ArchivePath).UsingGet())
+            .RespondWith(Response.Create().WithStatusCode(302)
+                .WithHeader("Location", first.Urls[0] + ArchivePath));
+        var logger = new CapturingLogger();
+        using var traces = new TraceCapture();
+        var provider = CreateProvider(api, logger: logger);
+
+        // act
+        var download = await provider.DownloadAsync(Candidate(), TestContext.Current.CancellationToken);
+
+        // assert
+        Encoding.UTF8.GetString(download.Content).ShouldContain("Dune subtitle fixture");
+        var requests = new[]
+        {
+            api.LogEntries.ShouldHaveSingleItem(),
+            first.LogEntries.ShouldHaveSingleItem(),
+            second.LogEntries.ShouldHaveSingleItem(),
+        };
+        (requests[0].RequestMessage?.Headers?.ContainsKey(ApiKeyHeader) ?? false).ShouldBeTrue();
+        (requests[1].RequestMessage?.Headers?.ContainsKey(ApiKeyHeader) ?? false).ShouldBeFalse();
+        (requests[2].RequestMessage?.Headers?.ContainsKey(ApiKeyHeader) ?? false).ShouldBeFalse();
+        AssertNoLeak([SentinelKey], logger, traces);
+    }
+
+    [Fact]
+    public async Task Untrusted_redirect_url_stays_out_of_reasons_logs_traces_and_errors()
+    {
+        // arrange
+        var disallowed = StartServer();
+        var location = string.Concat(
+            disallowed.Urls[0].Replace("127.0.0.1", "localhost", StringComparison.Ordinal),
+            ArchivePath,
+            "?token=",
+            SentinelKey,
+            "&note=",
+            UntrustedUrlMarker);
+        api.Given(Request.Create().WithPath(ArchivePath).UsingGet())
+            .RespondWith(Response.Create().WithStatusCode(302).WithHeader("Location", location));
+        var logger = new CapturingLogger();
+        using var traces = new TraceCapture();
+        var provider = CreateProvider(api, logger: logger);
+
+        // act
+        var act = () => provider.DownloadAsync(Candidate(), TestContext.Current.CancellationToken);
+        var error = await Should.ThrowAsync<SubtitleProviderFailureException>(act);
+
+        // assert
+        disallowed.LogEntries.ShouldBeEmpty();
+        logger.Entries.ShouldContain(entry => entry.Level == LogLevel.Warning);
+        error.Message.ShouldBe("The subtitle archive redirect is not allowed.");
+        AssertNoLeak([SentinelKey, UntrustedUrlMarker], logger, traces, error.ToString());
+    }
+
+    [Fact]
+    public async Task Untrusted_entry_name_stays_out_of_reasons_logs_traces_and_errors()
+    {
+        // arrange
+        api.Given(Request.Create().WithPath(ArchivePath).UsingGet())
+            .RespondWith(Response.Create().WithStatusCode(200).WithBody(UntrustedEntryArchive()));
+        var logger = new CapturingLogger();
+        using var traces = new TraceCapture();
+        var provider = CreateProvider(api, logger: logger);
+
+        // act
+        var act = () => provider.DownloadAsync(Candidate(), TestContext.Current.CancellationToken);
+        var error = await Should.ThrowAsync<SubtitleProviderFailureException>(act);
+
+        // assert
+        error.Message.ShouldBe("The subtitle archive contains an unsafe entry name.");
+        AssertNoLeak([UntrustedEntryMarker], logger, traces, error.ToString());
+    }
+
+    [Fact]
+    public async Task Untrusted_identifier_stays_out_of_reasons_logs_traces_and_errors()
+    {
+        // arrange
+        var logger = new CapturingLogger();
+        using var traces = new TraceCapture();
+        var provider = CreateProvider(api, logger: logger);
+        var candidate = Candidate() with
+        {
+            FileReference = string.Concat("SubDL:nid:", UntrustedIdMarker, "?x=1"),
+        };
+
+        // act
+        var act = () => provider.DownloadAsync(candidate, TestContext.Current.CancellationToken);
+        var error = await Should.ThrowAsync<SubtitleProviderFailureException>(act);
+
+        // assert
+        error.Message.ShouldBe("The selected subtitle candidate has an invalid identifier.");
+        api.LogEntries.ShouldBeEmpty();
+        AssertNoLeak([UntrustedIdMarker], logger, traces, error.ToString());
+    }
+
+    [Fact]
+    public async Task Untrusted_quota_values_stay_out_of_quota_logs_traces_and_errors()
+    {
+        // arrange
+        const string quotaNId = "nQuotaMarker";
+        api.Given(Request.Create().WithPath("/api/v2/subtitles/nQuotaMarker/download").UsingGet())
+            .RespondWith(Response.Create().WithStatusCode(200)
+                .WithHeader("X-RateLimit-Limit", UntrustedQuotaMarker)
+                .WithHeader("X-RateLimit-Remaining", UntrustedQuotaMarker)
+                .WithHeader("X-RateLimit-Reset", UntrustedQuotaMarker)
+                .WithBody(ArchiveBytes()));
+        var logger = new CapturingLogger();
+        using var traces = new TraceCapture();
+        var provider = CreateProvider(api, logger: logger);
+        var candidate = Candidate() with { FileReference = string.Concat("SubDL:nid:", quotaNId) };
+
+        // act
+        var download = await provider.DownloadAsync(candidate, TestContext.Current.CancellationToken);
+
+        // assert
+        download.Quota.ShouldBe(SubtitleQuota.Unknown);
+        AssertNoLeak([UntrustedQuotaMarker], logger, traces);
+    }
+
+    [Fact]
     public void Validator_requires_positive_caps_and_https_without_supplying_defaults()
     {
         // arrange
@@ -383,6 +583,36 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
         result.FailureMessage.ShouldNotContain(SentinelKey);
     }
 
+    private static void AssertNoLeak(
+        string[] markers,
+        CapturingLogger logger,
+        TraceCapture traces,
+        string? error = null)
+    {
+        var diagnostics = string.Join(
+            Environment.NewLine,
+            logger.Entries.Select(entry => string.Concat(entry.Level, " ", entry.Message, " ", entry.Exception)));
+        var observed = string.Join(Environment.NewLine, diagnostics, traces.Snapshot, error ?? string.Empty);
+        foreach (var marker in markers)
+        {
+            observed.ShouldNotContain(marker);
+        }
+    }
+
+    private static byte[] UntrustedEntryArchive()
+    {
+        using var stream = new MemoryStream();
+        using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, true))
+        {
+            using var writer = new StreamWriter(
+                archive.CreateEntry(string.Concat("../", UntrustedEntryMarker, ".srt"), CompressionLevel.Optimal).Open(),
+                new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            writer.Write("1\n00:00:01,000 --> 00:00:03,500\nuntrusted\n");
+        }
+
+        return stream.ToArray();
+    }
+
     private static ArchiveSubtitleProviderOptions OptionsFor(string baseUrl) => new()
     {
         ApiKey = SentinelKey,
@@ -397,7 +627,8 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
 
     private static SubDlSubtitleProvider CreateProvider(
         WireMockServer server,
-        ArchiveSubtitleProviderOptions? options = null)
+        ArchiveSubtitleProviderOptions? options = null,
+        ILogger<SubDlSubtitleProvider>? logger = null)
     {
         var handler = new HttpClientHandler
         {
@@ -410,7 +641,76 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
             client,
             Options.Create(options ?? OptionsFor(server.Urls[0])),
             TimeProvider.System,
-            NullLogger<SubDlSubtitleProvider>.Instance);
+            logger ?? NullLogger<SubDlSubtitleProvider>.Instance);
+    }
+
+    private sealed record LogRecord(LogLevel Level, string Message, string Exception);
+
+    private sealed class CapturingLogger : ILogger<SubDlSubtitleProvider>
+    {
+        private readonly ConcurrentQueue<LogRecord> entries = new();
+
+        public IReadOnlyList<LogRecord> Entries => [.. entries];
+
+        public IDisposable BeginScope<TState>(TState state)
+            where TState : notnull => NullScope.Instance;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter) =>
+            entries.Enqueue(new LogRecord(
+                logLevel,
+                formatter(state, exception),
+                exception?.ToString() ?? string.Empty));
+
+        private sealed class NullScope : IDisposable
+        {
+            public static readonly NullScope Instance = new();
+
+            public void Dispose()
+            {
+            }
+        }
+    }
+
+    private sealed class TraceCapture : IDisposable
+    {
+        private readonly ActivityListener listener;
+        private readonly ConcurrentQueue<string> entries = new();
+
+        public TraceCapture()
+        {
+            listener = new ActivityListener
+            {
+                ShouldListenTo = _ => true,
+                SampleUsingParentId = (ref ActivityCreationOptions<string> _) => ActivitySamplingResult.AllData,
+                Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+                ActivityStopped = activity => entries.Enqueue(Describe(activity)),
+            };
+            ActivitySource.AddActivityListener(listener);
+        }
+
+        public string Snapshot => string.Join(Environment.NewLine, entries);
+
+        public void Dispose() => listener.Dispose();
+
+        private static string Describe(Activity activity)
+        {
+            string[] parts =
+            [
+                activity.Source.Name,
+                activity.DisplayName,
+                activity.TraceStateString ?? string.Empty,
+                .. activity.TagObjects.Select(tag => string.Concat(tag.Key, "=", tag.Value?.ToString())),
+                .. activity.Baggage.Select(item => string.Concat(item.Key, "=", item.Value)),
+            ];
+            return string.Join(" | ", parts);
+        }
     }
 
     private static SubtitleCandidate Candidate() => new(1, "en", 1, false, "Dune.2024")
