@@ -72,3 +72,9 @@ Quill applied fix list r1, 12/12; Keel verified each item read-only. `/speckit-a
 - `/speckit-analyze` 0 CRITICAL/HIGH/MEDIUM, FR 9/9, SC 5/5; plan challenge adjudicated (Sentry/Ledger/Compass, table above), fix list r1 12/12 landed (task note DEV-557 lines 14-20). Two LOWs (I1, U1) deferred to the Phase B repin, names only.
 - User-visible outcome: spec.md states "Nothing visible" with reason (no `ui` tag); no checklist required.
 - No ticket-text change and no constitution departure (Q6, adjudication header), so neither §2.3 escalation applies.
+
+## Phase B harness-name repin (Keel, T001)
+
+- Pickup base `a6d75ea78afdd36f6af05535b5efbf84b7f078ca` on main. The repin is recorded by the commit `DEV-557 - Repin harness names to DEV-551 main`.
+- Q1 extraction candidate: `tests/LamuFlix.IntegrationTests/SubtitleProviderContractSuite.cs` (`SubtitleProviderContractSuite`), blob `1dea444fba9ff25250cca3c527569f2fbe2c7ab9`, 547 lines at pickup. `tests/LamuFlix.IntegrationTests/LoopbackWireMock.cs` is a supporting helper outside the Q1 extraction. Basis: `recon-DEV-557` lines 47–58. The Q5 history stat is 637 additions against `e1649d53`, attributable to DEV-551 and excluded from DEV-557's measure (line 65).
+- DEV-557 pins `MetadataProviderContractSuite`, `MetadataProviderContractTests` (OMDb fixture), and `SecondaryMetadataProviderContractTests` (TMDb fixture) to matching `.cs` files under `tests/LamuFlix.IntegrationTests/`. The test family names in `recon-DEV-557` line 64 and constitution VIII supply the naming pattern.

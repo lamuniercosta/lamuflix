@@ -80,26 +80,24 @@ No constitution violations requiring justification. No new architectural layer o
 
 | Path / role | When |
 |---|---|
-| New abstract contract class under `tests/LamuFlix.IntegrationTests/` | After Phase B name pin |
-| New OMDb and TMDb derived fixture classes under `tests/LamuFlix.IntegrationTests/` | After Phase B name pin |
-| DEV-551 harness base file(s) | Only under Q1 subtitle-bound extraction clause; structural only (no assertion edits). T001 lists every such file with HEAD blob hash and line count. Touching any file beyond those harness base file(s) — including a derived subtitle suite's base class or constructor — needs a cited Patron ruling (STOP) (P3) |
+| `tests/LamuFlix.IntegrationTests/MetadataProviderContractSuite.cs` | After Phase B name pin |
+| `tests/LamuFlix.IntegrationTests/MetadataProviderContractTests.cs`, `tests/LamuFlix.IntegrationTests/SecondaryMetadataProviderContractTests.cs` | After Phase B name pin |
+| `tests/LamuFlix.IntegrationTests/SubtitleProviderContractSuite.cs` | Only under Q1 subtitle-bound extraction clause; structural only (no assertion edits). T001 lists every such file with HEAD blob hash and line count. Touching any file beyond those harness base file(s) — including a derived subtitle suite's base class or constructor — needs a cited Patron ruling (STOP) (P3) |
 | `MetadataProviderLookupTests.cs`, `MetadataProviderResilienceTests.cs`, `MetadataProviderTelemetryTests.cs` | Twin removal |
 | `SecondaryMetadataProviderLookupTests.cs`, `SecondaryMetadataProviderResilienceTests.cs`, `SecondaryMetadataProviderTelemetryTests.cs` | Twin removal; Q7 if telemetry file touched |
 | `MetadataProviderTmdbSignalTests.cs`, `SecondaryMetadataProviderTrailerTests.cs`, `SecondaryMetadataProviderMappingTests.cs`, `MetadataProviderCompositionTests.cs`, `SecondaryMetadataProviderCompositionTests.cs`, `MetadataProviderChainCompositionTests.cs` | **Read-only** (single-adapter stay). If T001 or T008 finds a twin in one, Build stops for a cited Patron ruling before editing it (P2; Q4/Q6) |
 | `OmdbMetadataProvider.cs` | **Read-only** (Q3 reference). Expected Q3 outcome: "none, no production edit" (recon OMDb `:452-455`) (P1) |
 | `TmdbMetadataProvider.cs` | Only under Q3 401 alignment carve-out; expected outcome "none" (recon TMDb `:537-540`) (P1) |
 
-Exact new contract/fixture file names are **not** frozen here — Phase B drift check pins them against the merged DEV-551 harness (`brief.md` Plan decisions / Q1).
-
-### Quill-named roles (names deferred to Phase B)
+### Phase B contract and fixture names
 
 Role labels may say "OMDb fixture" / "TMDb fixture". **Phase-B-pinned C# type names for the contract base and both fixtures MUST be functional** (existing family style: `MetadataProvider*` / `SecondaryMetadataProvider*`), **not** vendor-prefixed `Omdb*` / `Tmdb*`. Vendor names are allowed only on Infrastructure adapter classes (constitution VIII).
 
 | Role | Intent |
 |---|---|
-| Metadata provider contract base | Abstract generic suite over `IMetadataProvider` with hooks for DI registration/options, WireMock stubs per provider wire format, and expected ordinary-401 outcome (advice text via fixture hook); functional type name at Phase B pin |
-| OMDb fixture (role label) | Thin derived class registering OMDb via shipped DI; functional type name at Phase B pin (not `Omdb*`) |
-| TMDb fixture (role label) | Thin derived class registering TMDb via shipped DI; functional type name at Phase B pin (not `Tmdb*`) |
+| `MetadataProviderContractSuite` | Abstract generic suite over `IMetadataProvider` with hooks for DI registration/options, WireMock stubs per provider wire format, and expected ordinary-401 outcome (advice text via fixture hook) |
+| `MetadataProviderContractTests` (OMDb fixture) | Thin derived class registering OMDb via shipped DI |
+| `SecondaryMetadataProviderContractTests` (TMDb fixture) | Thin derived class registering TMDb via shipped DI |
 | Shared harness base (conditional) | Provider-agnostic WireMock/DI/telemetry capture extracted from DEV-551 only if subtitle-bound |
 
 ## Verification Approach
@@ -122,6 +120,7 @@ specs/DEV-557/
 ├── spec.md
 ├── plan.md              # This file (also mirrored to private IMPL_PLAN)
 ├── tasks.md             # Also mirrored to private TASKS
+├── twin-inventory.md    # T008
 └── DRAFTING_RECEIPT.md
 ```
 
@@ -129,9 +128,10 @@ specs/DEV-557/
 
 ```text
 tests/LamuFlix.IntegrationTests/
-├── <Phase-B-pinned contract base>.cs
-├── <Phase-B-pinned OMDb fixture>.cs
-├── <Phase-B-pinned TMDb fixture>.cs
+├── SubtitleProviderContractSuite.cs             # Q1 structural extraction only
+├── MetadataProviderContractSuite.cs
+├── MetadataProviderContractTests.cs
+├── SecondaryMetadataProviderContractTests.cs
 ├── MetadataProviderLookupTests.cs              # twin removal
 ├── MetadataProviderResilienceTests.cs          # twin removal
 ├── MetadataProviderTelemetryTests.cs           # twin removal
@@ -149,8 +149,6 @@ src/LamuFlix.Infrastructure/Adapters/
 ├── MetadataProviderServiceCollectionExtensions.cs  # composition reference :43-59; read-only reference; no edit
 ├── OmdbMetadataProvider.cs                         # read-only Q3 reference; expected outcome "none"
 └── TmdbMetadataProvider.cs                         # Q3 carve-out only; expected outcome "none"
-
-# DEV-551 harness base path(s) — touched only under Q1 subtitle-bound extraction (structural only)
 ```
 
 **Structure Decision**: Lands entirely in existing `tests/LamuFlix.IntegrationTests/` plus conditional Q1 harness extraction (harness base file(s) only) and conditional Q3 alignment on `TmdbMetadataProvider.cs` only (`OmdbMetadataProvider.cs` remains read-only). No new project or layer.
