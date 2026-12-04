@@ -110,6 +110,7 @@ public sealed class ProviderKeyStartupLogTests
             omdbKeyPresent: true,
             tmdbKeyPresent: false,
             openSubtitlesKeyPresent: true,
+            subDlKeyPresent: false,
             isDevelopment: false);
 
         // assert
@@ -124,6 +125,9 @@ public sealed class ProviderKeyStartupLogTests
                 new RecordedEntry(
                     LogLevel.Information,
                     "Provider key set test selected for OpenSubtitles; API key present."),
+                new RecordedEntry(
+                    LogLevel.Information,
+                    "Provider key set test selected for SubDL; API key missing."),
             ]);
     }
 
@@ -143,6 +147,7 @@ public sealed class ProviderKeyStartupLogTests
             omdbKeyPresent: true,
             tmdbKeyPresent: true,
             openSubtitlesKeyPresent: false,
+            subDlKeyPresent: true,
             isDevelopment: true);
 
         // assert
@@ -160,11 +165,13 @@ public sealed class ProviderKeyStartupLogTests
         // arrange
         const string omdbKey = "omdb placeholder value alpha";
         const string openSubtitlesKey = "opensubtitles placeholder value beta";
+        const string subDlKey = "subdl placeholder value gamma";
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Omdb:ApiKey"] = omdbKey,
                 ["Subtitles:OpenSubtitles:ApiKey"] = openSubtitlesKey,
+                ["Subtitles:SubDl:ApiKey"] = subDlKey,
             })
             .Build();
         var sink = new RecordingSink();
@@ -188,17 +195,24 @@ public sealed class ProviderKeyStartupLogTests
                 new RecordedEntry(
                     LogLevel.Information,
                     "Provider key set prod selected for OpenSubtitles; API key present."),
+                new RecordedEntry(
+                    LogLevel.Information,
+                    "Provider key set prod selected for SubDL; API key present."),
             ]);
         var forbidden = new[]
         {
             omdbKey,
             openSubtitlesKey,
+            subDlKey,
             "omdb placeholder",
             "opensubtitles placeholder",
+            "subdl placeholder",
             "value alpha",
             "value beta",
+            "value gamma",
             Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(omdbKey))),
             Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(openSubtitlesKey))),
+            Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(subDlKey))),
         };
         foreach (var entry in sink.Entries)
         {
@@ -222,10 +236,11 @@ public sealed class ProviderKeyStartupLogTests
             omdbKeyPresent: true,
             tmdbKeyPresent: true,
             openSubtitlesKeyPresent: true,
+            subDlKeyPresent: true,
             isDevelopment: true);
 
         // assert
-        sink.Entries.Count.ShouldBe(4);
+        sink.Entries.Count.ShouldBe(5);
         var warning = sink.Entries[^1];
         warning.Level.ShouldBe(LogLevel.Warning);
         warning.Message.Contains(ProviderKeyOptions.ProdKeySet, StringComparison.Ordinal).ShouldBeTrue();
@@ -247,11 +262,66 @@ public sealed class ProviderKeyStartupLogTests
             omdbKeyPresent: true,
             tmdbKeyPresent: true,
             openSubtitlesKeyPresent: true,
+            subDlKeyPresent: true,
             isDevelopment);
 
         // assert
-        sink.Entries.Count.ShouldBe(3);
+        sink.Entries.Count.ShouldBe(4);
         sink.Entries.ShouldAllBe(entry => entry.Level == LogLevel.Information);
+    }
+
+    [Theory]
+    [InlineData(true, "present")]
+    [InlineData(false, "missing")]
+    public void LogProviderKeySets_SubDlLine_ReportsPresenceOnly(bool subDlKeyPresent, string expectedPresence)
+    {
+        // arrange
+        var sink = new RecordingSink();
+
+        // act
+        ProviderKeyStartupLog.LogProviderKeySets(
+            sink.CreateLogger("test"),
+            ProviderKeyOptions.TestKeySet,
+            omdbKeyPresent: true,
+            tmdbKeyPresent: true,
+            openSubtitlesKeyPresent: true,
+            subDlKeyPresent: subDlKeyPresent,
+            isDevelopment: false);
+
+        // assert
+        sink.Entries[^1].ShouldBe(
+            new RecordedEntry(
+                LogLevel.Information,
+                $"Provider key set test selected for SubDL; API key {expectedPresence}."));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void LogProviderKeySets_FromConfiguration_BlankSubDlKeyLogsMissing(string? subDlKey)
+    {
+        // arrange
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Subtitles:SubDl:ApiKey"] = subDlKey,
+            })
+            .Build();
+        var sink = new RecordingSink();
+
+        // act
+        ProviderKeyStartupLog.LogProviderKeySets(
+            sink.CreateLogger("test"),
+            configuration,
+            ProviderKeyOptions.TestKeySet,
+            isDevelopment: false);
+
+        // assert
+        sink.Entries[^1].ShouldBe(
+            new RecordedEntry(
+                LogLevel.Information,
+                "Provider key set test selected for SubDL; API key missing."));
     }
 
     private sealed class RecordingSink : ILoggerProvider

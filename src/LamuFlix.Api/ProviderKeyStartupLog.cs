@@ -13,6 +13,8 @@ public static class ProviderKeyStartupLog
 
     private const string OpenSubtitlesServiceName = "OpenSubtitles";
 
+    private const string SubDlServiceName = "SubDL";
+
     public static void LogProviderKeySets(
         ILogger logger,
         IConfiguration configuration,
@@ -27,6 +29,7 @@ public static class ProviderKeyStartupLog
             !string.IsNullOrWhiteSpace(configuration["Omdb:ApiKey"]),
             !string.IsNullOrWhiteSpace(configuration["Tmdb:ApiKey"]),
             !string.IsNullOrWhiteSpace(configuration["Subtitles:OpenSubtitles:ApiKey"]),
+            !string.IsNullOrWhiteSpace(configuration["Subtitles:SubDl:ApiKey"]),
             isDevelopment);
     }
 
@@ -36,6 +39,7 @@ public static class ProviderKeyStartupLog
         bool omdbKeyPresent,
         bool tmdbKeyPresent,
         bool openSubtitlesKeyPresent,
+        bool subDlKeyPresent,
         bool isDevelopment)
     {
         ArgumentNullException.ThrowIfNull(logger);
@@ -43,6 +47,7 @@ public static class ProviderKeyStartupLog
         LogService(logger, OmDbServiceName, keySet, omdbKeyPresent);
         LogService(logger, TmDbServiceName, keySet, tmdbKeyPresent);
         LogService(logger, OpenSubtitlesServiceName, keySet, openSubtitlesKeyPresent);
+        LogService(logger, SubDlServiceName, keySet, subDlKeyPresent);
         if (isDevelopment && keySet.Equals(ProviderKeyOptions.ProdKeySet, StringComparison.OrdinalIgnoreCase))
         {
             logger.LogWarning(
