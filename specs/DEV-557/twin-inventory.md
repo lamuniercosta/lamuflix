@@ -39,7 +39,7 @@ Source of truth: test names/bodies in `tests/LamuFlix.IntegrationTests/` at `da9
 | resilience | `MetadataProviderResilienceTests.cs:191` `FindAsync_CancelledDuringTheBackoffWait_ThrowsOperationCanceled` | `CancelledDuringTheBackoffWait_ThrowsOperationCanceled` |
 | resilience | `SecondaryMetadataProviderResilienceTests.cs:237` `FindAsync_CancelledDuringTheBackoffWait_ThrowsOperationCanceled` | `CancelledDuringTheBackoffWait_ThrowsOperationCanceled` |
 
-Counts: 31 removed twin entries — lookup 4, lookup/telemetry 10, resilience 17. Two contract cases were unmatched; both are added at T008 and both fixtures are re-run green before T009.
+Counts: 31 removed twin entries — lookup 4, lookup/telemetry 10, resilience 17. Two contract cases were unmatched; both are added at T008 and both fixtures are re-run green before T009. Rows marked as a residual keep only adapter-specific assertions in the named file; the shared case itself lives only in the suite. In particular, the TMDb breaker and transient tests were reduced to their OMDb-independence and exact request-path residuals, and the TMDb telemetry file keeps one fake-clock elapsed-time residual (`FindAsync_FindingLookup_RecordsTheElapsedSecondsWithTheTmdbProviderTag`) because the contract has no virtual clock.
 
 ## Unmatched twins found at T008 (safety net)
 
@@ -52,7 +52,7 @@ Counts: 31 removed twin entries — lookup 4, lookup/telemetry 10, resilience 17
 - `SecondaryMetadataProviderResilienceTests.cs`: `FindAsync_CancelledDuringTheRequest_ThrowsOperationCanceled` — TMDb-only stay case (explicit ticket/brief/P6). The TMDb breaker and transient cases keep only their adapter-specific residuals (OMDb breaker independence; exact TMDb request-path sequence) after the shared assertions move to the suite.
 - `MetadataProviderLookupTests.cs`: field mapping, OMDb wire-shape (title/type/year/escaping), automatic direct-vs-search selection, pre-cancelled token, malformed/invalid OMDb body cases, `FindAsync_AcrossOutcomes_NeverLogsTheApiKey` (captured-log corpus), and `FindAsync_AgainstTheStub…` HTTP-client-log assertions in `MetadataProviderTelemetryTests.cs` — adapter-specific surfaces the port contract does not expose.
 - `SecondaryMetadataProviderLookupTests.cs` and `SecondaryMetadataProviderTelemetryTests.cs`: TMDb wire-shape and status-body variants, disabled/blank-key startup behaviour, and captured log/health residual assertions — adapter-specific surfaces, not twins of shared port outcomes.
-- `SecondaryMetadataProviderTelemetryTests.cs` baseline InspectCode `MethodHasAsyncOverloadWithCancellation` warnings at `:98,:102` (Q7): those lines belong to `FindAsync_AcrossOutcomes_NeverTagsTheActivityWithSecretTitleOrImdbId`, removed as a twin; no occurrences remain in the changed file, and the scoped InspectCode gate must be clean.
+- `SecondaryMetadataProviderTelemetryTests.cs` baseline InspectCode `MethodHasAsyncOverloadWithCancellation` warnings at `:98,:102` (Q7): both lines belonged to `FindAsync_AcrossOutcomes_NeverTagsTheActivityWithSecretTitleOrImdbId`, removed as a twin. The file remains in the diff for the retained fake-clock residual, so Q7 was resolved by removing the offending synchronous resets; scoped InspectCode is clean at WARNING+.
 
 ## Stay surfaces confirmed read-only (P2 / Q4)
 

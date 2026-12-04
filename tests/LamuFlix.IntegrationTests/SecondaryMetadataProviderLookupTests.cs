@@ -5,7 +5,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using LamuFlix.Core.Domain;
 using LamuFlix.Core.Options;
-using LamuFlix.Core.Pipeline;
 using LamuFlix.Core.Ports;
 using LamuFlix.Infrastructure.Adapters;
 using Microsoft.Extensions.DependencyInjection;
@@ -19,8 +18,6 @@ namespace LamuFlix.IntegrationTests;
 public sealed class SecondaryMetadataProviderLookupTests(SecondaryMetadataProviderProbe probe)
     : IClassFixture<SecondaryMetadataProviderProbe>, IAsyncLifetime
 {
-    private const string UnauthorizedAdvice = "TMDb API key";
-
     public static TheoryData<int> OtherClientErrors => new() { 400, 403, 410 };
 
     public static TheoryData<int> TransientServerErrors => new() { 500, 502, 503, 504, 408 };
@@ -45,21 +42,6 @@ public sealed class SecondaryMetadataProviderLookupTests(SecondaryMetadataProvid
 
         // assert
         Metadata(result).Title.ShouldBe("The Matrix");
-    }
-
-    [Fact]
-    public async Task FindAsync_EmptySearchResults_ReturnsNotFound()
-    {
-        // arrange
-        probe.StubSearch(SecondaryMetadataProviderProbe.Fixture("Search", "empty.json"));
-        var services = probe.BuildServices();
-
-        // act
-        var result = await FindAsync(services, "The Matrix", TestContext.Current.CancellationToken);
-
-        // assert
-        result.ShouldBeOfType<MetadataLookupResult.NotFound>();
-        probe.RequestPaths.ShouldBe(["/3/search/movie"]);
     }
 
     [Fact]
@@ -209,24 +191,6 @@ public sealed class SecondaryMetadataProviderLookupTests(SecondaryMetadataProvid
         // assert
         Category(result).ShouldBe(EnrichmentFailureCategory.InvalidResponse);
         probe.RequestPaths.ShouldBe(["/3/find/tt0133093"]);
-    }
-
-    [Fact]
-    public async Task FindAsync_Unauthorized_ReturnsFailedInvalidResponseAfterOneRequest()
-    {
-        // arrange
-        probe.StubSearch(string.Empty, statusCode: 401);
-        var services = probe.BuildServices();
-
-        // act
-        var result = await FindAsync(services, "The Matrix", TestContext.Current.CancellationToken);
-
-        // assert
-        Category(result).ShouldBe(EnrichmentFailureCategory.InvalidResponse);
-        probe.RequestCount.ShouldBe(1);
-        var entry = await CheckAsync(services, SecondaryMetadataProviderProbe.CheckName);
-        entry.Status.ShouldBe(HealthStatus.Unhealthy);
-        entry.Description.ShouldNotBeNull().ShouldContain(UnauthorizedAdvice);
     }
 
     [Fact]
@@ -491,15 +455,12 @@ public sealed class SecondaryMetadataProviderLookupTests(SecondaryMetadataProvid
     }
 
     [Fact]
-    public async Task FindAsync_AcrossEveryOutcome_NeverLeaksTheApiKeyIntoLogsStateExceptionsTelemetryOrHealth()
+    public async Task FindAsync_AcrossEveryOutcome_NeverLeaksTheApiKeyIntoLogsStateExceptionsOrHealth()
     {
         // arrange
         var services = probe.BuildServices();
         var sentinel = SecondaryMetadataProviderProbe.SentinelApiKey;
         var escaped = Uri.EscapeDataString(sentinel);
-        using var activities = new SecondaryActivityCapture(
-            TelemetryConstants.ActivitySourceName,
-            "System.Net.Http");
         var ct = TestContext.Current.CancellationToken;
 
         // act
@@ -533,10 +494,6 @@ public sealed class SecondaryMetadataProviderLookupTests(SecondaryMetadataProvid
             entry.CategoryName.StartsWith("LamuFlix.Infrastructure.Adapters.TmdbMetadataProvider", StringComparison.Ordinal));
         probe.Logs.Entries.ShouldContain(entry =>
             entry.CategoryName.StartsWith("System.Net.Http.HttpClient.", StringComparison.Ordinal));
-
-        var activityCorpus = string.Join("\n", activities.Activities.SelectMany(ActivityFragments));
-        activityCorpus.ShouldNotContain(sentinel);
-        activityCorpus.ShouldNotContain(escaped);
 
         (secondary.Description ?? string.Empty).ShouldNotContain(sentinel);
         (primary.Description ?? string.Empty).ShouldNotContain(sentinel);
@@ -603,28 +560,6 @@ public sealed class SecondaryMetadataProviderLookupTests(SecondaryMetadataProvid
             {
                 yield return pair.Key;
                 yield return pair.Value?.ToString() ?? string.Empty;
-            }
-        }
-    }
-
-    private static IEnumerable<string> ActivityFragments(System.Diagnostics.Activity activity)
-    {
-        yield return activity.DisplayName;
-        yield return activity.OperationName;
-        yield return activity.StatusDescription ?? string.Empty;
-        foreach (var tag in activity.TagObjects)
-        {
-            yield return tag.Key;
-            yield return tag.Value?.ToString() ?? string.Empty;
-        }
-
-        foreach (var activityEvent in activity.Events)
-        {
-            yield return activityEvent.Name;
-            foreach (var tag in activityEvent.Tags)
-            {
-                yield return tag.Key;
-                yield return tag.Value?.ToString() ?? string.Empty;
             }
         }
     }

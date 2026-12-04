@@ -42,7 +42,7 @@ public sealed class MetadataProviderTelemetryTests(MetadataProviderProbe probe)
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     [Fact]
-    public async Task FindAsync_AgainstTheStub_EmitsRedactedHttpClientTelemetryWithoutTheSentinel()
+    public async Task FindAsync_AgainstTheStub_EmitsRedactedHttpClientLogsAndClientSpans()
     {
         // arrange
         StubFound();
@@ -53,12 +53,10 @@ public sealed class MetadataProviderTelemetryTests(MetadataProviderProbe probe)
 
         // act
         using var capture = new ActivityCapture(TelemetryConstants.ActivitySourceName, "System.Net.Http");
-        var result = await services.GetRequiredService<IMetadataProvider>()
+        _ = await services.GetRequiredService<IMetadataProvider>()
             .FindAsync(new MetadataLookup("Blade Runner", null), TestContext.Current.CancellationToken);
 
         // assert
-        result.ShouldBeOfType<MetadataLookupResult.Found>();
-
         var httpClientLogs = probe.Logs.Entries.Where(IsHttpClientHandlerLog).ToList();
         httpClientLogs.Count.ShouldBeGreaterThan(0);
         httpClientLogs.ShouldContain(entry => CarriesRedactedStubUri(entry, stub, sentinel));
@@ -67,56 +65,10 @@ public sealed class MetadataProviderTelemetryTests(MetadataProviderProbe probe)
             activity.Kind == ActivityKind.Client
             && string.Equals(activity.Source.Name, "System.Net.Http", StringComparison.Ordinal)
             && MentionsHost(activity, stub.Host));
-        capture.Activities.ShouldContain(activity =>
-            string.Equals(activity.Source.Name, TelemetryConstants.ActivitySourceName, StringComparison.Ordinal)
-            && string.Equals(activity.DisplayName, TelemetryConstants.MetadataLookup, StringComparison.Ordinal));
-
-        var activityCorpus = string.Join("\n", capture.Activities.SelectMany(ActivityFragments));
-        activityCorpus.ShouldNotContain(sentinel);
-        activityCorpus.ShouldNotContain(escaped);
 
         var logCorpus = string.Join("\n", probe.Logs.Entries.SelectMany(LogFragments));
         logCorpus.ShouldNotContain(sentinel);
         logCorpus.ShouldNotContain(escaped);
-    }
-
-    [Fact]
-    public async Task FindAsync_AFindingLookup_RecordsADurationHistogramOnTheApplicationMeterWithUnitSeconds()
-    {
-        // arrange
-        StubFound();
-        _ = EnrichmentMetrics.EnrichmentDuration;
-        using var lookup = new ControlledLookup(probe, TimeSpan.FromSeconds(1.25), cancelAtBoundary: false);
-        using var capture = new ApplicationMetricCapture(DurationInstrumentName);
-
-        // act
-        var result = await lookup.FindAsync("Blade Runner", TestContext.Current.CancellationToken);
-
-        // assert
-        result.ShouldBeOfType<MetadataLookupResult.Found>();
-        var measured = TheOnlyProviderDuration(capture.Measurements, 1.25);
-        measured.Instrument.Meter.Name.ShouldBe(ApplicationMeterName);
-        measured.Instrument.ShouldBeOfType<Histogram<double>>().Unit.ShouldBe("s");
-    }
-
-    [Fact]
-    public async Task FindAsync_AFindingLookup_RecordsTheMetadataLookupSpanAndExactlyOneDurationMeasurement()
-    {
-        // arrange
-        StubFound();
-        using var lookup = new ControlledLookup(probe, TimeSpan.FromSeconds(3.5), cancelAtBoundary: false);
-        using var capture = new ActivityCapture(TelemetryConstants.ActivitySourceName);
-        using var metrics = new ApplicationMetricCapture(DurationInstrumentName);
-
-        // act
-        var result = await lookup.FindAsync("Blade Runner", TestContext.Current.CancellationToken);
-
-        // assert
-        result.ShouldBeOfType<MetadataLookupResult.Found>();
-        capture.Activities.Count(activity =>
-            string.Equals(activity.DisplayName, TelemetryConstants.MetadataLookup, StringComparison.Ordinal)).ShouldBe(1);
-        var measured = TheOnlyProviderDuration(metrics.Measurements, 3.5);
-        measured.Instrument.Meter.Name.ShouldBe(ApplicationMeterName);
     }
 
     [Fact]
@@ -371,8 +323,6 @@ public sealed class MetadataProviderTelemetryTests(MetadataProviderProbe probe)
             };
             listener.Start();
         }
-
-        public IReadOnlyList<CapturedMetric> Measurements => [.. measurements];
 
         public IReadOnlyList<CapturedMetric> MeasurementsOf(string instrumentName) =>
             [.. measurements.Where(measurement =>
