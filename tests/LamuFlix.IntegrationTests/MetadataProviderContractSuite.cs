@@ -300,11 +300,7 @@ public abstract class MetadataProviderContractSuite : ProviderContractHarness
         spans[0].ParentId.ShouldBe(ambient.Id);
         spans[0].GetTagItem(TelemetryConstants.ErrorType).ShouldBeNull();
         spans[0].Status.ShouldBe(ActivityStatusCode.Unset);
-        var duration = metrics.Measurements
-            .Where(measurement => measurement.Tags.Any(tag =>
-                string.Equals(tag.Key, TelemetryConstants.ProviderTagName, StringComparison.Ordinal)
-                && string.Equals(tag.Value?.ToString(), ProviderTagValue, StringComparison.Ordinal)))
-            .ShouldHaveSingleItem();
+        var duration = SingleProviderDuration(metrics.Measurements);
         duration.Instrument.Name.ShouldBe(DurationInstrumentName);
         duration.Instrument.Meter.Name.ShouldBe(ApplicationMeterName);
         duration.Instrument.ShouldBeOfType<Histogram<double>>().Unit.ShouldBe("s");
@@ -336,11 +332,7 @@ public abstract class MetadataProviderContractSuite : ProviderContractHarness
         span.GetTagItem(TelemetryConstants.ErrorType)
             .ShouldBe(EnrichmentFailureCategory.ProviderUnavailable.Code);
         span.Status.ShouldBe(ActivityStatusCode.Error);
-        var duration = metrics.Measurements
-            .Where(measurement => measurement.Tags.Any(tag =>
-                string.Equals(tag.Key, TelemetryConstants.ProviderTagName, StringComparison.Ordinal)
-                && string.Equals(tag.Value?.ToString(), ProviderTagValue, StringComparison.Ordinal)))
-            .ShouldHaveSingleItem();
+        var duration = SingleProviderDuration(metrics.Measurements);
         duration.Instrument.Name.ShouldBe(DurationInstrumentName);
     }
 
@@ -392,6 +384,13 @@ public abstract class MetadataProviderContractSuite : ProviderContractHarness
 
     private static EnrichmentFailureCategory Category(MetadataLookupResult result) =>
         result.ShouldBeOfType<MetadataLookupResult.Failed>().Category;
+
+    private CapturedMeasurement SingleProviderDuration(IEnumerable<CapturedMeasurement> measurements) =>
+        measurements
+            .Where(measurement => measurement.Tags.Any(tag =>
+                string.Equals(tag.Key, TelemetryConstants.ProviderTagName, StringComparison.Ordinal)
+                && string.Equals(tag.Value?.ToString(), ProviderTagValue, StringComparison.Ordinal)))
+            .ShouldHaveSingleItem();
 
     private static Dictionary<string, string?> BreakerOverrides() =>
         new(StringComparer.Ordinal)
