@@ -100,3 +100,10 @@ Both files meet the per-file no-drop assertion, and both paired head scores also
 **T013 complete.** Gauge's gate receipt at `b709bcc9` reports Roslyn, complexity (default and refactor threshold 6), InspectCode, property tests (181), vulnerable-package scan, format, and `dotnet test` passed. Web and harness mutation were `SKIPPED (scope-empty)`. The measured head adds only the prior conclusions entry, and this closure changes only the conclusions and task checkboxes. T013 completion uses the existing receipt for the unchanged implementation.
 
 Evidence comes from the `DEV-557` task note (lines 14, 19-21, 25-26), `recon-DEV-557` (lines 83-89), and the worktree receipts in `tmp-stryker-paired/` (`summary.txt`, `base-mutation-report.json`, and `head-mutation-report.json`). Basis is ticket *Done when* 3-4, brief Q5/P8, and tasks T002/T012/T013.
+
+## 2026-12-04 - PR #558 container-build red (Trivy fixable-critical API image scan) - ruling: option A
+
+**Ruling:** DEV-557 follows the DEV-554 Option A standing ruling; PR #558 moves to awaiting-merge, no block, no park. Follow-up is DEV-586 (no new ticket).
+- Basis: standing ruling specs/DEV-554/CONCLUSIONS.md:201-206 (same pre-existing main drift in the pinned aspnet:10.0 base image, already ticketed as DEV-586 at top of the ready queue per the Main-CI-red rule); cited once per chain, not re-ruled.
+- Scope: PR #558 diff is tests and specs only (no src, Dockerfile, CI workflow, or package file), so the red check is not caused by this ticket; 8 of 9 checks incl. gitleaks green and all local gates pass (Conductor-supplied, not re-verified).
+- Action: PR #558 gets a comment linking DEV-586 and comment 7417809002; the merge decision on the red non-ticket check stays with the user.
