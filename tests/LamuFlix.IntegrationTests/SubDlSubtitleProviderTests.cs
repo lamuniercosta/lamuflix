@@ -69,10 +69,11 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
             outcome.ProviderId == SubDlSubtitleProvider.ProviderName
             && outcome.Reason == SubtitleProviderReason.Ok);
         var entry = api.LogEntries.ShouldHaveSingleItem();
-        (entry.RequestMessage!.Headers?.ContainsKey(ApiKeyHeader) ?? false).ShouldBeTrue();
-        entry.RequestMessage!.Path.ShouldBe("/api/v2/subtitles/search");
-        entry.RequestMessage.RawQuery.ShouldContain("imdb_id=tt15239678");
-        entry.RequestMessage.RawQuery.ShouldContain("type=movie");
+        var request = entry.RequestMessage.ShouldNotBeNull();
+        (request.Headers?.ContainsKey(ApiKeyHeader) ?? false).ShouldBeTrue();
+        request.Path.ShouldBe("/api/v2/subtitles/search");
+        request.RawQuery.ShouldContain("imdb_id=tt15239678");
+        request.RawQuery.ShouldContain("type=movie");
     }
 
     [Fact]
@@ -89,8 +90,9 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
         // assert
         result.Candidates.Count.ShouldBe(1);
         var entry = api.LogEntries.ShouldHaveSingleItem();
-        entry.RequestMessage!.RawQuery.ShouldContain("tmdb_id=438631");
-        entry.RequestMessage.RawQuery.ShouldContain("type=movie");
+        var request = entry.RequestMessage.ShouldNotBeNull();
+        request.RawQuery.ShouldContain("tmdb_id=438631");
+        request.RawQuery.ShouldContain("type=movie");
     }
 
     [Fact]
@@ -110,8 +112,8 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
         // assert
         matching.Candidates.Count.ShouldBe(1);
         otherYear.Candidates.ShouldBeEmpty();
-        api.LogEntries.Count(entry => entry.RequestMessage!.Path == "/api/v2/movies/search").ShouldBe(2);
-        api.LogEntries.Count(entry => entry.RequestMessage!.Path == "/api/v2/subtitles/search").ShouldBe(1);
+        api.LogEntries.Count(entry => entry.RequestMessage != null && entry.RequestMessage.Path == "/api/v2/movies/search").ShouldBe(2);
+        api.LogEntries.Count(entry => entry.RequestMessage != null && entry.RequestMessage.Path == "/api/v2/subtitles/search").ShouldBe(1);
     }
 
     [Fact]
@@ -131,7 +133,7 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
 
         // assert
         result.Candidates.Count.ShouldBe(1);
-        api.LogEntries.Count(entry => entry.RequestMessage!.Path == "/api/v2/movies/search").ShouldBe(1);
+        api.LogEntries.Count(entry => entry.RequestMessage != null && entry.RequestMessage.Path == "/api/v2/movies/search").ShouldBe(1);
     }
 
     [Fact]
@@ -167,7 +169,7 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
         download.Quota.ShouldBe(SubtitleQuota.Unknown);
         partial.Quota.ShouldBe(SubtitleQuota.Unknown);
         api.LogEntries.ShouldNotContain(entry =>
-        entry.RequestMessage!.Path.Contains("/me", StringComparison.Ordinal));
+            entry.RequestMessage != null && entry.RequestMessage.Path.Contains("/me", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -190,7 +192,7 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
         // assert
         result.Quota.ShouldBe(SubtitleQuota.Unknown);
         api.LogEntries.ShouldNotContain(entry =>
-            entry.RequestMessage!.Path.Contains("/me", StringComparison.Ordinal));
+            entry.RequestMessage != null && entry.RequestMessage.Path.Contains("/me", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -214,7 +216,7 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
 
         // assert
         Encoding.UTF8.GetString(download.Content).ShouldContain("Dune subtitle fixture");
-        (mirror.LogEntries.ShouldHaveSingleItem().RequestMessage!.Headers?.ContainsKey(ApiKeyHeader) ?? false)
+        (mirror.LogEntries.ShouldHaveSingleItem().RequestMessage?.Headers?.ContainsKey(ApiKeyHeader) ?? false)
             .ShouldBeFalse();
     }
 
@@ -278,7 +280,8 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
         // arrange
         var stream = new EndlessStream();
         var handler = new StreamHandler(stream);
-        using var client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
+        using var client = new HttpClient(handler);
+        client.Timeout = Timeout.InfiniteTimeSpan;
         var options = OptionsFor("https://provider.invalid") with
         {
             MaxCompressedArchiveBytes = 8,

@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -81,7 +80,7 @@ public sealed partial class SubDlSubtitleProvider(
         EnsureAccepted(response);
         if (response.Content.Headers.ContentLength > options.MaxCompressedArchiveBytes)
         {
-            linked.Cancel();
+            await linked.CancelAsync();
             throw new SubtitleProviderFailureException("The subtitle archive exceeded the configured size bound.");
         }
 
@@ -92,17 +91,17 @@ public sealed partial class SubDlSubtitleProvider(
             string.IsNullOrWhiteSpace(candidate.ReleaseName) ? ProviderName : candidate.ReleaseName,
             linked.Token,
             leaveStreamOpen: false);
-        if (!selection.IsSuccess)
+        if (!selection.IsSuccess || selection.Content is null)
         {
             if (selection.FailureReason == ZipSubtitleArchiveFailureReason.CompressedLimitExceeded)
             {
-                linked.Cancel();
+                await linked.CancelAsync();
             }
 
             throw new SubtitleProviderFailureException(SelectionMessage(selection.FailureReason));
         }
 
-        return new SubtitleDownload(selection.Content!, SubtitleQuota.Unknown) { ProviderId = ProviderId };
+        return new SubtitleDownload(selection.Content, SubtitleQuota.Unknown) { ProviderId = ProviderId };
     }
 
     private ArchiveSubtitleProviderOptions RequireUsableOptions()
@@ -377,11 +376,8 @@ public sealed partial class SubDlSubtitleProvider(
 
     private sealed class MovieSearchResponse
     {
-        public MovieSearchResponse()
-        {
-        }
-
         [JsonPropertyName("results")]
+        // ReSharper disable once UnusedAutoPropertyAccessor.Local // Assigned by System.Text.Json.
         public MovieEntry[]? Results { get; init; }
 
         public string? Matches(int year) => Entries()
@@ -393,35 +389,40 @@ public sealed partial class SubDlSubtitleProvider(
 
     private sealed class MovieEntry
     {
-        public MovieEntry()
-        {
-        }
-
         [JsonPropertyName("sd_id")]
+        // ReSharper disable once UnusedAutoPropertyAccessor.Local // Assigned by System.Text.Json.
         public string? SdId { get; init; }
 
         [JsonPropertyName("year")]
+        // ReSharper disable once UnusedAutoPropertyAccessor.Local // Assigned by System.Text.Json.
         public int? Year { get; init; }
     }
 
     private sealed class SubtitleSearchResponse
     {
-        public SubtitleSearchResponse()
-        {
-        }
-
         [JsonPropertyName("subtitles")]
+        // ReSharper disable once UnusedAutoPropertyAccessor.Local // Assigned by System.Text.Json.
         public SubtitleEntry[]? Subtitles { get; init; }
 
-        public IReadOnlyList<SubtitleCandidate> Candidates() =>
-            [.. (Subtitles ?? [])
-                .Where(entry => !string.IsNullOrWhiteSpace(entry.NId))
-                .Select(ToCandidate)
-                .OfType<SubtitleCandidate>()];
-
-        private static SubtitleCandidate? ToCandidate(SubtitleEntry entry)
+        public IReadOnlyList<SubtitleCandidate> Candidates()
         {
-            var nId = entry.NId!;
+            var candidates = new List<SubtitleCandidate>();
+            foreach (var entry in Subtitles ?? [])
+            {
+                var nId = entry.NId;
+                if (string.IsNullOrWhiteSpace(nId))
+                {
+                    continue;
+                }
+
+                candidates.Add(ToCandidate(entry, nId));
+            }
+
+            return candidates;
+        }
+
+        private static SubtitleCandidate ToCandidate(SubtitleEntry entry, string nId)
+        {
             return new SubtitleCandidate(
                 StableIdentifier(nId),
                 string.IsNullOrWhiteSpace(entry.Language) ? "en" : entry.Language.Trim(),
@@ -451,20 +452,20 @@ public sealed partial class SubDlSubtitleProvider(
 
     private sealed class SubtitleEntry
     {
-        public SubtitleEntry()
-        {
-        }
-
         [JsonPropertyName("n_id")]
+        // ReSharper disable once UnusedAutoPropertyAccessor.Local // Assigned by System.Text.Json.
         public string? NId { get; init; }
 
         [JsonPropertyName("lang")]
+        // ReSharper disable once UnusedAutoPropertyAccessor.Local // Assigned by System.Text.Json.
         public string? Language { get; init; }
 
         [JsonPropertyName("release_name")]
+        // ReSharper disable once UnusedAutoPropertyAccessor.Local // Assigned by System.Text.Json.
         public string? ReleaseName { get; init; }
 
         [JsonPropertyName("downloads")]
+        // ReSharper disable once UnusedAutoPropertyAccessor.Local // Assigned by System.Text.Json.
         public int? Downloads { get; init; }
     }
 }
