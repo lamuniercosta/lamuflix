@@ -157,7 +157,7 @@ public sealed class GetOutsideLibraryRecommendationsQueryHandlerTests
     }
 
     [Fact]
-    public async Task HandleAsync_RankedCandidatesFilteredOut_LogsAllCandidatesFiltered()
+    public async Task HandleAsync_AdmittedCardsEmpty_LogsNoAdmittedCandidates()
     {
         // arrange
         var source = Substitute.For<IRecommendationCandidateSource>();
@@ -176,7 +176,7 @@ public sealed class GetOutsideLibraryRecommendationsQueryHandlerTests
 
         // assert
         result.ShouldBeEmpty();
-        ShouldLogEmptyReason(logger, "all-candidates-filtered");
+        ShouldLogEmptyReason(logger, "no-admitted-candidates");
     }
 
     [Fact]
