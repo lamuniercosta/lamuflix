@@ -220,55 +220,57 @@ jobs:
       - name: Build docker/Dockerfile.web
         run: docker build --build-arg "LAMUFLIX_COMMIT=${{ github.sha }}" -t lamuflix-web:ci -f docker/Dockerfile.web .
 
-      - name: Trivy scan api image (report)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # 0.36.0
-        with:
-          image-ref: lamuflix-api:ci
-          format: table
-          severity: HIGH,CRITICAL
-          exit-code: '0'
-
-      - name: Trivy scan api image (fail on fixable CRITICAL)
+      # SARIF ignores `severity` in trivy-action unless limit-severities-for-sarif is set,
+      # so the SARIF scans report every severity for code scanning and never fail the job.
+      # The gates below use table output, where `severity` is honoured.
+      - name: Trivy scan api image (SARIF, all severities)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # 0.36.0
         with:
           image-ref: lamuflix-api:ci
           format: sarif
           output: trivy-api.sarif
-          severity: CRITICAL
-          ignore-unfixed: true
-          exit-code: '1'
-
-      - name: Trivy scan web image (report)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # 0.36.0
-        with:
-          image-ref: lamuflix-web:ci
-          format: table
-          severity: HIGH,CRITICAL
           exit-code: '0'
 
-      - name: Trivy scan web image (fail on fixable CRITICAL)
+      - name: Trivy scan web image (SARIF, all severities)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # 0.36.0
         with:
           image-ref: lamuflix-web:ci
           format: sarif
           output: trivy-web.sarif
-          severity: CRITICAL
-          ignore-unfixed: true
-          exit-code: '1'
+          exit-code: '0'
 
       - name: Upload Trivy api SARIF
-        if: always()
+        if: always() && hashFiles('trivy-api.sarif') != ''
         uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           sarif_file: trivy-api.sarif
           category: trivy-api
 
       - name: Upload Trivy web SARIF
-        if: always()
+        if: always() && hashFiles('trivy-web.sarif') != ''
         uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           sarif_file: trivy-web.sarif
           category: trivy-web
+
+      - name: Trivy gate api image (fail on fixable CRITICAL)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # 0.36.0
+        with:
+          image-ref: lamuflix-api:ci
+          format: table
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+
+      - name: Trivy gate web image (fail on fixable CRITICAL)
+        if: ${{ !cancelled() }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # 0.36.0
+        with:
+          image-ref: lamuflix-web:ci
+          format: table
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
 
   deploy-parity:
     name: deploy-parity
