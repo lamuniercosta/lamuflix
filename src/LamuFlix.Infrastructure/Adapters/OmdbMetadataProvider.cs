@@ -115,7 +115,7 @@ public sealed partial class OmdbMetadataProvider(
                 HasExplicitNullRating(succeeded.RawBody),
                 resolvedId.Value,
                 body.Rating,
-                body.Votes,
+                ResponseMapper.MapCandidateVotes(body.Votes),
                 CollectionId: null));
     }
 

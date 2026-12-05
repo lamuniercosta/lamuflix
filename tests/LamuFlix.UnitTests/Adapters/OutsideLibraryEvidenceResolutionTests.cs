@@ -44,6 +44,71 @@ public sealed class OutsideLibraryEvidenceResolutionTests
     }
 
     [Fact]
+    public async Task ResolveAsync_CanonicalGroupedVotes_NormalizesToCompleteEvidence()
+    {
+        // arrange
+        var body = FoundBody.Replace("\"25000\"", "\"266,230\"", StringComparison.Ordinal);
+        var harness = new Harness((HttpStatusCode.OK, body));
+
+        // act
+        var evidence = await harness.Resolver.ResolveAsync(
+            201,
+            null,
+            new OutsideLibraryEvidenceBudget(2, DateOnly.FromDateTime(Now.UtcDateTime)),
+            TestContext.Current.CancellationToken);
+
+        // assert
+        evidence.ShouldNotBeNull().Outcome.ShouldBe(CandidateEvidenceOutcome.Complete);
+        evidence.Votes.ShouldBe(266230);
+        harness.Writer.Records.ShouldContain(record =>
+            record.TmdbId == 201 && record.Payload.Votes == "266230");
+    }
+
+    [Fact]
+    public async Task ResolveAsync_NoncanonicalGroupedVotes_RemainsUnresolved()
+    {
+        // arrange
+        var body = FoundBody.Replace("\"25000\"", "\"26,6,230\"", StringComparison.Ordinal);
+        var harness = new Harness((HttpStatusCode.OK, body));
+
+        // act
+        var evidence = await harness.Resolver.ResolveAsync(
+            201,
+            null,
+            new OutsideLibraryEvidenceBudget(2, DateOnly.FromDateTime(Now.UtcDateTime)),
+            TestContext.Current.CancellationToken);
+
+        // assert
+        evidence.ShouldNotBeNull().Outcome.ShouldBe(CandidateEvidenceOutcome.Unresolved);
+        evidence.Votes.ShouldBeNull();
+        harness.Writer.Records.ShouldContain(record =>
+            record.TmdbId == 201 && record.Payload.Votes == "26,6,230");
+    }
+
+    [Fact]
+    public async Task ResolveAsync_GroupedVotesAtInclusiveFloor_PreservesEligibility()
+    {
+        // arrange
+        var body = FoundBody
+            .Replace("\"8.1\"", "\"6.5\"", StringComparison.Ordinal)
+            .Replace("\"25000\"", "\"1,000\"", StringComparison.Ordinal);
+        var harness = new Harness((HttpStatusCode.OK, body));
+
+        // act
+        var evidence = await harness.Resolver.ResolveAsync(
+            201,
+            null,
+            new OutsideLibraryEvidenceBudget(2, DateOnly.FromDateTime(Now.UtcDateTime)),
+            TestContext.Current.CancellationToken);
+
+        // assert
+        evidence.ShouldNotBeNull().Outcome.ShouldBe(CandidateEvidenceOutcome.Complete);
+        evidence.Rating.ShouldBe(6.5m);
+        evidence.Votes.ShouldBe(1_000);
+        OutsideLibraryEligibility.Evaluate(evidence).ShouldBe(OutsideLibraryVerdict.Admit);
+    }
+
+    [Fact]
     public async Task GetCandidateEvidenceAsync_ExplicitNotFound_IsConfirmedAbsence()
     {
         // arrange

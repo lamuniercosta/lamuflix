@@ -20,6 +20,11 @@ public sealed record OutsideLibraryMovieIdentity(
     string Title,
     int? ReleaseYear);
 
+public sealed record OutsideLibraryAdmissionDiagnostics(
+    int ImdbFloorRejected,
+    int EvidenceDeferred,
+    string? EvidenceLimit);
+
 public sealed record OutsideLibraryRecommendationSnapshot
 {
     public OutsideLibraryRecommendationSnapshot(
@@ -40,4 +45,5 @@ public sealed record OutsideLibraryRecommendationSnapshot
     public IReadOnlyList<OutsideLibraryMovieIdentity> Library { get; init; }
 
     public IReadOnlyList<OutsideLibraryRecommendation>? AdmittedCards { get; init; }
+    public OutsideLibraryAdmissionDiagnostics? AdmissionDiagnostics { get; init; }
 }

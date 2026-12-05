@@ -50,7 +50,8 @@ public static class OutsideLibraryCollectionSelection
         OutsideLibraryRecommendationSnapshot snapshot,
         RecommendationOptions options,
         OutsideLibraryEvidenceLookup evidence,
-        CancellationToken ct)
+        CancellationToken ct,
+        Action<OutsideLibraryVerdict>? recordVerdict = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(options);
@@ -72,7 +73,7 @@ public static class OutsideLibraryCollectionSelection
             }
 
             var resolved = await evidence.ResolveAsync(candidate.TmdbId, ct);
-            if (IsSkipped(resolved, represented))
+            if (IsSkipped(resolved, represented, recordVerdict))
             {
                 continue;
             }
@@ -85,9 +86,13 @@ public static class OutsideLibraryCollectionSelection
 
     private static bool IsSkipped(
         CandidateImdbEvidence? resolved,
-        HashSet<int> represented) =>
-        IsRepresented(resolved, represented)
-        || OutsideLibraryEligibility.Evaluate(resolved) != OutsideLibraryVerdict.Admit;
+        HashSet<int> represented,
+        Action<OutsideLibraryVerdict>? recordVerdict = null)
+    {
+        var verdict = OutsideLibraryEligibility.Evaluate(resolved);
+        recordVerdict?.Invoke(verdict);
+        return verdict != OutsideLibraryVerdict.Admit || IsRepresented(resolved, represented);
+    }
 
     private static void TrackAdmission(
         List<OutsideLibraryRecommendation> admitted,

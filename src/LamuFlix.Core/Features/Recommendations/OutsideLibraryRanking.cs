@@ -57,7 +57,8 @@ public static class OutsideLibraryRanking
         Func<int, CancellationToken, ValueTask<CandidateImdbEvidence?>>? resolveEvidenceAsync,
         CancellationToken ct,
         TimeProvider? timeProvider = null,
-        IReadOnlyDictionary<int, CandidateImdbEvidence>? fresherEvidence = null)
+        IReadOnlyDictionary<int, CandidateImdbEvidence>? fresherEvidence = null,
+        Action<OutsideLibraryVerdict>? recordVerdict = null)
     {
         ArgumentNullException.ThrowIfNull(evidenceByTmdbId);
 
@@ -69,7 +70,8 @@ public static class OutsideLibraryRanking
                 (timeProvider ?? TimeProvider.System).GetUtcNow(),
                 fresherEvidence: fresherEvidence,
                 resolveEvidenceAsync: resolveEvidenceAsync),
-            ct);
+            ct,
+            recordVerdict);
     }
 
     internal static IOrderedEnumerable<OutsideLibraryRankedCandidate> Ranked(
