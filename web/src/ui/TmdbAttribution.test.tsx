@@ -17,7 +17,7 @@ describe('TmdbAttribution', () => {
     expect(screen.getByRole('img', { name: 'TMDB logo' })).toHaveAttribute('src', '/tmdb-logo.svg');
     expect(screen.getByRole('link', { name: 'TMDB website (opens in a new tab)' })).toHaveAttribute(
       'href',
-      'https://www.themoviedb.org',
+      'https://www.themoviedb.org/',
     );
     expect(screen.getByRole('link', { name: 'TMDB API terms of use' })).toHaveAttribute(
       'href',
