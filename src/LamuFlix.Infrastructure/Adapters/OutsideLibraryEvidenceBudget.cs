@@ -27,6 +27,15 @@ public sealed class OutsideLibraryEvidenceBudget(int ceiling, DateOnly usageDate
 
     public bool CanStartSend => !CacheOnly && UsedSends < Ceiling;
 
+    internal string? GetLimitReason(bool quotaEnabled) => this switch
+    {
+        _ when !quotaEnabled => "omdb-quota-disabled",
+        { CacheOnly: true } or { Ceiling: 0 } => "omdb-quota-exhausted",
+        { CanStartSend: false } => "omdb-load-ceiling",
+        { CanCallExternalIds: false } => "tmdb-load-ceiling",
+        _ => null,
+    };
+
     public bool TryStartSend()
     {
         if (CacheOnly || UsedSends >= Ceiling)

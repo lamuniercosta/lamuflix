@@ -35,31 +35,31 @@ public sealed class GetOutsideLibraryRecommendationsQueryHandler(
 
     private void LogEmpty(OutsideLibraryRecommendationSnapshot snapshot, IReadOnlyList<OutsideLibraryRecommendation> served)
     {
-        var ranked = snapshot.AdmittedCards is null
-            ? served.Count
-            : OutsideLibraryRanking.Rank(snapshot, options.Value).Count;
-        string reason;
-        if (snapshot.Contributions.Count == 0)
+        var diagnostics = snapshot.AdmissionDiagnostics;
+        var ranked = diagnostics is not null
+            ? diagnostics.ImdbFloorRejected + diagnostics.EvidenceDeferred
+            : CountRanked(snapshot, served);
+        var reason = diagnostics switch
         {
-            reason = "no-contributions";
-        }
-        else if (ranked == 0)
-        {
-            reason = "no-ranked-candidates";
-        }
-        else if (snapshot.AdmittedCards is not null)
-        {
-            reason = "no-admitted-candidates";
-        }
-        else
-        {
-            reason = "all-candidates-filtered";
-        }
+            _ when snapshot.Contributions.Count == 0 => "no-contributions",
+            _ when ranked == 0 => "no-ranked-candidates",
+            { EvidenceDeferred: > 0 } => "unresolved-evidence",
+            { ImdbFloorRejected: > 0 } => "imdb-floor-rejected",
+            _ => "no-admitted-candidates",
+        };
 
         logger.LogInformation(
-            "Outside-library recommendations empty reason={Reason} contributions={Contributions} ranked={Ranked}",
+            "Outside-library recommendations empty reason={Reason} contributions={Contributions} ranked={Ranked} imdbFloorRejected={ImdbFloorRejected} evidenceDeferred={EvidenceDeferred} evidenceLimit={EvidenceLimit}",
             reason,
             snapshot.Contributions.Count,
-            ranked);
+            ranked,
+            diagnostics?.ImdbFloorRejected,
+            diagnostics?.EvidenceDeferred,
+            diagnostics?.EvidenceLimit);
     }
+
+    private int CountRanked(
+        OutsideLibraryRecommendationSnapshot snapshot,
+        IReadOnlyList<OutsideLibraryRecommendation> served) =>
+        snapshot.AdmittedCards is null ? served.Count : OutsideLibraryRanking.RankAll(snapshot, options.Value).Count;
 }

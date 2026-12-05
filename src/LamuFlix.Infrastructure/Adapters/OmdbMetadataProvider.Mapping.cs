@@ -96,6 +96,23 @@ public sealed partial class OmdbMetadataProvider
         public static ImdbId? MapIdentifier(string? identifier) =>
             ImdbId.TryCreate(identifier, out var parsed) ? parsed : null;
 
+        public static string? MapCandidateVotes(string? votes)
+        {
+            if (votes is null)
+            {
+                return null;
+            }
+
+            var trimmed = votes.Trim();
+            return int.TryParse(trimmed, NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var parsed)
+                && string.Equals(
+                    trimmed,
+                    parsed.ToString("N0", CultureInfo.InvariantCulture),
+                    StringComparison.Ordinal)
+                    ? parsed.ToString(CultureInfo.InvariantCulture)
+                    : votes;
+        }
+
         private static short? MapMetaScore(string? metaScore) =>
             int.TryParse(metaScore, NumberStyles.None, CultureInfo.InvariantCulture, out var value)
                 && value is >= 0 and <= 100

@@ -129,15 +129,28 @@ public sealed class EfRecommendationCandidateSource(
             };
         }
 
-        var budget = await CreateBudgetAsync(ct);
+        return await ResolveOutsideLibraryAsync(snapshot, options.Value, evidence, evidenceResolver, quotaOptions.Value, ct);
+    }
+
+    private async Task<OutsideLibraryRecommendationSnapshot> ResolveOutsideLibraryAsync(
+        OutsideLibraryRecommendationSnapshot snapshot,
+        RecommendationOptions recommendationOptions,
+        IReadOnlyDictionary<int, CandidateImdbEvidence> evidence,
+        IOutsideLibraryEvidenceResolver resolver,
+        OmdbQuotaOptions quota,
+        CancellationToken ct)
+    {
+        var budget = await CreateBudgetAsync(quota, ct);
         var resolvedEvidence = new Dictionary<int, CandidateImdbEvidence>();
+        var imdbFloorRejected = 0;
+        var evidenceDeferred = 0;
         var admitted = await OutsideLibraryRanking.RankAdmittedAsync(
             snapshot,
-            options.Value,
+            recommendationOptions,
             evidence,
             async (tmdbId, token) =>
             {
-                var resolved = await evidenceResolver.ResolveAsync(
+                var resolved = await resolver.ResolveAsync(
                     tmdbId,
                     evidence.GetValueOrDefault(tmdbId),
                     budget,
@@ -151,19 +164,27 @@ public sealed class EfRecommendationCandidateSource(
             },
             ct,
             clock,
-            resolvedEvidence);
+            resolvedEvidence,
+            verdict =>
+            {
+                imdbFloorRejected += verdict is OutsideLibraryVerdict.Reject ? 1 : 0;
+                evidenceDeferred += verdict is OutsideLibraryVerdict.Defer ? 1 : 0;
+            });
 
-        return snapshot with { AdmittedCards = admitted };
+        return snapshot with
+        {
+            AdmittedCards = admitted,
+            AdmissionDiagnostics = admitted.Count == 0
+                ? new OutsideLibraryAdmissionDiagnostics(
+                    imdbFloorRejected,
+                    evidenceDeferred,
+                    evidenceDeferred > 0 ? budget.GetLimitReason(quota.IsEnabled) : null)
+                : null,
+        };
     }
 
-    private async Task<OutsideLibraryEvidenceBudget> CreateBudgetAsync(CancellationToken ct)
+    private async Task<OutsideLibraryEvidenceBudget> CreateBudgetAsync(OmdbQuotaOptions quota, CancellationToken ct)
     {
-        if (quotaOptions is null)
-        {
-            return new OutsideLibraryEvidenceBudget(0, DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime));
-        }
-
-        var quota = quotaOptions.Value;
         var usageDate = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
         var remaining = 0;
         if (quota.IsEnabled)

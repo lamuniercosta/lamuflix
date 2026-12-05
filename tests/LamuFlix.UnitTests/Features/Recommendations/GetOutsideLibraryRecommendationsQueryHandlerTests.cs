@@ -179,6 +179,36 @@ public sealed class GetOutsideLibraryRecommendationsQueryHandlerTests
         ShouldLogEmptyReason(logger, "no-admitted-candidates");
     }
 
+    [Theory]
+    [InlineData(22, 3, "omdb-quota-exhausted", "unresolved-evidence")]
+    [InlineData(22, 0, null, "imdb-floor-rejected")]
+    public async Task HandleAsync_AdmittedCardsEmpty_LogsEvidenceDiagnostics(
+        int rejected,
+        int deferred,
+        string? limit,
+        string reason)
+    {
+        // arrange
+        var source = Substitute.For<IRecommendationCandidateSource>();
+        source.GetOutsideLibraryRecommendationsAsync(Arg.Any<CancellationToken>())
+            .Returns(new OutsideLibraryRecommendationSnapshot([Seed(1), Seed(2)], [], [])
+            {
+                AdmissionDiagnostics = new OutsideLibraryAdmissionDiagnostics(rejected, deferred, limit),
+            });
+        var logger = Substitute.For<ILogger<GetOutsideLibraryRecommendationsQueryHandler>>();
+        var handler = Handler(source, logger);
+
+        // act
+        var result = await handler.HandleAsync(
+            new GetOutsideLibraryRecommendationsQuery(),
+            TestContext.Current.CancellationToken);
+
+        // assert
+        result.ShouldBeEmpty();
+        ShouldLogEmptyReason(logger, $"reason={reason} contributions=2 ranked={rejected + deferred} "
+            + $"imdbFloorRejected={rejected} evidenceDeferred={deferred} evidenceLimit={limit ?? "(null)"}");
+    }
+
     [Fact]
     public async Task HandleAsync_NonEmptyResult_DoesNotLogEmpty()
     {

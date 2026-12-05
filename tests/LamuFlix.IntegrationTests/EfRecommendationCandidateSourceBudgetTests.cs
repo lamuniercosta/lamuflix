@@ -106,6 +106,42 @@ public sealed class EfRecommendationCandidateSourceBudgetTests(PostgresFixture f
         harness.OmdbHandler.GateAttempts.ShouldBe(0);
     }
 
+    [Theory]
+    [InlineData(0, "omdb-quota-disabled")]
+    [InlineData(1, "omdb-quota-exhausted")]
+    public async Task GetOutsideLibraryRecommendationsAsync_EmptyRow_ReportsFloorRejectionAndEvidenceLimit(
+        int dailyLimit,
+        string limitReason)
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        await SeedCandidatesAsync(ct);
+        await using (var writeDb = fixture.CreateMigratedContext())
+        {
+            var store = new EfCandidateEvidenceStore(writeDb, new FixedTimeProvider(Now));
+            await store.WriteAsync(901, Complete() with { Rating = 6.4m }, ct);
+            writeDb.DailyRequestUsages.Add(new DailyRequestUsageRecord
+            {
+                UsageDate = DateOnly.FromDateTime(Now.UtcDateTime),
+                RequestCount = 1,
+            });
+            await writeDb.SaveChangesAsync(ct);
+        }
+
+        var harness = new Harness(HttpStatusCode.OK, """{ "imdb_id": "tt0111161" }""");
+        await using var db = fixture.CreateMigratedContext();
+
+        // act
+        var snapshot = await harness.Source(db, dailyLimit).GetOutsideLibraryRecommendationsAsync(ct);
+
+        // assert
+        snapshot.AdmittedCards.ShouldNotBeNull();
+        snapshot.AdmittedCards.ShouldBeEmpty();
+        snapshot.AdmissionDiagnostics.ShouldBe(new OutsideLibraryAdmissionDiagnostics(1, 1, limitReason));
+        harness.TmdbHandler.Requests.ShouldBeEmpty();
+        harness.OmdbHandler.GateAttempts.ShouldBe(0);
+    }
+
     [Fact]
     public async Task GetOutsideLibraryRecommendationsAsync_ResolvedEvidence_IsReusedByALaterScope()
     {
