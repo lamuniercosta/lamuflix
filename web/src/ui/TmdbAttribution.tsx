@@ -2,7 +2,7 @@ import './TmdbAttribution.css';
 
 export const TMDB_NOTICE =
   'This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.';
-export const TMDB_SITE_URL = 'https://www.themoviedb.org';
+export const TMDB_SITE_URL = 'https://www.themoviedb.org/';
 export const TMDB_TERMS_URL = 'https://www.themoviedb.org/api-terms-of-use';
 
 export default function TmdbAttribution() {
