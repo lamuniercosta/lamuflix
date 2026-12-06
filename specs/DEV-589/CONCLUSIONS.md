@@ -117,3 +117,48 @@ Basis: ticket lines 51-56 and 75, constitution IV, and Q4.
 - Pin bounded category-driven retry/settlement parity as the target contract: classify failures by the existing enrichment convention, retry only the retryable categories under its existing cap/delay/dead-letter outcome where one exists, and on terminal failure preserve prior committed rows with no Movie state and no settlement state invented for a marked title.
 - Phase B, before implementation, must record the actual reuse: failure classification, attempt cap/delay/dead-letter, and the minimum existing outbound-seam wiring that lets the DEV-588 PUT stage the new message in the choice transaction. Extending the existing outbound seam and adding its payload type is Q4 minimum wiring for FR-001; a new Core port, a new retry pipeline, or any unbounded/permanent-failure behaviour found in the existing convention that cannot be pinned as above returns to Patron as a blocker instead of being inherited silently.
 - Unsourced claims about the actual relay path, port callers, and retry behaviour stay Phase B checks under the existing pickup boundary; they are unverified until Phase B records them from the implementation base.
+
+## Phase 2 step 6 plan challenge adjudication
+
+Challenged branch `feature/589-spec` at `5eec4f0287f6902211244dad9f264b52c46cb6f4`. Sentry, Ledger and Compass reviewed the planning drafts in the worktree. Patron recorded S6-1 through S6-3 at `cf3588ad3094484130544040f45378de7f16fa7d`. The dispositions below cover all 16 findings, including overlapping reports.
+
+| Axis and finding | Disposition | Basis |
+|---|---|---|
+| Sentry F1 · Medium | Accepted · clarify coordination and require deterministic race coverage | Q3 names the current choice row. Require one coordination protocol for replacement, Undo and carry-over across both commit orders. Confirm the concrete database primitive at pickup. |
+| Sentry F2 · Medium | Accepted in part · pin retry behavior and verify reuse at pickup | Recon line 14 does not establish a poison-ID or infinite-retry defect. Constitution IV and S6-3 require bounded category-driven parity, terminal preservation and a stop on incompatible reuse. A new failure taxonomy is outside the repair. |
+| Sentry F3 · Low | Closed by Patron S6-1 · existing scope confirmed | Ticket lines 51, 55 and 57–69 require no Not interested enqueue and place cleanup at Undo and carry-over. Retained pages are ineligible under Not interested. An eligible choice can temporarily use the retained page pending replacement. |
+| Sentry F4 · Low | Closed by Patron S6-1 · eligible repeat PUT still stages | Ticket lines 51 and 55 call for eligible PUT staging and idempotent replacement. A dedupe exception would narrow the staging contract. |
+| Sentry F5 · Low | Accepted · repair phase and story traceability | Joint durable-path phase with separate story sections, sequential phases, and the next-load Undo assertion after ranking. Q7 keeps both cleanup paths before ranking. |
+| Sentry F6 · Low | Residual accepted · noted, no ticket | Q3 and ticket line 55 retain empty-page replacement. Scope is one stored page per marked title with explicit Undo and carry-over cleanup. A retention cap or expiry adds behavior beyond the ticket. |
+| Ledger M1 · Medium | Accepted · correct state-machine wording and make parity testable | Constitution IV and Enrichment Reliability Rules, ticket lines 56 and 75, and S6-3. Reuse the category/cap/delay/terminal convention, preserve rows on failure, and use no Movie state for marked fetches. |
+| Ledger M2 · Medium | Accepted in part · pin the wiring boundary and require pickup evidence | Recon lines 13 and 25 prove the staging pattern and leave call paths unverified. S6-3 permits the minimum outbound-seam extension and payload. Constitution I and Q4 require a stop for a new port. |
+| Ledger M3 · Medium | Accepted · pin the storage contract | S6-2 sets the marked-ID-first composite key, nullable optional metadata and first normalized occurrence per page. Resolve the FK against DEV-588 at pickup. Undo and carry-over explicitly delete the rows. |
+| Ledger M4 · Medium | Accepted · resolve with Sentry F1 | Q3 and Constitution IX support the shared transaction protocol and explicit synchronization on real persistence. Pickup confirms the provider primitive. |
+| Ledger L1 · Low | Exact path assertion unverified · retain pickup check | Recon line 20 checks one path and does not establish the asserted alternative. Q4 continues to require confirmation of existing relay and routing at pickup, with a stop if new relay creation is required. |
+| Ledger L2 · Low | Accepted in part · repair phase, tags and test splits | Split combined Undo and carry-over tests from implementation, and keep checkpoints consistent with Q7. Consumer tests were already separate from consumer implementation. The consumer implementation has one cohesive delivery responsibility. |
+| Ledger L3 · Low | Accepted · give the new consumer its own test class | Recon line 23 anchors the integration project and existing fixture source. The ticket calls for a distinct consumer and tests at lines 52 and 75. |
+| Ledger L4 · Low | Accepted as a pickup check | Recon line 18 anchors MarkEnriched and establishes no review/watched operations. Verify domain operations at pickup under Q4/Q6 and retain the recorded state and transaction behavior. |
+| Ledger L5 · Low | Accepted · order evidence and re-anchor glossary wording | Q7/Q8 require the attributable proof and final-diff gate evidence. Capture proof first and run or rerun gates on the final diff. Confirm the glossary location at pickup under recon line 19 and ticket line 70. |
+| Compass · Low | Accepted · resolve with Sentry F5 and Ledger L2 | Remove the empty heading, identify US3 ownership and keep the dependency order under Q7. |
+
+## Read-only verification and freeze
+
+**PLAN FROZEN.** Independent `speckit-analyze` after two Quill repair rounds found no open plan findings, uncovered requirements, constitution conflicts or broken task dependencies. Spec Kit prerequisites resolved the intended worktree. The task inventory is T001–T028 with five sequential phases and five checkpoints.
+
+| Coverage | Verified task anchors |
+|---|---|
+| FR-001 and FR-002 · atomic staging, current eligibility and page-1 fetch | T007–T013 |
+| FR-003 and FR-004 · concurrency, replacement, storage and retry | T002–T006, T008–T009, T012, T014–T018 |
+| FR-005, FR-006 and SC-004 · current choices and unchanged combined ranking rules | T019–T023, T026 |
+| FR-007 through FR-009 · Undo, transactional carry-over and idempotence | T009, T014–T018, T025 |
+| FR-010 · seed wording | T002, T024 |
+| FR-011, SC-001 through SC-003 and SMOKE-001 · test matrix and home proof | T005–T009, T014–T021, T025–T028 |
+| FR-012 · internal naming and existing API contract | T003, T010, T023 and plan Constitution Check |
+
+Patron was consulted once and Quill applied two consolidated repair rounds. No owner structural checkbox arose. Gate 1 remains pending. T001–T002 gate implementation on the merged DEV-588 base and the recorded pickup evidence.
+
+---
+
+## Gate 1 ruling
+
+**Patron** gate1: provisional — granted. Basis: independent `speckit-analyze` after two Quill repair rounds found no open plan findings, uncovered requirements, constitution conflicts or broken task dependencies (this file, Read-only verification and freeze); all 16 Sentry/Ledger/Compass plan-challenge findings are adjudicated with S6-1 through S6-3 recorded; spec.md carries its What the User Will See outcome and SMOKE-001, plan.md Constitution Check proposes no violation, and no owner structural checkbox arose — no ticket-text change and no constitution departure under §2.3, so Gate 1 is Patron's to grant provisionally. Implementation stays gated on T001–T002 pickup evidence (DEV-588 merged, relay/retry/transaction-primitive confirmation) exactly as frozen; provisional status grants no scope beyond Q4.
