@@ -37,7 +37,7 @@ async function markSeedsWatched(request: APIRequestContext): Promise<void> {
     const movie = browse.items.find((item) => item.title === title);
     expect(movie, `${title} is available as a discovery seed`).toBeDefined();
     const marked = await request.post(`${context.baseURL}/api/movies/${String(movie?.id)}/watched`);
-    expect([200, 204]).toContain(marked.status());
+    expect([200, 204, 409]).toContain(marked.status());
   }
 }
 
@@ -79,10 +79,11 @@ test.describe('DEV-561 outside-library discovery', () => {
     ).toBeVisible();
     await expect(page.getByRole('heading', { level: 1, name: 'For You' })).toBeVisible();
     const discoveryCard = section.getByRole('listitem').filter({ hasText: fixture.title });
+    await discoveryCard.scrollIntoViewIfNeeded();
     await expect(discoveryCard.getByRole('heading', { level: 3 })).toHaveText(fixture.title);
     await expect(discoveryCard.getByText(fixture.reason)).toBeVisible();
 
-    // assert: SMOKE-003 read-only card, safe new-tab link and day-verified credit
+    // assert: SMOKE-003 title choice buttons, safe new-tab link and day-verified credit
     const link = discoveryCard.getByRole('link', {
       name: `View ${fixture.title} on TMDB (opens in a new tab)`,
     });
@@ -92,7 +93,12 @@ test.describe('DEV-561 outside-library discovery', () => {
     );
     await expect(link).toHaveAttribute('target', '_blank');
     await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-    expect(await discoveryCard.getByRole('button').count()).toBe(0);
+    await expect(discoveryCard.getByRole('button')).toHaveCount(3);
+    for (const label of ['👍 Liked it', '✓ Watched it', '✕ Not interested']) {
+      await expect(
+        discoveryCard.getByRole('button', { name: `${label} ${fixture.title}` }),
+      ).toBeVisible();
+    }
     expect(await discoveryCard.getByRole('link').count()).toBe(1);
     const hrefs = await section
       .getByRole('link')
