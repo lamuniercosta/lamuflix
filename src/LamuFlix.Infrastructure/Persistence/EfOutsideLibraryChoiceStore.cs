@@ -54,8 +54,16 @@ public sealed class EfOutsideLibraryChoiceStore
             """,
             cancellationToken);
 
-        return await ReadAsync(tmdbId, cancellationToken)
-            ?? throw new InvalidOperationException("A recorded choice could not be read back.");
+        var readBack = await ReadAsync(tmdbId, cancellationToken);
+        return readBack ?? new OutsideLibraryChoiceRecord
+        {
+            TmdbId = tmdbId,
+            Choice = choice,
+            Title = snapshot.Title,
+            ReleaseYear = snapshot.ReleaseYear,
+            PosterPath = snapshot.PosterPath,
+            RecordedAtUtc = recordedAtUtc,
+        };
     }
 
     public Task RemoveAsync(int tmdbId, CancellationToken cancellationToken)

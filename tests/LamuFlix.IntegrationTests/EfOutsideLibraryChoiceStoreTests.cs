@@ -1,4 +1,5 @@
 using System;
+using System.Data.Common;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -9,6 +10,7 @@ using LamuFlix.Infrastructure.Persistence;
 using LamuFlix.Infrastructure.Persistence.Records;
 using LamuFlix.Tests.Common;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
 using Shouldly;
 using Xunit;
@@ -241,6 +243,35 @@ public sealed class EfOutsideLibraryChoiceStoreTests(PostgresFixture fixture) : 
     }
 
     [Fact]
+    public async Task RecordAsync_DeleteBetweenWriteAndReadback_ReportsSuccess()
+    {
+        // arrange
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var seedContext = fixture.CreateMigratedContext();
+        await SeedContributionAsync(seedContext, 780, "Raced snapshot", 2015, "/raced.jpg", cancellationToken);
+        var connectionString = fixture.FullConnectionString(seedContext);
+        var options = new DbContextOptionsBuilder<LamuFlixDbContext>()
+            .UseNpgsql(connectionString, builder => builder.UseVector())
+            .AddInterceptors(new DeleteAfterUpsertInterceptor(connectionString, 780))
+            .Options;
+        await using var recordContext = new LamuFlixDbContext(options);
+        var store = new EfOutsideLibraryChoiceStore(recordContext, new FixedTimeProvider(FirstRecordedAt));
+
+        // act
+        var recorded = await store.RecordAsync(780, OutsideLibraryChoice.Liked, cancellationToken);
+
+        // assert
+        recorded.TmdbId.ShouldBe(780);
+        recorded.Choice.ShouldBe(OutsideLibraryChoice.Liked);
+        recorded.Title.ShouldBe("Raced snapshot");
+        recorded.ReleaseYear.ShouldBe(2015);
+        recorded.PosterPath.ShouldBe("/raced.jpg");
+        recorded.RecordedAtUtc.ShouldBe(FirstRecordedAt);
+        await using var readContext = fixture.CreateMigratedContext();
+        (await Store(readContext, FirstRecordedAt).ReadAsync(780, cancellationToken)).ShouldBeNull();
+    }
+
+    [Fact]
     [Trait("Category", "Property")]
     public void RecordAsync_IdenticalRepeat_PreservesRowForAnyGeneratedChoice()
     {
@@ -322,6 +353,32 @@ public sealed class EfOutsideLibraryChoiceStoreTests(PostgresFixture fixture) : 
             Choice = choice,
             RecordedAtUtc = recordedAtUtc,
         };
+
+    private sealed class DeleteAfterUpsertInterceptor(string connectionString, int tmdbId)
+        : DbCommandInterceptor
+    {
+        public override async ValueTask<int> NonQueryExecutedAsync(
+            DbCommand command,
+            CommandExecutedEventData eventData,
+            int result,
+            CancellationToken cancellationToken = default)
+        {
+            _ = eventData;
+            if (command.CommandText.Contains(
+                "INSERT INTO outside_library_choices",
+                StringComparison.OrdinalIgnoreCase))
+            {
+                await using var connection = new NpgsqlConnection(connectionString);
+                await connection.OpenAsync(cancellationToken);
+                await using var delete = new NpgsqlCommand(
+                    $"DELETE FROM outside_library_choices WHERE tmdb_id = {tmdbId}",
+                    connection);
+                await delete.ExecuteNonQueryAsync(cancellationToken);
+            }
+
+            return result;
+        }
+    }
 
     private static async Task SeedContributionAsync(
         LamuFlixDbContext context,
