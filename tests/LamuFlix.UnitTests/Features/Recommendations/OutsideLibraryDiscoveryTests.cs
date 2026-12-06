@@ -134,17 +134,20 @@ public sealed class OutsideLibraryDiscoveryTests
                 Seed(1, 100, review: Review.Disliked, watched: true),
                 Seed(2, 100, review: Review.None, watchlist: true),
                 Seed(3, 100, review: Review.Liked),
+                Seed(4, 100, review: Review.Liked),
             ]);
 
         // act
         var result = OutsideLibraryRanking.RankAll(snapshot, Options());
 
         // assert
-        result.ShouldBeEmpty();
+        var candidate = result.ShouldHaveSingleItem();
+        candidate.SeedCount.ShouldBe(2);
+        candidate.Score.ShouldBe(4);
     }
 
     [Fact]
-    public void RankAll_OneDistinctEligibleSeed_IsOmitted_TwoDistinctSeeds_AreIncluded()
+    public void RankAll_OneDistinctEligibleSeed_IsAdmitted_D4()
     {
         // arrange
         var oneSeed = Snapshot([Seed(1, 100)]);
@@ -155,8 +158,94 @@ public sealed class OutsideLibraryDiscoveryTests
         var twoSeedsResult = OutsideLibraryRanking.RankAll(twoSeeds, Options());
 
         // assert
-        oneSeedResult.ShouldBeEmpty();
+        var single = oneSeedResult.ShouldHaveSingleItem();
+        single.SeedCount.ShouldBe(1);
+        single.Score.ShouldBe(2);
         twoSeedsResult.ShouldHaveSingleItem().SeedCount.ShouldBe(2);
+    }
+
+    [Fact]
+    public void RankAll_SingleLikedSeed_QualifiesForRow_D4()
+    {
+        // arrange
+        var snapshot = Snapshot([Seed(1, 100, seedTitle: "Heat")]);
+
+        // act
+        var card = OutsideLibraryRanking.Rank(snapshot, Options()).ShouldHaveSingleItem();
+
+        // assert
+        card.TmdbId.ShouldBe(100);
+        card.Reason.ShouldBe("Recommended for Heat");
+    }
+
+    [Fact]
+    public void RankAll_SingleWatchedSeed_QualifiesForRow_D4()
+    {
+        // arrange
+        var snapshot = Snapshot([Seed(1, 100, review: Review.None, watched: true, seedTitle: "Heat")]);
+
+        // act
+        var candidate = OutsideLibraryRanking.RankAll(snapshot, Options()).ShouldHaveSingleItem();
+
+        // assert
+        candidate.SeedCount.ShouldBe(1);
+        candidate.Score.ShouldBe(1);
+        candidate.Card.Reason.ShouldBe("Recommended for Heat");
+    }
+
+    [Fact]
+    public void RankAll_SingleDislikedSeed_DoesNotQualify_D4()
+    {
+        // arrange
+        var snapshot = Snapshot([Seed(1, 100, review: Review.Disliked, watched: true)]);
+
+        // act
+        var result = OutsideLibraryRanking.RankAll(snapshot, Options());
+
+        // assert
+        result.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Rank_AgreementGroupTakesPrecedenceOverSingleSeedAtEqualScore_D4()
+    {
+        // arrange
+        var snapshot = Snapshot(
+            [
+                Seed(1, 100, seedTitle: "Solo"),
+                Seed(2, 200, review: Review.None, watched: true, seedTitle: "First"),
+                Seed(3, 200, review: Review.None, watched: true, seedTitle: "Second"),
+            ]);
+
+        // act
+        var result = OutsideLibraryRanking.Rank(snapshot, Options());
+
+        // assert
+        result.Select(card => card.TmdbId).ShouldBe([200, 100]);
+        result[0].Reason.ShouldBe("Recommended for First and Second");
+        result[1].Reason.ShouldBe("Recommended for Solo");
+    }
+
+    [Fact]
+    public void Rank_WithinEachGroup_OrdersByDescendingScoreThenAscendingTmdbId_D4()
+    {
+        // arrange
+        var snapshot = Snapshot(
+            [
+                Seed(1, 300),
+                Seed(2, 300),
+                Seed(3, 400),
+                Seed(4, 400),
+                Seed(5, 400, review: Review.None, watched: true),
+                Seed(6, 100, seedTitle: "Solo Hundred"),
+                Seed(7, 200, review: Review.None, watched: true, seedTitle: "Solo Two Hundred"),
+            ]);
+
+        // act
+        var result = OutsideLibraryRanking.Rank(snapshot, Options());
+
+        // assert
+        result.Select(card => card.TmdbId).ShouldBe([400, 300, 100, 200]);
     }
 
     [Fact]

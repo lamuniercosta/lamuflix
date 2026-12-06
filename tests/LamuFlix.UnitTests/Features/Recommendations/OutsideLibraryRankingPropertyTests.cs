@@ -56,7 +56,8 @@ public sealed class OutsideLibraryRankingPropertyTests
 
         // assert
         var expected = rankedCandidates
-            .OrderByDescending(candidate => candidate.Score)
+            .OrderByDescending(candidate => candidate.SeedCount >= 2)
+            .ThenByDescending(candidate => candidate.Score)
             .ThenBy(candidate => candidate.TmdbId)
             .Take(20)
             .Select(candidate => candidate.Card);
@@ -104,7 +105,7 @@ public sealed class OutsideLibraryRankingPropertyTests
     }
 
     [Fact]
-    public void RankAll_LibraryIdentityAndSingleSeedCandidates_AreExcluded()
+    public void RankAll_LibraryIdentityCandidates_AreExcluded_SingleSeedAdmitted_D4()
     {
         // arrange
         Contribution[] contributions =
@@ -123,7 +124,7 @@ public sealed class OutsideLibraryRankingPropertyTests
         var ranked = OutsideLibraryRanking.RankAll(snapshot, Options());
 
         // assert
-        ranked.Select(candidate => candidate.TmdbId).ShouldBe([100]);
+        ranked.Select(candidate => candidate.TmdbId).ShouldBe([100, 102]);
     }
 
     [Fact]
