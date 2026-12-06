@@ -54,16 +54,14 @@ internal static class RecommendationEndpoints
             .WithSummary("Record a local choice for an outside-library title")
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status400BadRequest)
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
-            .ExcludeFromDescription();
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         api.MapDelete("/recommendations/not-in-library/{tmdbId:int}/choice", RemoveOutsideLibraryChoiceAsync)
             .WithName("RemoveOutsideLibraryChoice")
             .WithSummary("Remove a local choice for an outside-library title")
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status400BadRequest)
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
-            .ExcludeFromDescription();
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         return api;
     }

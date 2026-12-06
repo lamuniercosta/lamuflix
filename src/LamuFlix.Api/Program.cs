@@ -105,6 +105,7 @@ builder.Services.AddOpenApi("v1", static options =>
     options.AddSchemaTransformer<StatusStateSchemaTransformer>();
     options.AddSchemaTransformer<StatusKindSchemaTransformer>();
     options.AddSchemaTransformer<ProblemDetailsSchemaTransformer>();
+    options.AddSchemaTransformer<OutsideLibraryChoiceSchemaTransformer>();
     options.AddDocumentTransformer<EnrichmentHubSchemaTransformer>();
     options.AddOperationTransformer<BrowseMoviesOperationTransformer>();
     options.AddOperationTransformer<RecommendationsOperationTransformer>();

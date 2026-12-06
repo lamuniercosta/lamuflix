@@ -148,6 +148,12 @@ export interface paths {
     /** Get recommendations outside the library */
     get: operations["GetOutsideLibraryRecommendations"];
   };
+  "/api/recommendations/not-in-library/{tmdbId}/choice": {
+    /** Record a local choice for an outside-library title */
+    put: operations["RecordOutsideLibraryChoice"];
+    /** Remove a local choice for an outside-library title */
+    delete: operations["RemoveOutsideLibraryChoice"];
+  };
   "/api/version": {
     /** Report the running release and commit metadata. */
     get: operations["GetVersion"];
@@ -377,6 +383,10 @@ export interface components {
     };
     SetMovieReviewRequest: {
       review: null | string;
+    };
+    SetOutsideLibraryChoiceRequest: {
+      /** @enum {string} */
+      choice: "liked" | "watched" | "notInterested";
     };
     StatusCheck: {
       name: string;
@@ -1720,6 +1730,63 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["OutsideLibraryRecommendation"][];
+        };
+      };
+    };
+  };
+  /** Record a local choice for an outside-library title */
+  RecordOutsideLibraryChoice: {
+    parameters: {
+      path: {
+        tmdbId: number;
+      };
+    };
+    requestBody?: {
+      content: {
+        "application/json": null | components["schemas"]["SetOutsideLibraryChoiceRequest"];
+      };
+    };
+    responses: {
+      /** @description No Content */
+      204: {
+        content: never;
+      };
+      /** @description Bad Request */
+      400: {
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
+        };
+      };
+    };
+  };
+  /** Remove a local choice for an outside-library title */
+  RemoveOutsideLibraryChoice: {
+    parameters: {
+      path: {
+        tmdbId: number;
+      };
+    };
+    responses: {
+      /** @description No Content */
+      204: {
+        content: never;
+      };
+      /** @description Bad Request */
+      400: {
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
         };
       };
     };

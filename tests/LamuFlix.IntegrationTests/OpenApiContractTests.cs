@@ -57,6 +57,8 @@ public sealed class OpenApiContractTests(ApiHostFactory factory) : IClassFixture
         "GET /api/movies/{id}/recommendations",
         "GET /api/recommendations/for-you",
         "GET /api/recommendations/not-in-library",
+        "PUT /api/recommendations/not-in-library/{tmdbId}/choice",
+        "DELETE /api/recommendations/not-in-library/{tmdbId}/choice",
         "DELETE /api/movies/{id}",
         "POST /api/movies/import",
         "GET /api/movies/import/candidates",
@@ -1159,6 +1161,53 @@ public sealed class OpenApiContractTests(ApiHostFactory factory) : IClassFixture
                 required.EnumerateArray().Select(item => item.GetString()).ShouldNotContain(name);
             }
         }
+    }
+
+    [Fact]
+    public async Task Document_OutsideLibraryChoice_DocumentsTheExactWireSetAndResponses()
+    {
+        // arrange
+        await using var development = CreateDevelopmentHost();
+        using var client = development.CreateClient();
+
+        // act
+        var document = await GenerateDocumentAsync(client);
+        using var parsed = JsonDocument.Parse(document);
+
+        // assert
+        var paths = parsed.RootElement.GetProperty("paths");
+        var put = paths
+            .GetProperty("/api/recommendations/not-in-library/{tmdbId}/choice")
+            .GetProperty("put");
+        put.GetProperty("operationId").GetString().ShouldBe("RecordOutsideLibraryChoice");
+        var bodySchema = put
+            .GetProperty("requestBody")
+            .GetProperty("content")
+            .GetProperty("application/json")
+            .GetProperty("schema");
+        var bodyReference = bodySchema.TryGetProperty("$ref", out var directReference)
+            ? directReference.GetString()
+            : bodySchema.GetProperty("oneOf").EnumerateArray()
+                .Where(item => item.TryGetProperty("$ref", out _))
+                .Select(item => item.GetProperty("$ref").GetString())
+                .Single();
+        bodyReference.ShouldBe("#/components/schemas/SetOutsideLibraryChoiceRequest");
+        var choiceRequest = parsed.RootElement.GetProperty("components").GetProperty("schemas")
+            .GetProperty("SetOutsideLibraryChoiceRequest");
+        choiceRequest.GetProperty("required").EnumerateArray()
+            .Select(item => item.GetString()).ShouldBe(["choice"]);
+        var choice = choiceRequest.GetProperty("properties").GetProperty("choice");
+        choice.GetProperty("type").GetString().ShouldBe("string");
+        choice.GetProperty("enum").EnumerateArray()
+            .Select(item => item.GetString()).ShouldBe(["liked", "watched", "notInterested"]);
+        put.GetProperty("responses").EnumerateObject().Select(item => item.Name)
+            .ShouldBe(["204", "400", "422"], ignoreOrder: true);
+        var delete = paths
+            .GetProperty("/api/recommendations/not-in-library/{tmdbId}/choice")
+            .GetProperty("delete");
+        delete.GetProperty("operationId").GetString().ShouldBe("RemoveOutsideLibraryChoice");
+        delete.GetProperty("responses").EnumerateObject().Select(item => item.Name)
+            .ShouldBe(["204", "400", "422"], ignoreOrder: true);
     }
 
     [Fact]
