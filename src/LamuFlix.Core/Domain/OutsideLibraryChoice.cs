@@ -26,14 +26,17 @@ public sealed class OutsideLibraryChoice : SmartEnum<OutsideLibraryChoice, strin
 
     public string StoredValue => Value;
 
-    public static bool TryFromWireValue([NotNullWhen(true)] string? wireValue, out OutsideLibraryChoice? choice)
+    public static bool TryFromWireValue(
+        string? wireValue,
+        [NotNullWhen(true)] out OutsideLibraryChoice? choice)
     {
-        if (wireValue is null)
+        if (wireValue is null || !TryFromName(wireValue, out var found) || found is null)
         {
             choice = null;
             return false;
         }
 
-        return TryFromName(wireValue, out choice);
+        choice = found;
+        return true;
     }
 }

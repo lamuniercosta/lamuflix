@@ -334,6 +334,8 @@ public sealed class ApiHostCompositionTests(ApiHostFactory factory) : IClassFixt
                     GetRecommendationsRoute,
                     ForYouRecommendationsRoute,
                     NotInLibraryRecommendationsRoute,
+                    "/api/recommendations/not-in-library/{tmdbId:int}/choice",
+                    "/api/recommendations/not-in-library/{tmdbId:int}/choice",
                     VersionRoute,
                     StatusRoute,
                     StatusLiveRoute,

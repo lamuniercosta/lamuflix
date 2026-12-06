@@ -503,6 +503,91 @@ public sealed class OutsideLibraryEvidenceResolutionTests
     }
 
     [Fact]
+    public async Task RankAdmittedAsync_ChosenIdExcluded_ResolvesNoEvidenceForThatId()
+    {
+        // arrange
+        var harness = new Harness((HttpStatusCode.OK, FoundBody));
+        List<int> resolved = [];
+        var filtered = Snapshot(Contributions(201, 3)).WithoutChosenIds(new HashSet<int> { 201 });
+
+        // act
+        var cards = await OutsideLibraryRanking.RankAdmittedAsync(
+            filtered,
+            Options(),
+            new Dictionary<int, CandidateImdbEvidence>(),
+            (tmdbId, _) =>
+            {
+                resolved.Add(tmdbId);
+                return ValueTask.FromResult<CandidateImdbEvidence?>(
+                    Complete(Now.AddDays(30)) with { CollectionId = null });
+            },
+            TestContext.Current.CancellationToken,
+            new FixedTimeProvider(Now));
+
+        // assert
+        resolved.ShouldNotContain(201);
+        resolved.ShouldContain(202);
+        cards.Select(card => card.TmdbId).ShouldBe([202, 203]);
+        harness.Tmdb.Requests.ShouldBeEmpty();
+        harness.Omdb.GateAttempts.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task RankAdmittedAsync_EveryChosenIdExcluded_ResolvesNoEvidenceForAnyChosenId()
+    {
+        // arrange
+        var harness = new Harness((HttpStatusCode.OK, FoundBody));
+        var filtered = Snapshot(Contributions(201, 3)).WithoutChosenIds(new HashSet<int> { 201, 202 });
+        List<int> resolved = [];
+
+        // act
+        var cards = await OutsideLibraryRanking.RankAdmittedAsync(
+            filtered,
+            Options(),
+            new Dictionary<int, CandidateImdbEvidence>(),
+            (tmdbId, _) =>
+            {
+                resolved.Add(tmdbId);
+                return ValueTask.FromResult<CandidateImdbEvidence?>(
+                    Complete(Now.AddDays(30)) with { CollectionId = null });
+            },
+            TestContext.Current.CancellationToken,
+            new FixedTimeProvider(Now));
+
+        // assert
+        resolved.ShouldBe([203]);
+        cards.Select(card => card.TmdbId).ShouldBe([203]);
+        harness.Tmdb.Requests.ShouldBeEmpty();
+        harness.Omdb.GateAttempts.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task RankAdmittedAsync_SameCollectionSiblingAfterExactIdExclusion_RemainsEligible()
+    {
+        // arrange
+        var filtered = Snapshot(Contributions(201, 2)).WithoutChosenIds(new HashSet<int> { 201 });
+        List<int> resolved = [];
+
+        // act
+        var cards = await OutsideLibraryRanking.RankAdmittedAsync(
+            filtered,
+            Options(),
+            new Dictionary<int, CandidateImdbEvidence>(),
+            (tmdbId, _) =>
+            {
+                resolved.Add(tmdbId);
+                return ValueTask.FromResult<CandidateImdbEvidence?>(
+                    Complete(Now.AddDays(30)) with { CollectionId = 77 });
+            },
+            TestContext.Current.CancellationToken,
+            new FixedTimeProvider(Now));
+
+        // assert
+        resolved.ShouldBe([202]);
+        cards.Select(card => card.TmdbId).ShouldBe([202]);
+    }
+
+    [Fact]
     public async Task ResolveAsync_TmdbConfirmedAbsence_RecordsAbsenceWithoutOmdbSend()
     {
         // arrange

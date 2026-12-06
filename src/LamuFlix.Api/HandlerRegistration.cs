@@ -80,6 +80,14 @@ internal static class HandlerRegistration
             serviceProvider => serviceProvider.GetRequiredService<GetForYouRecommendationsQueryValidator>());
         services.AddHandler<GetForYouRecommendationsQueryHandler, GetForYouRecommendationsQuery, ForYouRecommendationsPage>();
         services.AddHandler<GetOutsideLibraryRecommendationsQueryHandler, GetOutsideLibraryRecommendationsQuery, IReadOnlyList<OutsideLibraryRecommendation>>();
+        services.AddScoped<RecordOutsideLibraryChoiceCommandValidator>();
+        services.AddScoped<IValidator<RecordOutsideLibraryChoiceCommand>>(
+            serviceProvider => serviceProvider.GetRequiredService<RecordOutsideLibraryChoiceCommandValidator>());
+        services.AddHandler<RecordOutsideLibraryChoiceCommandHandler, RecordOutsideLibraryChoiceCommand, Unit>();
+        services.AddScoped<RemoveOutsideLibraryChoiceCommandValidator>();
+        services.AddScoped<IValidator<RemoveOutsideLibraryChoiceCommand>>(
+            serviceProvider => serviceProvider.GetRequiredService<RemoveOutsideLibraryChoiceCommandValidator>());
+        services.AddHandler<RemoveOutsideLibraryChoiceCommandHandler, RemoveOutsideLibraryChoiceCommand, Unit>();
         services.AddHandler<DeleteMovieCommandHandler, DeleteMovieCommand, Unit>();
         services.AddHandler<GetGenresQueryHandler, GetGenresQuery, IReadOnlyList<GenreFacet>>();
         services.AddHandler<GetCollectionsQueryHandler, GetCollectionsQuery, IReadOnlyList<CollectionFacet>>();

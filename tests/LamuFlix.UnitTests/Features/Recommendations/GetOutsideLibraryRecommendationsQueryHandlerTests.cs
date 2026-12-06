@@ -234,6 +234,28 @@ public sealed class GetOutsideLibraryRecommendationsQueryHandlerTests
             Arg.Any<Func<object, Exception?, string>>());
     }
 
+    [Fact]
+    public async Task HandleAsync_ChosenIdFilteredBySource_SurvivorFillsTheSlot()
+    {
+        // arrange
+        var source = Substitute.For<IRecommendationCandidateSource>();
+        source.GetOutsideLibraryRecommendationsAsync(Arg.Any<CancellationToken>())
+            .Returns(new OutsideLibraryRecommendationSnapshot(
+            [
+                new OutsideLibraryRecommendationContribution(
+                    new MovieId(3), "Seed", Review.Liked, false, false, 202, "Survivor", 2002, null),
+            ], []));
+
+        // act
+        var result = await Handler(source).HandleAsync(
+            new GetOutsideLibraryRecommendationsQuery(),
+            TestContext.Current.CancellationToken);
+
+        // assert
+        result.ShouldHaveSingleItem().TmdbId.ShouldBe(202);
+        result.ShouldHaveSingleItem().Reason.ShouldBe("Recommended for Seed");
+    }
+
     private static void ShouldLogEmptyReason(
         ILogger<GetOutsideLibraryRecommendationsQueryHandler> logger,
         string reason) =>

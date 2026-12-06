@@ -249,6 +249,12 @@ public sealed class HiddenSeedEvaluationCopy
             int? collectionId,
             CancellationToken ct) =>
             throw new NotSupportedException("The evaluation snapshot candidate source serves library features only.");
+
+        public Task RecordOutsideLibraryChoiceAsync(int tmdbId, OutsideLibraryChoice choice, CancellationToken ct) =>
+            throw new NotSupportedException("The evaluation snapshot candidate source is read-only.");
+
+        public Task RemoveOutsideLibraryChoiceAsync(int tmdbId, CancellationToken ct) =>
+            throw new NotSupportedException("The evaluation snapshot candidate source is read-only.");
     }
 
     private sealed class SnapshotRepository(RealLibrarySnapshot snapshot, MovieId hiddenSeed) : IMovieRepository
