@@ -42,10 +42,11 @@ public sealed class MigrationTests(PostgresFixture fixture) : IClassFixture<Post
         "omdb_daily_usage",
         "movie_recommendations",
         "outside_library_candidate_evidence",
-        "subtitle_downloads"
+        "subtitle_downloads",
+        "outside_library_choices"
     ];
 
-    private const string LatestMigrationSuffix = "_AddSubtitleDownloads";
+    private const string LatestMigrationSuffix = "_AddOutsideLibraryChoices";
 
     private static readonly string[] NullableMoviesColumns =
     [
@@ -96,7 +97,7 @@ public sealed class MigrationTests(PostgresFixture fixture) : IClassFixture<Post
 
         var cancellationToken = TestContext.Current.CancellationToken;
         var migrations = context.Database.GetMigrations().ToArray();
-        migrations.Length.ShouldBe(22);
+        migrations.Length.ShouldBe(23);
         migrations[0].ShouldEndWith("_Initial");
         migrations[1].ShouldEndWith("_AddMovieWriters");
         migrations[2].ShouldEndWith("_EnableVector");
@@ -118,7 +119,8 @@ public sealed class MigrationTests(PostgresFixture fixture) : IClassFixture<Post
         migrations[18].ShouldEndWith("_AddCrowdRecommendations");
         migrations[19].ShouldEndWith("_AddTmdbRecommendationMetadata");
         migrations[20].ShouldEndWith("_AddOutsideLibraryCandidateEvidence");
-        migrations[21].ShouldEndWith(LatestMigrationSuffix);
+        migrations[21].ShouldEndWith("_AddSubtitleDownloads");
+        migrations[22].ShouldEndWith(LatestMigrationSuffix);
         var applied = await context.Database.GetAppliedMigrationsAsync(cancellationToken);
         applied.ShouldBe(migrations);
         context.Database.HasPendingModelChanges().ShouldBeFalse();

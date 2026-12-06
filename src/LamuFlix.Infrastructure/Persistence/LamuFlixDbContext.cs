@@ -33,6 +33,8 @@ public sealed class LamuFlixDbContext(DbContextOptions<LamuFlixDbContext> option
 
     public DbSet<SubtitleDownloadRecord> SubtitleDownloads => Set<SubtitleDownloadRecord>();
 
+    public DbSet<OutsideLibraryChoiceRecord> OutsideLibraryChoices => Set<OutsideLibraryChoiceRecord>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasPostgresExtension("vector");
