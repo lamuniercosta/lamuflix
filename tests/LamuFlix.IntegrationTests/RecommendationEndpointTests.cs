@@ -10,6 +10,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using AutoFixture;
+using FluentValidation;
 using LamuFlix.Core.Domain;
 using LamuFlix.Core.Features.Recommendations;
 using LamuFlix.Core.Options;
@@ -24,6 +25,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using NSubstitute;
 using Shouldly;
 using Xunit;
+using CoreValidationException = LamuFlix.Core.Pipeline.ValidationException;
 
 namespace LamuFlix.IntegrationTests;
 
@@ -98,10 +100,18 @@ public sealed class RecommendationEndpointTests(ApiHostFactory factory) : IClass
         Substitute.For<IQueryHandler<GetRecommendationsQuery, ImmutableList<RecommendedMovie>>>();
     private readonly IQueryHandler<GetForYouRecommendationsQuery, ForYouRecommendationsPage> forYouHandler =
         Substitute.For<IQueryHandler<GetForYouRecommendationsQuery, ForYouRecommendationsPage>>();
+    private readonly ICommandHandler<RecordOutsideLibraryChoiceCommand, Unit> recordChoiceHandler =
+        Substitute.For<ICommandHandler<RecordOutsideLibraryChoiceCommand, Unit>>();
+    private readonly ICommandHandler<RemoveOutsideLibraryChoiceCommand, Unit> removeChoiceHandler =
+        Substitute.For<ICommandHandler<RemoveOutsideLibraryChoiceCommand, Unit>>();
 
     private GetRecommendationsQuery? DispatchedQuery { get; set; }
 
     private GetForYouRecommendationsQuery? DispatchedForYouQuery { get; set; }
+
+    private RecordOutsideLibraryChoiceCommand? DispatchedRecordCommand { get; set; }
+
+    private RemoveOutsideLibraryChoiceCommand? DispatchedRemoveCommand { get; set; }
 
     [Fact]
     public async Task GetRecommendations_OmittedTake_DefaultsToTenIndependentlyOfConfiguredTake()
@@ -1035,7 +1045,7 @@ public sealed class RecommendationEndpointTests(ApiHostFactory factory) : IClass
         var cancellationToken = TestContext.Current.CancellationToken;
 
         // act
-        var failure = await Should.ThrowAsync<ValidationException>(() => composed.HandleAsync(
+        var failure = await Should.ThrowAsync<CoreValidationException>(() => composed.HandleAsync(
             new GetForYouRecommendationsQuery(DefaultCandidatePoolSize + 1),
             cancellationToken));
 
@@ -1043,6 +1053,198 @@ public sealed class RecommendationEndpointTests(ApiHostFactory factory) : IClass
         composed.ShouldBeOfType<TracingDecorator<GetForYouRecommendationsQuery, ForYouRecommendationsPage>>();
         failure.Errors.Keys.ShouldContain("Take");
     }
+
+    [Theory]
+    [InlineData("liked", "liked")]
+    [InlineData("watched", "watched")]
+    [InlineData("notInterested", "not-interested")]
+    public async Task PutChoice_EveryWireValue_DispatchesMappedChoiceAndReturnsNoContent(string wireValue, string storedValue)
+    {
+        // arrange
+        recordChoiceHandler.HandleAsync(Arg.Any<RecordOutsideLibraryChoiceCommand>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                DispatchedRecordCommand = call.Arg<RecordOutsideLibraryChoiceCommand>();
+                return Unit.Value;
+            });
+        await using var host = CreateHost();
+        using var client = host.CreateClient();
+
+        // act
+        var response = await client.PutAsync(ChoiceRoute(KnownId), JsonContent.Create(new { choice = wireValue }),
+            TestContext.Current.CancellationToken);
+
+        // assert
+        response.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        DispatchedRecordCommand.ShouldNotBeNull();
+        DispatchedRecordCommand.TmdbId.ShouldBe(KnownId);
+        DispatchedRecordCommand.Choice.WireValue.ShouldBe(wireValue);
+        DispatchedRecordCommand.Choice.StoredValue.ShouldBe(storedValue);
+    }
+
+    [Fact]
+    public async Task PutChoice_RepeatAndDifferentChoice_DispatchInOrderForTheSameId()
+    {
+        // arrange
+        List<RecordOutsideLibraryChoiceCommand> dispatched = [];
+        recordChoiceHandler.HandleAsync(Arg.Any<RecordOutsideLibraryChoiceCommand>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                dispatched.Add(call.Arg<RecordOutsideLibraryChoiceCommand>());
+                return Unit.Value;
+            });
+        await using var host = CreateHost();
+        using var client = host.CreateClient();
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        // act
+        await client.PutAsync(ChoiceRoute(KnownId), JsonContent.Create(new { choice = "liked" }), cancellationToken);
+        await client.PutAsync(ChoiceRoute(KnownId), JsonContent.Create(new { choice = "liked" }), cancellationToken);
+        await client.PutAsync(ChoiceRoute(KnownId), JsonContent.Create(new { choice = "watched" }), cancellationToken);
+
+        // assert
+        dispatched.Select(command => command.Choice.WireValue).ShouldBe(["liked", "liked", "watched"]);
+        dispatched.ShouldAllBe(command => command.TmdbId == KnownId);
+    }
+
+    [Theory]
+    [InlineData(7)]
+    [InlineData(999)]
+    public async Task DeleteChoice_ExistingOrMissingChoice_ReturnsNoContent(int tmdbId)
+    {
+        // arrange
+        removeChoiceHandler.HandleAsync(Arg.Any<RemoveOutsideLibraryChoiceCommand>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                DispatchedRemoveCommand = call.Arg<RemoveOutsideLibraryChoiceCommand>();
+                return Unit.Value;
+            });
+        await using var host = CreateHost();
+        using var client = host.CreateClient();
+
+        // act
+        var response = await client.DeleteAsync(ChoiceRoute(tmdbId), TestContext.Current.CancellationToken);
+
+        // assert
+        response.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        DispatchedRemoveCommand.ShouldNotBeNull().TmdbId.ShouldBe(tmdbId);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task PutChoice_NonPositiveId_ReturnsBadRequestBeforeDispatch(int tmdbId)
+    {
+        // arrange
+        await using var host = CreateHost();
+        using var client = host.CreateClient();
+
+        // act
+        var response = await client.PutAsync(ChoiceRoute(tmdbId), JsonContent.Create(new { choice = "liked" }),
+            TestContext.Current.CancellationToken);
+
+        // assert
+        await ReadProblemAsync(response, HttpStatusCode.BadRequest, TestContext.Current.CancellationToken);
+        await recordChoiceHandler.DidNotReceiveWithAnyArgs()
+            .HandleAsync(Arg.Any<RecordOutsideLibraryChoiceCommand>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task DeleteChoice_NonPositiveId_ReturnsBadRequestBeforeDispatch(int tmdbId)
+    {
+        // arrange
+        await using var host = CreateHost();
+        using var client = host.CreateClient();
+
+        // act
+        var response = await client.DeleteAsync(ChoiceRoute(tmdbId), TestContext.Current.CancellationToken);
+
+        // assert
+        await ReadProblemAsync(response, HttpStatusCode.BadRequest, TestContext.Current.CancellationToken);
+        await removeChoiceHandler.DidNotReceiveWithAnyArgs()
+            .HandleAsync(Arg.Any<RemoveOutsideLibraryChoiceCommand>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("LIKED")]
+    [InlineData("not-interested")]
+    [InlineData("unknown")]
+    public async Task PutChoice_NullOrUnknownChoice_ReturnsBadRequestBeforeDispatch(string? choice)
+    {
+        // arrange
+        await using var host = CreateHost();
+        using var client = host.CreateClient();
+
+        // act
+        var response = await client.PutAsync(ChoiceRoute(KnownId),
+            JsonContent.Create(new { choice }), TestContext.Current.CancellationToken);
+
+        // assert
+        await ReadProblemAsync(response, HttpStatusCode.BadRequest, TestContext.Current.CancellationToken);
+        await recordChoiceHandler.DidNotReceiveWithAnyArgs()
+            .HandleAsync(Arg.Any<RecordOutsideLibraryChoiceCommand>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task PutChoice_MissingChoiceProperty_ReturnsBadRequestBeforeDispatch()
+    {
+        // arrange
+        await using var host = CreateHost();
+        using var client = host.CreateClient();
+
+        // act
+        var response = await client.PutAsync(ChoiceRoute(KnownId),
+            JsonContent.Create(new { }), TestContext.Current.CancellationToken);
+
+        // assert
+        await ReadProblemAsync(response, HttpStatusCode.BadRequest, TestContext.Current.CancellationToken);
+        await recordChoiceHandler.DidNotReceiveWithAnyArgs()
+            .HandleAsync(Arg.Any<RecordOutsideLibraryChoiceCommand>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task PutChoice_DispatchedInvalidCommand_FailsThroughTheComposedValidationDecorator()
+    {
+        // arrange
+        await using var host = CreateHost(composeChoiceHandler: true);
+        using var scope = host.Services.CreateScope();
+        var composed = scope.ServiceProvider
+            .GetRequiredService<ICommandHandler<RecordOutsideLibraryChoiceCommand, Unit>>();
+
+        // act
+        var failure = await Should.ThrowAsync<CoreValidationException>(() => composed.HandleAsync(
+            // ReSharper disable once NullableWarningSuppressionIsUsed // deliberate null exercises the guard
+            new RecordOutsideLibraryChoiceCommand(0, null!), TestContext.Current.CancellationToken));
+
+        // assert
+        composed.ShouldBeOfType<TracingDecorator<RecordOutsideLibraryChoiceCommand, Unit>>();
+        failure.Errors.Keys.ShouldContain("TmdbId");
+        failure.Errors.Keys.ShouldContain("Choice");
+    }
+
+    [Fact]
+    public async Task PutChoice_DispatchedCommandValidationFailure_MapsToUnprocessableEntity()
+    {
+        // arrange
+        await using var host = CreateHost(
+            composeChoiceHandler: true,
+            recordChoiceValidator: new RejectingRecordChoiceValidator());
+        using var client = host.CreateClient();
+
+        // act
+        var response = await client.PutAsync(ChoiceRoute(KnownId),
+            JsonContent.Create(new { choice = "liked" }), TestContext.Current.CancellationToken);
+
+        // assert
+        await ReadProblemAsync(response, HttpStatusCode.UnprocessableEntity, TestContext.Current.CancellationToken);
+    }
+
+    private static string ChoiceRoute(int tmdbId) =>
+        $"/api/recommendations/not-in-library/{tmdbId.ToString(CultureInfo.InvariantCulture)}/choice";
 
     private static string Route(int id) => $"/api/movies/{id.ToString(CultureInfo.InvariantCulture)}/recommendations";
 
@@ -1205,6 +1407,8 @@ public sealed class RecommendationEndpointTests(ApiHostFactory factory) : IClass
         int configuredTake = 10,
         int candidatePoolSize = DefaultCandidatePoolSize,
         bool composeForYouHandler = false,
+        bool composeChoiceHandler = false,
+        IValidator<RecordOutsideLibraryChoiceCommand>? recordChoiceValidator = null,
         IQueryHandler<GetRecommendationsQuery, ImmutableList<RecommendedMovie>>? relatedHandler = null) =>
         factory.WithWebHostBuilder(builder =>
         {
@@ -1221,6 +1425,15 @@ public sealed class RecommendationEndpointTests(ApiHostFactory factory) : IClass
                 services.Replace(ServiceDescriptor.Singleton(movies));
                 services.Replace(ServiceDescriptor.Singleton(
                     relatedHandler ?? handler));
+                if (!composeChoiceHandler)
+                {
+                    services.Replace(ServiceDescriptor.Singleton(recordChoiceHandler));
+                    services.Replace(ServiceDescriptor.Singleton(removeChoiceHandler));
+                }
+                else if (recordChoiceValidator is not null)
+                {
+                    services.Replace(ServiceDescriptor.Singleton(recordChoiceValidator));
+                }
 
                 if (!composeForYouHandler)
                 {
@@ -1228,4 +1441,10 @@ public sealed class RecommendationEndpointTests(ApiHostFactory factory) : IClass
                 }
             });
         });
+
+    private sealed class RejectingRecordChoiceValidator : AbstractValidator<RecordOutsideLibraryChoiceCommand>
+    {
+        public RejectingRecordChoiceValidator() =>
+            RuleFor(command => command.TmdbId).Must(_ => false).WithMessage("Rejected by the test validator.");
+    }
 }

@@ -49,6 +49,22 @@ internal static class RecommendationEndpoints
             .WithSummary("Get recommendations outside the library")
             .Produces<OutsideLibraryRecommendation[]>();
 
+        api.MapPut("/recommendations/not-in-library/{tmdbId:int}/choice", RecordOutsideLibraryChoiceAsync)
+            .WithName("RecordOutsideLibraryChoice")
+            .WithSummary("Record a local choice for an outside-library title")
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ExcludeFromDescription();
+
+        api.MapDelete("/recommendations/not-in-library/{tmdbId:int}/choice", RemoveOutsideLibraryChoiceAsync)
+            .WithName("RemoveOutsideLibraryChoice")
+            .WithSummary("Remove a local choice for an outside-library title")
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ExcludeFromDescription();
+
         return api;
     }
 
@@ -71,6 +87,42 @@ internal static class RecommendationEndpoints
         cancellationToken.ThrowIfCancellationRequested();
 
         return TypedResults.Ok<OutsideLibraryRecommendation[]>([.. cards]);
+    }
+
+    private static async Task<Results<NoContent, BadRequest>> RecordOutsideLibraryChoiceAsync(
+        int tmdbId,
+        SetOutsideLibraryChoiceRequest? request,
+        ICommandHandler<RecordOutsideLibraryChoiceCommand, Unit> handler,
+        CancellationToken cancellationToken)
+    {
+        if (tmdbId <= 0)
+        {
+            throw new BadHttpRequestException("'tmdbId' must be a positive TMDb movie identifier.");
+        }
+
+        if (!OutsideLibraryChoice.TryFromWireValue(request?.Choice, out var choice))
+        {
+            throw new BadHttpRequestException("'choice' must be 'liked', 'watched' or 'notInterested'.");
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        await handler.HandleAsync(new RecordOutsideLibraryChoiceCommand(tmdbId, choice), cancellationToken);
+        return TypedResults.NoContent();
+    }
+
+    private static async Task<NoContent> RemoveOutsideLibraryChoiceAsync(
+        int tmdbId,
+        ICommandHandler<RemoveOutsideLibraryChoiceCommand, Unit> handler,
+        CancellationToken cancellationToken)
+    {
+        if (tmdbId <= 0)
+        {
+            throw new BadHttpRequestException("'tmdbId' must be a positive TMDb movie identifier.");
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        await handler.HandleAsync(new RemoveOutsideLibraryChoiceCommand(tmdbId), cancellationToken);
+        return TypedResults.NoContent();
     }
 
     private static async Task<Results<Ok<ForYouRecommendationsPageDto>, BadRequest>> GetForYouRecommendationsAsync(

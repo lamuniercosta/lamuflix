@@ -253,6 +253,54 @@ public sealed class OutsideLibraryCollectionSelectionTests
     }
 
     [Fact]
+    public void Admit_ChosenExactIdExcluded_SameCollectionSiblingFillsTheSlot()
+    {
+        // arrange
+        List<int> lookups = [];
+        Dictionary<int, CandidateImdbEvidence> evidence = new()
+        {
+            [201] = Complete(77),
+            [202] = Complete(77),
+        };
+        var lookup = new OutsideLibraryEvidenceLookup(
+            evidence,
+            Now,
+            tmdbId =>
+            {
+                lookups.Add(tmdbId);
+                return null;
+            });
+
+        // act
+        var cards = OutsideLibraryCollectionSelection.Admit(
+            Snapshot(Contributions(201, 2)).WithoutChosenIds(new HashSet<int> { 201 }),
+            Options(),
+            lookup);
+
+        // assert
+        cards.Select(card => card.TmdbId).ShouldBe([202]);
+        lookups.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void RankAll_ChosenContributionExcluded_RemainingSeedWeightIsUnchanged()
+    {
+        // arrange
+        var full = Snapshot(Contributions(201, 2));
+        var filtered = full.WithoutChosenIds(new HashSet<int> { 201 });
+
+        // act
+        var fullScore = OutsideLibraryRanking.RankAll(full, Options())
+            .Single(candidate => candidate.TmdbId == 202).Score;
+        var filteredScore = OutsideLibraryRanking.RankAll(filtered, Options())
+            .Single(candidate => candidate.TmdbId == 202).Score;
+
+        // assert
+        filteredScore.ShouldBe(fullScore);
+        filteredScore.ShouldBe(4);
+    }
+
+    [Fact]
     public void Admit_NullSnapshot_ThrowsArgumentNullException()
     {
         // act

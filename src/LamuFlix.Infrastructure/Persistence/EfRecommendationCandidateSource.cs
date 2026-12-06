@@ -22,11 +22,14 @@ public sealed class EfRecommendationCandidateSource(
     IOptions<RecommendationOptions>? options = null,
     TimeProvider? timeProvider = null,
     IOutsideLibraryEvidenceResolver? evidenceResolver = null,
-    IOptions<OmdbQuotaOptions>? quotaOptions = null) : IRecommendationCandidateSource
+    IOptions<OmdbQuotaOptions>? quotaOptions = null,
+    EfOutsideLibraryChoiceStore? choiceStore = null) : IRecommendationCandidateSource
 {
     private readonly LamuFlixDbContext db = db ?? throw new ArgumentNullException(nameof(db));
 
     private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
+
+    private readonly EfOutsideLibraryChoiceStore? choices = choiceStore;
 
     public async Task<RecommendationLibrarySnapshot> GetLibraryFeaturesAsync(CancellationToken ct)
     {
@@ -68,8 +71,15 @@ public sealed class EfRecommendationCandidateSource(
     {
         ct.ThrowIfCancellationRequested();
 
+        var chosenIds = await db.Set<OutsideLibraryChoiceRecord>()
+            .AsNoTracking()
+            .Select(choice => choice.TmdbId)
+            .ToHashSetAsync(ct);
+        ct.ThrowIfCancellationRequested();
+
         var contributions = await (
                 from recommendation in db.Set<MovieRecommendationRecord>().AsNoTracking()
+                where !chosenIds.Contains(recommendation.RecommendedTmdbId)
                 join movie in db.Movies.AsNoTracking()
                     on recommendation.SourceMovieId equals movie.Id
                 select new OutsideLibraryContributionRow(
@@ -130,6 +140,25 @@ public sealed class EfRecommendationCandidateSource(
         }
 
         return await ResolveOutsideLibraryAsync(snapshot, options.Value, evidence, evidenceResolver, quotaOptions.Value, ct);
+    }
+
+    public async Task RecordOutsideLibraryChoiceAsync(
+        int tmdbId,
+        OutsideLibraryChoice choice,
+        CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        _ = await (choices ?? throw new InvalidOperationException(
+            "An outside-library choice store is required to record a choice."))
+            .RecordAsync(tmdbId, choice, ct);
+    }
+
+    public Task RemoveOutsideLibraryChoiceAsync(int tmdbId, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        return (choices ?? throw new InvalidOperationException(
+                "An outside-library choice store is required to remove a choice."))
+            .RemoveAsync(tmdbId, ct);
     }
 
     private async Task<OutsideLibraryRecommendationSnapshot> ResolveOutsideLibraryAsync(

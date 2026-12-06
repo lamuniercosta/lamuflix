@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using LamuFlix.Core.Domain;
 
 namespace LamuFlix.Core.Features.Recommendations;
@@ -40,10 +41,29 @@ public sealed record OutsideLibraryRecommendationSnapshot
         AdmittedCards = admittedCards;
     }
 
+    // ReSharper disable once MemberCanBePrivate.Global // with-expressions require the init accessor
     public IReadOnlyList<OutsideLibraryRecommendationContribution> Contributions { get; init; }
 
     public IReadOnlyList<OutsideLibraryMovieIdentity> Library { get; init; }
 
     public IReadOnlyList<OutsideLibraryRecommendation>? AdmittedCards { get; init; }
     public OutsideLibraryAdmissionDiagnostics? AdmissionDiagnostics { get; init; }
+
+    public OutsideLibraryRecommendationSnapshot WithoutChosenIds(IReadOnlySet<int> chosenTmdbIds)
+    {
+        ArgumentNullException.ThrowIfNull(chosenTmdbIds);
+        if (chosenTmdbIds.Count == 0)
+        {
+            return this;
+        }
+
+        return this with
+        {
+            Contributions = [.. Contributions
+                .Where(contribution => !chosenTmdbIds.Contains(contribution.TmdbId))],
+            AdmittedCards = AdmittedCards is null
+                ? null
+                : [.. AdmittedCards.Where(card => !chosenTmdbIds.Contains(card.TmdbId))],
+        };
+    }
 }
