@@ -62,6 +62,16 @@ function withoutKey<T>(source: Record<number, T>, key: number): Record<number, T
   return next;
 }
 
+function withoutOwner(source: Record<number, number>, sequence: number): Record<number, number> {
+  const next = { ...source };
+  for (const id of Object.keys(next).map(Number)) {
+    if (next[id] === sequence) {
+      delete next[id];
+    }
+  }
+  return next;
+}
+
 function noticeText(title: string, choice: OutsideLibraryChoice): string {
   if (choice === 'liked') {
     return `Marked ${title} as liked · Undo`;
@@ -176,6 +186,13 @@ export default function OutsideLibrarySection() {
       .filter((operation) => operation.undoRequested)
       .sort((left, right) => right.sequence - left.sequence)[0];
     if (owner === undefined) {
+      return;
+    }
+
+    if ([...operations.current.values()].some((candidate) => candidate.sequence > owner.sequence)) {
+      owner.undoRequested = false;
+      refillOwners.current = withoutOwner(refillOwners.current, owner.sequence);
+      setExcluded((current) => withoutOwner(current, owner.sequence));
       return;
     }
 
@@ -341,6 +358,13 @@ export default function OutsideLibrarySection() {
       try {
         await removeOutsideLibraryChoice(operation.tmdbId);
         operation.deleteSettled = true;
+        const superseded = [...operations.current.values()].some(
+          (candidate) => candidate.sequence > operation.sequence,
+        );
+        if (superseded) {
+          await refetch();
+          return;
+        }
         const originalIds = new Set(operation.order);
         const observed = (latestData.current ?? [])
           .map(idOf)

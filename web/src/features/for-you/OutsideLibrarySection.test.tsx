@@ -498,6 +498,49 @@ describe('OutsideLibrarySection choices and Undo notice', () => {
       expect(screen.queryByText(refill.title)).not.toBeInTheDocument();
     });
 
+    it('shows the next refill after a completed Undo when a later choice refetches', async () => {
+      // arrange
+      const nextRefill = { ...card, tmdbId: 500, title: 'Next Refill Movie' };
+      let deletes = 0;
+      let phase = 0;
+      server.use(
+        http.get('*/api/recommendations/not-in-library', () => {
+          if (phase === 0) {
+            return HttpResponse.json([first, second, third]);
+          }
+          if (phase === 1) {
+            return HttpResponse.json([first, third, refill]);
+          }
+          if (phase === 2) {
+            return HttpResponse.json([first, second, third]);
+          }
+          return HttpResponse.json([first, second, nextRefill]);
+        }),
+        http.put('*/api/recommendations/not-in-library/:tmdbId/choice', noContent),
+        http.delete('*/api/recommendations/not-in-library/:tmdbId/choice', () => {
+          deletes += 1;
+          return noContent();
+        }),
+      );
+      renderWithQuery(<OutsideLibrarySection />);
+      await screen.findByRole('heading', { name: second.title, level: 3 });
+      phase = 1;
+      fireEvent.click(choiceButtons(second.title).watched);
+      await waitFor(() => expect(titles()).toEqual([first.title, third.title, refill.title]));
+      phase = 2;
+      fireEvent.click(notice(`Marked ${second.title} as watched · Undo`).undo);
+      await waitFor(() => expect(deletes).toBe(1));
+      await waitFor(() => expect(titles()).toEqual([first.title, second.title, third.title]));
+
+      // act
+      phase = 3;
+      fireEvent.click(choiceButtons(third.title).liked);
+
+      // assert
+      await waitFor(() => expect(titles()).toEqual([first.title, second.title, nextRefill.title]));
+      expect(screen.getByText(nextRefill.title)).toBeInTheDocument();
+    });
+
     it('keeps the hidden state and notice when the refetch after PUT fails', async () => {
       // arrange
       const feed = serve([first]);
