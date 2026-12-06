@@ -19,9 +19,9 @@
 **Purpose**: Complete the ADR-first gate and establish approved vocabulary before code work.
 
 - [X] T001 Create the next-numbered ADR (number assigned by the Conductor) as the Phase B ADR-first delivery prerequisite, amending ADR-0049. Record the full ticket Wanted 1 policy: the three local choices hide that title; future policy allows Liked it and Watched it titles to seed from their own first-page TMDb recommendations fetched in the background, and reasons may name those marked titles as well as library seeds; DEV-589 owns this implementation; only TMDb movie IDs go to the provider while viewing history and taste remain local. Obtain the Accepted receipt before T002 onward.
-- [ ] T002 [US3] After T001 Accepted receipt, update the Outside-library recommendation entry and add the Outside-library choice term in `CONTEXT.md`, using the existing glossary entry format and an `_Avoid_:` line for `rating`, `review`, and `verdict`; use the existing closed-set Enumeration convention and keep exact stored tokens (`liked`, `watched`, `not-interested`) distinct from exact wire tokens (`liked`, `watched`, `notInterested`).
-- [ ] T003 [US3] After T001 is accepted, apply only the approved Not in your library yet wording in `specs/PRODUCT.md` §1, preserving the For You and Related library-only wording.
-- [ ] T004 [US1] Verify DEV-587 is merged before editing ranking code in `src/LamuFlix.Infrastructure/Persistence/EfRecommendationCandidateSource.cs` or `src/LamuFlix.Core/Features/Recommendations/`.
+- [X] T002 [US3] After T001 Accepted receipt, update the Outside-library recommendation entry and add the Outside-library choice term in `CONTEXT.md`, using the existing glossary entry format and an `_Avoid_:` line for `rating`, `review`, and `verdict`; use the existing closed-set Enumeration convention and keep exact stored tokens (`liked`, `watched`, `not-interested`) distinct from exact wire tokens (`liked`, `watched`, `notInterested`).
+- [X] T003 [US3] After T001 is accepted, apply only the approved Not in your library yet wording in `specs/PRODUCT.md` §1, preserving the For You and Related library-only wording.
+- [X] T004 [US1] Verify DEV-587 is merged before editing ranking code in `src/LamuFlix.Infrastructure/Persistence/EfRecommendationCandidateSource.cs` or `src/LamuFlix.Core/Features/Recommendations/`.
 
 ## Phase 2: Foundational persistence and contract prerequisites
 
