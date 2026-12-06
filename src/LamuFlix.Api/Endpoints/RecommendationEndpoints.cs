@@ -93,10 +93,7 @@ internal static class RecommendationEndpoints
         ICommandHandler<RecordOutsideLibraryChoiceCommand, Unit> handler,
         CancellationToken cancellationToken)
     {
-        if (tmdbId <= 0)
-        {
-            throw new BadHttpRequestException("'tmdbId' must be a positive TMDb movie identifier.");
-        }
+        ThrowIfInvalidTmdbId(tmdbId);
 
         if (!OutsideLibraryChoice.TryFromWireValue(request?.Choice, out var choice))
         {
@@ -113,14 +110,19 @@ internal static class RecommendationEndpoints
         ICommandHandler<RemoveOutsideLibraryChoiceCommand, Unit> handler,
         CancellationToken cancellationToken)
     {
-        if (tmdbId <= 0)
-        {
-            throw new BadHttpRequestException("'tmdbId' must be a positive TMDb movie identifier.");
-        }
+        ThrowIfInvalidTmdbId(tmdbId);
 
         cancellationToken.ThrowIfCancellationRequested();
         await handler.HandleAsync(new RemoveOutsideLibraryChoiceCommand(tmdbId), cancellationToken);
         return TypedResults.NoContent();
+    }
+
+    private static void ThrowIfInvalidTmdbId(int tmdbId)
+    {
+        if (tmdbId <= 0)
+        {
+            throw new BadHttpRequestException("'tmdbId' must be a positive TMDb movie identifier.");
+        }
     }
 
     private static async Task<Results<Ok<ForYouRecommendationsPageDto>, BadRequest>> GetForYouRecommendationsAsync(

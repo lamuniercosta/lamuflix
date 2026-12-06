@@ -2,6 +2,8 @@ using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using FsCheck;
+using FsCheck.Fluent;
 using LamuFlix.Core.Domain;
 using LamuFlix.Infrastructure.Persistence;
 using LamuFlix.Infrastructure.Persistence.Records;
@@ -236,6 +238,75 @@ public sealed class EfOutsideLibraryChoiceStoreTests(PostgresFixture fixture) : 
         var rows = await readContext.Set<OutsideLibraryChoiceRecord>().ToListAsync(cancellationToken);
         rows.Count.ShouldBe(1);
         rows.Single().Choice.ShouldBeOneOf(OutsideLibraryChoice.Liked, OutsideLibraryChoice.NotInterested);
+    }
+
+    [Fact]
+    [Trait("Category", "Property")]
+    public void RecordAsync_IdenticalRepeat_PreservesRowForAnyGeneratedChoice()
+    {
+        // arrange
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        // assert
+        var property = Prop.ForAll(
+            Arb.From(Gen.Choose(0, int.MaxValue)),
+            seed => CheckIdenticalRepeatPreservesRow(seed, cancellationToken));
+        property.QuickCheckThrowOnFailure();
+    }
+
+    private bool CheckIdenticalRepeatPreservesRow(int seed, CancellationToken cancellationToken) =>
+        CheckIdenticalRepeatPreservesRowAsync(seed, cancellationToken).GetAwaiter().GetResult();
+
+    private async Task<bool> CheckIdenticalRepeatPreservesRowAsync(int seed, CancellationToken cancellationToken)
+    {
+        // arrange
+        var tmdbId = 90000 + (seed % 997);
+        var choice = ChoiceFor(seed);
+        await using var context = fixture.CreateMigratedContext();
+        await EnsureContributionAsync(context, tmdbId, cancellationToken);
+        await Store(context, FirstRecordedAt).RecordAsync(tmdbId, choice, cancellationToken);
+        var before = await Store(context, FirstRecordedAt).ReadAsync(tmdbId, cancellationToken);
+        var contribution = await context.Set<MovieRecommendationRecord>()
+            .SingleAsync(row => row.RecommendedTmdbId == tmdbId, cancellationToken);
+        contribution.Title = "Mutated title";
+        contribution.ReleaseYear = 2099;
+        contribution.PosterPath = "/mutated.jpg";
+        await context.SaveChangesAsync(cancellationToken);
+
+        // act
+        await Store(context, LaterRecordedAt).RecordAsync(tmdbId, choice, cancellationToken);
+
+        // assert
+        var stored = await Store(context, LaterRecordedAt).ReadAsync(tmdbId, cancellationToken);
+        stored.ShouldNotBeNull();
+        before.ShouldNotBeNull();
+        stored.Choice.ShouldBe(before.Choice);
+        stored.Title.ShouldBe(before.Title);
+        stored.ReleaseYear.ShouldBe(before.ReleaseYear);
+        stored.PosterPath.ShouldBe(before.PosterPath);
+        stored.RecordedAtUtc.ShouldBe(before.RecordedAtUtc);
+        return true;
+    }
+
+    private static OutsideLibraryChoice ChoiceFor(int seed) =>
+        (seed % 3) switch
+        {
+            0 => OutsideLibraryChoice.Liked,
+            1 => OutsideLibraryChoice.Watched,
+            _ => OutsideLibraryChoice.NotInterested,
+        };
+
+    private static async Task EnsureContributionAsync(
+        LamuFlixDbContext context,
+        int tmdbId,
+        CancellationToken cancellationToken)
+    {
+        var exists = await context.Set<MovieRecommendationRecord>()
+            .AnyAsync(row => row.RecommendedTmdbId == tmdbId, cancellationToken);
+        if (!exists)
+        {
+            await SeedContributionAsync(context, tmdbId, "Property snapshot", 2000, "/property.jpg", cancellationToken);
+        }
     }
 
     private static EfOutsideLibraryChoiceStore Store(LamuFlixDbContext context, DateTimeOffset recordedAtUtc) =>

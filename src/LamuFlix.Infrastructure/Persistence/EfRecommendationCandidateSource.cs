@@ -148,18 +148,18 @@ public sealed class EfRecommendationCandidateSource(
         CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        _ = await (choices ?? throw new InvalidOperationException(
-            "An outside-library choice store is required to record a choice."))
-            .RecordAsync(tmdbId, choice, ct);
+        _ = await RequireChoices("record").RecordAsync(tmdbId, choice, ct);
     }
 
     public Task RemoveOutsideLibraryChoiceAsync(int tmdbId, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        return (choices ?? throw new InvalidOperationException(
-                "An outside-library choice store is required to remove a choice."))
-            .RemoveAsync(tmdbId, ct);
+        return RequireChoices("remove").RemoveAsync(tmdbId, ct);
     }
+
+    private EfOutsideLibraryChoiceStore RequireChoices(string action) =>
+        choices ?? throw new InvalidOperationException(
+            $"An outside-library choice store is required to {action} a choice.");
 
     private async Task<OutsideLibraryRecommendationSnapshot> ResolveOutsideLibraryAsync(
         OutsideLibraryRecommendationSnapshot snapshot,
