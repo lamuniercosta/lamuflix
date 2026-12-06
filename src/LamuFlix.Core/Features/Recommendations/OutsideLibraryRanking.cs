@@ -100,7 +100,7 @@ public static class OutsideLibraryRanking
             var seeds = ByPreference(contributors)
                 .DistinctBy(contribution => contribution.SourceMovieId)
                 .ToArray();
-            if (seeds.Length < 2)
+            if (seeds.Length < 1)
             {
                 continue;
             }
@@ -126,7 +126,8 @@ public static class OutsideLibraryRanking
     private static IOrderedEnumerable<OutsideLibraryRankedCandidate> Ordered(
         IEnumerable<OutsideLibraryRankedCandidate> candidates) =>
         candidates
-            .OrderByDescending(candidate => candidate.Score)
+            .OrderByDescending(candidate => candidate.SeedCount >= 2)
+            .ThenByDescending(candidate => candidate.Score)
             .ThenBy(candidate => candidate.TmdbId);
 
     private static List<OutsideLibraryEligibleContribution> Eligible(

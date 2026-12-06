@@ -391,6 +391,32 @@ public sealed class OutsideLibraryCollectionSelectionTests
     }
 
     [Fact]
+    public void Admit_AgreementGroupPrecedesSingleSeedAtEqualScore_D4()
+    {
+        // arrange
+        Dictionary<int, CandidateImdbEvidence> evidence = new()
+        {
+            [100] = Complete(null),
+            [200] = Complete(null),
+        };
+        var lookup = new OutsideLibraryEvidenceLookup(evidence, Now);
+
+        // act
+        var cards = OutsideLibraryCollectionSelection.Admit(
+            Snapshot(
+            [
+                Contribution(1, 100, liked: true),
+                Contribution(2, 200, liked: false),
+                Contribution(3, 200, liked: false),
+            ]),
+            Options(),
+            lookup);
+
+        // assert
+        cards.Select(card => card.TmdbId).ShouldBe([200, 100]);
+    }
+
+    [Fact]
     public void Admit_ZeroCollectionId_RemainsIndependentlyEligible()
     {
         // arrange
