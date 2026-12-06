@@ -76,9 +76,9 @@
 
 **Independent Test**: Run the required persistence/API/provider and web tests, preserve existing row e2e behavior, run the mark-and-Undo e2e, and capture the requested before/after evidence.
 
-- [ ] T023 [P] [US3] Update `web/e2e/zz-dev561-outside-library.e2e.ts` and `web/e2e/zz-dev571-outside-library.e2e.ts` for the taller card while preserving their row behavior.
-- [ ] T024 [P] [US3] Add a mark-and-Undo end-to-end scenario under `web/e2e/` using the connected Test URLs portal policy.
-- [ ] T025 [US3] Capture the home-library Not in your library yet row before and after marking a title for the delivery PR evidence.
+- [X] T023 [P] [US3] Update `web/e2e/zz-dev561-outside-library.e2e.ts` and `web/e2e/zz-dev571-outside-library.e2e.ts` for the taller card while preserving their row behavior.
+- [X] T024 [P] [US3] Add a mark-and-Undo end-to-end scenario under `web/e2e/` using the connected Test URLs portal policy.
+- [X] T025 [US3] Capture the home-library Not in your library yet row before and after marking a title for the delivery PR evidence.
 - [ ] T026 [US3] At Gauge's Phase 3 step 5 delivery gate after Gate 1, run Roslyn, complexity, InspectCode, mutation for eligible changed production C# projects, property tests (including the idempotent-write invariant covered at the applicable refactor/property stage), vulnerable packages, `dotnet format --verify-no-changes`, full `dotnet test`, web gates, contract generation plus Verify OpenAPI drift and TypeScript generation checks, targeted real-database/API/provider tests, and required targeted/e2e evidence. Preserve harness statuses exactly: pass/PASSED, FAILED, `SKIPPED (scope-empty)`, opt-out `SKIP`, mutation `N/A`, or `Could not run`; SKIPPED/SKIP/N/A/Could not run are not PASS, and configured thresholds remain unchanged. No separate architect/mutation run.
 
 ## Dependencies & Execution Order

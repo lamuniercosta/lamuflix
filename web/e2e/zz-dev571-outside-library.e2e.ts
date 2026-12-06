@@ -55,7 +55,16 @@ async function discoveryCards(): Promise<OutsideLibraryCard[]> {
 async function visibleTitles(page: Page): Promise<string[]> {
   const section = page.getByRole('region', { name: sectionName });
   await expect(section).toBeVisible({ timeout: context.waitBudgetMs });
+  await section.scrollIntoViewIfNeeded();
   return section.getByRole('listitem').getByRole('heading', { level: 3 }).allTextContents();
+}
+
+async function expectChoiceButtons(page: Page, titles: string[]): Promise<void> {
+  const section = page.getByRole('region', { name: sectionName });
+  for (const title of titles) {
+    const card = section.getByRole('listitem').filter({ hasText: title });
+    await expect(card.getByRole('button')).toHaveCount(3);
+  }
 }
 
 async function openForYouWithDiscovery(
@@ -92,6 +101,7 @@ test.describe('DEV-571 outside-library discovery parity', () => {
 
     await page.goto(new URL('/for-you', context.baseURL).href);
     expect(await visibleTitles(page)).toEqual(expectedTitles);
+    await expectChoiceButtons(page, expectedTitles);
     await expect(page.getByRole('heading', { level: 1, name: 'For You' })).toBeVisible();
     await expect(page.locator('.for-you-row .movie-card-title').first()).toBeVisible({
       timeout: context.waitBudgetMs,
@@ -119,6 +129,7 @@ test.describe('DEV-571 outside-library discovery parity', () => {
 
     await page.goto(new URL('/for-you', context.baseURL).href);
     const rendered = await visibleTitles(page);
+    await expectChoiceButtons(page, rendered);
     expect(rendered.filter((title) => title.startsWith('Collection '))).toEqual([
       firstCollectionTitle,
     ]);
