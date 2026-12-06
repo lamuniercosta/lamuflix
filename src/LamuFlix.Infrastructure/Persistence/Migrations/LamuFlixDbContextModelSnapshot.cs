@@ -408,6 +408,42 @@ namespace LamuFlix.Infrastructure.Persistence.Migrations
                     b.ToTable("outbox_messages", (string)null);
                 });
 
+            modelBuilder.Entity("LamuFlix.Infrastructure.Persistence.Records.OutsideLibraryChoiceRecord", b =>
+                {
+                    b.Property<int>("TmdbId")
+                        .HasColumnType("integer")
+                        .HasColumnName("tmdb_id");
+
+                    b.Property<string>("Choice")
+                        .IsRequired()
+                        .HasColumnType("varchar(32)")
+                        .HasColumnName("choice");
+
+                    b.Property<string>("PosterPath")
+                        .HasColumnType("text")
+                        .HasColumnName("poster_path");
+
+                    b.Property<DateTimeOffset>("RecordedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at_utc");
+
+                    b.Property<int?>("ReleaseYear")
+                        .HasColumnType("integer")
+                        .HasColumnName("release_year");
+
+                    b.Property<string>("Title")
+                        .HasColumnType("text")
+                        .HasColumnName("title");
+
+                    b.HasKey("TmdbId")
+                        .HasName("PK_outside_library_choices");
+
+                    b.ToTable("outside_library_choices", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_outside_library_choices_choice", "choice in ('liked', 'watched', 'not-interested')");
+                        });
+                });
+
             modelBuilder.Entity("LamuFlix.Infrastructure.Persistence.Records.PlaybackEventRecord", b =>
                 {
                     b.Property<int>("Id")
