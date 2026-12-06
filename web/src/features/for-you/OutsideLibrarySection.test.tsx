@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import type { ReactNode } from 'react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { problemDetails } from '../../mocks/fixtures';
 import { server } from '../../test/server';
 import { __resetMovieFeedbackStore } from '../../library/movieFeedbackStore';
@@ -24,9 +24,9 @@ function renderWithQuery(children: ReactNode) {
   return render(<QueryClientProvider client={queryClient}>{children}</QueryClientProvider>);
 }
 
-function deferred() {
-  let release!: (body: OutsideLibraryCard[]) => void;
-  const promise = new Promise<OutsideLibraryCard[]>((resolve) => {
+function deferred<T = OutsideLibraryCard[]>() {
+  let release!: (body: T) => void;
+  const promise = new Promise<T>((resolve) => {
     release = resolve;
   });
   return { promise, release };
@@ -66,7 +66,11 @@ describe('OutsideLibrarySection', () => {
     expect(link).toHaveAttribute('href', 'https://www.themoviedb.org/movie/945961');
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-    expect(within(item).queryByRole('button')).not.toBeInTheDocument();
+    expect(
+      within(item)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['👍 Liked it', '✓ Watched it', '✕ Not interested']);
     expect(within(item).getAllByRole('link')).toEqual([link]);
     expect(item.innerHTML).not.toContain('/movies/');
     expect(
@@ -175,6 +179,518 @@ describe('OutsideLibrarySection', () => {
 
     // assert
     expect(heading()).not.toBeInTheDocument();
+  });
+});
+
+describe('OutsideLibrarySection choices and Undo notice', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function serve(cards: OutsideLibraryCard[]) {
+    let current = [...cards];
+    server.use(http.get('*/api/recommendations/not-in-library', () => HttpResponse.json(current)));
+    return { replace: (next: OutsideLibraryCard[]) => (current = next) };
+  }
+
+  const noContent = () => new HttpResponse(null, { status: 204 });
+
+  async function renderCards(cards: OutsideLibraryCard[]) {
+    serve(cards);
+    renderWithQuery(<OutsideLibrarySection />);
+    await screen.findByRole('region', { name: 'Not in your library yet' });
+  }
+
+  function choiceButtons(title: string) {
+    const item = screen
+      .getAllByRole('listitem')
+      .find((candidate) => within(candidate).queryByRole('heading', { name: title, level: 3 }));
+    if (!item) {
+      throw new Error(`Missing card for ${title}`);
+    }
+    return {
+      item,
+      liked: within(item).getByRole('button', { name: `👍 Liked it ${title}` }),
+      watched: within(item).getByRole('button', { name: `✓ Watched it ${title}` }),
+      notInterested: within(item).getByRole('button', { name: `✕ Not interested ${title}` }),
+    };
+  }
+
+  function notice(text: string) {
+    const element = screen.getByText(text, { selector: '.outside-library-notice-text' });
+    const container = element.closest('[role="status"]');
+    if (!container) {
+      throw new Error('Notice is not in a polite live region');
+    }
+    return {
+      container,
+      undo: within(container as HTMLElement).getByRole('button', { name: 'Undo' }),
+    };
+  }
+
+  it('uses exact icon, label and title-qualified accessible names with a focusable polite Undo notice', async () => {
+    // arrange
+    await renderCards([card]);
+    server.use(http.put('*/api/recommendations/not-in-library/:tmdbId/choice', noContent));
+    const controls = choiceButtons(card.title);
+    expect(controls.liked).toHaveTextContent('👍 Liked it');
+    expect(controls.watched).toHaveTextContent('✓ Watched it');
+    expect(controls.notInterested).toHaveTextContent('✕ Not interested');
+
+    // act
+    fireEvent.click(controls.liked);
+    const active = notice(`Marked ${card.title} as liked · Undo`);
+    active.undo.focus();
+
+    // assert
+    expect(active.container).toHaveAttribute('aria-live', 'polite');
+    expect(active.undo).toHaveFocus();
+    expect(screen.queryByRole('heading', { name: card.title, level: 3 })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['liked', '👍 Liked it', `Marked ${card.title} as liked · Undo`],
+    ['watched', '✓ Watched it', `Marked ${card.title} as watched · Undo`],
+    ['notInterested', '✕ Not interested', `Hidden ${card.title} · Undo`],
+  ])('sends the exact %s payload and shows the exact notice', async (choice, label, copy) => {
+    // arrange
+    await renderCards([card]);
+    let body: unknown;
+    server.use(
+      http.put(
+        '*/api/recommendations/not-in-library/:tmdbId/choice',
+        async ({ request, params }) => {
+          body = await request.json();
+          expect(params.tmdbId).toBe(String(card.tmdbId));
+          return noContent();
+        },
+      ),
+    );
+
+    // act
+    fireEvent.click(
+      within(screen.getByRole('listitem')).getByRole('button', { name: `${label} ${card.title}` }),
+    );
+
+    // assert
+    await waitFor(() => expect(body).toEqual({ choice }));
+    expect(notice(copy).container).toBeVisible();
+  });
+
+  it('clears the owning notice and restores only the failed card with an independent error', async () => {
+    // arrange
+    const failure = deferred<void>();
+    const other = { ...card, tmdbId: 945971, title: 'Second Outside Library Movie' };
+    await renderCards([card, other]);
+    server.use(
+      http.put('*/api/recommendations/not-in-library/:tmdbId/choice', async ({ request }) => {
+        const body = (await request.json()) as { choice?: string };
+        if (body.choice === 'liked') {
+          return await failure.promise.then(() =>
+            HttpResponse.json(problemDetails(500), { status: 500 }),
+          );
+        }
+        return noContent();
+      }),
+    );
+
+    // act
+    fireEvent.click(choiceButtons(card.title).liked);
+    fireEvent.click(choiceButtons(other.title).watched);
+    await waitFor(() =>
+      expect(notice(`Marked ${other.title} as watched · Undo`).container).toBeVisible(),
+    );
+    failure.release(undefined);
+
+    // assert
+    await waitFor(() =>
+      expect(choiceButtons(card.title).item).toHaveTextContent('Choice was not saved'),
+    );
+    expect(notice(`Marked ${other.title} as watched · Undo`).container).toBeVisible();
+    expect(screen.queryByText(`Marked ${card.title} as liked · Undo`)).not.toBeInTheDocument();
+  });
+
+  it('keeps the newer notice when a superseded PUT fails and isolates same-named cards by ID', async () => {
+    // arrange
+    const failure = deferred<void>();
+    const sameName = { ...card, tmdbId: 945972, posterPath: null };
+    await renderCards([card, sameName]);
+    server.use(
+      http.put('*/api/recommendations/not-in-library/:tmdbId/choice', async ({ request }) => {
+        const body = (await request.json()) as { choice?: string };
+        if (body.choice === 'watched') {
+          return await failure.promise.then(() =>
+            HttpResponse.json(problemDetails(500), { status: 500 }),
+          );
+        }
+        return noContent();
+      }),
+    );
+    fireEvent.click(choiceButtons(card.title).watched);
+
+    // act
+    fireEvent.click(choiceButtons(sameName.title).liked);
+    await waitFor(() =>
+      expect(notice(`Marked ${card.title} as liked · Undo`).container).toBeVisible(),
+    );
+    failure.release(undefined);
+
+    // assert
+    await waitFor(() =>
+      expect(choiceButtons(card.title).item).toHaveTextContent('Choice was not saved'),
+    );
+    expect(notice(`Marked ${card.title} as liked · Undo`).container).toBeVisible();
+    expect(screen.getAllByRole('heading', { name: card.title, level: 3 })).toHaveLength(1);
+  });
+
+  it('resets the ten-second window on a newer choice and expires the notice', async () => {
+    // arrange
+    const other = { ...card, tmdbId: 945971, title: 'Second Outside Library Movie' };
+    await renderCards([card, other]);
+    vi.useFakeTimers();
+    server.use(http.put('*/api/recommendations/not-in-library/:tmdbId/choice', noContent));
+    fireEvent.click(choiceButtons(card.title).liked);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(9_000);
+    });
+    expect(notice(`Marked ${card.title} as liked · Undo`).container).toBeVisible();
+
+    // act
+    fireEvent.click(choiceButtons(other.title).watched);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(9_000);
+    });
+
+    // assert
+    expect(notice(`Marked ${other.title} as watched · Undo`).container).toBeVisible();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the notice and heading when the last card leaves and the row refetches empty', async () => {
+    // arrange
+    const feed = serve([card]);
+    renderWithQuery(<OutsideLibrarySection />);
+    await screen.findByRole('listitem');
+    server.use(http.put('*/api/recommendations/not-in-library/:tmdbId/choice', noContent));
+    const button = choiceButtons(card.title).notInterested;
+    feed.replace([]);
+
+    // act
+    fireEvent.click(button);
+
+    // assert
+    expect(heading()).toBeInTheDocument();
+    expect(notice(`Hidden ${card.title} · Undo`).container).toBeVisible();
+    expect(screen.queryByRole('listitem')).not.toBeInTheDocument();
+    await waitFor(() => expect(heading()).toBeInTheDocument());
+  });
+
+  describe('Undo flow', () => {
+    const first = { ...card, tmdbId: 100, title: 'First Undo Movie' };
+    const second = { ...card, tmdbId: 200, title: 'Second Undo Movie' };
+    const third = { ...card, tmdbId: 300, title: 'Third Undo Movie' };
+    const refill = { ...card, tmdbId: 400, title: 'Refill Undo Movie' };
+
+    function titles() {
+      return screen
+        .getAllByRole('listitem')
+        .map((item) => within(item).getByRole('heading', { level: 3 }).textContent);
+    }
+
+    it('waits for its PUT, consumes the notice and restores the card at its old position', async () => {
+      // arrange
+      const put = deferred<void>();
+      const feed = serve([first, second, third]);
+      let deletes = 0;
+      server.use(
+        http.put('*/api/recommendations/not-in-library/:tmdbId/choice', async () => {
+          await put.promise;
+          return noContent();
+        }),
+        http.delete('*/api/recommendations/not-in-library/:tmdbId/choice', () => {
+          deletes += 1;
+          return noContent();
+        }),
+      );
+      renderWithQuery(<OutsideLibrarySection />);
+      await screen.findByRole('region', { name: 'Not in your library yet' });
+
+      // act
+      fireEvent.click(choiceButtons(second.title).watched);
+      expect(titles()).toEqual([first.title, third.title]);
+      const active = notice(`Marked ${second.title} as watched · Undo`);
+      fireEvent.click(active.undo);
+
+      // assert
+      expect(titles()).toEqual([first.title, second.title, third.title]);
+      expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+      expect(deletes).toBe(0);
+      feed.replace([first, third, refill]);
+      put.release();
+      await waitFor(() => expect(deletes).toBe(1));
+      await waitFor(() => expect(titles()).toEqual([first.title, second.title, third.title]));
+      expect(screen.queryByText(refill.title)).not.toBeInTheDocument();
+    });
+
+    it('guards a late PUT-success refetch from moving or duplicating the restored card', async () => {
+      // arrange
+      const put = deferred<void>();
+      const del = deferred<void>();
+      serve([first, second, third]);
+      server.use(
+        http.put('*/api/recommendations/not-in-library/:tmdbId/choice', async () => {
+          await put.promise;
+          return noContent();
+        }),
+        http.delete('*/api/recommendations/not-in-library/:tmdbId/choice', async () => {
+          await del.promise;
+          return noContent();
+        }),
+      );
+      renderWithQuery(<OutsideLibrarySection />);
+      await screen.findByRole('region', { name: 'Not in your library yet' });
+      fireEvent.click(choiceButtons(second.title).liked);
+      fireEvent.click(notice(`Marked ${second.title} as liked · Undo`).undo);
+
+      // act
+      put.release();
+      await waitFor(() => expect(screen.queryByText(refill.title)).not.toBeInTheDocument());
+      await waitFor(() => expect(titles()).toEqual([first.title, second.title, third.title]));
+      del.release();
+
+      // assert
+      await waitFor(() => expect(titles()).toEqual([first.title, second.title, third.title]));
+      expect(screen.getAllByRole('heading', { name: second.title, level: 3 })).toHaveLength(1);
+    });
+
+    it('drops the refill and keeps the restored position when the DELETE refetch reorders', async () => {
+      // arrange
+      let deletes = 0;
+      let choiceMade = false;
+      server.use(
+        http.get('*/api/recommendations/not-in-library', () =>
+          HttpResponse.json(
+            !choiceMade
+              ? [first, second, third]
+              : deletes === 0
+                ? [first, third, refill]
+                : [refill, third, first, second],
+          ),
+        ),
+        http.put('*/api/recommendations/not-in-library/:tmdbId/choice', noContent),
+        http.delete('*/api/recommendations/not-in-library/:tmdbId/choice', () => {
+          deletes += 1;
+          return noContent();
+        }),
+      );
+      renderWithQuery(<OutsideLibrarySection />);
+      await screen.findByRole('heading', { name: second.title, level: 3 });
+      choiceMade = true;
+      fireEvent.click(choiceButtons(second.title).liked);
+      fireEvent.click(notice(`Marked ${second.title} as liked · Undo`).undo);
+
+      // act + assert
+      await waitFor(() => expect(deletes).toBe(1));
+      await waitFor(() => expect(titles()).toEqual([first.title, second.title, third.title]));
+      expect(screen.queryByText(refill.title)).not.toBeInTheDocument();
+    });
+
+    it('keeps the hidden state and notice when the refetch after PUT fails', async () => {
+      // arrange
+      const feed = serve([first]);
+      server.use(http.put('*/api/recommendations/not-in-library/:tmdbId/choice', noContent));
+      renderWithQuery(<OutsideLibrarySection />);
+      await screen.findByRole('region', { name: 'Not in your library yet' });
+      feed.replace([]);
+      server.use(
+        http.get('*/api/recommendations/not-in-library', () =>
+          HttpResponse.json(problemDetails(503), { status: 503 }),
+        ),
+      );
+
+      // act
+      fireEvent.click(choiceButtons(first.title).liked);
+
+      // assert
+      await waitFor(() =>
+        expect(notice(`Marked ${first.title} as liked · Undo`).container).toBeVisible(),
+      );
+      expect(heading()).toBeInTheDocument();
+      expect(
+        screen.queryByRole('heading', { name: first.title, level: 3 }),
+      ).not.toBeInTheDocument();
+    });
+
+    it('keeps the restored card and drops the refill when the refetch after DELETE fails', async () => {
+      // arrange
+      let deletes = 0;
+      let choiceMade = false;
+      server.use(
+        http.get('*/api/recommendations/not-in-library', () => {
+          if (!choiceMade) {
+            return HttpResponse.json([first, second, third]);
+          }
+          if (deletes === 0) {
+            return HttpResponse.json([first, third, refill]);
+          }
+          return HttpResponse.json(problemDetails(503), { status: 503 });
+        }),
+        http.put('*/api/recommendations/not-in-library/:tmdbId/choice', noContent),
+        http.delete('*/api/recommendations/not-in-library/:tmdbId/choice', () => {
+          deletes += 1;
+          return noContent();
+        }),
+      );
+      renderWithQuery(<OutsideLibrarySection />);
+      await screen.findByRole('heading', { name: second.title, level: 3 });
+      choiceMade = true;
+      fireEvent.click(choiceButtons(second.title).liked);
+      fireEvent.click(notice(`Marked ${second.title} as liked · Undo`).undo);
+
+      // act + assert
+      await waitFor(() => expect(deletes).toBe(1));
+      await waitFor(() => expect(titles()).toEqual([first.title, second.title, third.title]));
+      expect(screen.queryByText(refill.title)).not.toBeInTheDocument();
+    });
+
+    it('re-hides the card and politely announces Undo failed when DELETE fails', async () => {
+      // arrange
+      serve([first, second, third]);
+      server.use(
+        http.put('*/api/recommendations/not-in-library/:tmdbId/choice', noContent),
+        http.delete('*/api/recommendations/not-in-library/:tmdbId/choice', () =>
+          HttpResponse.json(problemDetails(500), { status: 500 }),
+        ),
+      );
+      renderWithQuery(<OutsideLibrarySection />);
+      await screen.findByRole('region', { name: 'Not in your library yet' });
+      fireEvent.click(choiceButtons(second.title).liked);
+
+      // act
+      fireEvent.click(notice(`Marked ${second.title} as liked · Undo`).undo);
+
+      // assert
+      await waitFor(() => {
+        const announcement = screen.getByText('Undo failed');
+        expect(announcement.closest('[role="status"]')).toHaveAttribute('aria-live', 'polite');
+      });
+      expect(
+        screen.queryByRole('heading', { name: second.title, level: 3 }),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+    });
+
+    it('settles an older DELETE before a newer same-ID PUT and ignores its stale failure', async () => {
+      // arrange
+      const put = deferred<void>();
+      const del = deferred<void>();
+      const events: string[] = [];
+      serve([first]);
+      server.use(
+        http.put('*/api/recommendations/not-in-library/:tmdbId/choice', async () => {
+          if (events.includes('delete')) {
+            events.push('new-put');
+            return noContent();
+          }
+          events.push('first-put');
+          await put.promise;
+          return noContent();
+        }),
+        http.delete('*/api/recommendations/not-in-library/:tmdbId/choice', async () => {
+          events.push('delete');
+          await del.promise;
+          return HttpResponse.json(problemDetails(500), { status: 500 });
+        }),
+      );
+      renderWithQuery(<OutsideLibrarySection />);
+      await screen.findByRole('region', { name: 'Not in your library yet' });
+      fireEvent.click(choiceButtons(first.title).liked);
+      fireEvent.click(notice(`Marked ${first.title} as liked · Undo`).undo);
+      put.release();
+      await waitFor(() => expect(events).toContain('delete'));
+
+      // act
+      fireEvent.click(choiceButtons(first.title).watched);
+      expect(events).not.toContain('new-put');
+      del.release();
+
+      // assert
+      await waitFor(() => expect(events).toEqual(['first-put', 'delete', 'new-put']));
+      expect(screen.queryByText('Undo failed')).not.toBeInTheDocument();
+      expect(notice(`Marked ${first.title} as watched · Undo`).container).toBeVisible();
+      expect(
+        screen.queryByRole('heading', { name: first.title, level: 3 }),
+      ).not.toBeInTheDocument();
+    });
+
+    it('keeps operations for other TMDb IDs independent of a pending Undo DELETE', async () => {
+      // arrange
+      const del = deferred<void>();
+      const puts: string[] = [];
+      serve([first, second]);
+      server.use(
+        http.put('*/api/recommendations/not-in-library/:tmdbId/choice', ({ params }) => {
+          puts.push(String(params.tmdbId));
+          return noContent();
+        }),
+        http.delete('*/api/recommendations/not-in-library/:tmdbId/choice', async () => {
+          await del.promise;
+          return noContent();
+        }),
+      );
+      renderWithQuery(<OutsideLibrarySection />);
+      await screen.findByRole('region', { name: 'Not in your library yet' });
+      fireEvent.click(choiceButtons(first.title).liked);
+      await waitFor(() => expect(notice(`Marked ${first.title} as liked · Undo`)).toBeDefined());
+      fireEvent.click(notice(`Marked ${first.title} as liked · Undo`).undo);
+      await waitFor(() => expect(puts).toContain(String(first.tmdbId)));
+
+      // act
+      fireEvent.click(choiceButtons(second.title).watched);
+
+      // assert
+      await waitFor(() => expect(puts).toContain(String(second.tmdbId)));
+      expect(notice(`Marked ${second.title} as watched · Undo`).container).toBeVisible();
+      del.release();
+    });
+
+    it('ignores a stale PUT result after Undo when a newer notice owns the row', async () => {
+      // arrange
+      const put = deferred<void>();
+      serve([first, second]);
+      server.use(
+        http.put('*/api/recommendations/not-in-library/:tmdbId/choice', async ({ params }) => {
+          if (params.tmdbId === String(first.tmdbId)) {
+            await put.promise;
+          }
+          return noContent();
+        }),
+        http.delete('*/api/recommendations/not-in-library/:tmdbId/choice', noContent),
+      );
+      renderWithQuery(<OutsideLibrarySection />);
+      await screen.findByRole('region', { name: 'Not in your library yet' });
+      fireEvent.click(choiceButtons(first.title).liked);
+      fireEvent.click(notice(`Marked ${first.title} as liked · Undo`).undo);
+      fireEvent.click(choiceButtons(second.title).watched);
+      await waitFor(() =>
+        expect(notice(`Marked ${second.title} as watched · Undo`).container).toBeVisible(),
+      );
+
+      // act
+      put.release();
+
+      // assert
+      await waitFor(() =>
+        expect(titles()).toEqual(
+          [first.title, second.title].filter((title) => title !== second.title),
+        ),
+      );
+      expect(notice(`Marked ${second.title} as watched · Undo`).container).toBeVisible();
+      expect(screen.queryByText(`Marked ${first.title} as liked · Undo`)).not.toBeInTheDocument();
+    });
   });
 });
 
