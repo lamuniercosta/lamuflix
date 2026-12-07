@@ -106,6 +106,16 @@ export const OUTSIDE_LIBRARY_FIXTURE = {
   reason: 'Recommended for Big Buck Bunny and Elephants Dream',
 };
 
+export const DEV589_SMOKE_FIXTURE = {
+  marked: { tmdbId: 946002, title: 'Marked Seed', releaseYear: 2002 },
+  candidate: { tmdbId: 946001, title: 'Marked Seed Target', releaseYear: 2001 },
+  decoy: { tmdbId: 946000, title: 'Decoy Representative', releaseYear: 2000 },
+  collectionId: 777589,
+  seedTitle: 'Big Buck Bunny',
+  markedSeedTitle: 'Elephants Dream',
+  markedImdbId: 'tt9460020',
+};
+
 export const DEV571_OUTSIDE_LIBRARY_EVIDENCE = [
   {
     tmdbId: 945970,

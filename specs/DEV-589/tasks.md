@@ -83,7 +83,7 @@
 
 **Purpose**: Capture attributable visible proof after ranking, then verify the final diff.
 
-- [ ] T027 Capture home-library before/after evidence for SMOKE-001: establish a qualifying candidate absent with one library seed, mark an outside title Liked, process its page-1 recommendations, and show that candidate on a later load because the marked title is the second distinct seed; include observations and reason evidence in the delivery PR.
+- [X] T027 Capture home-library before/after evidence for SMOKE-001: establish a qualifying candidate absent with one library seed, mark an outside title Liked, process its page-1 recommendations, and show that candidate on a later load because the marked title is the second distinct seed; include observations and reason evidence in the delivery PR.
 - [ ] T028 Run or rerun applicable implementation verification on the final diff (Roslyn analyzers, cyclomatic complexity, InspectCode, mutation for eligible production C#, property tests, vulnerable-package scan, format and full test suite). Report exit-2 outcomes with exact gate meanings; exit 1 or Could not run blocks.
 
 **Checkpoint**: Home-library SMOKE-001 proof is captured; applicable implementation gates are rerun on the final diff.
