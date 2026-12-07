@@ -266,6 +266,147 @@ public sealed class OutsideLibraryRankingPropertyTests
         cards.Select(card => card.TmdbId).ShouldBe(Enumerable.Range(101, 20));
     }
 
+    [Property(MaxTest = 100)]
+    [Trait("Category", "Property")]
+    public bool Partition_MixedCollectionsAndDeferrals_PreserveInvariants(
+        int[] sourceSeeds,
+        int[] candidateSeeds,
+        int deferredSeed,
+        int requestedSeed)
+    {
+        // arrange
+        var now = new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero);
+        var snapshot = Snapshot(BuildPartitionContributions(sourceSeeds, candidateSeeds));
+        var ranked = OutsideLibraryRanking.Ranked(snapshot, Options()).ToArray();
+        var rankedIds = ranked.Select(candidate => candidate.TmdbId).ToArray();
+        var deferredId = rankedIds.Length == 0
+            ? -1
+            : rankedIds[(int)(Math.Abs((long)deferredSeed) % rankedIds.Length)];
+        Dictionary<int, CandidateImdbEvidence> cached = rankedIds
+            .Where(id => id != deferredId)
+            .ToDictionary(id => id, id => CompleteEvidence(CollectionFor(id), now));
+        var requestedBatch = (int)(Math.Abs((long)requestedSeed) % 70) + 1;
+
+        // act
+        var partition = OutsideLibraryPartitionEvidenceBuilder.Partition(
+            snapshot,
+            Options(),
+            requestedBatch,
+            cached,
+            _ => null,
+            now);
+        // assert
+        var batches = partition.Batches;
+        var admitted = batches.SelectMany(batch => batch.Cards).ToArray();
+        var batchByTmdbId = batches
+            .SelectMany(batch => batch.Cards.Select(card => (card.TmdbId, batch.BatchNumber)))
+            .ToDictionary(item => item.TmdbId, item => item.BatchNumber);
+        var expectedIds = rankedIds.Where(id => id != deferredId).ToArray();
+
+        return CountersAreValid(partition.Counters, ranked.Length, rankedIds.Length, expectedIds.Length)
+               && ServedBatchIsValid(partition, requestedBatch)
+               && PlacementInvariantsHold(batches, admitted, expectedIds)
+               && CollectionSpreadIsValid(admitted, batchByTmdbId)
+               && UncollectedUseEarliestVacancy(batches);
+    }
+
+    private static bool CountersAreValid(
+        OutsideLibraryEvidenceCounts counters,
+        int rankedCount,
+        int rankedIdCount,
+        int expectedAdmitted)
+    {
+        var expectedDeferrals = rankedIdCount == 0 ? 0 : 1;
+        return counters.Traversals == 1
+               && counters.CandidateEvaluations == rankedCount
+               && counters.OutboundResolutions == 0
+               && counters.Admitted == expectedAdmitted
+               && counters.Deferred == expectedDeferrals
+               && counters.Rejected == 0;
+    }
+
+    private static bool ServedBatchIsValid(
+        OutsideLibraryPartitionEvidence partition,
+        int requestedBatch)
+    {
+        var batches = partition.Batches;
+        var expected = batches.Count == 0 || requestedBatch > batches.Count
+            ? 1
+            : requestedBatch;
+        var expectedIds = batches.Count == 0
+            ? []
+            : batches[expected - 1].Cards.Select(card => card.TmdbId).ToArray();
+        return partition.ServedBatch == expected
+               && partition.ServedCards.Select(card => card.TmdbId).SequenceEqual(expectedIds);
+    }
+
+    private static bool PlacementInvariantsHold(
+        IReadOnlyList<OutsideLibraryBatchPlacement> batches,
+        IReadOnlyList<OutsideLibraryRecommendation> admitted,
+        int[] expectedIds) =>
+        admitted.Select(card => card.TmdbId).SequenceEqual(expectedIds)
+        && batches.All(batch => batch.Cards.Count <= OutsideLibraryCollectionSelection.MaxAdmitted)
+        && batches.All(batch => batch.Collections.SetEquals(batch.Cards
+            .Select(card => CollectionFor(card.TmdbId))
+            .Where(collectionId => collectionId.HasValue)
+            .Select(collectionId => collectionId.GetValueOrDefault())));
+
+    private static bool CollectionSpreadIsValid(
+        IReadOnlyList<OutsideLibraryRecommendation> admitted,
+        IReadOnlyDictionary<int, int> batchByTmdbId) =>
+        admitted
+            .Where(card => CollectionFor(card.TmdbId) is > 0)
+            .GroupBy(card => CollectionFor(card.TmdbId).GetValueOrDefault())
+            .All(group =>
+            {
+                var numbers = group.Select(card => batchByTmdbId[card.TmdbId]).ToArray();
+                return numbers.Distinct().Count() == numbers.Length
+                       && numbers.Zip(numbers.Skip(1), (first, second) => second > first).All(ok => ok);
+            });
+
+    private static bool UncollectedUseEarliestVacancy(
+        IReadOnlyList<OutsideLibraryBatchPlacement> batches) =>
+        batches
+            .SelectMany((batch, index) => batch.Cards
+                .Where(card => CollectionFor(card.TmdbId) is null)
+                .Select(_ => index))
+            .All(index => index == 0 || batches.Take(index)
+                .All(previous => previous.Cards.Count == OutsideLibraryCollectionSelection.MaxAdmitted));
+
+    private static OutsideLibraryRecommendationContribution[] BuildPartitionContributions(
+        int[] sourceSeeds,
+        int[] candidateSeeds)
+    {
+        var sources = sourceSeeds
+            .Select(value => (int)(Math.Abs((long)value) % 3) + 1)
+            .Distinct()
+            .Take(3)
+            .ToArray();
+        var tmdbIds = candidateSeeds
+            .Select(value => (int)(Math.Abs((long)value) % 60) + 900)
+            .Distinct()
+            .Take(60)
+            .ToArray();
+
+        return [.. sources.SelectMany(source => tmdbIds.Select(tmdbId =>
+                new OutsideLibraryRecommendationContribution(
+                    new MovieId(source),
+                    $"Seed {source}",
+                    source % 2 == 0 ? Review.Liked : Review.None,
+                    IsWatched: source % 2 != 0,
+                    IsInWatchlist: false,
+                    tmdbId,
+                    $"Candidate {tmdbId}",
+                    2001,
+                    null)))];
+    }
+
+    private static int? CollectionFor(int tmdbId) =>
+        tmdbId % 4 == 0 ? null : 1000 + tmdbId % 5;
+
+    private static CandidateImdbEvidence CompleteEvidence(int? collectionId, DateTimeOffset now) =>
+        new("tt0000001", collectionId, 8.0m, 5000, CandidateEvidenceOutcome.Complete, now.AddDays(30));
+
     private static OutsideLibraryRecommendationContribution Contribution(
         int sourceId,
         int tmdbId,
@@ -344,4 +485,199 @@ public sealed class OutsideLibraryRankingPropertyTests
             candidate.Card.Title,
             ":",
             candidate.Card.Reason);
+}
+
+internal sealed record OutsideLibraryEvidenceCounts(
+    int Traversals,
+    int CandidateEvaluations,
+    int OutboundResolutions,
+    int LocalEvaluations,
+    int Admitted,
+    int Deferred,
+    int Rejected);
+
+internal sealed record OutsideLibraryBatchPlacement(
+    int BatchNumber,
+    IReadOnlyList<OutsideLibraryRecommendation> Cards,
+    IReadOnlySet<int> Collections);
+
+internal sealed record OutsideLibraryPartitionEvidence(
+    IReadOnlyList<OutsideLibraryBatchPlacement> Batches,
+    int ServedBatch,
+    IReadOnlyList<OutsideLibraryRecommendation> ServedCards,
+    OutsideLibraryEvidenceCounts Counters);
+
+internal static class OutsideLibraryPartitionEvidenceBuilder
+{
+    private static readonly DateTimeOffset DefaultNow = new(2026, 6, 1, 0, 0, 0, TimeSpan.Zero);
+
+    public static OutsideLibraryPartitionEvidence Partition(
+        OutsideLibraryRecommendationSnapshot snapshot,
+        RecommendationOptions options,
+        int requestedBatch,
+        IReadOnlyDictionary<int, CandidateImdbEvidence> cachedEvidence,
+        Func<int, CandidateImdbEvidence?>? resolveEvidence = null,
+        DateTimeOffset? now = null)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(cachedEvidence);
+
+        var counters = new PartitionCounters();
+        var lookup = CreateLookup(cachedEvidence, resolveEvidence, now ?? DefaultNow, counters);
+        var batches = new List<List<OutsideLibraryRecommendation>>();
+        var collections = new List<HashSet<int>>();
+
+        foreach (var candidate in OutsideLibraryRanking.Ranked(snapshot, options))
+        {
+            counters.CandidateEvaluations++;
+            var resolution = ResolveVerdict(lookup, candidate.TmdbId, counters);
+            if (resolution.Verdict != OutsideLibraryVerdict.Admit)
+            {
+                CountVerdict(counters, resolution.Verdict);
+                continue;
+            }
+
+            counters.Admitted++;
+            Place(candidate.Card, CollectionId(resolution.Evidence), batches, collections);
+        }
+
+        var placements = ToPlacements(batches, collections);
+        var served = ChooseServed(placements, requestedBatch);
+        return new OutsideLibraryPartitionEvidence(
+            placements,
+            served.BatchNumber,
+            served.Cards,
+            counters.ToCounts());
+    }
+
+    private static OutsideLibraryEvidenceLookup CreateLookup(
+        IReadOnlyDictionary<int, CandidateImdbEvidence> cachedEvidence,
+        Func<int, CandidateImdbEvidence?>? resolveEvidence,
+        DateTimeOffset now,
+        PartitionCounters counters) =>
+        new(
+            cachedEvidence,
+            now,
+            tmdbId =>
+            {
+                var resolved = resolveEvidence?.Invoke(tmdbId);
+                if (resolved is not null)
+                {
+                    counters.OutboundResolutions++;
+                }
+
+                return resolved;
+            });
+
+    private static Resolution ResolveVerdict(
+        OutsideLibraryEvidenceLookup lookup,
+        int tmdbId,
+        PartitionCounters counters)
+    {
+        var fresh = lookup.Peek(tmdbId);
+        if (fresh is not null)
+        {
+            counters.LocalEvaluations++;
+        }
+
+        var evidence = fresh ?? lookup.Resolve(tmdbId);
+        return new Resolution(OutsideLibraryEligibility.Evaluate(evidence), evidence);
+    }
+
+    private static void CountVerdict(PartitionCounters counters, OutsideLibraryVerdict verdict)
+    {
+        if (verdict == OutsideLibraryVerdict.Defer)
+        {
+            counters.Deferred++;
+            return;
+        }
+
+        counters.Rejected++;
+    }
+
+    private static int? CollectionId(CandidateImdbEvidence? evidence) =>
+        evidence?.CollectionId is { } id && id > 0 ? id : null;
+
+    private static void Place(
+        OutsideLibraryRecommendation card,
+        int? collectionId,
+        List<List<OutsideLibraryRecommendation>> batches,
+        List<HashSet<int>> collections)
+    {
+        var target = FindTargetBatch(collectionId, batches, collections);
+        if (target < 0)
+        {
+            target = batches.Count;
+            batches.Add([]);
+            collections.Add([]);
+        }
+
+        batches[target].Add(card);
+        if (collectionId is { } represented)
+        {
+            collections[target].Add(represented);
+        }
+    }
+
+    private static int FindTargetBatch(
+        int? collectionId,
+        IReadOnlyList<List<OutsideLibraryRecommendation>> batches,
+        IReadOnlyList<HashSet<int>> collections)
+    {
+        for (var index = 0; index < batches.Count; index++)
+        {
+            if (batches[index].Count >= OutsideLibraryCollectionSelection.MaxAdmitted
+                || collectionId is { } occupied && collections[index].Contains(occupied))
+            {
+                continue;
+            }
+
+            return index;
+        }
+
+        return -1;
+    }
+
+    private static OutsideLibraryBatchPlacement[] ToPlacements(
+        IReadOnlyList<List<OutsideLibraryRecommendation>> batches,
+        IReadOnlyList<HashSet<int>> collections) =>
+        [.. batches.Select((cards, index) => new OutsideLibraryBatchPlacement(
+            index + 1,
+            cards,
+            collections[index]))];
+
+    private static OutsideLibraryBatchPlacement ChooseServed(
+        IReadOnlyList<OutsideLibraryBatchPlacement> placements,
+        int requestedBatch)
+    {
+        if (requestedBatch > 0 && requestedBatch <= placements.Count)
+        {
+            return placements[requestedBatch - 1];
+        }
+
+        return placements.FirstOrDefault() ?? new OutsideLibraryBatchPlacement(1, [], new HashSet<int>());
+    }
+
+    private sealed record Resolution(OutsideLibraryVerdict Verdict, CandidateImdbEvidence? Evidence);
+
+    private sealed class PartitionCounters
+    {
+        public int CandidateEvaluations { get; set; }
+        public int OutboundResolutions { get; set; }
+        public int LocalEvaluations { get; set; }
+        public int Admitted { get; set; }
+        public int Deferred { get; set; }
+        public int Rejected { get; set; }
+
+        public OutsideLibraryEvidenceCounts ToCounts() =>
+            new(
+                1,
+                CandidateEvaluations,
+                OutboundResolutions,
+                LocalEvaluations,
+                Admitted,
+                Deferred,
+                Rejected);
+    }
 }
