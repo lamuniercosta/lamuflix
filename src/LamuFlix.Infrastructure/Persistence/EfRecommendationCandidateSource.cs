@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Data;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -23,13 +24,16 @@ public sealed class EfRecommendationCandidateSource(
     TimeProvider? timeProvider = null,
     IOutsideLibraryEvidenceResolver? evidenceResolver = null,
     IOptions<OmdbQuotaOptions>? quotaOptions = null,
-    EfOutsideLibraryChoiceStore? choiceStore = null) : IRecommendationCandidateSource
+    EfOutsideLibraryChoiceStore? choiceStore = null,
+    IEnrichmentOutbox? outbox = null) : IRecommendationCandidateSource
 {
     private readonly LamuFlixDbContext db = db ?? throw new ArgumentNullException(nameof(db));
 
     private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
 
     private readonly EfOutsideLibraryChoiceStore? choices = choiceStore;
+
+    private readonly IEnrichmentOutbox? outbox = outbox;
 
     public async Task<RecommendationLibrarySnapshot> GetLibraryFeaturesAsync(CancellationToken ct)
     {
@@ -148,13 +152,50 @@ public sealed class EfRecommendationCandidateSource(
         CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        _ = await RequireChoices("record").RecordAsync(tmdbId, choice, ct);
+        ArgumentNullException.ThrowIfNull(choice);
+        var activeOutbox = outbox;
+        var stageRefresh = activeOutbox is not null
+                           && (choice.Equals(OutsideLibraryChoice.Liked)
+                               || choice.Equals(OutsideLibraryChoice.Watched));
+        if (!stageRefresh || activeOutbox is null)
+        {
+            _ = await RequireChoices("record").RecordAsync(tmdbId, choice, ct);
+            return;
+        }
+
+        await InChoiceTransactionAsync(async token =>
+        {
+            await MarkedTitleRecommendationCoordination.AcquireChoiceLockAsync(db, tmdbId, token);
+            _ = await RequireChoices("record").RecordAsync(tmdbId, choice, token);
+            activeOutbox.Stage(new MarkedTitleRecommendationRequested(tmdbId, 1));
+            await db.SaveChangesAsync(token);
+        }, ct);
     }
 
-    public Task RemoveOutsideLibraryChoiceAsync(int tmdbId, CancellationToken ct)
+    public async Task RemoveOutsideLibraryChoiceAsync(int tmdbId, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        return RequireChoices("remove").RemoveAsync(tmdbId, ct);
+        await InChoiceTransactionAsync(async token =>
+        {
+            await MarkedTitleRecommendationCoordination.AcquireChoiceLockAsync(db, tmdbId, token);
+            await MarkedTitleRecommendationCoordination.DeleteRecommendationsAsync(db, tmdbId, token);
+            await RequireChoices("remove").RemoveAsync(tmdbId, token);
+            await db.SaveChangesAsync(token);
+        }, ct);
+    }
+
+    private async Task InChoiceTransactionAsync(Func<CancellationToken, Task> write, CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction is not null)
+        {
+            await write(ct);
+            return;
+        }
+
+        await using var transaction = await db.Database
+            .BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        await write(ct);
+        await transaction.CommitAsync(ct);
     }
 
     private EfOutsideLibraryChoiceStore RequireChoices(string action) =>

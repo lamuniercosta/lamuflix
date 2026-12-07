@@ -74,7 +74,15 @@ public static class PersistenceServiceCollectionExtensions
         services.AddScoped<IMovieRepository, EfMovieRepository>();
         services.AddScoped<IEnrichmentOutbox, EfEnrichmentOutbox>();
         services.AddScoped<IPlaybackHistory, EfPlaybackHistory>();
-        services.AddScoped<IRecommendationCandidateSource, EfRecommendationCandidateSource>();
+        services.AddScoped<IRecommendationCandidateSource>(provider => new EfRecommendationCandidateSource(
+            provider.GetRequiredService<LamuFlixDbContext>(),
+            provider.GetService<ICandidateEvidenceStore>(),
+            provider.GetService<IOptions<RecommendationOptions>>(),
+            provider.GetService<TimeProvider>(),
+            provider.GetService<IOutsideLibraryEvidenceResolver>(),
+            provider.GetService<IOptions<OmdbQuotaOptions>>(),
+            provider.GetService<EfOutsideLibraryChoiceStore>(),
+            provider.GetService<IEnrichmentOutbox>()));
         services.AddScoped<EfRecommendationProfileSource>();
         services.AddSingleton(provider => new HybridCachedRecommendationProfileSource(
             provider.GetRequiredService<HybridCache>(),

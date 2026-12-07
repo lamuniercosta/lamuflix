@@ -355,7 +355,7 @@ public partial class OutboxRelayHostedService(
         OutboxMessageRecord row,
         CancellationToken stoppingToken)
     {
-        EnrichmentRequested request;
+        object request;
         try
         {
             request = DeserializePayload(row.Payload);
@@ -368,7 +368,17 @@ public partial class OutboxRelayHostedService(
 
         try
         {
-            await PublishAsync(request, stoppingToken);
+            switch (request)
+            {
+                case EnrichmentRequested enrichment:
+                    await PublishAsync(enrichment, stoppingToken);
+                    break;
+                case MarkedTitleRecommendationRequested markedTitle:
+                    await PublishAsync(markedTitle, stoppingToken);
+                    break;
+                default:
+                    throw new JsonException("The stored outbox payload has an unsupported message type.");
+            }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
@@ -432,6 +442,13 @@ public partial class OutboxRelayHostedService(
         await queue.EnqueueAsync(request, linked.Token);
     }
 
+    private async Task PublishAsync(MarkedTitleRecommendationRequested request, CancellationToken stoppingToken)
+    {
+        using var timeout = new CancellationTokenSource(options.Value.PublishTimeout, timeProvider);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, timeout.Token);
+        await queue.EnqueueAsync(request, linked.Token);
+    }
+
     private TimeSpan FailureDelay(int consecutiveFailures)
     {
         var minimum = options.Value.FailureBackoffMin;
@@ -442,10 +459,19 @@ public partial class OutboxRelayHostedService(
         return scaled >= maximum.Ticks ? maximum : TimeSpan.FromTicks((long)scaled);
     }
 
-    private static EnrichmentRequested DeserializePayload(byte[] payload)
+    private static object DeserializePayload(byte[] payload)
     {
-        var request = JsonSerializer.Deserialize<EnrichmentRequested>(payload, SerializerOptions);
-        return request ?? throw new JsonException("The stored outbox payload was empty.");
+        if (JsonSerializer.Deserialize<EnrichmentRequested>(payload, SerializerOptions) is { MovieId: not null } enrichment)
+        {
+            return enrichment;
+        }
+
+        if (JsonSerializer.Deserialize<MarkedTitleRecommendationRequested>(payload, SerializerOptions) is { TmdbId: > 0 } markedTitle)
+        {
+            return markedTitle;
+        }
+
+        throw new JsonException("The stored outbox payload was empty or unsupported.");
     }
 
     private static string ExceptionTypeName(Exception exception) => exception.GetType().Name;

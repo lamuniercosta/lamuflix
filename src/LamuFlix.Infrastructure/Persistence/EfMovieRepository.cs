@@ -247,18 +247,36 @@ public sealed class EfMovieRepository : IMovieRepository, IAsyncDisposable, IDis
     {
         var transitions = CaptureStatusTransitions();
         var committedDeferred = await TakeCommittedDeferredAsync();
+        var carryOver = identityMap.Values.Any(tracked =>
+            tracked.Movie.TmdbId is > 0 && tracked.Baseline.TmdbId != tracked.Movie.TmdbId);
 
-        if (!HasMetadataWrites())
+        if (carryOver && db.Database.CurrentTransaction is null)
         {
-            await ApplyAndPersistAsync(ct);
-        }
-        else if (db.Database.CurrentTransaction is not null)
-        {
+            await using var transaction = await db.Database
+                .BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+            await ApplyMarkedTitleCarryOverAsync(ct);
             await RunAmbientMetadataWriteAsync(ct);
+            await transaction.CommitAsync(ct);
         }
         else
         {
-            await SaveMetadataWithRetryAsync(ct);
+            if (carryOver)
+            {
+                await ApplyMarkedTitleCarryOverAsync(ct);
+            }
+
+            if (!HasMetadataWrites())
+            {
+                await ApplyAndPersistAsync(ct);
+            }
+            else if (db.Database.CurrentTransaction is not null)
+            {
+                await RunAmbientMetadataWriteAsync(ct);
+            }
+            else
+            {
+                await SaveMetadataWithRetryAsync(ct);
+            }
         }
 
         cache.Invalidate();
@@ -444,6 +462,52 @@ public sealed class EfMovieRepository : IMovieRepository, IAsyncDisposable, IDis
         if (tasteProfileCache is not null)
         {
             await tasteProfileCache.InvalidateAsync(ct);
+        }
+    }
+
+    private async Task ApplyMarkedTitleCarryOverAsync(CancellationToken ct)
+    {
+        var candidates = identityMap.Values
+            .Where(tracked => tracked.Movie.TmdbId is > 0
+                              && tracked.Baseline.TmdbId != tracked.Movie.TmdbId)
+            .ToList();
+        foreach (var tracked in candidates)
+        {
+            if (tracked.Movie.TmdbId is not { } tmdbId)
+            {
+                continue;
+            }
+
+            await MarkedTitleRecommendationCoordination.AcquireChoiceLockAsync(db, tmdbId, ct);
+            var choice = await db.Set<OutsideLibraryChoiceRecord>()
+                .AsNoTracking()
+                .SingleOrDefaultAsync(record => record.TmdbId == tmdbId, ct);
+            if (choice is null)
+            {
+                continue;
+            }
+
+            if (choice.Choice.Equals(OutsideLibraryChoice.Liked))
+            {
+                if (tracked.Movie.Review.Equals(Review.None))
+                {
+                    tracked.Movie.AssignReview(Review.Liked);
+                }
+
+                if (!tracked.Movie.IsWatched)
+                {
+                    tracked.Movie.MarkWatched();
+                }
+            }
+            else if (choice.Choice.Equals(OutsideLibraryChoice.Watched) && !tracked.Movie.IsWatched)
+            {
+                tracked.Movie.MarkWatched();
+            }
+
+            await MarkedTitleRecommendationCoordination.DeleteRecommendationsAsync(db, tmdbId, ct);
+            await db.Set<OutsideLibraryChoiceRecord>()
+                .Where(record => record.TmdbId == tmdbId)
+                .ExecuteDeleteAsync(ct);
         }
     }
 

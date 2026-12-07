@@ -19,10 +19,16 @@ public sealed class RabbitMqTopology(
     public const string RetryQueue = "enrichment.retry";
     public const string DeadLetterQueue = "enrichment.dead-letter";
     public const string QuotaDeferredQueue = "enrichment.quota-deferred";
+    public const string MarkedTitleRequestedQueue = "marked-title.recommendations.requested";
+    public const string MarkedTitleRetryQueue = "marked-title.recommendations.retry";
+    public const string MarkedTitleDeadLetterQueue = "marked-title.recommendations.dead-letter";
     public const string RequestedRoutingKey = "requested";
     public const string RetryRoutingKey = "retry";
     public const string DeadLetterRoutingKey = "dead-letter";
     public const string QuotaDeferredRoutingKey = "quota-deferred";
+    public const string MarkedTitleRequestedRoutingKey = "marked-title.recommendations.requested";
+    public const string MarkedTitleRetryRoutingKey = "marked-title.recommendations.retry";
+    public const string MarkedTitleDeadLetterRoutingKey = "marked-title.recommendations.dead-letter";
     public const string FeaturesRequestedQueue = "features.requested";
     public const string FeaturesRetryQueue = "features.retry";
     public const string FeaturesDeadLetterQueue = "features.dead-letter";
@@ -89,6 +95,12 @@ public sealed class RabbitMqTopology(
     private static IDictionary<string, object?> QuotaDeferredArguments() =>
         QuorumDeadLetterArguments(RequestedRoutingKey);
 
+    private static IDictionary<string, object?> MarkedTitleRequestedArguments(int maxAttempts) =>
+        WithDeadLetterRoutingKey(RequestedArguments(maxAttempts), MarkedTitleDeadLetterRoutingKey);
+
+    private static IDictionary<string, object?> MarkedTitleRetryArguments(int retryDelayMilliseconds) =>
+        WithDeadLetterRoutingKey(RetryArguments(retryDelayMilliseconds), MarkedTitleRequestedRoutingKey);
+
     public static IDictionary<string, object?> FeaturesRequestedArguments(int maxAttempts) =>
         WithDeadLetterRoutingKey(RequestedArguments(maxAttempts), EnrichmentRouting.FeaturesDeadLetterRoutingKey);
 
@@ -149,6 +161,17 @@ public sealed class RabbitMqTopology(
         await DeclareQueueAsync(channel, QuotaDeferredQueue, QuotaDeferredArguments(), cancellationToken);
         await DeclareQueueAsync(
             channel,
+            MarkedTitleRequestedQueue,
+            MarkedTitleRequestedArguments(enrichment.Value.MaxAttempts),
+            cancellationToken);
+        await DeclareQueueAsync(
+            channel,
+            MarkedTitleRetryQueue,
+            MarkedTitleRetryArguments(RetryDelayMilliseconds(rabbitMq.Value)),
+            cancellationToken);
+        await DeclareQueueAsync(channel, MarkedTitleDeadLetterQueue, DeadLetterArguments(), cancellationToken);
+        await DeclareQueueAsync(
+            channel,
             FeaturesRequestedQueue,
             FeaturesRequestedArguments(enrichment.Value.MaxAttempts),
             cancellationToken);
@@ -168,6 +191,21 @@ public sealed class RabbitMqTopology(
             QuotaDeferredQueue,
             ExchangeName,
             QuotaDeferredRoutingKey,
+            cancellationToken: cancellationToken);
+        await channel.QueueBindAsync(
+            MarkedTitleRequestedQueue,
+            ExchangeName,
+            MarkedTitleRequestedRoutingKey,
+            cancellationToken: cancellationToken);
+        await channel.QueueBindAsync(
+            MarkedTitleRetryQueue,
+            ExchangeName,
+            MarkedTitleRetryRoutingKey,
+            cancellationToken: cancellationToken);
+        await channel.QueueBindAsync(
+            MarkedTitleDeadLetterQueue,
+            ExchangeName,
+            MarkedTitleDeadLetterRoutingKey,
             cancellationToken: cancellationToken);
         await channel.QueueBindAsync(
             FeaturesRequestedQueue,

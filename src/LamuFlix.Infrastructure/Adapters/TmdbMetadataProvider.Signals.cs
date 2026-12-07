@@ -5,6 +5,9 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using LamuFlix.Core.Domain;
+using LamuFlix.Core.Features.Recommendations;
+using LamuFlix.Core.Ports;
+using LamuFlix.Infrastructure.Persistence;
 
 namespace LamuFlix.Infrastructure.Adapters;
 
@@ -45,6 +48,32 @@ public sealed partial class TmdbMetadataProvider
         }
 
         return MapRecommendations(succeeded.Body, movieId);
+    }
+
+    public async Task<MarkedTitleRecommendationFetchResult> FetchMarkedTitleRecommendationsAsync(
+        int movieId,
+        CancellationToken ct)
+    {
+        var fetch = await FetchAsync(BuildRecommendationsUri(movieId), RequestKind.Recommendations, ct);
+        if (fetch is Fetch.Rejected { Failure: MetadataLookupResult.Failed failed })
+        {
+            return MarkedTitleRecommendationFetchResult.Failed(failed.Category);
+        }
+
+        if (fetch is not Fetch.Succeeded succeeded
+            || !TryMapRecommendations(succeeded.Body, movieId, out var movies))
+        {
+            return MarkedTitleRecommendationFetchResult.Failed(EnrichmentFailureCategory.InvalidResponse);
+        }
+
+        return MarkedTitleRecommendationFetchResult.Succeeded(
+        [
+            .. movies.Select(movie => new MarkedTitleRecommendation(
+                movie.TmdbId,
+                movie.Title ?? string.Empty,
+                movie.ReleaseYear,
+                movie.PosterPath)),
+        ]);
     }
 
     private RecommendationSignal MapRecommendations(Response body, int movieId)

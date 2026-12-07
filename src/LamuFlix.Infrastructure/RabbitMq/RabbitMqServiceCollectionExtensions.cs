@@ -9,6 +9,7 @@ using LamuFlix.Core.Features.Enrichment;
 using LamuFlix.Core.Options;
 using LamuFlix.Core.Pipeline;
 using LamuFlix.Core.Ports;
+using LamuFlix.Infrastructure.Persistence;
 using LamuFlix.Infrastructure.Pipeline;
 using LamuFlix.Infrastructure.Thumbnails;
 using Microsoft.Extensions.AI;
@@ -67,7 +68,9 @@ public static class RabbitMqServiceCollectionExtensions
                 provider.GetRequiredService<TimeProvider>(),
                 Path.Combine(Path.GetTempPath(), LivenessDirectoryName)));
             services.AddHealthChecks().AddCheck<EnrichmentConsumerHealthCheck>("enrichment-consumer", tags: [HealthCheckTags.Ready]);
+            services.AddScoped<MarkedTitleRecommendationProcessor>();
             services.AddHostedService<EnrichmentConsumer>();
+            services.AddHostedService<MarkedTitleRecommendationsConsumer>();
         }
         else
         {
