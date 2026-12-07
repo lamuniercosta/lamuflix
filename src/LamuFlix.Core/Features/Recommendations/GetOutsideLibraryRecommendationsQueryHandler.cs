@@ -13,24 +13,28 @@ public sealed class GetOutsideLibraryRecommendationsQueryHandler(
     IRecommendationCandidateSource candidates,
     IOptions<RecommendationOptions> options,
     ILogger<GetOutsideLibraryRecommendationsQueryHandler> logger)
-    : IQueryHandler<GetOutsideLibraryRecommendationsQuery, IReadOnlyList<OutsideLibraryRecommendation>>
+    : IQueryHandler<GetOutsideLibraryRecommendationsQuery, GetOutsideLibraryRecommendationsResult>
 {
-    public async Task<IReadOnlyList<OutsideLibraryRecommendation>> HandleAsync(
+    public async Task<GetOutsideLibraryRecommendationsResult> HandleAsync(
         GetOutsideLibraryRecommendationsQuery query,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        var snapshot = await candidates.GetOutsideLibraryRecommendationsAsync(cancellationToken);
+        var snapshot = await candidates.GetOutsideLibraryRecommendationsAsync(
+            cancellationToken,
+            query.Batch);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var cards = snapshot.AdmittedCards ?? OutsideLibraryRanking.Rank(snapshot, options.Value);
-        if (cards.Count == 0)
+        var selection = snapshot.AdmittedCards is { } admitted
+            ? new OutsideLibraryBatchSelection(snapshot.ServedBatch, admitted)
+            : OutsideLibraryCollectionSelection.SelectRanked(snapshot, options.Value, query.Batch);
+        if (selection.Cards.Count == 0)
         {
-            LogEmpty(snapshot, cards);
+            LogEmpty(snapshot, selection.Cards);
         }
 
-        return cards;
+        return new GetOutsideLibraryRecommendationsResult(selection.ServedBatch, selection.Cards);
     }
 
     private void LogEmpty(OutsideLibraryRecommendationSnapshot snapshot, IReadOnlyList<OutsideLibraryRecommendation> served)

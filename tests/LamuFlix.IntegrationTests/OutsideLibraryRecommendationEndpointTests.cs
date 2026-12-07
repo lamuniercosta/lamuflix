@@ -36,18 +36,34 @@ public sealed class OutsideLibraryRecommendationEndpointTests(ApiHostFactory fac
     private const string RelatedRoute = "/api/movies/7/recommendations";
 
     private readonly IMovieRepository movies = Substitute.For<IMovieRepository>();
-    private readonly IQueryHandler<GetOutsideLibraryRecommendationsQuery, IReadOnlyList<OutsideLibraryRecommendation>> handler =
-        Substitute.For<IQueryHandler<GetOutsideLibraryRecommendationsQuery, IReadOnlyList<OutsideLibraryRecommendation>>>();
+    private readonly IQueryHandler<GetOutsideLibraryRecommendationsQuery, GetOutsideLibraryRecommendationsResult> handler =
+        Substitute.For<IQueryHandler<GetOutsideLibraryRecommendationsQuery, GetOutsideLibraryRecommendationsResult>>();
     private readonly IQueryHandler<GetForYouRecommendationsQuery, ForYouRecommendationsPage> forYouHandler =
         Substitute.For<IQueryHandler<GetForYouRecommendationsQuery, ForYouRecommendationsPage>>();
     private readonly IQueryHandler<GetRecommendationsQuery, ImmutableList<RecommendedMovie>> relatedHandler =
         Substitute.For<IQueryHandler<GetRecommendationsQuery, ImmutableList<RecommendedMovie>>>();
 
+    public static TheoryData<string, bool, string> InvalidBatchRequests => new()
+    {
+        { "?batch=", true, "configured-key" },
+        { "?batch=%20%20", true, "configured-key" },
+        { "?batch=abc", true, "configured-key" },
+        { "?batch=1.5", true, "configured-key" },
+        { "?batch=0", true, "configured-key" },
+        { "?batch=-1", true, "configured-key" },
+        { "?batch=999999999999999999999", true, "configured-key" },
+        { "?batch=1&batch=2", true, "configured-key" },
+        { "?batch=0", false, "configured-key" },
+        { "?batch=abc", false, "configured-key" },
+        { "?batch=-1", true, "  " },
+        { "?batch=999999999999999999999", true, "  " },
+    };
+
     [Fact]
-    public async Task GetNotInLibrary_Configured_ReturnsCardArrayWithOnlyTheContractFields()
+    public async Task GetNotInLibrary_Configured_ReturnsEnvelopeWithOnlyTheContractCardFields()
     {
         // arrange
-        OutsideHandlerReturns(
+        OutsideHandlerReturns(1,
             new OutsideLibraryRecommendation(101, "<b>Array</b>", 1979, "/abc123.jpg", "Recommended for Alien and Heat"),
             new OutsideLibraryRecommendation(102, "Sequel", null, null, "Recommended for Alien and Heat"));
         await using var host = CreateHost(tmdbEnabled: true, apiKey: "configured-key");
@@ -61,24 +77,27 @@ public sealed class OutsideLibraryRecommendationEndpointTests(ApiHostFactory fac
         // assert
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         response.Content.Headers.ContentType.ShouldNotBeNull().MediaType.ShouldBe("application/json");
-        body.ValueKind.ShouldBe(JsonValueKind.Array);
-        body.GetArrayLength().ShouldBe(2);
-        body[0].EnumerateObject().Select(property => property.Name).ShouldBe(
+        body.EnumerateObject().Select(property => property.Name).ShouldBe(["batch", "cards"], ignoreOrder: true);
+        body.GetProperty("batch").GetInt32().ShouldBe(1);
+        var cards = body.GetProperty("cards");
+        cards.ValueKind.ShouldBe(JsonValueKind.Array);
+        cards.GetArrayLength().ShouldBe(2);
+        cards[0].EnumerateObject().Select(property => property.Name).ShouldBe(
             ["tmdbId", "title", "releaseYear", "posterPath", "reason"], ignoreOrder: true);
-        body[0].GetProperty("tmdbId").GetInt32().ShouldBe(101);
-        body[0].GetProperty("title").GetString().ShouldBe("<b>Array</b>");
-        body[0].GetProperty("releaseYear").GetInt32().ShouldBe(1979);
-        body[0].GetProperty("posterPath").GetString().ShouldBe("/abc123.jpg");
-        body[0].GetProperty("reason").GetString().ShouldBe("Recommended for Alien and Heat");
-        body[1].GetProperty("releaseYear").ValueKind.ShouldBe(JsonValueKind.Null);
-        body[1].GetProperty("posterPath").ValueKind.ShouldBe(JsonValueKind.Null);
+        cards[0].GetProperty("tmdbId").GetInt32().ShouldBe(101);
+        cards[0].GetProperty("title").GetString().ShouldBe("<b>Array</b>");
+        cards[0].GetProperty("releaseYear").GetInt32().ShouldBe(1979);
+        cards[0].GetProperty("posterPath").GetString().ShouldBe("/abc123.jpg");
+        cards[0].GetProperty("reason").GetString().ShouldBe("Recommended for Alien and Heat");
+        cards[1].GetProperty("releaseYear").ValueKind.ShouldBe(JsonValueKind.Null);
+        cards[1].GetProperty("posterPath").ValueKind.ShouldBe(JsonValueKind.Null);
     }
 
     [Fact]
     public async Task GetNotInLibrary_FilteredShortRow_PreservesStatusOrderAndCardFieldSet()
     {
         // arrange
-        OutsideHandlerReturns(
+        OutsideHandlerReturns(1,
             new OutsideLibraryRecommendation(945971, "Next Eligible Survivor", 1997, null, "Recommended for Alien and Heat"),
             new OutsideLibraryRecommendation(945972, "Collection Representative", 1998, null, "Recommended for Alien and Heat"));
         await using var host = CreateHost(tmdbEnabled: true, apiKey: "configured-key");
@@ -91,10 +110,11 @@ public sealed class OutsideLibraryRecommendationEndpointTests(ApiHostFactory fac
 
         // assert
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        body.ValueKind.ShouldBe(JsonValueKind.Array);
-        body.GetArrayLength().ShouldBe(2);
-        body.EnumerateArray().Select(card => card.GetProperty("tmdbId").GetInt32()).ShouldBe([945971, 945972]);
-        foreach (var card in body.EnumerateArray())
+        body.GetProperty("batch").GetInt32().ShouldBe(1);
+        var cards = body.GetProperty("cards");
+        cards.GetArrayLength().ShouldBe(2);
+        cards.EnumerateArray().Select(card => card.GetProperty("tmdbId").GetInt32()).ShouldBe([945971, 945972]);
+        foreach (var card in cards.EnumerateArray())
         {
             card.EnumerateObject().Select(property => property.Name).ShouldBe(
                 ["tmdbId", "title", "releaseYear", "posterPath", "reason"],
@@ -104,10 +124,156 @@ public sealed class OutsideLibraryRecommendationEndpointTests(ApiHostFactory fac
     }
 
     [Fact]
+    public async Task GetNotInLibrary_BatchTwo_RequestsAndServesTheReportedBatch()
+    {
+        // arrange
+        OutsideHandlerReturns(2,
+            new OutsideLibraryRecommendation(201, "Second", 2002, null, "Recommended for Seed 1"));
+        await using var host = CreateHost(tmdbEnabled: true, apiKey: "configured-key");
+        using var client = host.CreateClient();
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        // act
+        var response = await client.GetAsync($"{Route}?batch=2", cancellationToken);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
+
+        // assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        body.GetProperty("batch").GetInt32().ShouldBe(2);
+        body.GetProperty("cards").EnumerateArray()
+            .Select(card => card.GetProperty("tmdbId").GetInt32()).ShouldBe([201]);
+        await handler.Received(1).HandleAsync(
+            Arg.Is<GetOutsideLibraryRecommendationsQuery>(query => query.Batch == 2),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task GetNotInLibrary_PastEndRequest_ServesTheBatchReportedByTheHandler()
+    {
+        // arrange
+        OutsideHandlerReturns(1,
+            new OutsideLibraryRecommendation(101, "First", 2001, null, "Recommended for Seed 1"));
+        await using var host = CreateHost(tmdbEnabled: true, apiKey: "configured-key");
+        using var client = host.CreateClient();
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        // act
+        var response = await client.GetAsync($"{Route}?batch=99", cancellationToken);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
+
+        // assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        body.GetProperty("batch").GetInt32().ShouldBe(1);
+        body.GetProperty("cards").EnumerateArray()
+            .Select(card => card.GetProperty("tmdbId").GetInt32()).ShouldBe([101]);
+        await handler.Received(1).HandleAsync(
+            Arg.Is<GetOutsideLibraryRecommendationsQuery>(query => query.Batch == 99),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task GetNotInLibrary_EncodedSignAndWhitespacePadding_UsesTheAdjacentIntegerConvention()
+    {
+        // arrange
+        OutsideHandlerReturns(2,
+            new OutsideLibraryRecommendation(201, "Second", 2002, null, "Recommended for Seed 1"));
+        await using var host = CreateHost(tmdbEnabled: true, apiKey: "configured-key");
+        using var client = host.CreateClient();
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        // act
+        var response = await client.GetAsync($"{Route}?batch=%20%2B2%20", cancellationToken);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
+
+        // assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        body.GetProperty("batch").GetInt32().ShouldBe(2);
+        await handler.Received(1).HandleAsync(
+            Arg.Is<GetOutsideLibraryRecommendationsQuery>(query => query.Batch == 2),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(false, "configured-key")]
+    [InlineData(true, "  ")]
+    public async Task GetNotInLibrary_TmdbUnconfigured_ReturnsOkEmptyBatchWithoutDispatching(bool enabled, string apiKey)
+    {
+        // arrange
+        OutsideHandlerReturns(1,
+            new OutsideLibraryRecommendation(101, "Array", 1979, null, "Recommended for Alien and Heat"));
+        await using var host = CreateHost(tmdbEnabled: enabled, apiKey: apiKey);
+        using var client = host.CreateClient();
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        // act
+        var response = await client.GetAsync($"{Route}?batch=7", cancellationToken);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
+
+        // assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        body.EnumerateObject().Select(property => property.Name).ShouldBe(["batch", "cards"], ignoreOrder: true);
+        body.GetProperty("batch").GetInt32().ShouldBe(1);
+        body.GetProperty("cards").GetArrayLength().ShouldBe(0);
+        await handler.DidNotReceiveWithAnyArgs()
+            .HandleAsync(Arg.Any<GetOutsideLibraryRecommendationsQuery>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task GetNotInLibrary_ConfiguredWithoutCandidates_ReturnsOkEmptyBatch()
+    {
+        // arrange
+        OutsideHandlerReturns(1);
+        await using var host = CreateHost(tmdbEnabled: true, apiKey: "configured-key");
+        using var client = host.CreateClient();
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        // act
+        var response = await client.GetAsync(Route, cancellationToken);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
+
+        // assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        body.GetProperty("batch").GetInt32().ShouldBe(1);
+        body.GetProperty("cards").GetArrayLength().ShouldBe(0);
+        await handler.Received(1)
+            .HandleAsync(Arg.Any<GetOutsideLibraryRecommendationsQuery>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [MemberData(nameof(InvalidBatchRequests))]
+    public async Task GetNotInLibrary_InvalidBatch_Returns400ProblemBeforeAnyConfigurationShortcut(
+        string query,
+        bool tmdbEnabled,
+        string apiKey)
+    {
+        // arrange
+        await using var host = CreateHost(tmdbEnabled: tmdbEnabled, apiKey: apiKey);
+        using var client = host.CreateClient();
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        // act
+        var response = await client.GetAsync($"{Route}{query}", cancellationToken);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
+
+        // assert
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        body.GetProperty("status").GetInt32().ShouldBe(400);
+        body.GetProperty("traceId").GetString().ShouldNotBeNullOrWhiteSpace();
+        if (!string.IsNullOrWhiteSpace(apiKey))
+        {
+            body.GetRawText().ShouldNotContain(apiKey);
+        }
+
+        body.GetRawText().ShouldNotContain("must be a single positive integer");
+        await handler.DidNotReceiveWithAnyArgs()
+            .HandleAsync(Arg.Any<GetOutsideLibraryRecommendationsQuery>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task GetNotInLibrary_ChallengesUnauthenticatedBeforeAnyEmptyOrHandlerBranch()
     {
         // arrange
-        OutsideHandlerReturns(new OutsideLibraryRecommendation(101, "Array", 1979, null, "Recommended for Alien and Heat"));
+        OutsideHandlerReturns(1, new OutsideLibraryRecommendation(101, "Array", 1979, null, "Recommended for Alien and Heat"));
         await using var host = CreateHost(tmdbEnabled: true, apiKey: "configured-key", enforceAuthentication: true);
         using var client = host.CreateClient();
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -121,56 +287,12 @@ public sealed class OutsideLibraryRecommendationEndpointTests(ApiHostFactory fac
             .HandleAsync(Arg.Any<GetOutsideLibraryRecommendationsQuery>(), Arg.Any<CancellationToken>());
     }
 
-    [Theory]
-    [InlineData(false, "configured-key")]
-    [InlineData(true, "  ")]
-    public async Task GetNotInLibrary_TmdbUnconfigured_ReturnsOkEmptyWithoutDispatching(bool enabled, string apiKey)
-    {
-        // arrange
-        OutsideHandlerReturns(new OutsideLibraryRecommendation(101, "Array", 1979, null, "Recommended for Alien and Heat"));
-        await using var host = CreateHost(tmdbEnabled: enabled, apiKey: apiKey);
-        using var client = host.CreateClient();
-        var cancellationToken = TestContext.Current.CancellationToken;
-
-        // act
-        var response = await client.GetAsync(Route, cancellationToken);
-        var body = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
-
-        // assert
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        body.ValueKind.ShouldBe(JsonValueKind.Array);
-        body.GetArrayLength().ShouldBe(0);
-        await handler.DidNotReceiveWithAnyArgs()
-            .HandleAsync(Arg.Any<GetOutsideLibraryRecommendationsQuery>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task GetNotInLibrary_ConfiguredWithoutCandidates_ReturnsOkEmpty()
-    {
-        // arrange
-        OutsideHandlerReturns();
-        await using var host = CreateHost(tmdbEnabled: true, apiKey: "configured-key");
-        using var client = host.CreateClient();
-        var cancellationToken = TestContext.Current.CancellationToken;
-
-        // act
-        var response = await client.GetAsync(Route, cancellationToken);
-        var body = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
-
-        // assert
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        body.ValueKind.ShouldBe(JsonValueKind.Array);
-        body.GetArrayLength().ShouldBe(0);
-        await handler.Received(1)
-            .HandleAsync(Arg.Any<GetOutsideLibraryRecommendationsQuery>(), Arg.Any<CancellationToken>());
-    }
-
     [Fact]
     public async Task GetNotInLibrary_MakesNoHttpRequests()
     {
         // arrange
         var requests = new RequestRecorder();
-        OutsideHandlerReturns(new OutsideLibraryRecommendation(101, "Array", 1979, null, "Recommended for Alien and Heat"));
+        OutsideHandlerReturns(1, new OutsideLibraryRecommendation(101, "Array", 1979, null, "Recommended for Alien and Heat"));
         await using var host = CreateHost(tmdbEnabled: true, apiKey: "configured-key", requests: requests);
         using var client = host.CreateClient();
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -187,7 +309,7 @@ public sealed class OutsideLibraryRecommendationEndpointTests(ApiHostFactory fac
     public async Task GetNotInLibrary_LeavesForYouIdsAndOrderUnchanged()
     {
         // arrange
-        OutsideHandlerReturns(new OutsideLibraryRecommendation(101, "Array", 1979, null, "Recommended for Alien and Heat"));
+        OutsideHandlerReturns(1, new OutsideLibraryRecommendation(101, "Array", 1979, null, "Recommended for Alien and Heat"));
         var first = Recommended(
             new MovieSummary(
                 new MovieId(51),
@@ -236,7 +358,7 @@ public sealed class OutsideLibraryRecommendationEndpointTests(ApiHostFactory fac
     public async Task GetNotInLibrary_LeavesRelatedLibraryOnlyAndCrowdConsumersIsolated()
     {
         // arrange
-        OutsideHandlerReturns(new OutsideLibraryRecommendation(101, "Array", 1979, null, "Recommended for Alien and Heat"));
+        OutsideHandlerReturns(1, new OutsideLibraryRecommendation(101, "Array", 1979, null, "Recommended for Alien and Heat"));
         var seed = Movie.Create(
             new MovieId(7),
             "Related seed",
@@ -281,9 +403,9 @@ public sealed class OutsideLibraryRecommendationEndpointTests(ApiHostFactory fac
         AllowAnonymousMetadata(discovery).ShouldBe(AllowAnonymousMetadata(forYou));
     }
 
-    private void OutsideHandlerReturns(params OutsideLibraryRecommendation[] cards) =>
+    private void OutsideHandlerReturns(int servedBatch, params OutsideLibraryRecommendation[] cards) =>
         handler.HandleAsync(Arg.Any<GetOutsideLibraryRecommendationsQuery>(), Arg.Any<CancellationToken>())
-            .Returns(cards);
+            .Returns(new GetOutsideLibraryRecommendationsResult(servedBatch, cards));
 
     private WebApplicationFactory<Program> CreateHost(
         bool tmdbEnabled,

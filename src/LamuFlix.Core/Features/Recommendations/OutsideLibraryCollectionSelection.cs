@@ -6,111 +6,336 @@ using LamuFlix.Core.Options;
 
 namespace LamuFlix.Core.Features.Recommendations;
 
+public sealed record OutsideLibraryBatchSelection(
+    int ServedBatch,
+    IReadOnlyList<OutsideLibraryRecommendation> Cards);
+
 public static class OutsideLibraryCollectionSelection
 {
     public const int MaxAdmitted = 20;
 
-    public static IReadOnlyList<OutsideLibraryRecommendation> Admit(
+    public static OutsideLibraryBatchSelection Select(
         OutsideLibraryRecommendationSnapshot snapshot,
         RecommendationOptions options,
-        OutsideLibraryEvidenceLookup evidence)
+        OutsideLibraryEvidenceLookup evidence,
+        int requestedBatch)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(evidence);
+        ValidateRequestedBatch(requestedBatch);
 
-        var admitted = new List<OutsideLibraryRecommendation>(MaxAdmitted);
-        var represented = new HashSet<int>();
+        var batches = new List<BatchAdmission>();
+        var retained = new List<PendingAdmission>();
+        using var candidates = OutsideLibraryRanking.Ranked(snapshot, options).GetEnumerator();
 
-        foreach (var candidate in OutsideLibraryRanking.Ranked(snapshot, options))
+        while (candidates.MoveNext())
         {
-            if (admitted.Count == MaxAdmitted)
+            var candidate = candidates.Current;
+            var resolved = Resolve(evidence, candidate.TmdbId);
+            if (!IsAdmitted(resolved))
+            {
+                continue;
+            }
+
+            var collectionId = CollectionOf(resolved);
+            if (IsRepresented(batches, 0, collectionId))
+            {
+                retained.Add(new PendingAdmission(candidate.Card, collectionId));
+                continue;
+            }
+
+            Place(batches, candidate.Card, collectionId);
+            if (IsFull(batches, 0))
             {
                 break;
             }
-
-            if (IsRepresented(evidence.Peek(candidate.TmdbId), represented))
-            {
-                continue;
-            }
-
-            var resolved = evidence.Resolve(candidate.TmdbId);
-            if (IsSkipped(resolved, represented))
-            {
-                continue;
-            }
-
-            TrackAdmission(admitted, represented, candidate, resolved);
         }
 
-        return admitted;
+        if (IsSaturated(batches, requestedBatch))
+        {
+            return Serve(batches, requestedBatch);
+        }
+
+        foreach (var pending in retained)
+        {
+            Place(batches, pending.Card, pending.CollectionId);
+            if (IsSaturated(batches, requestedBatch))
+            {
+                return Serve(batches, requestedBatch);
+            }
+        }
+
+        while (candidates.MoveNext())
+        {
+            var candidate = candidates.Current;
+            var resolved = Resolve(evidence, candidate.TmdbId);
+            if (!IsAdmitted(resolved))
+            {
+                continue;
+            }
+
+            Place(batches, candidate.Card, CollectionOf(resolved));
+            if (IsSaturated(batches, requestedBatch))
+            {
+                return Serve(batches, requestedBatch);
+            }
+        }
+
+        return Serve(batches, requestedBatch);
     }
 
-    public static async Task<IReadOnlyList<OutsideLibraryRecommendation>> AdmitAsync(
+    public static async Task<OutsideLibraryBatchSelection> SelectAsync(
         OutsideLibraryRecommendationSnapshot snapshot,
         RecommendationOptions options,
         OutsideLibraryEvidenceLookup evidence,
+        int requestedBatch,
         CancellationToken ct,
         Action<OutsideLibraryVerdict>? recordVerdict = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(evidence);
+        ValidateRequestedBatch(requestedBatch);
 
-        var admitted = new List<OutsideLibraryRecommendation>(MaxAdmitted);
-        var represented = new HashSet<int>();
+        var batches = new List<BatchAdmission>();
+        var retained = new List<PendingAdmission>();
+        using var candidates = OutsideLibraryRanking.Ranked(snapshot, options).GetEnumerator();
 
-        foreach (var candidate in OutsideLibraryRanking.Ranked(snapshot, options))
+        while (candidates.MoveNext())
         {
-            if (admitted.Count == MaxAdmitted)
+            ct.ThrowIfCancellationRequested();
+            var candidate = candidates.Current;
+            var resolved = evidence.Peek(candidate.TmdbId) ?? await evidence.ResolveAsync(candidate.TmdbId, ct);
+            var verdict = OutsideLibraryEligibility.Evaluate(resolved);
+            recordVerdict?.Invoke(verdict);
+            if (verdict != OutsideLibraryVerdict.Admit)
+            {
+                continue;
+            }
+
+            var collectionId = CollectionOf(resolved);
+            if (IsRepresented(batches, 0, collectionId))
+            {
+                retained.Add(new PendingAdmission(candidate.Card, collectionId));
+                continue;
+            }
+
+            Place(batches, candidate.Card, collectionId);
+            if (IsFull(batches, 0))
             {
                 break;
             }
-
-            if (IsRepresented(evidence.Peek(candidate.TmdbId), represented))
-            {
-                continue;
-            }
-
-            var resolved = await evidence.ResolveAsync(candidate.TmdbId, ct);
-            if (IsSkipped(resolved, represented, recordVerdict))
-            {
-                continue;
-            }
-
-            TrackAdmission(admitted, represented, candidate, resolved);
         }
 
-        return admitted;
-    }
-
-    private static bool IsSkipped(
-        CandidateImdbEvidence? resolved,
-        HashSet<int> represented,
-        Action<OutsideLibraryVerdict>? recordVerdict = null)
-    {
-        var verdict = OutsideLibraryEligibility.Evaluate(resolved);
-        recordVerdict?.Invoke(verdict);
-        return verdict != OutsideLibraryVerdict.Admit || IsRepresented(resolved, represented);
-    }
-
-    private static void TrackAdmission(
-        List<OutsideLibraryRecommendation> admitted,
-        HashSet<int> represented,
-        OutsideLibraryRankedCandidate candidate,
-        CandidateImdbEvidence? resolved)
-    {
-        admitted.Add(candidate.Card);
-        if (resolved?.CollectionId is { } collectionId && collectionId > 0)
+        if (IsSaturated(batches, requestedBatch))
         {
-            represented.Add(collectionId);
+            return Serve(batches, requestedBatch);
         }
+
+        if (!PlaceRetained(batches, retained, requestedBatch, ct))
+        {
+            _ = await PlaceSuffixAsync(
+                candidates,
+                batches,
+                evidence,
+                requestedBatch,
+                ct,
+                recordVerdict);
+        }
+
+        return Serve(batches, requestedBatch);
     }
+
+    public static OutsideLibraryBatchSelection SelectRanked(
+        OutsideLibraryRecommendationSnapshot snapshot,
+        RecommendationOptions options,
+        int requestedBatch)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        ArgumentNullException.ThrowIfNull(options);
+        ValidateRequestedBatch(requestedBatch);
+
+        var batches = new List<BatchAdmission>();
+        foreach (var candidate in OutsideLibraryRanking.Ranked(snapshot, options))
+        {
+            var batchIndex = batches.Count;
+            if (batchIndex == 0 || batches[batchIndex - 1].Count == MaxAdmitted)
+            {
+                batches.Add(new BatchAdmission());
+            }
+
+            batches[^1].Add(candidate.Card, null);
+        }
+
+        return Serve(batches, requestedBatch);
+    }
+
+    public static IReadOnlyList<OutsideLibraryRecommendation> Admit(
+        OutsideLibraryRecommendationSnapshot snapshot,
+        RecommendationOptions options,
+        OutsideLibraryEvidenceLookup evidence) =>
+        Select(snapshot, options, evidence, 1).Cards;
+
+    public static async Task<IReadOnlyList<OutsideLibraryRecommendation>> AdmitAsync(
+        OutsideLibraryRecommendationSnapshot snapshot,
+        RecommendationOptions options,
+        OutsideLibraryEvidenceLookup evidence,
+        CancellationToken ct,
+        Action<OutsideLibraryVerdict>? recordVerdict = null) =>
+        (await SelectAsync(snapshot, options, evidence, 1, ct, recordVerdict)).Cards;
+
+    private static bool PlaceRetained(
+        List<BatchAdmission> batches,
+        IReadOnlyList<PendingAdmission> retained,
+        int requestedBatch,
+        CancellationToken ct)
+    {
+        foreach (var pending in retained)
+        {
+            ct.ThrowIfCancellationRequested();
+            Place(batches, pending.Card, pending.CollectionId);
+            if (IsSaturated(batches, requestedBatch))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static async Task<bool> PlaceSuffixAsync(
+        IEnumerator<OutsideLibraryRankedCandidate> candidates,
+        List<BatchAdmission> batches,
+        OutsideLibraryEvidenceLookup evidence,
+        int requestedBatch,
+        CancellationToken ct,
+        Action<OutsideLibraryVerdict>? recordVerdict)
+    {
+        while (candidates.MoveNext())
+        {
+            ct.ThrowIfCancellationRequested();
+            var candidate = candidates.Current;
+            var resolved = await evidence.ResolveAsync(candidate.TmdbId, ct);
+            var verdict = OutsideLibraryEligibility.Evaluate(resolved);
+            recordVerdict?.Invoke(verdict);
+            if (verdict != OutsideLibraryVerdict.Admit)
+            {
+                continue;
+            }
+
+            Place(batches, candidate.Card, CollectionOf(resolved));
+            if (IsSaturated(batches, requestedBatch))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static CandidateImdbEvidence? Resolve(
+        OutsideLibraryEvidenceLookup evidence,
+        int tmdbId) =>
+        evidence.Peek(tmdbId) ?? evidence.Resolve(tmdbId);
+
+    private static bool IsAdmitted(CandidateImdbEvidence? evidence) =>
+        OutsideLibraryEligibility.Evaluate(evidence) == OutsideLibraryVerdict.Admit;
+
+    private static int? CollectionOf(CandidateImdbEvidence? evidence) =>
+        evidence?.CollectionId is { } id && id > 0 ? id : null;
 
     private static bool IsRepresented(
-        CandidateImdbEvidence? evidence,
-        HashSet<int> represented) =>
-        evidence?.CollectionId is { } collectionId
-        && collectionId > 0
-        && represented.Contains(collectionId);
+        IReadOnlyList<BatchAdmission> batches,
+        int batchIndex,
+        int? collectionId) =>
+        collectionId is { } id
+        && batches.Count > batchIndex
+        && batches[batchIndex].Contains(id);
+
+    private static void Place(
+        List<BatchAdmission> batches,
+        OutsideLibraryRecommendation card,
+        int? collectionId)
+    {
+        foreach (var batch in batches)
+        {
+            if (batch.Accepts(collectionId))
+            {
+                batch.Add(card, collectionId);
+                return;
+            }
+        }
+
+        var created = new BatchAdmission();
+        created.Add(card, collectionId);
+        batches.Add(created);
+    }
+
+    private static bool IsFull(
+        IReadOnlyList<BatchAdmission> batches,
+        int batchIndex) =>
+        batches.Count > batchIndex && batches[batchIndex].Count == MaxAdmitted;
+
+    private static bool IsSaturated(
+        IReadOnlyList<BatchAdmission> batches,
+        int requestedBatch) =>
+        requestedBatch > 0
+        && requestedBatch <= batches.Count
+        && batches[requestedBatch - 1].Count == MaxAdmitted;
+
+    private static OutsideLibraryBatchSelection Serve(
+        IReadOnlyList<BatchAdmission> batches,
+        int requestedBatch)
+    {
+        if (batches.Count == 0)
+        {
+            return new OutsideLibraryBatchSelection(1, []);
+        }
+
+        var served = requestedBatch > 0 && requestedBatch <= batches.Count && batches[requestedBatch - 1].Count > 0
+            ? requestedBatch
+            : 1;
+        return new OutsideLibraryBatchSelection(served, batches[served - 1].Cards);
+    }
+
+    private static void ValidateRequestedBatch(int requestedBatch)
+    {
+        if (requestedBatch < 1)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(requestedBatch),
+                requestedBatch,
+                "The requested batch must be positive.");
+        }
+    }
+
+    private sealed record PendingAdmission(
+        OutsideLibraryRecommendation Card,
+        int? CollectionId);
+
+    private sealed class BatchAdmission
+    {
+        private readonly List<OutsideLibraryRecommendation> cards = [];
+        private readonly HashSet<int> collections = [];
+
+        internal int Count => cards.Count;
+
+        internal IReadOnlyList<OutsideLibraryRecommendation> Cards => cards;
+
+        internal bool Contains(int collectionId) => collections.Contains(collectionId);
+
+        internal bool Accepts(int? collectionId) =>
+            cards.Count < MaxAdmitted
+            && (collectionId is null || !collections.Contains(collectionId.Value));
+
+        internal void Add(OutsideLibraryRecommendation card, int? collectionId)
+        {
+            cards.Add(card);
+            if (collectionId is { } represented)
+            {
+                collections.Add(represented);
+            }
+        }
+    }
 }

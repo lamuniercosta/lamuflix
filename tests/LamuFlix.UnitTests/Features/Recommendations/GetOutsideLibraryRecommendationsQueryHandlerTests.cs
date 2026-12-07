@@ -28,7 +28,8 @@ public sealed class GetOutsideLibraryRecommendationsQueryHandlerTests
             TestContext.Current.CancellationToken);
 
         // assert
-        result.ShouldHaveSingleItem().TmdbId.ShouldBe(100);
+        result.Cards.ShouldHaveSingleItem().TmdbId.ShouldBe(100);
+        result.Batch.ShouldBe(1);
         await source.Received(1).GetOutsideLibraryRecommendationsAsync(Arg.Any<CancellationToken>());
     }
 
@@ -47,7 +48,8 @@ public sealed class GetOutsideLibraryRecommendationsQueryHandlerTests
             TestContext.Current.CancellationToken);
 
         // assert
-        result.ShouldBeEmpty();
+        result.Cards.ShouldBeEmpty();
+        result.Batch.ShouldBe(1);
     }
 
     [Fact]
@@ -71,7 +73,49 @@ public sealed class GetOutsideLibraryRecommendationsQueryHandlerTests
             TestContext.Current.CancellationToken);
 
         // assert
-        result.Select(card => card.TmdbId).ShouldBe([300, 200]);
+        result.Cards.Select(card => card.TmdbId).ShouldBe([300, 200]);
+        result.Batch.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task HandleAsync_RequestedBatch_IsPassedToTheSourceAndServedBack()
+    {
+        // arrange
+        var source = Substitute.For<IRecommendationCandidateSource>();
+        source.GetOutsideLibraryRecommendationsAsync(Arg.Any<CancellationToken>(), 3)
+            .Returns(new OutsideLibraryRecommendationSnapshot([], [],
+                [new OutsideLibraryRecommendation(301, "Third", 2003, null, "Recommended for Seed 1")])
+            {
+                ServedBatch = 3,
+            });
+
+        // act
+        var result = await Handler(source).HandleAsync(
+            new GetOutsideLibraryRecommendationsQuery(3),
+            TestContext.Current.CancellationToken);
+
+        // assert
+        result.Batch.ShouldBe(3);
+        result.Cards.Select(card => card.TmdbId).ShouldBe([301]);
+        await source.Received(1).GetOutsideLibraryRecommendationsAsync(Arg.Any<CancellationToken>(), 3);
+    }
+
+    [Fact]
+    public async Task HandleAsync_LocalSnapshotOnly_UsesRequestedBatchWhenRankingSpansBatches()
+    {
+        // arrange
+        var source = Substitute.For<IRecommendationCandidateSource>();
+        source.GetOutsideLibraryRecommendationsAsync(Arg.Any<CancellationToken>(), 2)
+            .Returns(Snapshot(45));
+
+        // act
+        var result = await Handler(source).HandleAsync(
+            new GetOutsideLibraryRecommendationsQuery(2),
+            TestContext.Current.CancellationToken);
+
+        // assert
+        result.Batch.ShouldBe(2);
+        result.Cards.Select(card => card.TmdbId).ShouldBe(Enumerable.Range(120, 20));
     }
 
     [Fact]
@@ -132,7 +176,7 @@ public sealed class GetOutsideLibraryRecommendationsQueryHandlerTests
             TestContext.Current.CancellationToken);
 
         // assert
-        result.ShouldBeEmpty();
+        result.Cards.ShouldBeEmpty();
         ShouldLogEmptyReason(logger, "no-contributions");
     }
 
@@ -152,7 +196,7 @@ public sealed class GetOutsideLibraryRecommendationsQueryHandlerTests
             TestContext.Current.CancellationToken);
 
         // assert
-        result.ShouldBeEmpty();
+        result.Cards.ShouldBeEmpty();
         ShouldLogEmptyReason(logger, "no-ranked-candidates");
     }
 
@@ -175,7 +219,7 @@ public sealed class GetOutsideLibraryRecommendationsQueryHandlerTests
             TestContext.Current.CancellationToken);
 
         // assert
-        result.ShouldBeEmpty();
+        result.Cards.ShouldBeEmpty();
         ShouldLogEmptyReason(logger, "no-admitted-candidates");
     }
 
@@ -204,7 +248,7 @@ public sealed class GetOutsideLibraryRecommendationsQueryHandlerTests
             TestContext.Current.CancellationToken);
 
         // assert
-        result.ShouldBeEmpty();
+        result.Cards.ShouldBeEmpty();
         ShouldLogEmptyReason(logger, $"reason={reason} contributions=2 ranked={rejected + deferred} "
             + $"imdbFloorRejected={rejected} evidenceDeferred={deferred} evidenceLimit={limit ?? "(null)"}");
     }
@@ -225,7 +269,7 @@ public sealed class GetOutsideLibraryRecommendationsQueryHandlerTests
             TestContext.Current.CancellationToken);
 
         // assert
-        result.ShouldHaveSingleItem();
+        result.Cards.ShouldHaveSingleItem();
         logger.DidNotReceiveWithAnyArgs().Log(
             LogLevel.Information,
             Arg.Any<EventId>(),
@@ -252,8 +296,8 @@ public sealed class GetOutsideLibraryRecommendationsQueryHandlerTests
             TestContext.Current.CancellationToken);
 
         // assert
-        result.ShouldHaveSingleItem().TmdbId.ShouldBe(202);
-        result.ShouldHaveSingleItem().Reason.ShouldBe("Recommended for Seed");
+        result.Cards.ShouldHaveSingleItem().TmdbId.ShouldBe(202);
+        result.Cards.ShouldHaveSingleItem().Reason.ShouldBe("Recommended for Seed");
     }
 
     private static void ShouldLogEmptyReason(
@@ -277,18 +321,21 @@ public sealed class GetOutsideLibraryRecommendationsQueryHandlerTests
             Microsoft.Extensions.Options.Options.Create(new RecommendationOptions()),
             logger ?? Substitute.For<ILogger<GetOutsideLibraryRecommendationsQueryHandler>>());
 
-    private static OutsideLibraryRecommendationContribution Seed(int sourceId, string? title = "Candidate") =>
+    private static OutsideLibraryRecommendationContribution Seed(
+        int sourceId,
+        string? title = "Candidate",
+        int tmdbId = 100) =>
         new(
             new MovieId(sourceId),
             "Seed",
             Review.Liked,
             false,
             false,
-            100,
+            tmdbId,
             title,
             2001,
             null);
 
-    private static OutsideLibraryRecommendationSnapshot Snapshot() =>
-        new([Seed(1), Seed(2)], []);
+    private static OutsideLibraryRecommendationSnapshot Snapshot(int count = 1) =>
+        new([.. Enumerable.Range(0, count).Select(index => Seed(index + 1, $"Candidate {index + 1}", 100 + index))], []);
 }

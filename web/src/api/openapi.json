@@ -2423,10 +2423,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/OutsideLibraryRecommendation"
-                  }
+                  "$ref": "#/components/schemas/OutsideLibraryRecommendationsResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -3205,6 +3212,29 @@
           },
           "reason": {
             "type": "string"
+          }
+        }
+      },
+      "OutsideLibraryRecommendationsResponseDto": {
+        "required": [
+          "batch",
+          "cards"
+        ],
+        "type": "object",
+        "properties": {
+          "batch": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "cards": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OutsideLibraryRecommendation"
+            }
           }
         }
       },

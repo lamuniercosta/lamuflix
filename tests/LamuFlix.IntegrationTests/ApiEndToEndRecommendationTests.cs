@@ -457,7 +457,7 @@ public sealed class ApiEndToEndRecommendationTests(ApiEndToEndFixture fixture) :
 
         // assert
         beforeResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
-        var beforeCards = before.EnumerateArray().ToArray();
+        var beforeCards = before.GetProperty("cards").EnumerateArray().ToArray();
         beforeCards.Select(card => card.GetProperty("tmdbId").GetInt32()).ShouldContain(900);
         beforeCards.Single(card => card.GetProperty("tmdbId").GetInt32() == 900)
             .GetProperty("reason").GetString().ShouldBe("Recommended for Marked Source");
@@ -481,7 +481,8 @@ public sealed class ApiEndToEndRecommendationTests(ApiEndToEndFixture fixture) :
 
         // assert
         afterResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
-        after.EnumerateArray().Select(card => card.GetProperty("tmdbId").GetInt32()).ShouldNotContain(900);
+        after.GetProperty("cards").EnumerateArray()
+            .Select(card => card.GetProperty("tmdbId").GetInt32()).ShouldNotContain(900);
     }
 
     private static IEnumerable<KeyValuePair<string, string?>> NeutralStrongMatchBar() =>
