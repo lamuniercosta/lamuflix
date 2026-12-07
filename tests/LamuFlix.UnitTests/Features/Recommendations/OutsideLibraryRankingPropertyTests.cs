@@ -136,6 +136,53 @@ public sealed class OutsideLibraryRankingPropertyTests
                && string.Equals(candidate.Card.Title, $"Candidate {candidateId}", StringComparison.Ordinal);
     }
 
+    [Property(MaxTest = 100)]
+    [Trait("Category", "Property")]
+    public bool RankAll_NotInterestedMarkedSeeds_AreNeverAdmitted(
+        int[] markedSeeds,
+        int[] candidateSeeds)
+    {
+        // arrange
+        var markedIds = markedSeeds
+            .Select(value => (int)(Math.Abs((long)value) % 1000) + 2000)
+            .Distinct()
+            .Take(8)
+            .ToArray();
+        var candidates = candidateSeeds
+            .Select(value => (int)(Math.Abs((long)value) % 1000) + 3000)
+            .Distinct()
+            .Take(8)
+            .ToArray();
+        Contribution[] contributions =
+        [
+            .. markedIds.SelectMany(marked => candidates.Select(candidate => Marked(
+                marked,
+                candidate,
+                OutsideLibraryChoice.NotInterested,
+                $"Marked {marked}"))),
+        ];
+
+        // act
+        var ranked = OutsideLibraryRanking.RankAll(Snapshot(contributions), Options());
+
+        // assert
+        return ranked.Count == 0;
+    }
+
+    [Fact]
+    public void IsMarkedSeedEligible_AdmitsOnlyLikedAndWatched()
+    {
+        // act
+        var liked = OutsideLibraryRanking.IsMarkedSeedEligible(OutsideLibraryChoice.Liked);
+        var watched = OutsideLibraryRanking.IsMarkedSeedEligible(OutsideLibraryChoice.Watched);
+
+        // assert
+        liked.ShouldBeTrue();
+        watched.ShouldBeTrue();
+        OutsideLibraryRanking.IsMarkedSeedEligible(OutsideLibraryChoice.NotInterested).ShouldBeFalse();
+        OutsideLibraryRanking.IsMarkedSeedEligible(null).ShouldBeFalse();
+    }
+
     [Fact]
     public void Rank_LikedAndWatchedSeeds_UseTwoAndOneWeights()
     {

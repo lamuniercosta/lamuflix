@@ -346,36 +346,45 @@ public sealed class EfRecommendationCandidateSource(
         foreach (var row in rows)
         {
             ct.ThrowIfCancellationRequested();
-            if (!choiceByTmdbId.TryGetValue(row.MarkedTmdbId, out var choice)
-                || !IsEligibleMarkedChoice(choice.Choice)
-                || libraryTmdbIds.Contains(row.MarkedTmdbId)
-                || chosenIds.Contains(row.RecommendedTmdbId))
+            if (TryCreateMarkedContribution(row, choiceByTmdbId, libraryTmdbIds, chosenIds) is { } contribution)
             {
-                continue;
+                contributions.Add(contribution);
             }
-
-            var seed = new OutsideLibraryMarkedSeed(
-                row.MarkedTmdbId,
-                choice.Title ?? string.Empty,
-                choice.Choice);
-            contributions.Add(new OutsideLibraryRecommendationContribution(
-                new MovieId(row.MarkedTmdbId),
-                seed.Title,
-                Review.None,
-                false,
-                false,
-                row.RecommendedTmdbId,
-                row.Title,
-                row.ReleaseYear,
-                row.PosterPath,
-                seed));
         }
 
         return contributions;
     }
 
-    private static bool IsEligibleMarkedChoice(OutsideLibraryChoice choice) =>
-        choice.Equals(OutsideLibraryChoice.Liked) || choice.Equals(OutsideLibraryChoice.Watched);
+    private static OutsideLibraryRecommendationContribution? TryCreateMarkedContribution(
+        MarkedTitleRecommendationRecord row,
+        IReadOnlyDictionary<int, OutsideLibraryChoiceProjection> choiceByTmdbId,
+        IReadOnlySet<int> libraryTmdbIds,
+        IReadOnlySet<int> chosenIds)
+    {
+        if (!choiceByTmdbId.TryGetValue(row.MarkedTmdbId, out var choice)
+            || !OutsideLibraryRanking.IsMarkedSeedEligible(choice.Choice)
+            || libraryTmdbIds.Contains(row.MarkedTmdbId)
+            || chosenIds.Contains(row.RecommendedTmdbId))
+        {
+            return null;
+        }
+
+        var seed = new OutsideLibraryMarkedSeed(
+            row.MarkedTmdbId,
+            choice.Title ?? string.Empty,
+            choice.Choice);
+        return new OutsideLibraryRecommendationContribution(
+            new MovieId(row.MarkedTmdbId),
+            seed.Title,
+            Review.None,
+            false,
+            false,
+            row.RecommendedTmdbId,
+            row.Title,
+            row.ReleaseYear,
+            row.PosterPath,
+            seed);
+    }
 
     private sealed record OutsideLibraryChoiceProjection(int TmdbId, OutsideLibraryChoice Choice, string? Title);
 

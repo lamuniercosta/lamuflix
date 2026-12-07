@@ -260,23 +260,7 @@ public sealed class EfMovieRepository : IMovieRepository, IAsyncDisposable, IDis
         }
         else
         {
-            if (carryOver)
-            {
-                await ApplyMarkedTitleCarryOverAsync(ct);
-            }
-
-            if (!HasMetadataWrites())
-            {
-                await ApplyAndPersistAsync(ct);
-            }
-            else if (db.Database.CurrentTransaction is not null)
-            {
-                await RunAmbientMetadataWriteAsync(ct);
-            }
-            else
-            {
-                await SaveMetadataWithRetryAsync(ct);
-            }
+            await SaveInlineAsync(carryOver, ct);
         }
 
         cache.Invalidate();
@@ -288,6 +272,27 @@ public sealed class EfMovieRepository : IMovieRepository, IAsyncDisposable, IDis
         finally
         {
             await DispatchStatusTransitionsAsync(transitions, committedDeferred);
+        }
+    }
+
+    private async Task SaveInlineAsync(bool carryOver, CancellationToken ct)
+    {
+        if (carryOver)
+        {
+            await ApplyMarkedTitleCarryOverAsync(ct);
+        }
+
+        if (!HasMetadataWrites())
+        {
+            await ApplyAndPersistAsync(ct);
+        }
+        else if (db.Database.CurrentTransaction is not null)
+        {
+            await RunAmbientMetadataWriteAsync(ct);
+        }
+        else
+        {
+            await SaveMetadataWithRetryAsync(ct);
         }
     }
 
@@ -478,36 +483,53 @@ public sealed class EfMovieRepository : IMovieRepository, IAsyncDisposable, IDis
                 continue;
             }
 
-            await MarkedTitleRecommendationCoordination.AcquireChoiceLockAsync(db, tmdbId, ct);
-            var choice = await db.Set<OutsideLibraryChoiceRecord>()
-                .AsNoTracking()
-                .SingleOrDefaultAsync(record => record.TmdbId == tmdbId, ct);
-            if (choice is null)
-            {
-                continue;
-            }
+            await ApplyCarryOverForAsync(tracked, tmdbId, ct);
+        }
+    }
 
-            if (choice.Choice.Equals(OutsideLibraryChoice.Liked))
-            {
-                if (tracked.Movie.Review.Equals(Review.None))
-                {
-                    tracked.Movie.AssignReview(Review.Liked);
-                }
+    private async Task ApplyCarryOverForAsync(TrackedMovie tracked, int tmdbId, CancellationToken ct)
+    {
+        await MarkedTitleRecommendationCoordination.AcquireChoiceLockAsync(db, tmdbId, ct);
+        var choice = await db.Set<OutsideLibraryChoiceRecord>()
+            .AsNoTracking()
+            .SingleOrDefaultAsync(record => record.TmdbId == tmdbId, ct);
+        if (choice is null)
+        {
+            return;
+        }
 
-                if (!tracked.Movie.IsWatched)
-                {
-                    tracked.Movie.MarkWatched();
-                }
-            }
-            else if (choice.Choice.Equals(OutsideLibraryChoice.Watched) && !tracked.Movie.IsWatched)
+        ApplyCarryOverUserState(tracked, choice.Choice);
+        await MarkedTitleRecommendationCoordination.DeleteRecommendationsAsync(db, tmdbId, ct);
+        await db.Set<OutsideLibraryChoiceRecord>()
+            .Where(record => record.TmdbId == tmdbId)
+            .ExecuteDeleteAsync(ct);
+    }
+
+    private static void ApplyCarryOverUserState(TrackedMovie tracked, OutsideLibraryChoice choice)
+    {
+        if (choice.Equals(OutsideLibraryChoice.Watched))
+        {
+            if (!tracked.Movie.IsWatched)
             {
                 tracked.Movie.MarkWatched();
             }
 
-            await MarkedTitleRecommendationCoordination.DeleteRecommendationsAsync(db, tmdbId, ct);
-            await db.Set<OutsideLibraryChoiceRecord>()
-                .Where(record => record.TmdbId == tmdbId)
-                .ExecuteDeleteAsync(ct);
+            return;
+        }
+
+        if (!choice.Equals(OutsideLibraryChoice.Liked))
+        {
+            return;
+        }
+
+        if (tracked.Movie.Review.Equals(Review.None))
+        {
+            tracked.Movie.AssignReview(Review.Liked);
+        }
+
+        if (!tracked.Movie.IsWatched)
+        {
+            tracked.Movie.MarkWatched();
         }
     }
 
