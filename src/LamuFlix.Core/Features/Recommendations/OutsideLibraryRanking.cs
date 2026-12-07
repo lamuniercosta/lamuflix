@@ -214,12 +214,24 @@ public static class OutsideLibraryRanking
 
     public static bool IsMarkedSeedEligible(OutsideLibraryChoice? choice) =>
         choice is not null
-        && (choice.Equals(OutsideLibraryChoice.Liked) || choice.Equals(OutsideLibraryChoice.Watched));
+        && (IsLiked(choice) || IsWatched(choice));
 
     private static long MarkedWeight(OutsideLibraryChoice choice, RecommendationOptions options) =>
-        choice.Equals(OutsideLibraryChoice.Liked)
+        IsLiked(choice)
             ? options.DiscoveryWeightLiked
             : options.DiscoveryWeightWatched;
+
+    private static bool IsLiked(OutsideLibraryChoice choice) =>
+        string.Equals(
+            choice.StoredValue,
+            OutsideLibraryChoice.Liked.StoredValue,
+            StringComparison.Ordinal);
+
+    private static bool IsWatched(OutsideLibraryChoice choice) =>
+        string.Equals(
+            choice.StoredValue,
+            OutsideLibraryChoice.Watched.StoredValue,
+            StringComparison.Ordinal);
 
     private static bool HasLibraryTmdbId(
         IReadOnlyList<OutsideLibraryMovieIdentity> library,
