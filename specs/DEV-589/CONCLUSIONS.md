@@ -194,3 +194,13 @@ Patron was consulted once and Quill applied two consolidated repair rounds. No o
 | `src/LamuFlix.Api/Program.cs:45–55` | The API already composes persistence, metadata, RabbitMQ, handlers and the outbox relay. Reuse those calls. If an extension call is required to compose the new consumer or publisher binding, add only that call here for US1 scenarios 1 and 3–6 (FR-001/002/004). |
 
 The registration map comes from recon-DEV-589 line 38. The relay's existing hosted registration in `src/LamuFlix.Infrastructure/Enrichment/OutboxRelayServiceCollectionExtensions.cs:11–24` already starts the relay, and `src/LamuFlix.Api/ApiEndpoints.cs:8–27` already maps the routes. Those registrations need no edit for the relay dispatch extension or choice API. T001–T002 satisfy the pickup checkpoint. This receipt records read-only evidence and implementation decisions. Runtime parity, migration, race tests and delivery gates are still due in their respective phases.
+
+---
+
+## Phase 5 step 4 ruling — T027 SMOKE-001 proof
+
+**Patron** (a) Cog builds/runs a fakes-profile E2E/smoke proof for T027; no waiver, no structural escalation.
+
+- Basis: `spec.md:19,99,114` (SMOKE-001, FR-011 delivery-PR proof, SC-003), `tasks.md:86` (T027), and Q7/Q8 above (attributable home proof is required closing-bar evidence); dropping it under (b) would drop a ticket acceptance criterion, which is a §2.3(a) owner escalation, not a Patron waiver on this record — Phase 5 step 2 gates (7745 tests, 87.5% mutation, recon-DEV-589-2/DEV-589 note line 52) prove the code paths, not the attributable before/after home outcome T027 exists to show.
+- Fakes path is in scope and sufficient: recon-DEV-589 (default compose `Tmdb.Enabled=false`, so live TMDb cannot run there) and recon-DEV-589-2 (`docker-compose.yml:107-213` fakes profile: `api-fakes` with `docker/api.settings.fakes.json:27-30` TMDb enabled against `service-fakes`, plus `web-fakes` on localhost:3000) — same provider/consumer code path as the T008 fake-TMDb tests, no new dependency, project, schema, or public API under Q4/§2.3, so (c) `blocked: structural` does not arise.
+- Cog scope: define the missing marked-title/qualifying-candidate fixture IDs and seed only inside the existing fakes/E2E fixture surface, drive Liked PUT → outbox/consumer page-1 → persisted marked-title rows → later home/`GET /recommendations/not-in-library` load, and capture before (candidate absent, one library seed) / after (candidate present, two distinct source IDs with reason evidence) observations for the delivery PR; T027 stays unchecked until that attributable proof is captured, and no live-TMDb or default-compose proof is required.
