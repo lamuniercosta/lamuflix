@@ -7,9 +7,12 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using AutoFixture;
 using LamuFlix.Core.Domain;
+using LamuFlix.Core.Features.Recommendations;
 using LamuFlix.Core.Options;
 using LamuFlix.Core.Ports;
+using LamuFlix.Infrastructure.Persistence;
 using LamuFlix.Infrastructure.Persistence.Records;
+using Microsoft.EntityFrameworkCore;
 using Pgvector;
 using Shouldly;
 using Xunit;
@@ -397,6 +400,88 @@ public sealed class ApiEndToEndRecommendationTests(ApiEndToEndFixture fixture) :
         ids.ShouldNotBeEmpty();
         ids.Take(2).ShouldBe(franchiseIds.Order());
         ids.Skip(2).ShouldNotContain(id => franchiseIds.Contains(id));
+    }
+
+    [Fact]
+    public async Task GetNotInLibrary_AfterUndo_RemovesMarkedRowsAndDropsCandidateOnNextLoad()
+    {
+        // arrange
+        var client = await StartHostAsync(additionalSettings:
+        [
+            .. NeutralStrongMatchBar(),
+            new($"{TmdbOptions.SectionName}:{nameof(TmdbOptions.Enabled)}", "true"),
+            new($"{TmdbOptions.SectionName}:{nameof(TmdbOptions.ApiKey)}", MetadataProviderProbe.SentinelApiKey),
+        ]);
+        var ct = TestContext.Current.CancellationToken;
+        await SeedAsync(EnrichedMovie(
+            "Library Seed",
+            "outside-library-seed",
+            "Drama",
+            "Director",
+            SelectedYear,
+            SelectedRuntime,
+            SelectedRating));
+        await using (var db = Fixture.Postgres.CreateMigratedContext())
+        {
+            var now = Clock.GetUtcNow();
+            db.Set<OutsideLibraryChoiceRecord>().Add(new OutsideLibraryChoiceRecord
+            {
+                TmdbId = 700,
+                Choice = OutsideLibraryChoice.Liked,
+                Title = "Marked Source",
+                RecordedAtUtc = now,
+            });
+            db.Set<MarkedTitleRecommendationRecord>().Add(new MarkedTitleRecommendationRecord
+            {
+                MarkedTmdbId = 700,
+                RecommendedTmdbId = 900,
+                Title = "Marked Candidate",
+                ReleaseYear = 2001,
+            });
+            await db.SaveChangesAsync(ct);
+            await new EfCandidateEvidenceStore(db, Clock).WriteAsync(
+                900,
+                new CandidateImdbEvidence(
+                    "tt0000900",
+                    null,
+                    8.5m,
+                    10000,
+                    CandidateEvidenceOutcome.Complete,
+                    now.AddDays(30)),
+                ct);
+        }
+
+        // act
+        var beforeResponse = await client.GetAsync("/api/recommendations/not-in-library", ct);
+        var before = await beforeResponse.Content.ReadFromJsonAsync<JsonElement>(ct);
+
+        // assert
+        beforeResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var beforeCards = before.EnumerateArray().ToArray();
+        beforeCards.Select(card => card.GetProperty("tmdbId").GetInt32()).ShouldContain(900);
+        beforeCards.Single(card => card.GetProperty("tmdbId").GetInt32() == 900)
+            .GetProperty("reason").GetString().ShouldBe("Recommended for Marked Source");
+
+        // act
+        var delete = await client.DeleteAsync("/api/recommendations/not-in-library/700/choice", ct);
+
+        // assert
+        delete.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        await using (var db = Fixture.Postgres.CreateMigratedContext())
+        {
+            (await db.Set<MarkedTitleRecommendationRecord>()
+                .CountAsync(row => row.MarkedTmdbId == 700, ct)).ShouldBe(0);
+            (await db.Set<OutsideLibraryChoiceRecord>()
+                .CountAsync(row => row.TmdbId == 700, ct)).ShouldBe(0);
+        }
+
+        // act
+        var afterResponse = await client.GetAsync("/api/recommendations/not-in-library", ct);
+        var after = await afterResponse.Content.ReadFromJsonAsync<JsonElement>(ct);
+
+        // assert
+        afterResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
+        after.EnumerateArray().Select(card => card.GetProperty("tmdbId").GetInt32()).ShouldNotContain(900);
     }
 
     private static IEnumerable<KeyValuePair<string, string?>> NeutralStrongMatchBar() =>

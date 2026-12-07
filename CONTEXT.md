@@ -138,11 +138,15 @@ _Avoid_: watch log, history entry
 A suggested library movie from the details page, the library For You grid, or Related. The separate read-only **Not in your library yet** section is discovery, not a library recommendation.
 
 **Outside-library recommendation**
-A movie outside the library surfaced in the dedicated Not in your library yet For You row from TMDb recommendations contributed by eligible library seeds. A title with an Outside-library choice is excluded by exact TMDb movie ID before candidate-specific evidence resolution; same-collection siblings remain eligible. The main For You list and Related stay library-only.
+A movie outside the library surfaced in the dedicated Not in your library yet For You row from TMDb recommendations contributed by eligible library seeds and by eligible marked-title seeds. A title with an Outside-library choice is excluded by exact TMDb movie ID before candidate-specific evidence resolution; same-collection siblings remain eligible. The main For You list and Related stay library-only.
 _Avoid_: wanted movie, read-only row
 
+**Marked-title seed**
+An eligible Outside-library choice whose TMDb ID is not a library movie and whose current value is Liked it or Watched it. Its stored TMDb page-1 recommendations enter the existing outside-library contribution path with the current choice title and Liked or Watched weight. A marked TMDb ID that belongs to any library movie is dropped, and Not interested contributes no seed.
+_Avoid_: library seed, negative taste signal
+
 **Outside-library choice**
-One local choice for an outside-library TMDb movie ID in Not in your library yet, recorded from the closed set of wire tokens `liked`, `watched`, and `notInterested` mapped by one Enumeration to the stored tokens `liked`, `watched`, and `not-interested`. The row stores the available title, release year, and poster snapshot with the UTC recording time, or nullable metadata when no local snapshot exists, and makes no provider call. Repeating the same choice preserves the original snapshot and UTC time; a different choice replaces that row. The choice hides only that exact movie ID and carries zero seed weight in DEV-588. It is row-local and is not library Feedback or a Review.
+One local choice for an outside-library TMDb movie ID in Not in your library yet, recorded from the closed set of wire tokens `liked`, `watched`, and `notInterested` mapped by one Enumeration to the stored tokens `liked`, `watched`, and `not-interested`. The row stores the available title, release year, and poster snapshot with the UTC recording time, or nullable metadata when no local snapshot exists, and makes no provider call. Repeating the same choice preserves the original snapshot and UTC time; a different choice replaces that row. The choice hides only that exact movie ID. From DEV-589 a current Liked it or Watched it choice supplies a marked-title seed with its stored recommendations and current choice title; Not interested carries zero seed weight. It is row-local and is not library Feedback or a Review.
 _Avoid_: rating, review, verdict
 
 **Reason**

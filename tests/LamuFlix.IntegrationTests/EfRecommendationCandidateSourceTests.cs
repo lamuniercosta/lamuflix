@@ -834,6 +834,109 @@ public sealed class EfRecommendationCandidateSourceTests(PostgresFixture fixture
     }
 
     [Fact]
+    public async Task GetOutsideLibraryRecommendationsAsync_CurrentMarkedChoice_SuppliesChoiceTitleAndWeight()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        var seed = Record(1, "Seed One", EnrichmentStatus.Enriched, tmdbId: 500);
+        seed.IsWatched = true;
+        await SeedRecordsAsync(ct, seed);
+        await SeedRecommendationAsync(ct, 1, 900, "Library Candidate");
+        await SeedMarkedTitleAsync(ct, 700, "Marked Title", OutsideLibraryChoice.Liked, (900, "Marked Candidate"));
+        await using var db = fixture.CreateMigratedContext();
+        var source = Source(db);
+
+        // act
+        var snapshot = await source.GetOutsideLibraryRecommendationsAsync(ct);
+        var initial = snapshot.Contributions.Single(contribution => contribution.MarkedSeed != null);
+        var initialRanked = OutsideLibraryRanking.RankAll(snapshot, new RecommendationOptions())
+            .Single(candidate => candidate.TmdbId == 900);
+
+        // assert
+        var initialSeed = initial.MarkedSeed.ShouldNotBeNull();
+        initialSeed.MarkedTmdbId.ShouldBe(700);
+        initialSeed.Title.ShouldBe("Marked Title");
+        initialSeed.Choice.ShouldBe(OutsideLibraryChoice.Liked);
+        initial.SeedTitle.ShouldBe("Marked Title");
+        initial.CandidateTitle.ShouldBe("Marked Candidate");
+        initialRanked.Score.ShouldBe(3L);
+        initialRanked.SeedCount.ShouldBe(2);
+
+        // act
+        await ChangeChoiceAsync(ct, 700, OutsideLibraryChoice.Watched);
+        var changed = await source.GetOutsideLibraryRecommendationsAsync(ct);
+        var changedRanked = OutsideLibraryRanking.RankAll(changed, new RecommendationOptions())
+            .Single(candidate => candidate.TmdbId == 900);
+
+        // assert
+        changed.Contributions.Single(contribution => contribution.MarkedSeed != null)
+            .MarkedSeed.ShouldNotBeNull().Choice.ShouldBe(OutsideLibraryChoice.Watched);
+        changedRanked.Score.ShouldBe(2L);
+        changedRanked.SeedCount.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task GetOutsideLibraryRecommendationsAsync_NotInterestedMarkedChoice_ContributesNothing()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        var seed = Record(1, "Seed One", EnrichmentStatus.Enriched);
+        seed.IsWatched = true;
+        await SeedRecordsAsync(ct, seed);
+        await SeedRecommendationsAsync(ct, (1, 901));
+        await SeedMarkedTitleAsync(ct, 700, "Marked Title", OutsideLibraryChoice.NotInterested, (900, "Marked Candidate"));
+        await using var db = fixture.CreateMigratedContext();
+
+        // act
+        var snapshot = await Source(db).GetOutsideLibraryRecommendationsAsync(ct);
+
+        // assert
+        snapshot.Contributions.Select(contribution => contribution.TmdbId).ShouldBe([901]);
+        snapshot.Contributions.ShouldNotContain(contribution => contribution.MarkedSeed != null);
+    }
+
+    [Fact]
+    public async Task GetOutsideLibraryRecommendationsAsync_MarkedTmdbIdInAnyLibraryMovie_IsDropped()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        var eligible = Record(1, "Seed One", EnrichmentStatus.Enriched, tmdbId: 500);
+        eligible.IsWatched = true;
+        await SeedRecordsAsync(ct, eligible, Record(2, "Pending Library Copy", EnrichmentStatus.Pending, tmdbId: 700));
+        await SeedRecommendationsAsync(ct, (1, 900));
+        await SeedMarkedTitleAsync(ct, 700, "Marked Library Copy", OutsideLibraryChoice.Liked, (901, "Marked Candidate"));
+        await using var db = fixture.CreateMigratedContext();
+
+        // act
+        var snapshot = await Source(db).GetOutsideLibraryRecommendationsAsync(ct);
+
+        // assert
+        snapshot.Contributions.Select(contribution => contribution.TmdbId).ShouldBe([900]);
+        snapshot.Contributions.ShouldNotContain(contribution => contribution.MarkedSeed != null);
+    }
+
+    [Fact]
+    public async Task GetOutsideLibraryRecommendationsAsync_ChosenCandidate_IsExcludedFromMarkedContributions()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        var seed = Record(1, "Seed One", EnrichmentStatus.Enriched);
+        seed.IsWatched = true;
+        await SeedRecordsAsync(ct, seed);
+        await SeedRecommendationsAsync(ct, (1, 900));
+        await SeedMarkedTitleAsync(ct, 700, "Marked Title", OutsideLibraryChoice.Liked, (901, "Chosen Candidate"));
+        await SeedMarkedTitleAsync(ct, 901, "Chosen Title", OutsideLibraryChoice.NotInterested);
+        await using var db = fixture.CreateMigratedContext();
+
+        // act
+        var snapshot = await Source(db).GetOutsideLibraryRecommendationsAsync(ct);
+
+        // assert
+        snapshot.Contributions.Select(contribution => contribution.TmdbId).ShouldBe([900]);
+        snapshot.Contributions.ShouldNotContain(contribution => contribution.MarkedSeed != null);
+    }
+
+    [Fact]
     public async Task GetOutsideLibraryRecommendationsAsync_CachedEvidence_CarriesAdmittedCardsInDev561Order()
     {
         // arrange
@@ -1333,6 +1436,45 @@ public sealed class EfRecommendationCandidateSourceTests(PostgresFixture fixture
             .ShouldBe(expected.Writers.OrderBy(name => name, StringComparer.Ordinal));
     }
 
+    private async Task SeedMarkedTitleAsync(
+        CancellationToken ct,
+        int markedTmdbId,
+        string choiceTitle,
+        OutsideLibraryChoice choice,
+        params (int RecommendedTmdbId, string Title)[] recommendations)
+    {
+        await using var db = fixture.CreateMigratedContext();
+        db.Set<OutsideLibraryChoiceRecord>().Add(new OutsideLibraryChoiceRecord
+        {
+            TmdbId = markedTmdbId,
+            Choice = choice,
+            Title = choiceTitle,
+            RecordedAtUtc = Now,
+        });
+        foreach (var (recommendedTmdbId, title) in recommendations)
+        {
+            db.Set<MarkedTitleRecommendationRecord>().Add(new MarkedTitleRecommendationRecord
+            {
+                MarkedTmdbId = markedTmdbId,
+                RecommendedTmdbId = recommendedTmdbId,
+                Title = title,
+                ReleaseYear = 2001,
+            });
+        }
+
+        await db.SaveChangesAsync(ct);
+    }
+
+    private async Task ChangeChoiceAsync(CancellationToken ct, int tmdbId, OutsideLibraryChoice choice)
+    {
+        await using var db = fixture.CreateMigratedContext();
+        var record = await db.Set<OutsideLibraryChoiceRecord>().SingleAsync(
+            row => row.TmdbId == tmdbId,
+            ct);
+        record.Choice = choice;
+        await db.SaveChangesAsync(ct);
+    }
+
     private async Task SeedRecordsAsync(CancellationToken ct, params MovieRecord[] records)
     {
         await using var db = fixture.CreateMigratedContext();
@@ -1345,6 +1487,22 @@ public sealed class EfRecommendationCandidateSourceTests(PostgresFixture fixture
         db.Collections.AddRange(collections);
         await db.SaveChangesAsync(ct);
         db.Movies.AddRange(records);
+        await db.SaveChangesAsync(ct);
+    }
+
+    private async Task SeedRecommendationAsync(
+        CancellationToken ct,
+        int sourceMovieId,
+        int recommendedTmdbId,
+        string title)
+    {
+        await using var db = fixture.CreateMigratedContext();
+        db.Set<MovieRecommendationRecord>().Add(new MovieRecommendationRecord
+        {
+            SourceMovieId = new MovieId(sourceMovieId),
+            RecommendedTmdbId = recommendedTmdbId,
+            Title = title,
+        });
         await db.SaveChangesAsync(ct);
     }
 

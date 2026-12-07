@@ -64,6 +64,78 @@ public sealed class OutsideLibraryRankingPropertyTests
         return cards.Count <= 20 && cards.SequenceEqual(expected);
     }
 
+    [Property(MaxTest = 100)]
+    [Trait("Category", "Property")]
+    public bool RankAll_MixedSources_AreShuffleInvariantAndCollisionSafe(
+        int[] sourceSeeds,
+        int[] markedSeeds,
+        int[] candidateSeeds,
+        int shuffleSeed)
+    {
+        // arrange
+        var librarySources = sourceSeeds.Select(value => Math.Abs(value) % 4 + 1).Distinct().Take(4).ToArray();
+        var markedIds = markedSeeds.Select(value => Math.Abs(value) % 4 + 700).Distinct().Take(4).ToArray();
+        var candidates = candidateSeeds.Select(value => Math.Abs(value) % 6 + 900).Distinct().Take(6).ToArray();
+        Contribution[] contributions =
+        [
+            .. librarySources.SelectMany(source => candidates.Select(candidate => Contribution(
+                source,
+                candidate,
+                liked: true))),
+            .. markedIds.SelectMany(marked => candidates.Select(candidate => Marked(
+                marked,
+                candidate,
+                marked % 2 == 0 ? OutsideLibraryChoice.Liked : OutsideLibraryChoice.Watched,
+                $"Marked {marked}"))),
+        ];
+        Contribution[] duplicated = [.. contributions, .. contributions];
+        var shuffled = duplicated
+            .OrderBy(contribution => (contribution.SourceMovieId.Value * 397) ^ contribution.TmdbId ^ shuffleSeed)
+            .ThenBy(contribution => contribution.SeedTitle, StringComparer.Ordinal)
+            .ToArray();
+
+        // act
+        var original = OutsideLibraryRanking.RankAll(Snapshot(contributions), Options())
+            .OrderBy(candidate => candidate.TmdbId)
+            .Select(Describe)
+            .ToArray();
+        var reordered = OutsideLibraryRanking.RankAll(Snapshot(shuffled), Options())
+            .OrderBy(candidate => candidate.TmdbId)
+            .Select(Describe)
+            .ToArray();
+
+        // assert
+        return original.SequenceEqual(reordered);
+    }
+
+    [Property(MaxTest = 100)]
+    [Trait("Category", "Property")]
+    public bool RankAll_CurrentMarkedChoice_ControlsWeightAndReasonButNotIdentity(
+        bool liked,
+        int markedSeed,
+        int candidateSeed)
+    {
+        // arrange
+        var markedId = (int)(Math.Abs((long)markedSeed) % 1000) + 2000;
+        var candidateId = (int)(Math.Abs((long)candidateSeed) % 1000) + 3000;
+        Contribution[] contributions =
+        [
+            Contribution(1, candidateId, liked: true),
+            Marked(markedId, candidateId, liked ? OutsideLibraryChoice.Liked : OutsideLibraryChoice.Watched, "Marked Choice"),
+        ];
+
+        // act
+        var ranked = OutsideLibraryRanking.RankAll(Snapshot(contributions), Options());
+
+        // assert
+        var candidate = ranked.ShouldHaveSingleItem();
+        return candidate.TmdbId == candidateId
+               && candidate.SeedCount == 2
+               && candidate.Score == (liked ? 4L : 3L)
+               && string.Equals(candidate.Card.Reason, "Recommended for Seed 1 and Marked Choice", StringComparison.Ordinal)
+               && string.Equals(candidate.Card.Title, $"Candidate {candidateId}", StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Rank_LikedAndWatchedSeeds_UseTwoAndOneWeights()
     {
@@ -161,6 +233,23 @@ public sealed class OutsideLibraryRankingPropertyTests
             $"Candidate {tmdbId}",
             2001,
             null);
+
+    private static Contribution Marked(
+        int markedTmdbId,
+        int candidateTmdbId,
+        OutsideLibraryChoice choice,
+        string choiceTitle) =>
+        new(
+            new MovieId(markedTmdbId),
+            choiceTitle,
+            Review.None,
+            false,
+            false,
+            candidateTmdbId,
+            $"Candidate {candidateTmdbId}",
+            2001,
+            null,
+            new OutsideLibraryMarkedSeed(markedTmdbId, choiceTitle, choice));
 
     private static IEnumerable<OutsideLibraryRecommendationContribution> BuildContributions(
         int[] sourceSeeds,
