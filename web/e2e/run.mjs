@@ -18,6 +18,7 @@ import {
   BASELINE_OUTSIDE_LIBRARY_EVIDENCE,
   DEV571_OUTSIDE_LIBRARY_EVIDENCE,
   DEV575_HLS_FIXTURES,
+  DEV589_SMOKE_FIXTURE,
   FOR_YOU_CATALOG_MOVIES,
   generateFixtures,
   MANUAL_MATCH_MOVIES,
@@ -58,7 +59,9 @@ const TLS_CERT_FILE = path.join(TLS_DIR, 'cert.pem');
 const TLS_KEY_FILE = path.join(TLS_DIR, 'key.pem');
 
 const DEV471_SPEC = 'dev471-compose-smoke.e2e.ts';
+const DEV589_SPEC = 'dev589-marked-title-seed.e2e.ts';
 const SMOKE_MODE = process.env.E2E_SMOKE_MODE === 'dev471';
+const DEV589_MODE = process.env.E2E_SMOKE_MODE === 'dev589';
 
 const projectName =
   process.env.E2E_PROJECT_NAME ?? `lamuflix-e2e-${randomBytes(4).toString('hex')}`;
@@ -362,6 +365,18 @@ function writeContext(fixture) {
     })),
     outsideLibrary: OUTSIDE_LIBRARY_FIXTURE,
     outsideLibraryEvidence: [BASELINE_OUTSIDE_LIBRARY_EVIDENCE, ...DEV571_OUTSIDE_LIBRARY_EVIDENCE],
+    dev589: {
+      markedTmdbId: DEV589_SMOKE_FIXTURE.marked.tmdbId,
+      markedTitle: DEV589_SMOKE_FIXTURE.marked.title,
+      candidateTmdbId: DEV589_SMOKE_FIXTURE.candidate.tmdbId,
+      candidateTitle: DEV589_SMOKE_FIXTURE.candidate.title,
+      candidateReleaseYear: DEV589_SMOKE_FIXTURE.candidate.releaseYear,
+      decoyTmdbId: DEV589_SMOKE_FIXTURE.decoy.tmdbId,
+      decoyTitle: DEV589_SMOKE_FIXTURE.decoy.title,
+      collectionId: DEV589_SMOKE_FIXTURE.collectionId,
+      seedTitle: DEV589_SMOKE_FIXTURE.seedTitle,
+      expectedReason: `Recommended for ${DEV589_SMOKE_FIXTURE.marked.title} and ${DEV589_SMOKE_FIXTURE.seedTitle}`,
+    },
     manualMatchMovies,
     reservedMovie: { title: RESERVED_MOVIE.title, year: RESERVED_MOVIE.year },
     reservedFolders: { ...RESERVED_MOVIE.folders },
@@ -741,6 +756,83 @@ async function seedOutsideLibraryRecommendations() {
   }
 }
 
+async function seedDev589SmokeRecommendations() {
+  const { marked, candidate, decoy, collectionId, seedTitle, markedSeedTitle, markedImdbId } =
+    DEV589_SMOKE_FIXTURE;
+  const singleSeed = [
+    'INSERT INTO movie_recommendations (source_movie_id, recommended_tmdb_id, title, release_year, poster_path)',
+  ];
+  for (const fixture of [decoy, candidate]) {
+    await psql(
+      [
+        ...singleSeed,
+        `SELECT id, ${fixture.tmdbId}, ${sqlText(fixture.title)}, ${fixture.releaseYear}, NULL`,
+        `FROM movies WHERE title = ${sqlText(seedTitle)}`,
+        'ON CONFLICT (source_movie_id, recommended_tmdb_id) DO NOTHING;',
+      ].join('\n'),
+    );
+  }
+  await psql(
+    [
+      ...singleSeed,
+      `SELECT id, ${marked.tmdbId}, ${sqlText(marked.title)}, ${marked.releaseYear}, NULL`,
+      `FROM movies WHERE title = ${sqlText(markedSeedTitle)}`,
+      'ON CONFLICT (source_movie_id, recommended_tmdb_id) DO NOTHING;',
+    ].join('\n'),
+  );
+
+  const evidence = (tmdbId, imdbId, rating, votes, outcome) =>
+    [
+      'INSERT INTO outside_library_candidate_evidence',
+      '  (tmdb_id, imdb_id, collection_id, rating, votes, outcome, expires_at_utc)',
+      'VALUES (',
+      `  ${tmdbId},`,
+      `  ${imdbId === null ? 'NULL' : sqlText(imdbId)},`,
+      `  ${collectionId},`,
+      `  ${rating === null ? 'NULL' : rating},`,
+      `  ${votes === null ? 'NULL' : votes},`,
+      `  ${sqlText(outcome)},`,
+      "  now() + interval '30 days')",
+      'ON CONFLICT (tmdb_id) DO NOTHING;',
+    ].join('\n');
+  await psql(evidence(decoy.tmdbId, null, null, null, 'ConfirmedAbsence'));
+  await psql(evidence(candidate.tmdbId, null, null, null, 'ConfirmedAbsence'));
+  await psql(evidence(marked.tmdbId, markedImdbId, 5.0, 500, 'Complete'));
+}
+
+async function captureDev589Proof() {
+  const proof = {
+    generatedAt: new Date().toISOString(),
+    commit: gitHead(),
+    choices: JSON.parse(
+      await psql(
+        "select coalesce((select json_agg(row_to_json(t)) from (select tmdb_id, choice, title from outside_library_choices order by tmdb_id) t), '[]');",
+        true,
+      ),
+    ),
+    markedTitleRecommendations: JSON.parse(
+      await psql(
+        "select coalesce((select json_agg(row_to_json(t)) from (select marked_tmdb_id, recommended_tmdb_id, title, release_year, poster_path from marked_title_recommendations order by marked_tmdb_id, recommended_tmdb_id) t), '[]');",
+        true,
+      ),
+    ),
+    dev589LibraryRecommendations: JSON.parse(
+      await psql(
+        `select coalesce((select json_agg(row_to_json(t)) from (select source_movie_id, recommended_tmdb_id, title from movie_recommendations where recommended_tmdb_id in (${DEV589_SMOKE_FIXTURE.marked.tmdbId}, ${DEV589_SMOKE_FIXTURE.candidate.tmdbId}, ${DEV589_SMOKE_FIXTURE.decoy.tmdbId}) order by recommended_tmdb_id) t), '[]');`,
+        true,
+      ),
+    ),
+  };
+  mkdirSync(evidenceDir, { recursive: true });
+  writeFileSync(
+    path.join(evidenceDir, 'dev589-proof-db.json'),
+    `${JSON.stringify(proof, null, 2)}\n`,
+  );
+  log(
+    `DEV-589 proof: choices ${proof.choices.length}, marked rows ${proof.markedTitleRecommendations.length}, library rows ${proof.dev589LibraryRecommendations.length}`,
+  );
+}
+
 async function captureRolloutReadback() {
   const settings = JSON.parse(readFileSync(settingsFile, 'utf8'));
   const configured = settings.Omdb?.Quota?.DailyLimit;
@@ -1096,7 +1188,9 @@ function selectSpecs() {
     .sort((left, right) => left.localeCompare(right));
   const selected = SMOKE_MODE
     ? specs.filter((name) => name === DEV471_SPEC)
-    : specs.filter((name) => name !== DEV471_SPEC);
+    : DEV589_MODE
+      ? specs.filter((name) => name === DEV589_SPEC)
+      : specs.filter((name) => name !== DEV471_SPEC && name !== DEV589_SPEC);
   const filter = process.env.E2E_SPEC_FILTER;
   return filter ? selected.filter((name) => name.includes(filter)) : selected;
 }
@@ -1257,10 +1351,16 @@ async function main() {
     await seedMovies();
     await waitForSeededState();
     await seedOutsideLibraryRecommendations();
+    if (DEV589_MODE) {
+      await seedDev589SmokeRecommendations();
+    }
     await assertNoUnexpectedProviderRequests();
     await runStreamAcceptance();
     await captureRolloutReadback();
     exitCode = await runPlaywright();
+    if (DEV589_MODE && exitCode === 0) {
+      await captureDev589Proof();
+    }
     await assertNoUnexpectedProviderRequests();
   } catch (error) {
     exitCode = 1;
