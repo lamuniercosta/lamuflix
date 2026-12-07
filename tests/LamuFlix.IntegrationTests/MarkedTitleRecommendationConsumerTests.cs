@@ -11,19 +11,50 @@ using LamuFlix.Infrastructure.Persistence;
 using LamuFlix.Infrastructure.Persistence.Records;
 using LamuFlix.Tests.Common;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Shouldly;
 using Xunit;
 
 namespace LamuFlix.IntegrationTests;
 
-public sealed class MarkedTitleRecommendationConsumerTests(PostgresFixture fixture)
-    : IClassFixture<PostgresFixture>, IAsyncLifetime
+public sealed class MarkedTitleRecommendationConsumerTests(
+    PostgresFixture fixture,
+    SecondaryMetadataProviderProbe tmdb)
+    : IClassFixture<PostgresFixture>, IClassFixture<SecondaryMetadataProviderProbe>, IAsyncLifetime
 {
     private static readonly DateTimeOffset RecordedAt = new(2026, 12, 7, 12, 0, 0, TimeSpan.Zero);
     private const int MarkedId = 901;
+    private const string RecommendationsPath = "/3/movie/901/recommendations";
 
-    public async ValueTask InitializeAsync() => await fixture.ResetAsync(TestContext.Current.CancellationToken);
+    private const string PageOneBody = """
+        {
+          "page": 1,
+          "total_pages": 1,
+          "total_results": 2,
+          "results": [
+            { "id": 911, "title": "First recommendation", "release_date": "1999-05-19", "poster_path": "/first.jpg" },
+            { "id": 912, "title": "Second recommendation", "release_date": "2004-11-16", "poster_path": null }
+          ]
+        }
+        """;
+
+    private const string WrongPageBody = """
+        {
+          "page": 2,
+          "total_pages": 2,
+          "total_results": 1,
+          "results": [
+            { "id": 913, "title": "Later page", "release_date": "2010-01-01", "poster_path": "/later.jpg" }
+          ]
+        }
+        """;
+
+    public async ValueTask InitializeAsync()
+    {
+        await fixture.ResetAsync(TestContext.Current.CancellationToken);
+        tmdb.Reset();
+    }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
@@ -236,6 +267,95 @@ public sealed class MarkedTitleRecommendationConsumerTests(PostgresFixture fixtu
         EnrichmentRetryPolicy.Decide(EnrichmentFailureCategory.RateLimited, 1, 3)
             .ShouldNotBeNull().NextAttempt.ShouldBe(2);
     }
+
+    [Fact]
+    public async Task FetchMarkedTitle_PageOneResponse_StoresProviderFieldsAndRequestsFirstPage()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        await SeedChoiceAsync(OutsideLibraryChoice.Liked, ct);
+        await SeedRowsAsync([new MarkedTitleRecommendation(930, "Stale", null, null)], ct);
+        tmdb.StubPath(RecommendationsPath, 200, PageOneBody);
+        await using var context = fixture.CreateMigratedContext();
+        using var scope = tmdb.BuildServices().CreateScope();
+        var fetcher = TmdbFetcher(scope);
+
+        // act
+        var result = await Processor(context, fetcher).FetchAndReplaceAsync(MarkedId, ct);
+
+        // assert
+        result.ShouldBe(MarkedTitleRecommendationProcessResult.Completed());
+        var rows = await RowsAsync(ct);
+        rows.Count.ShouldBe(2);
+        rows[0].MarkedTmdbId.ShouldBe(MarkedId);
+        rows[0].RecommendedTmdbId.ShouldBe(911);
+        rows[0].Title.ShouldBe("First recommendation");
+        rows[0].ReleaseYear.ShouldBe(1999);
+        rows[0].PosterPath.ShouldBe("/first.jpg");
+        rows[1].RecommendedTmdbId.ShouldBe(912);
+        rows[1].ReleaseYear.ShouldBe(2004);
+        rows[1].PosterPath.ShouldBeNull();
+        tmdb.RequestPaths.ShouldContain(RecommendationsPath);
+        tmdb.QueryValues("page").ShouldContain("1");
+    }
+
+    [Fact]
+    public async Task FetchMarkedTitle_RateLimitedPage_IsRetryableThenExhaustedAndPreservesPriorRows()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        await SeedChoiceAsync(OutsideLibraryChoice.Liked, ct);
+        await SeedRowsAsync([new MarkedTitleRecommendation(970, "Prior page", 1998, "/prior.jpg")], ct);
+        tmdb.StubPath(RecommendationsPath, 429, string.Empty);
+        await using var context = fixture.CreateMigratedContext();
+        using var scope = tmdb.BuildServices().CreateScope();
+        var fetcher = TmdbFetcher(scope);
+
+        // act
+        var result = await Processor(context, fetcher).FetchAndReplaceAsync(MarkedId, ct);
+
+        // assert
+        var category = result.Failure.ShouldNotBeNull();
+        category.ShouldBe(EnrichmentFailureCategory.RateLimited);
+        EnrichmentRetryPolicy.Decide(category, 1, 3).ShouldNotBeNull().NextAttempt.ShouldBe(2);
+        EnrichmentRetryPolicy.Decide(category, 3, 3).ShouldBeNull();
+        var rows = await RowsAsync(ct);
+        rows.Count.ShouldBe(1);
+        rows[0].Title.ShouldBe("Prior page");
+        rows[0].PosterPath.ShouldBe("/prior.jpg");
+        tmdb.RequestPaths.ShouldContain(RecommendationsPath);
+    }
+
+    [Fact]
+    public async Task FetchMarkedTitle_WrongPageResponse_IsTerminalAndPreservesPriorRows()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        await SeedChoiceAsync(OutsideLibraryChoice.Liked, ct);
+        await SeedRowsAsync([new MarkedTitleRecommendation(970, "Prior page", 1998, "/prior.jpg")], ct);
+        tmdb.StubPath(RecommendationsPath, 200, WrongPageBody);
+        await using var context = fixture.CreateMigratedContext();
+        using var scope = tmdb.BuildServices().CreateScope();
+        var fetcher = TmdbFetcher(scope);
+
+        // act
+        var result = await Processor(context, fetcher).FetchAndReplaceAsync(MarkedId, ct);
+
+        // assert
+        var category = result.Failure.ShouldNotBeNull();
+        category.ShouldBe(EnrichmentFailureCategory.InvalidResponse);
+        EnrichmentRetryPolicy.Decide(category, 1, 3).ShouldBeNull();
+        var rows = await RowsAsync(ct);
+        rows.Count.ShouldBe(1);
+        rows[0].Title.ShouldBe("Prior page");
+        await using var verification = fixture.CreateMigratedContext();
+        (await verification.Movies.AsNoTracking().CountAsync(ct)).ShouldBe(0);
+        (await verification.OutsideLibraryChoices.AsNoTracking().CountAsync(ct)).ShouldBe(1);
+        tmdb.RequestPaths.ShouldContain(RecommendationsPath);
+    }
+
+    private static IMarkedTitleRecommendationFetcher TmdbFetcher(IServiceScope scope) =>
+        scope.ServiceProvider.GetRequiredService<IMarkedTitleRecommendationFetcher>();
 
     private static IMarkedTitleRecommendationFetcher Fetcher(MarkedTitleRecommendationFetchResult result)
     {
