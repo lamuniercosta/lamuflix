@@ -78,6 +78,28 @@ public sealed class OutboxRelayHostedServiceTests
     }
 
     [Fact]
+    public async Task RelayPass_RoutesAMarkedTitleFetchPayloadThroughTheExistingQueue()
+    {
+        // arrange
+        await using var harness = OutboxRelayHarness.Create();
+        var worker = harness.CreateScriptedWorker();
+        var message = new MarkedTitleRecommendationRequested(701, 1);
+        var row = Rows.WithPayload(
+            1,
+            JsonSerializer.SerializeToUtf8Bytes(message, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        worker.Read = _ => Task.FromResult<IReadOnlyList<OutboxMessageRecord>>([row]);
+
+        // act
+        var outcome = await worker.RunPassAsync(TestContext.Current.CancellationToken);
+
+        // assert
+        outcome.ShouldBe(OutboxRelayPassResult.Succeeded);
+        await harness.Queue.Received(1)
+            .EnqueueAsync(message, Arg.Any<CancellationToken>());
+        worker.SavedRows.ShouldBe([1L]);
+    }
+
+    [Fact]
     public async Task RelayPass_AbortsOnFirstFailureAndKeepsTheCommittedPrefix()
     {
         // arrange

@@ -11,6 +11,7 @@ using LamuFlix.Core.Features.Import;
 using LamuFlix.Core.Options;
 using LamuFlix.Core.Ports;
 using LamuFlix.Infrastructure.Persistence;
+using LamuFlix.Infrastructure.Persistence.Records;
 using LamuFlix.Tests.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -508,6 +509,209 @@ public sealed class EnrichmentOutboxPersistenceTests(PostgresFixture fixture) : 
         var stored = await verification.OutboxMessages.AsNoTracking().SingleAsync(cancellationToken);
         stored.CreatedAt.ShouldBe(StagedAt);
         stored.ProcessedAt.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("liked")]
+    [InlineData("watched")]
+    public async Task ChoicePut_EligibleValue_CommitsChoiceAndMarkedTitleMessageAtomically(string wireValue)
+    {
+        // arrange
+        var cancellationToken = TestContext.Current.CancellationToken;
+        if (!OutsideLibraryChoice.TryFromWireValue(wireValue, out var choice))
+        {
+            throw new ArgumentException("Unknown wire value.", nameof(wireValue));
+        }
+
+        await using var context = fixture.CreateMigratedContext();
+        var source = ChoiceSource(context, new FixedTimeProvider(StagedAt));
+
+        // act
+        await source.RecordOutsideLibraryChoiceAsync(701, choice, cancellationToken);
+
+        // assert
+        await using var verification = fixture.CreateMigratedContext();
+        (await verification.OutsideLibraryChoices.AsNoTracking()
+            .SingleAsync(record => record.TmdbId == 701, cancellationToken)).Choice.ShouldBe(choice);
+        var payload = await verification.OutboxMessages.AsNoTracking()
+            .SingleAsync(cancellationToken);
+        var message = JsonSerializer.Deserialize<MarkedTitleRecommendationRequested>(payload.Payload, WebDefaults);
+        message.ShouldBe(new MarkedTitleRecommendationRequested(701, 1));
+    }
+
+    [Fact]
+    public async Task ChoicePut_EligibleValue_WhenAmbientTransactionRollsBack_RemovesChoiceAndMessage()
+    {
+        // arrange
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var context = fixture.CreateMigratedContext();
+        var source = ChoiceSource(context, new FixedTimeProvider(StagedAt));
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+
+        // act
+        await source.RecordOutsideLibraryChoiceAsync(
+            702,
+            OutsideLibraryChoice.Liked,
+            cancellationToken);
+        await transaction.RollbackAsync(cancellationToken);
+
+        // assert
+        await using var verification = fixture.CreateMigratedContext();
+        (await verification.OutsideLibraryChoices.AsNoTracking().CountAsync(cancellationToken)).ShouldBe(0);
+        (await verification.OutboxMessages.AsNoTracking().CountAsync(cancellationToken)).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task ChoicePut_SameEligibleValue_StillStagesRefresh()
+    {
+        // arrange
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var seed = fixture.CreateMigratedContext();
+        seed.OutsideLibraryChoices.Add(new OutsideLibraryChoiceRecord
+        {
+            TmdbId = 703,
+            Choice = OutsideLibraryChoice.Liked,
+            Title = "Marked",
+            RecordedAtUtc = StagedAt,
+        });
+        await seed.SaveChangesAsync(cancellationToken);
+        await using var context = fixture.CreateMigratedContext();
+
+        // act
+        await ChoiceSource(context, new FixedTimeProvider(StagedAt))
+            .RecordOutsideLibraryChoiceAsync(703, OutsideLibraryChoice.Liked, cancellationToken);
+
+        // assert
+        await using var verification = fixture.CreateMigratedContext();
+        var messages = await verification.OutboxMessages.AsNoTracking().ToListAsync(cancellationToken);
+        messages.Count.ShouldBe(1);
+        JsonSerializer.Deserialize<MarkedTitleRecommendationRequested>(messages[0].Payload, WebDefaults)
+            .ShouldBe(new MarkedTitleRecommendationRequested(703, 1));
+    }
+
+    [Fact]
+    public async Task ChoicePut_NotInterested_StagesNoMessageAndRetainsStoredPage()
+    {
+        // arrange
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var seed = fixture.CreateMigratedContext();
+        seed.MarkedTitleRecommendations.Add(new MarkedTitleRecommendationRecord
+        {
+            MarkedTmdbId = 704,
+            RecommendedTmdbId = 804,
+            Title = "Earlier page",
+            ReleaseYear = 2001,
+            PosterPath = "/earlier.jpg",
+        });
+        seed.OutsideLibraryChoices.Add(new OutsideLibraryChoiceRecord
+        {
+            TmdbId = 704,
+            Choice = OutsideLibraryChoice.Liked,
+            Title = "Marked",
+            RecordedAtUtc = StagedAt,
+        });
+        await seed.SaveChangesAsync(cancellationToken);
+        await using var context = fixture.CreateMigratedContext();
+
+        // act
+        await ChoiceSource(context, new FixedTimeProvider(StagedAt))
+            .RecordOutsideLibraryChoiceAsync(704, OutsideLibraryChoice.NotInterested, cancellationToken);
+
+        // assert
+        await using var verification = fixture.CreateMigratedContext();
+        (await verification.OutboxMessages.AsNoTracking().CountAsync(cancellationToken)).ShouldBe(0);
+        (await verification.OutsideLibraryChoices.AsNoTracking()
+            .SingleAsync(record => record.TmdbId == 704, cancellationToken)).Choice
+            .ShouldBe(OutsideLibraryChoice.NotInterested);
+        (await verification.MarkedTitleRecommendations.AsNoTracking()
+            .SingleAsync(record => record.MarkedTmdbId == 704, cancellationToken)).Title.ShouldBe("Earlier page");
+    }
+
+    [Fact]
+    public async Task ChoiceDelete_Undo_DeletesChoiceAndStoredRowsTogetherAndIsIdempotent()
+    {
+        // arrange
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var seed = fixture.CreateMigratedContext();
+        seed.OutsideLibraryChoices.Add(new OutsideLibraryChoiceRecord
+        {
+            TmdbId = 705,
+            Choice = OutsideLibraryChoice.Watched,
+            RecordedAtUtc = StagedAt,
+        });
+        seed.MarkedTitleRecommendations.AddRange(
+            new MarkedTitleRecommendationRecord
+            {
+                MarkedTmdbId = 705,
+                RecommendedTmdbId = 805,
+                Title = "First",
+            },
+            new MarkedTitleRecommendationRecord
+            {
+                MarkedTmdbId = 705,
+                RecommendedTmdbId = 806,
+                Title = "Second",
+            });
+        await seed.SaveChangesAsync(cancellationToken);
+        await using var context = fixture.CreateMigratedContext();
+        var source = ChoiceSource(context, new FixedTimeProvider(StagedAt));
+
+        // act
+        await source.RemoveOutsideLibraryChoiceAsync(705, cancellationToken);
+        await source.RemoveOutsideLibraryChoiceAsync(705, cancellationToken);
+
+        // assert
+        await using var verification = fixture.CreateMigratedContext();
+        (await verification.OutsideLibraryChoices.AsNoTracking().CountAsync(cancellationToken)).ShouldBe(0);
+        (await verification.MarkedTitleRecommendations.AsNoTracking().CountAsync(cancellationToken)).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task ChoiceDelete_WhenAmbientTransactionRollsBack_RestoresChoiceAndRows()
+    {
+        // arrange
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using (var seed = fixture.CreateMigratedContext())
+        {
+            seed.OutsideLibraryChoices.Add(new OutsideLibraryChoiceRecord
+            {
+                TmdbId = 706,
+                Choice = OutsideLibraryChoice.Liked,
+                RecordedAtUtc = StagedAt,
+            });
+            seed.MarkedTitleRecommendations.Add(new MarkedTitleRecommendationRecord
+            {
+                MarkedTmdbId = 706,
+                RecommendedTmdbId = 806,
+                Title = "Retained",
+            });
+            await seed.SaveChangesAsync(cancellationToken);
+        }
+
+        await using var context = fixture.CreateMigratedContext();
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+
+        // act
+        await ChoiceSource(context, new FixedTimeProvider(StagedAt))
+            .RemoveOutsideLibraryChoiceAsync(706, cancellationToken);
+        await transaction.RollbackAsync(cancellationToken);
+
+        // assert
+        await using var verification = fixture.CreateMigratedContext();
+        (await verification.OutsideLibraryChoices.AsNoTracking().CountAsync(cancellationToken)).ShouldBe(1);
+        (await verification.MarkedTitleRecommendations.AsNoTracking()
+            .SingleAsync(record => record.MarkedTmdbId == 706, cancellationToken)).Title.ShouldBe("Retained");
+    }
+
+    private static EfRecommendationCandidateSource ChoiceSource(
+        LamuFlixDbContext context,
+        TimeProvider timeProvider)
+    {
+        var choices = new EfOutsideLibraryChoiceStore(context, timeProvider);
+        return new EfRecommendationCandidateSource(
+            context,
+            choiceStore: choices,
+            outbox: new EfEnrichmentOutbox(context, timeProvider));
     }
 
     private static readonly IOptions<LibraryOptions> ActiveLibraryOptions =

@@ -31,4 +31,16 @@ public sealed class EfEnrichmentOutbox : IEnrichmentOutbox
             CreatedAt = timeProvider.GetUtcNow(),
         });
     }
+
+    public void Stage(MarkedTitleRecommendationRequested request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var payload = JsonSerializer.SerializeToUtf8Bytes(request, SerializerOptions);
+        db.OutboxMessages.Add(new OutboxMessageRecord
+        {
+            Payload = payload,
+            CreatedAt = timeProvider.GetUtcNow(),
+        });
+    }
 }

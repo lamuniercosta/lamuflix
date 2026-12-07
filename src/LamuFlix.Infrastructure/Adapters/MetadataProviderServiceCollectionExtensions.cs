@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using LamuFlix.Core.Options;
 using LamuFlix.Core.Pipeline;
 using LamuFlix.Core.Ports;
+using LamuFlix.Infrastructure.Persistence;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Http.Resilience;
@@ -47,6 +48,8 @@ public static class MetadataProviderServiceCollectionExtensions
         services.AddKeyedTransient<IMetadataProvider>(
             TelemetryConstants.TmdbProviderName,
             (provider, _) => provider.GetRequiredService<TmdbMetadataProvider>());
+
+        services.AddScoped<IMarkedTitleRecommendationFetcher, TmdbMarkedTitleRecommendationFetcher>();
 
         services.AddTransient<IMetadataProvider>(provider =>
         {

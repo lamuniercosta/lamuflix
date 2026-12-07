@@ -30,6 +30,17 @@ public sealed class RabbitMqEnrichmentQueuePublisher : IEnrichmentQueue
     public Task EnqueueAsync(EnrichmentRequested message, CancellationToken ct) =>
         PublishAsync(message, RabbitMqTopology.RequestedRoutingKey, ct);
 
+    public Task EnqueueAsync(MarkedTitleRecommendationRequested message, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        return PublishCoreAsync(
+            null,
+            RabbitMqTopology.MarkedTitleRequestedRoutingKey,
+            Serialize(message),
+            NoAdditions,
+            ct);
+    }
+
     public Task EnqueueAsync(FeaturesRequested message, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(message);
@@ -43,6 +54,17 @@ public sealed class RabbitMqEnrichmentQueuePublisher : IEnrichmentQueue
 
     public Task PublishAsync(EnrichmentRequested message, string routingKey, CancellationToken ct) =>
         PublishAsync(message, routingKey, NoAdditions, ct);
+
+    public Task PublishAsync(
+        MarkedTitleRecommendationRequested message,
+        string routingKey,
+        IReadOnlyDictionary<string, object?> additionalHeaders,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        ValidatePublish(routingKey, additionalHeaders);
+        return PublishCoreAsync(null, routingKey, Serialize(message), additionalHeaders, ct);
+    }
 
     public async Task PublishAsync(
         FeaturesRequested message,
@@ -134,6 +156,7 @@ public sealed class RabbitMqEnrichmentQueuePublisher : IEnrichmentQueue
             cancellationToken: ct);
     }
 
+    // ReSharper disable once ParameterOnlyUsedForPreconditionCheck.Local
     private static void ValidatePublish(string routingKey, IReadOnlyDictionary<string, object?> additionalHeaders)
     {
         ArgumentException.ThrowIfNullOrEmpty(routingKey);

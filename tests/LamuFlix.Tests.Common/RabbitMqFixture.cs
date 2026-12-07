@@ -29,10 +29,13 @@ public sealed class RabbitMqFixture : IAsyncLifetime
         RabbitMqTopology.RetryQueue,
         RabbitMqTopology.QuotaDeferredQueue,
         RabbitMqTopology.FeaturesRetryQueue,
+        RabbitMqTopology.MarkedTitleRetryQueue,
         RabbitMqTopology.RequestedQueue,
+        RabbitMqTopology.MarkedTitleRequestedQueue,
         RabbitMqTopology.FeaturesRequestedQueue,
         RabbitMqTopology.DeadLetterQueue,
         RabbitMqTopology.FeaturesDeadLetterQueue,
+        RabbitMqTopology.MarkedTitleDeadLetterQueue,
     ];
 
     private const int MaxStartAttempts = 4;
@@ -205,6 +208,9 @@ public sealed class RabbitMqFixture : IAsyncLifetime
         await DeleteQueueIfPresentAsync(connection, RabbitMqTopology.FeaturesRequestedQueue, cancellationToken);
         await DeleteQueueIfPresentAsync(connection, RabbitMqTopology.FeaturesRetryQueue, cancellationToken);
         await DeleteQueueIfPresentAsync(connection, RabbitMqTopology.FeaturesDeadLetterQueue, cancellationToken);
+        await DeleteQueueIfPresentAsync(connection, RabbitMqTopology.MarkedTitleRequestedQueue, cancellationToken);
+        await DeleteQueueIfPresentAsync(connection, RabbitMqTopology.MarkedTitleRetryQueue, cancellationToken);
+        await DeleteQueueIfPresentAsync(connection, RabbitMqTopology.MarkedTitleDeadLetterQueue, cancellationToken);
         await DeleteExchangeIfPresentAsync(connection, cancellationToken);
     }
 
