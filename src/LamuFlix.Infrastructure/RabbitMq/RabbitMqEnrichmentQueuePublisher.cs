@@ -156,7 +156,7 @@ public sealed class RabbitMqEnrichmentQueuePublisher : IEnrichmentQueue
             cancellationToken: ct);
     }
 
-    // ReSharper disable once ParameterOnlyUsedForPreconditionCheck.Local
+    // ReSharper disable once ParameterOnlyUsedForPreconditionCheck.Local - both parameters are validated here so invalid publishes fail fast at this single entry point.
     private static void ValidatePublish(string routingKey, IReadOnlyDictionary<string, object?> additionalHeaders)
     {
         ArgumentException.ThrowIfNullOrEmpty(routingKey);
