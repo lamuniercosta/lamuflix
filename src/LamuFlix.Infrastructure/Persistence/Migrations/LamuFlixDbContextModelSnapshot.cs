@@ -172,6 +172,35 @@ namespace LamuFlix.Infrastructure.Persistence.Migrations
                     b.ToTable("keywords", (string)null);
                 });
 
+            modelBuilder.Entity("LamuFlix.Infrastructure.Persistence.Records.MarkedTitleRecommendationRecord", b =>
+                {
+                    b.Property<int>("MarkedTmdbId")
+                        .HasColumnType("integer")
+                        .HasColumnName("marked_tmdb_id");
+
+                    b.Property<int>("RecommendedTmdbId")
+                        .HasColumnType("integer")
+                        .HasColumnName("recommended_tmdb_id");
+
+                    b.Property<string>("PosterPath")
+                        .HasColumnType("text")
+                        .HasColumnName("poster_path");
+
+                    b.Property<int?>("ReleaseYear")
+                        .HasColumnType("integer")
+                        .HasColumnName("release_year");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("title");
+
+                    b.HasKey("MarkedTmdbId", "RecommendedTmdbId")
+                        .HasName("PK_marked_title_recommendations");
+
+                    b.ToTable("marked_title_recommendations", (string)null);
+                });
+
             modelBuilder.Entity("LamuFlix.Infrastructure.Persistence.Records.MovieFeaturesRecord", b =>
                 {
                     b.Property<int>("MovieId")

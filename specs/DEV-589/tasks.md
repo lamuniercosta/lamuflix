@@ -21,10 +21,10 @@
 
 **Purpose**: Prove the marked-title persistence shape before adding writes.
 
-- [ ] T003 Add the marked-title recommendation record and EF mapping under `src/LamuFlix.Infrastructure/Persistence/`; key by marked TMDb ID first and recommended TMDb ID, retain title, and allow nullable release year/poster path.
-- [ ] T004 Add the migration for the ticket-owned marked-title recommendation table under `src/LamuFlix.Infrastructure/Persistence/Migrations/`; use the FK decision recorded in T002.
-- [ ] T005 Add a real-database integration test in `tests/LamuFlix.IntegrationTests/` that applies the migration and reads/writes marked-title recommendation rows, including nullable metadata and the composite key.
-- [ ] T006 Apply the migration test and establish it passes before integrating choice writes.
+- [X] T003 Add the marked-title recommendation record and EF mapping under `src/LamuFlix.Infrastructure/Persistence/`; key by marked TMDb ID first and recommended TMDb ID, retain title, and allow nullable release year/poster path.
+- [X] T004 Add the migration for the ticket-owned marked-title recommendation table under `src/LamuFlix.Infrastructure/Persistence/Migrations/`; use the FK decision recorded in T002.
+- [X] T005 Add a real-database integration test in `tests/LamuFlix.IntegrationTests/` that applies the migration and reads/writes marked-title recommendation rows, including nullable metadata and the composite key.
+- [X] T006 Apply the migration test and establish it passes before integrating choice writes.
 
 **Checkpoint**: Migration is applied and the real-database persistence test passes before dependent writes.
 
