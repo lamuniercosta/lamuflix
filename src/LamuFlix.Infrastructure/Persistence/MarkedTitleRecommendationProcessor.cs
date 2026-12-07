@@ -71,7 +71,7 @@ public sealed class MarkedTitleRecommendationProcessor(
     private async Task<bool> IsEligibleAsync(int tmdbId, CancellationToken cancellationToken)
     {
         var choice = await choices.ReadAsync(tmdbId, cancellationToken);
-        return IsEligible(choice?.Choice);
+        return OutsideLibraryRanking.IsMarkedSeedEligible(choice?.Choice);
     }
 
     public async Task<MarkedTitleRecommendationProcessResult> FetchAndReplaceAsync(
@@ -116,7 +116,7 @@ public sealed class MarkedTitleRecommendationProcessor(
 
         await MarkedTitleRecommendationCoordination.AcquireChoiceLockAsync(db, tmdbId, cancellationToken);
         var choice = await choices.ReadAsync(tmdbId, cancellationToken);
-        if (!IsEligible(choice?.Choice))
+        if (!OutsideLibraryRanking.IsMarkedSeedEligible(choice?.Choice))
         {
             if (transaction is not null)
             {
@@ -141,10 +141,6 @@ public sealed class MarkedTitleRecommendationProcessor(
 
         return MarkedTitleRecommendationProcessResult.Completed();
     }
-
-    private static bool IsEligible(OutsideLibraryChoice? choice) =>
-        choice is not null
-        && (choice.Equals(OutsideLibraryChoice.Liked) || choice.Equals(OutsideLibraryChoice.Watched));
 
     private static IEnumerable<MarkedTitleRecommendationRecord> Normalize(
         int tmdbId,

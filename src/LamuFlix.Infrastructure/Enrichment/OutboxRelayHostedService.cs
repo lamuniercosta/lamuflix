@@ -435,18 +435,17 @@ public partial class OutboxRelayHostedService(
         }
     }
 
-    private async Task PublishAsync(EnrichmentRequested request, CancellationToken stoppingToken)
-    {
-        using var timeout = new CancellationTokenSource(options.Value.PublishTimeout, timeProvider);
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, timeout.Token);
-        await queue.EnqueueAsync(request, linked.Token);
-    }
+    private Task PublishAsync(EnrichmentRequested request, CancellationToken stoppingToken) =>
+        PublishCoreAsync(token => queue.EnqueueAsync(request, token), stoppingToken);
 
-    private async Task PublishAsync(MarkedTitleRecommendationRequested request, CancellationToken stoppingToken)
+    private Task PublishAsync(MarkedTitleRecommendationRequested request, CancellationToken stoppingToken) =>
+        PublishCoreAsync(token => queue.EnqueueAsync(request, token), stoppingToken);
+
+    private async Task PublishCoreAsync(Func<CancellationToken, Task> publish, CancellationToken stoppingToken)
     {
         using var timeout = new CancellationTokenSource(options.Value.PublishTimeout, timeProvider);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, timeout.Token);
-        await queue.EnqueueAsync(request, linked.Token);
+        await publish(linked.Token);
     }
 
     private TimeSpan FailureDelay(int consecutiveFailures)
