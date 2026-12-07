@@ -4,12 +4,14 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using LamuFlix.Core.Domain;
 using LamuFlix.Core.Options;
 
 namespace LamuFlix.Core.Features.Recommendations;
 
 internal sealed record OutsideLibraryEligibleContribution(
     int SourceMovieId,
+    bool IsMarkedSeed,
     string SeedTitle,
     long Weight,
     int TmdbId,
@@ -86,7 +88,7 @@ public static class OutsideLibraryRanking
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(options);
 
-        var eligible = Eligible(snapshot.Contributions, options);
+        var eligible = Eligible(snapshot, options);
         var results = new List<OutsideLibraryRankedCandidate>();
         foreach (var group in eligible.GroupBy(contribution => contribution.TmdbId))
         {
@@ -98,7 +100,7 @@ public static class OutsideLibraryRanking
             }
 
             var seeds = ByPreference(contributors)
-                .DistinctBy(contribution => contribution.SourceMovieId)
+                .DistinctBy(contribution => (contribution.IsMarkedSeed, contribution.SourceMovieId))
                 .ToArray();
             if (seeds.Length < 1)
             {
@@ -131,34 +133,45 @@ public static class OutsideLibraryRanking
             .ThenBy(candidate => candidate.TmdbId);
 
     private static List<OutsideLibraryEligibleContribution> Eligible(
-        IReadOnlyList<OutsideLibraryRecommendationContribution> contributions,
+        OutsideLibraryRecommendationSnapshot snapshot,
         RecommendationOptions options)
     {
-        var eligible = new List<OutsideLibraryEligibleContribution>(contributions.Count);
-        var seen = new HashSet<(int SourceId, int TmdbId)>();
+        var eligible = new List<OutsideLibraryEligibleContribution>(snapshot.Contributions.Count);
+        var seen = new HashSet<(bool IsMarked, int SourceId, int TmdbId)>();
 
-        foreach (var contribution in contributions)
+        foreach (var contribution in snapshot.Contributions)
         {
-            if (IsSuppressed(contribution))
+            var marked = contribution.MarkedSeed;
+            if (marked is not null && HasLibraryTmdbId(snapshot.Library, marked.MarkedTmdbId))
             {
                 continue;
             }
 
-            var weight = WeightFor(contribution, options);
+            if (marked is null ? IsSuppressed(contribution) : !IsMarkedChoiceEligible(marked.Choice))
+            {
+                continue;
+            }
+
+            var weight = marked is null
+                ? WeightFor(contribution, options)
+                : MarkedWeight(marked.Choice, options);
             if (weight <= 0 || string.IsNullOrWhiteSpace(contribution.CandidateTitle))
             {
                 continue;
             }
 
-            var sourceId = contribution.SourceMovieId.Value;
-            if (!seen.Add((sourceId, contribution.TmdbId)))
+            var isMarked = marked is not null;
+            var sourceId = marked?.MarkedTmdbId ?? contribution.SourceMovieId.Value;
+            var seedTitle = marked?.Title ?? contribution.SeedTitle;
+            if (!seen.Add((isMarked, sourceId, contribution.TmdbId)))
             {
                 continue;
             }
 
             eligible.Add(new OutsideLibraryEligibleContribution(
                 sourceId,
-                contribution.SeedTitle,
+                isMarked,
+                seedTitle,
                 weight,
                 contribution.TmdbId,
                 contribution.CandidateTitle,
@@ -168,6 +181,31 @@ public static class OutsideLibraryRanking
 
         return eligible;
     }
+
+    private static bool IsMarkedChoiceEligible(OutsideLibraryChoice choice) =>
+        IsLiked(choice) || IsWatched(choice);
+
+    private static long MarkedWeight(OutsideLibraryChoice choice, RecommendationOptions options) =>
+        IsLiked(choice)
+            ? options.DiscoveryWeightLiked
+            : options.DiscoveryWeightWatched;
+
+    private static bool IsLiked(OutsideLibraryChoice choice) =>
+        string.Equals(
+            choice.StoredValue,
+            OutsideLibraryChoice.Liked.StoredValue,
+            StringComparison.Ordinal);
+
+    private static bool IsWatched(OutsideLibraryChoice choice) =>
+        string.Equals(
+            choice.StoredValue,
+            OutsideLibraryChoice.Watched.StoredValue,
+            StringComparison.Ordinal);
+
+    private static bool HasLibraryTmdbId(
+        IReadOnlyList<OutsideLibraryMovieIdentity> library,
+        int tmdbId) =>
+        library.Any(movie => movie.TmdbId == tmdbId);
 
     private static bool IsSuppressed(OutsideLibraryRecommendationContribution contribution) =>
         contribution.Review.IsDisliked
@@ -186,6 +224,7 @@ public static class OutsideLibraryRanking
         IEnumerable<OutsideLibraryEligibleContribution> contributors) =>
         contributors
             .OrderByDescending(contribution => contribution.Weight)
+            .ThenBy(contribution => contribution.IsMarkedSeed)
             .ThenBy(contribution => contribution.SourceMovieId);
 
     private static OutsideLibraryEligibleContribution Canonical(

@@ -75,10 +75,11 @@ public sealed class EfRecommendationCandidateSource(
     {
         ct.ThrowIfCancellationRequested();
 
-        var chosenIds = await db.Set<OutsideLibraryChoiceRecord>()
+        var choiceRows = await db.Set<OutsideLibraryChoiceRecord>()
             .AsNoTracking()
-            .Select(choice => choice.TmdbId)
-            .ToHashSetAsync(ct);
+            .Select(choice => new OutsideLibraryChoiceProjection(choice.TmdbId, choice.Choice, choice.Title))
+            .ToListAsync(ct);
+        var chosenIds = choiceRows.Select(choice => choice.TmdbId).ToHashSet();
         ct.ThrowIfCancellationRequested();
 
         var contributions = await (
@@ -111,8 +112,23 @@ public sealed class EfRecommendationCandidateSource(
 
         ct.ThrowIfCancellationRequested();
 
+        HashSet<int> libraryTmdbIds = [];
+        foreach (var movie in library)
+        {
+            if (movie.TmdbId is { } tmdbId)
+            {
+                libraryTmdbIds.Add(tmdbId);
+            }
+        }
+
+        var marked = await ReadMarkedContributionsAsync(choiceRows, chosenIds, libraryTmdbIds, ct);
+        OutsideLibraryRecommendationContribution[] allContributions =
+        [
+            .. contributions.Select(ToContribution),
+            .. marked,
+        ];
         var snapshot = new OutsideLibraryRecommendationSnapshot(
-            [.. contributions.Select(ToContribution)],
+            allContributions,
             [.. library.Select(ToIdentity)]);
         if (evidenceStore is null || options is null)
         {
@@ -120,8 +136,8 @@ public sealed class EfRecommendationCandidateSource(
         }
 
         var evidence = new Dictionary<int, CandidateImdbEvidence>();
-        foreach (var tmdbId in contributions
-            .Select(contribution => contribution.RecommendedTmdbId)
+        foreach (var tmdbId in allContributions
+            .Select(contribution => contribution.TmdbId)
             .Distinct())
         {
             ct.ThrowIfCancellationRequested();
@@ -311,6 +327,57 @@ public sealed class EfRecommendationCandidateSource(
             .OrderByDescending(candidate => candidate.CosineSimilarity)
             .ThenBy(candidate => candidate.Library.Id.Value)];
     }
+
+    private async Task<List<OutsideLibraryRecommendationContribution>> ReadMarkedContributionsAsync(
+        IReadOnlyList<OutsideLibraryChoiceProjection> choiceRows,
+        IReadOnlySet<int> chosenIds,
+        IReadOnlySet<int> libraryTmdbIds,
+        CancellationToken ct)
+    {
+        var contributions = new List<OutsideLibraryRecommendationContribution>();
+        if (choiceRows.Count == 0)
+        {
+            return contributions;
+        }
+
+        ct.ThrowIfCancellationRequested();
+        var choiceByTmdbId = choiceRows.ToDictionary(choice => choice.TmdbId);
+        var rows = await db.Set<MarkedTitleRecommendationRecord>().AsNoTracking().ToListAsync(ct);
+        foreach (var row in rows)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!choiceByTmdbId.TryGetValue(row.MarkedTmdbId, out var choice)
+                || !IsEligibleMarkedChoice(choice.Choice)
+                || libraryTmdbIds.Contains(row.MarkedTmdbId)
+                || chosenIds.Contains(row.RecommendedTmdbId))
+            {
+                continue;
+            }
+
+            var seed = new OutsideLibraryMarkedSeed(
+                row.MarkedTmdbId,
+                choice.Title ?? string.Empty,
+                choice.Choice);
+            contributions.Add(new OutsideLibraryRecommendationContribution(
+                new MovieId(row.MarkedTmdbId),
+                seed.Title,
+                Review.None,
+                false,
+                false,
+                row.RecommendedTmdbId,
+                row.Title,
+                row.ReleaseYear,
+                row.PosterPath,
+                seed));
+        }
+
+        return contributions;
+    }
+
+    private static bool IsEligibleMarkedChoice(OutsideLibraryChoice choice) =>
+        choice.Equals(OutsideLibraryChoice.Liked) || choice.Equals(OutsideLibraryChoice.Watched);
+
+    private sealed record OutsideLibraryChoiceProjection(int TmdbId, OutsideLibraryChoice Choice, string? Title);
 
     private sealed record OutsideLibraryContributionRow(
         MovieId? SourceMovieId,

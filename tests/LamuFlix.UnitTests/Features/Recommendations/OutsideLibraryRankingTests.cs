@@ -121,6 +121,141 @@ public sealed class OutsideLibraryRankingTests
         ranked.ShouldBeEmpty();
     }
 
+    [Fact]
+    public void RankAll_MarkedLikedAndWatched_UseCurrentChoiceWeightsAndReasonTitles()
+    {
+        // arrange
+        OutsideLibraryRecommendationContribution[] contributions =
+        [
+            Marked(700, 201, OutsideLibraryChoice.Liked, "Marked One"),
+            Marked(701, 202, OutsideLibraryChoice.Watched, "Marked Two"),
+        ];
+
+        // act
+        var ranked = OutsideLibraryRanking.RankAll(Snapshot(contributions), Options());
+
+        // assert
+        ranked.Select(candidate => candidate.TmdbId).ShouldBe([201, 202]);
+        ranked.Select(candidate => candidate.Score).ShouldBe([2L, 1L]);
+        ranked.Select(candidate => candidate.Card.Reason).ShouldBe(
+        [
+            "Recommended for Marked One",
+            "Recommended for Marked Two",
+        ]);
+    }
+
+    [Fact]
+    public void RankAll_MixedSources_DistinctSeedsSatisfyTwoSeedAgreement()
+    {
+        // arrange
+        OutsideLibraryRecommendationContribution[] contributions =
+        [
+            Contribution(1, 900, Review.Liked, false, false, "Candidate 900"),
+            Marked(700, 900, OutsideLibraryChoice.Watched, "Marked Title"),
+        ];
+
+        // act
+        var ranked = OutsideLibraryRanking.RankAll(Snapshot(contributions), Options());
+
+        // assert
+        var candidate = ranked.ShouldHaveSingleItem();
+        candidate.SeedCount.ShouldBe(2);
+        candidate.Score.ShouldBe(3L);
+        candidate.Card.Reason.ShouldBe("Recommended for Seed 1 and Marked Title");
+    }
+
+    [Fact]
+    public void RankAll_SourceIdCollision_LibraryAndMarkedSeedsRemainDistinct()
+    {
+        // arrange
+        OutsideLibraryRecommendationContribution[] contributions =
+        [
+            Contribution(700, 900, Review.Liked, false, false, "Candidate 900"),
+            Marked(700, 900, OutsideLibraryChoice.Liked, "Marked Title"),
+        ];
+
+        // act
+        var ranked = OutsideLibraryRanking.RankAll(Snapshot(contributions), Options());
+
+        // assert
+        var candidate = ranked.ShouldHaveSingleItem();
+        candidate.SeedCount.ShouldBe(2);
+        candidate.Score.ShouldBe(4L);
+        candidate.Card.Reason.ShouldBe("Recommended for Seed 700 and Marked Title");
+    }
+
+    [Fact]
+    public void RankAll_NotInterestedMarkedSeed_IsExcludedDespiteStoredRows()
+    {
+        // arrange
+        var contributions = Pair(1, 201, Review.Liked, false, false, "Candidate 201")
+            .Concat([Marked(700, 202, OutsideLibraryChoice.NotInterested, "Marked Title")])
+            .ToArray();
+
+        // act
+        var ranked = OutsideLibraryRanking.RankAll(Snapshot(contributions), Options());
+
+        // assert
+        ranked.Select(candidate => candidate.TmdbId).ShouldBe([201]);
+        ranked.ShouldHaveSingleItem().SeedCount.ShouldBe(2);
+    }
+
+    [Fact]
+    public void RankAll_MarkedSeedMatchingLibraryMovie_IsDropped()
+    {
+        // arrange
+        var snapshot = new OutsideLibraryRecommendationSnapshot(
+        [
+            Marked(500, 900, OutsideLibraryChoice.Liked, "Marked Library Copy"),
+            .. Pair(1, 901, Review.Liked, false, false, "Candidate 901"),
+        ],
+            [new OutsideLibraryMovieIdentity(500, "Library Copy", 2001)]);
+
+        // act
+        var ranked = OutsideLibraryRanking.RankAll(snapshot, Options());
+
+        // assert
+        ranked.Select(candidate => candidate.TmdbId).ShouldBe([901]);
+    }
+
+    [Fact]
+    public void RankAll_MixedContributions_KeepLibraryExclusionAndChosenCandidateExclusion()
+    {
+        // arrange
+        var contributions = Pair(1, 900, Review.Liked, false, false, "Candidate 900")
+            .Concat([Marked(700, 900, OutsideLibraryChoice.Liked, "Marked Title")])
+            .Concat(Pair(3, 901, Review.Liked, false, false, "Library Candidate"))
+            .Concat([Marked(701, 902, OutsideLibraryChoice.Liked, "Chosen Marked")])
+            .ToArray();
+        var snapshot = new OutsideLibraryRecommendationSnapshot(
+            contributions,
+            [new OutsideLibraryMovieIdentity(901, "Library Candidate", 2001)]);
+
+        // act
+        var ranked = OutsideLibraryRanking.RankAll(snapshot.WithoutChosenIds(new HashSet<int> { 902 }), Options());
+
+        // assert
+        ranked.Select(candidate => candidate.TmdbId).ShouldBe([900]);
+        ranked.ShouldHaveSingleItem().SeedCount.ShouldBe(3);
+    }
+
+    private static OutsideLibraryRecommendationContribution Marked(
+        int markedTmdbId,
+        int candidateTmdbId,
+        OutsideLibraryChoice choice,
+        string choiceTitle) =>
+        new(
+            new MovieId(markedTmdbId),
+            choiceTitle,
+            Review.None,
+            false,
+            false,
+            candidateTmdbId,
+            $"Candidate {candidateTmdbId}",
+            2001,
+            null,
+            new OutsideLibraryMarkedSeed(markedTmdbId, choiceTitle, choice));
+
     private static IEnumerable<OutsideLibraryRecommendationContribution> Pair(
         int firstSourceId,
         int tmdbId,

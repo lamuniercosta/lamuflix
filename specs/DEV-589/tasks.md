@@ -64,18 +64,18 @@
 
 ### Tests for User Story 2
 
-- [ ] T019 [US2] Extend `tests/LamuFlix.UnitTests/Features/Recommendations/OutsideLibraryRankingTests.cs` for marked Liked weight 2, Watched weight 1, choice-title reasons, distinct mixed-source agreement, source-ID collision, Not interested exclusion despite retained rows, and unchanged admission/exclusion rules.
-- [ ] T020 [US2] Extend `tests/LamuFlix.UnitTests/Features/Recommendations/OutsideLibraryRankingPropertyTests.cs` for mixed-source identity and ranking invariants.
-- [ ] T021 [US2] Extend `tests/LamuFlix.IntegrationTests/EfRecommendationCandidateSourceTests.cs` for current choice values and unconditional library-TMDb-ID dropping for marked seeds, including an ineligible library copy.
+- [X] T019 [US2] Extend `tests/LamuFlix.UnitTests/Features/Recommendations/OutsideLibraryRankingTests.cs` for marked Liked weight 2, Watched weight 1, choice-title reasons, distinct mixed-source agreement, source-ID collision, Not interested exclusion despite retained rows, and unchanged admission/exclusion rules.
+- [X] T020 [US2] Extend `tests/LamuFlix.UnitTests/Features/Recommendations/OutsideLibraryRankingPropertyTests.cs` for mixed-source identity and ranking invariants.
+- [X] T021 [US2] Extend `tests/LamuFlix.IntegrationTests/EfRecommendationCandidateSourceTests.cs` for current choice values and unconditional library-TMDb-ID dropping for marked seeds, including an ineligible library copy.
 
 
 ### Implementation for User Story 2
 
-- [ ] T022 [US2] Add marked-title contributions to the snapshot in `EfRecommendationCandidateSource`, reading current choice title/value, excluding Not interested, and dropping marked IDs present in any library movie.
-- [ ] T023 [US2] Integrate source-aware library and marked seed identities in `OutsideLibraryRanking`; preserve candidate identity, agreement, floors, collection, cap, library/choice exclusions and response.
-- [ ] T024 [US2] Update the existing outside-library row definition, seed wording and applicable glossary text in `CONTEXT.md` to include marked-title seeds and eligibility.
-- [ ] T025 [US3] Extend `tests/LamuFlix.IntegrationTests/ApiEndToEndRecommendationTests.cs` to verify Undo removes recommendations and candidates losing required agreement disappear on the next load after Phase 4 ranking/glossary implementation is complete.
-- [ ] T026 [US2] Make mixed-source ranking and candidate-source coverage pass.
+- [X] T022 [US2] Add marked-title contributions to the snapshot in `EfRecommendationCandidateSource`, reading current choice title/value, excluding Not interested, and dropping marked IDs present in any library movie.
+- [X] T023 [US2] Integrate source-aware library and marked seed identities in `OutsideLibraryRanking`; preserve candidate identity, agreement, floors, collection, cap, library/choice exclusions and response.
+- [X] T024 [US2] Update the existing outside-library row definition, seed wording and applicable glossary text in `CONTEXT.md` to include marked-title seeds and eligibility.
+- [X] T025 [US3] Extend `tests/LamuFlix.IntegrationTests/ApiEndToEndRecommendationTests.cs` to verify Undo removes recommendations and candidates losing required agreement disappear on the next load after Phase 4 ranking/glossary implementation is complete.
+- [X] T026 [US2] Make mixed-source ranking and candidate-source coverage pass.
 
 **Checkpoint**: Ranking and glossary implementation are complete, and the separate next-load Undo [US3] assertion passes.
 

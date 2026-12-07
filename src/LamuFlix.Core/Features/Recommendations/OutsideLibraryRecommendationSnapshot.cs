@@ -5,6 +5,11 @@ using LamuFlix.Core.Domain;
 
 namespace LamuFlix.Core.Features.Recommendations;
 
+public sealed record OutsideLibraryMarkedSeed(
+    int MarkedTmdbId,
+    string Title,
+    OutsideLibraryChoice Choice);
+
 public sealed record OutsideLibraryRecommendationContribution(
     MovieId SourceMovieId,
     string SeedTitle,
@@ -14,7 +19,8 @@ public sealed record OutsideLibraryRecommendationContribution(
     int TmdbId,
     string? CandidateTitle,
     int? CandidateReleaseYear,
-    string? CandidatePosterPath);
+    string? CandidatePosterPath,
+    OutsideLibraryMarkedSeed? MarkedSeed = null);
 
 public sealed record OutsideLibraryMovieIdentity(
     int? TmdbId,
