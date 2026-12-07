@@ -195,6 +195,61 @@ public sealed class EfRecommendationCandidateSourceBudgetTests(PostgresFixture f
         cached.Votes.ShouldBe(25000);
     }
 
+    [Fact]
+    public async Task GetOutsideLibraryRecommendationsAsync_BatchTwoAndWrap_UseTheCachedEvidencePartition()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        var tmdbIds = Enumerable.Range(1001, 22).ToArray();
+        await using (var writeDb = fixture.CreateMigratedContext())
+        {
+            var seed = Record(1, "Seed One");
+            seed.IsWatched = true;
+            writeDb.Movies.Add(seed);
+            await writeDb.SaveChangesAsync(ct);
+            foreach (var tmdbId in tmdbIds)
+            {
+                writeDb.Set<MovieRecommendationRecord>().Add(new MovieRecommendationRecord
+                {
+                    SourceMovieId = new MovieId(1),
+                    RecommendedTmdbId = tmdbId,
+                    Title = $"Candidate {tmdbId}",
+                    ReleaseYear = 2001,
+                });
+            }
+
+            await writeDb.SaveChangesAsync(ct);
+            var store = new EfCandidateEvidenceStore(writeDb, new FixedTimeProvider(Now));
+            foreach (var tmdbId in tmdbIds)
+            {
+                await store.WriteAsync(tmdbId, Complete(), ct);
+            }
+        }
+
+        await using var db = fixture.CreateMigratedContext();
+        var source = new EfRecommendationCandidateSource(
+            db,
+            new EfCandidateEvidenceStore(db, new FixedTimeProvider(Now)),
+            Options.Create(new RecommendationOptions()),
+            new FixedTimeProvider(Now));
+
+        // act
+        var first = await source.GetOutsideLibraryRecommendationsAsync(ct);
+        var second = await source.GetOutsideLibraryRecommendationsAsync(ct, 2);
+        var wrapped = await source.GetOutsideLibraryRecommendationsAsync(ct, 3);
+
+        // assert
+        first.ServedBatch.ShouldBe(1);
+        first.AdmittedCards.ShouldNotBeNull();
+        first.AdmittedCards.Select(card => card.TmdbId).ShouldBe(tmdbIds.Take(20));
+        second.ServedBatch.ShouldBe(2);
+        second.AdmittedCards.ShouldNotBeNull();
+        second.AdmittedCards.Select(card => card.TmdbId).ShouldBe(tmdbIds.Skip(20));
+        wrapped.ServedBatch.ShouldBe(1);
+        wrapped.AdmittedCards.ShouldNotBeNull();
+        wrapped.AdmittedCards.Select(card => card.TmdbId).ShouldBe(tmdbIds.Take(20));
+    }
+
     private static CandidateImdbEvidence Complete() =>
         new("tt0111161", null, 8.0m, 5000, CandidateEvidenceOutcome.Complete, Now.AddDays(30));
 

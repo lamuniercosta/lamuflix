@@ -40,16 +40,25 @@ public static class OutsideLibraryRanking
         OutsideLibraryRecommendationSnapshot snapshot,
         RecommendationOptions options,
         IReadOnlyDictionary<int, CandidateImdbEvidence> evidenceByTmdbId,
+        TimeProvider? timeProvider = null) =>
+        SelectAdmitted(snapshot, options, evidenceByTmdbId, 1, timeProvider).Cards;
+
+    public static OutsideLibraryBatchSelection SelectAdmitted(
+        OutsideLibraryRecommendationSnapshot snapshot,
+        RecommendationOptions options,
+        IReadOnlyDictionary<int, CandidateImdbEvidence> evidenceByTmdbId,
+        int requestedBatch,
         TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(evidenceByTmdbId);
 
-        return OutsideLibraryCollectionSelection.Admit(
+        return OutsideLibraryCollectionSelection.Select(
             snapshot,
             options,
             new OutsideLibraryEvidenceLookup(
                 evidenceByTmdbId,
-                (timeProvider ?? TimeProvider.System).GetUtcNow()));
+                (timeProvider ?? TimeProvider.System).GetUtcNow()),
+            requestedBatch);
     }
 
     public static async Task<IReadOnlyList<OutsideLibraryRecommendation>> RankAdmittedAsync(
@@ -60,11 +69,32 @@ public static class OutsideLibraryRanking
         CancellationToken ct,
         TimeProvider? timeProvider = null,
         IReadOnlyDictionary<int, CandidateImdbEvidence>? fresherEvidence = null,
+        Action<OutsideLibraryVerdict>? recordVerdict = null) =>
+        (await SelectAdmittedAsync(
+            snapshot,
+            options,
+            evidenceByTmdbId,
+            1,
+            resolveEvidenceAsync,
+            ct,
+            timeProvider,
+            fresherEvidence,
+            recordVerdict)).Cards;
+
+    public static async Task<OutsideLibraryBatchSelection> SelectAdmittedAsync(
+        OutsideLibraryRecommendationSnapshot snapshot,
+        RecommendationOptions options,
+        IReadOnlyDictionary<int, CandidateImdbEvidence> evidenceByTmdbId,
+        int requestedBatch,
+        Func<int, CancellationToken, ValueTask<CandidateImdbEvidence?>>? resolveEvidenceAsync,
+        CancellationToken ct,
+        TimeProvider? timeProvider = null,
+        IReadOnlyDictionary<int, CandidateImdbEvidence>? fresherEvidence = null,
         Action<OutsideLibraryVerdict>? recordVerdict = null)
     {
         ArgumentNullException.ThrowIfNull(evidenceByTmdbId);
 
-        return await OutsideLibraryCollectionSelection.AdmitAsync(
+        return await OutsideLibraryCollectionSelection.SelectAsync(
             snapshot,
             options,
             new OutsideLibraryEvidenceLookup(
@@ -72,6 +102,7 @@ public static class OutsideLibraryRanking
                 (timeProvider ?? TimeProvider.System).GetUtcNow(),
                 fresherEvidence: fresherEvidence,
                 resolveEvidenceAsync: resolveEvidenceAsync),
+            requestedBatch,
             ct,
             recordVerdict);
     }

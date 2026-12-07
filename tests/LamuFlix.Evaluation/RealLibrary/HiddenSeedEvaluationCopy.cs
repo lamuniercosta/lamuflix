@@ -241,7 +241,8 @@ public sealed class HiddenSeedEvaluationCopy
         }
 
         public Task<OutsideLibraryRecommendationSnapshot> GetOutsideLibraryRecommendationsAsync(
-            CancellationToken ct) =>
+            CancellationToken ct,
+            int batch = 1) =>
             throw new NotSupportedException("The evaluation snapshot candidate source serves library features only.");
 
         public Task<IReadOnlyList<RecommendationCandidate>> GetCandidatesAsync(

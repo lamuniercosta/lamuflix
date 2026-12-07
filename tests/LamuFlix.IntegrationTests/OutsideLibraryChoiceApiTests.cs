@@ -86,7 +86,7 @@ public sealed class OutsideLibraryChoiceApiTests(PostgresFixture fixture) : IAsy
         stored.PosterPath.ShouldBe("/chosen.jpg");
         var now = TimeProvider.System.GetUtcNow();
         stored.RecordedAtUtc.ShouldBeInRange(now.AddMinutes(-5), now.AddMinutes(5));
-        var cards = body.EnumerateArray().ToArray();
+        var cards = body.GetProperty("cards").EnumerateArray().ToArray();
         cards.Select(card => card.GetProperty("tmdbId").GetInt32()).ShouldBe([siblingId]);
         cards.Single().GetProperty("reason").GetString().ShouldBe("Recommended for Source for 902");
         resolved.ShouldBe([siblingId]);

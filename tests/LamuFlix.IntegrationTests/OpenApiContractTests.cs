@@ -94,6 +94,7 @@ public sealed class OpenApiContractTests(ApiHostFactory factory) : IClassFixture
         "RecommendationSeedSignal",
         "RecommendationEvidenceDto",
         "OutsideLibraryRecommendation",
+        "OutsideLibraryRecommendationsResponseDto",
         "GenreDto",
         "CollectionDto",
         "PersonDto",
@@ -1002,7 +1003,7 @@ public sealed class OpenApiContractTests(ApiHostFactory factory) : IClassFixture
     }
 
     [Fact]
-    public async Task Document_GetOutsideLibraryRecommendations_DocumentsCardArrayWithoutQueryParameters()
+    public async Task Document_GetOutsideLibraryRecommendations_DocumentsBatchEnvelope()
     {
         // arrange
         await using var development = CreateDevelopmentHost();
@@ -1018,15 +1019,27 @@ public sealed class OpenApiContractTests(ApiHostFactory factory) : IClassFixture
             .GetProperty("/api/recommendations/not-in-library")
             .GetProperty("get");
         operation.GetProperty("operationId").GetString().ShouldBe("GetOutsideLibraryRecommendations");
-        operation.TryGetProperty("parameters", out _).ShouldBeFalse();
-        var successSchema = operation.GetProperty("responses").GetProperty("200")
+        var responses = operation.GetProperty("responses");
+        responses.GetProperty("400").GetProperty("content")
+            .GetProperty("application/problem+json").GetProperty("schema").GetProperty("$ref").GetString()
+            .ShouldBe("#/components/schemas/ProblemDetails");
+        var successSchema = responses.GetProperty("200")
             .GetProperty("content").GetProperty("application/json").GetProperty("schema");
-        successSchema.GetProperty("type").GetString().ShouldBe("array");
-        successSchema.GetProperty("items").GetProperty("$ref").GetString()
-            .ShouldBe("#/components/schemas/OutsideLibraryRecommendation");
+        successSchema.GetProperty("$ref").GetString()
+            .ShouldBe("#/components/schemas/OutsideLibraryRecommendationsResponseDto");
 
-        var dto = parsed.RootElement.GetProperty("components").GetProperty("schemas")
-            .GetProperty("OutsideLibraryRecommendation");
+        var schemas = parsed.RootElement.GetProperty("components").GetProperty("schemas");
+        var envelope = schemas.GetProperty("OutsideLibraryRecommendationsResponseDto");
+        envelope.GetProperty("required").EnumerateArray().Select(property => property.GetString())
+            .ShouldBe(["batch", "cards"], ignoreOrder: true);
+        envelope.GetProperty("properties").EnumerateObject().Select(property => property.Name)
+            .ShouldBe(["batch", "cards"], ignoreOrder: true);
+        envelope.GetProperty("properties").GetProperty("cards").GetProperty("type").GetString().ShouldBe("array");
+        envelope.GetProperty("properties").GetProperty("cards").GetProperty("items").GetProperty("$ref").GetString()
+            .ShouldBe("#/components/schemas/OutsideLibraryRecommendation");
+        envelope.GetProperty("properties").GetProperty("batch").GetProperty("format").GetString().ShouldBe("int32");
+
+        var dto = schemas.GetProperty("OutsideLibraryRecommendation");
         dto.GetProperty("required").EnumerateArray().Select(property => property.GetString())
             .ShouldBe(["tmdbId", "title", "releaseYear", "posterPath", "reason"], ignoreOrder: true);
         var properties = dto.GetProperty("properties");

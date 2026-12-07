@@ -301,6 +301,11 @@ export interface components {
       posterPath: null | string;
       reason: string;
     };
+    OutsideLibraryRecommendationsResponseDto: {
+      /** Format: int32 */
+      batch: number | string;
+      cards: components["schemas"]["OutsideLibraryRecommendation"][];
+    };
     PersonDto: {
       /** Format: int32 */
       id: number | string;
@@ -1729,7 +1734,13 @@ export interface operations {
       /** @description OK */
       200: {
         content: {
-          "application/json": components["schemas"]["OutsideLibraryRecommendation"][];
+          "application/json": components["schemas"]["OutsideLibraryRecommendationsResponseDto"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
         };
       };
     };

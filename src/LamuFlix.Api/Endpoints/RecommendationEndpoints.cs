@@ -27,6 +27,7 @@ internal static class RecommendationEndpoints
     private const string TakeKey = "take";
     private const string OffsetKey = "offset";
     private const string ExcludeKey = "exclude";
+    private const string BatchKey = "batch";
 
     internal static RouteGroupBuilder MapRecommendationEndpoints(this RouteGroupBuilder api)
     {
@@ -47,7 +48,8 @@ internal static class RecommendationEndpoints
         api.MapGet("/recommendations/not-in-library", GetOutsideLibraryRecommendationsAsync)
             .WithName("GetOutsideLibraryRecommendations")
             .WithSummary("Get recommendations outside the library")
-            .Produces<OutsideLibraryRecommendation[]>();
+            .Produces<OutsideLibraryRecommendationsResponseDto>()
+            .ProducesProblem(StatusCodes.Status400BadRequest);
 
         api.MapPut("/recommendations/not-in-library/{tmdbId:int}/choice", RecordOutsideLibraryChoiceAsync)
             .WithName("RecordOutsideLibraryChoice")
@@ -66,25 +68,30 @@ internal static class RecommendationEndpoints
         return api;
     }
 
-    private static async Task<Ok<OutsideLibraryRecommendation[]>> GetOutsideLibraryRecommendationsAsync(
-        IQueryHandler<GetOutsideLibraryRecommendationsQuery, IReadOnlyList<OutsideLibraryRecommendation>> handler,
+    private static async Task<Results<Ok<OutsideLibraryRecommendationsResponseDto>, BadRequest>> GetOutsideLibraryRecommendationsAsync(
+        HttpRequest request,
+        IQueryHandler<GetOutsideLibraryRecommendationsQuery, GetOutsideLibraryRecommendationsResult> handler,
         IOptions<TmdbOptions> tmdb,
         ILoggerFactory loggerFactory,
         CancellationToken cancellationToken)
     {
+        var batch = ParseBatch(request.Query);
+
         cancellationToken.ThrowIfCancellationRequested();
 
         if (!tmdb.Value.Enabled || string.IsNullOrWhiteSpace(tmdb.Value.ApiKey))
         {
             RecommendationEndpointLog.TmdbDisabled(loggerFactory.CreateLogger(LoggerCategory));
-            return TypedResults.Ok<OutsideLibraryRecommendation[]>([]);
+            return TypedResults.Ok(new OutsideLibraryRecommendationsResponseDto(1, []));
         }
 
-        var cards = await handler.HandleAsync(
-            new GetOutsideLibraryRecommendationsQuery(), cancellationToken);
+        var result = await handler.HandleAsync(
+            new GetOutsideLibraryRecommendationsQuery(batch), cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
 
-        return TypedResults.Ok<OutsideLibraryRecommendation[]>([.. cards]);
+        return TypedResults.Ok(new OutsideLibraryRecommendationsResponseDto(
+            result.Batch,
+            [.. result.Cards]));
     }
 
     private static async Task<Results<NoContent, BadRequest>> RecordOutsideLibraryChoiceAsync(
@@ -181,6 +188,23 @@ internal static class RecommendationEndpoints
         cancellationToken.ThrowIfCancellationRequested();
 
         return TypedResults.Ok<List<RecommendedMovieDto>>([.. recommended.Select(item => ToDto(item))]);
+    }
+
+    private static int ParseBatch(IQueryCollection query)
+    {
+        if (!query.TryGetValue(BatchKey, out var values))
+        {
+            return 1;
+        }
+
+        if (values.Count != 1
+            || !int.TryParse(values[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var batch)
+            || batch < 1)
+        {
+            throw new BadHttpRequestException("'batch' must be a single positive integer.");
+        }
+
+        return batch;
     }
 
     private static int ParseTake(IQueryCollection query, int candidatePoolSize)
@@ -287,4 +311,10 @@ internal static class RecommendationEndpoints
 
     private static RecommendationEvidenceDto ToEvidenceDto(RecommendationEvidence evidence) =>
         new(evidence.Criterion, evidence.Text, evidence.MatchedNames);
+
+    // ReSharper disable NotAccessedPositionalProperty.Local // Serialized by System.Text.Json as the wire shape, never read in code
+    private sealed record OutsideLibraryRecommendationsResponseDto(
+        int Batch,
+        OutsideLibraryRecommendation[] Cards);
+    // ReSharper restore NotAccessedPositionalProperty.Local
 }

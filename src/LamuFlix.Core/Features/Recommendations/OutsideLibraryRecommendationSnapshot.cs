@@ -53,6 +53,9 @@ public sealed record OutsideLibraryRecommendationSnapshot
     public IReadOnlyList<OutsideLibraryMovieIdentity> Library { get; init; }
 
     public IReadOnlyList<OutsideLibraryRecommendation>? AdmittedCards { get; init; }
+
+    public int ServedBatch { get; init; } = 1;
+
     public OutsideLibraryAdmissionDiagnostics? AdmissionDiagnostics { get; init; }
 
     public OutsideLibraryRecommendationSnapshot WithoutChosenIds(IReadOnlySet<int> chosenTmdbIds)

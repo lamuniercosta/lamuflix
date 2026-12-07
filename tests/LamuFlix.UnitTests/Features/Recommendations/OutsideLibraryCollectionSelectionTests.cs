@@ -532,6 +532,29 @@ public sealed class OutsideLibraryCollectionSelectionTests
     }
 
     [Fact]
+    public async Task SelectAsync_RejectedCollectionDuplicate_IsNotRetainedForLaterBatches()
+    {
+        // arrange
+        var ids = Enumerable.Range(900, 22).ToArray();
+        Dictionary<int, CandidateImdbEvidence> evidence = ids.ToDictionary(
+            id => id,
+            id => id == 901 ? Complete(6000) with { Rating = 3.0m } : Complete(6000));
+        var lookup = new OutsideLibraryEvidenceLookup(evidence, Now);
+
+        // act
+        var selection = await OutsideLibraryCollectionSelection.SelectAsync(
+            Snapshot(Contributions(ids[0], ids.Length)),
+            Options(),
+            lookup,
+            2,
+            TestContext.Current.CancellationToken);
+
+        // assert
+        selection.ServedBatch.ShouldBe(2);
+        selection.Cards.Select(card => card.TmdbId).ShouldBe([902]);
+    }
+
+    [Fact]
     public async Task AdmitAsync_KnownDuplicateCollection_IsSkippedBeforeAnyLookup()
     {
         // arrange
@@ -607,6 +630,106 @@ public sealed class OutsideLibraryCollectionSelectionTests
 
         // assert
         cards.Select(card => card.TmdbId).ShouldBe([201, 202]);
+    }
+
+    [Fact]
+    public void Select_RequestedBatchAndWrap_ReturnThePartitionedCards()
+    {
+        // arrange
+        var ids = Enumerable.Range(500, 45).ToArray();
+        Dictionary<int, CandidateImdbEvidence> evidence = ids.ToDictionary(
+            id => id,
+            id => Complete(id < 530 ? 1000 + (id - 500) % 10 : null));
+        var snapshot = Snapshot(Contributions(ids[0], ids.Length));
+        var lookup = new OutsideLibraryEvidenceLookup(evidence, Now);
+
+        // act
+        var second = OutsideLibraryCollectionSelection.Select(snapshot, Options(), lookup, 2);
+        var wrapped = OutsideLibraryCollectionSelection.Select(snapshot, Options(), lookup, 99);
+
+        // assert
+        second.ServedBatch.ShouldBe(2);
+        second.Cards.Select(card => card.TmdbId).ShouldBe([.. ids.Skip(10).Take(10), .. ids.Skip(40)]);
+        wrapped.ServedBatch.ShouldBe(1);
+        wrapped.Cards.Select(card => card.TmdbId).ShouldBe([.. ids.Take(10), .. ids.Skip(30).Take(10)]);
+    }
+
+    [Fact]
+    public void Select_RetainedCollectionPrefix_IsPlacedBeforeSuffixWithoutReResolution()
+    {
+        // arrange
+        var ids = Enumerable.Range(700, 25).ToArray();
+        var resolutions = new List<int>();
+        Dictionary<int, CandidateImdbEvidence> evidence = ids.ToDictionary(
+            id => id,
+            id => Complete(id == 720 ? 3700 : id < 720 ? 3000 + id : 4000 + id));
+        var lookup = new OutsideLibraryEvidenceLookup(
+            evidence,
+            Now,
+            tmdbId =>
+            {
+                resolutions.Add(tmdbId);
+                return null;
+            });
+
+        // act
+        var selection = OutsideLibraryCollectionSelection.Select(
+            Snapshot(Contributions(ids[0], ids.Length)),
+            Options(),
+            lookup,
+            2);
+
+        // assert
+        selection.ServedBatch.ShouldBe(2);
+        selection.Cards.Select(card => card.TmdbId).ShouldBe(ids.Skip(20));
+        resolutions.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Select_ColdDeepWrap_ReusesBatchOneBuiltWithinTheSameRequestBudget()
+    {
+        // arrange
+        var ids = Enumerable.Range(1, 25).ToArray();
+        var snapshot = Snapshot(Contributions(ids[0], ids.Length));
+        Dictionary<int, CandidateImdbEvidence> resolved = [];
+        var charges = 0;
+        CandidateImdbEvidence? ResolveWithinBudget(int tmdbId)
+        {
+            if (charges >= 20)
+            {
+                return null;
+            }
+
+            charges++;
+            var found = Complete(tmdbId == 1 ? 4000 : 5000 + tmdbId);
+            resolved[tmdbId] = found;
+            return found;
+        }
+
+        // act
+        var secondPassResolutions = 0;
+        var first = OutsideLibraryCollectionSelection.Select(
+            snapshot,
+            Options(),
+            new OutsideLibraryEvidenceLookup(new Dictionary<int, CandidateImdbEvidence>(), Now, ResolveWithinBudget),
+            1);
+        var wrap = OutsideLibraryCollectionSelection.Select(
+            snapshot,
+            Options(),
+            new OutsideLibraryEvidenceLookup(resolved, Now, _ =>
+            {
+                secondPassResolutions++;
+                return null;
+            }),
+            int.MaxValue);
+
+        // assert
+        first.Cards.Select(card => card.TmdbId).ShouldBe(ids.Take(20));
+        charges.ShouldBe(20);
+        wrap.ServedBatch.ShouldBe(1);
+        wrap.Cards.Select(card => card.TmdbId)
+            .ShouldBe(first.Cards.Select(card => card.TmdbId));
+        secondPassResolutions.ShouldBe(5);
     }
 
     private static OutsideLibraryPartitionEvidence PartitionEvidence(

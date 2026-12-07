@@ -79,7 +79,10 @@ internal static class HandlerRegistration
         services.AddScoped<IValidator<GetForYouRecommendationsQuery>>(
             serviceProvider => serviceProvider.GetRequiredService<GetForYouRecommendationsQueryValidator>());
         services.AddHandler<GetForYouRecommendationsQueryHandler, GetForYouRecommendationsQuery, ForYouRecommendationsPage>();
-        services.AddHandler<GetOutsideLibraryRecommendationsQueryHandler, GetOutsideLibraryRecommendationsQuery, IReadOnlyList<OutsideLibraryRecommendation>>();
+        services.AddScoped<GetOutsideLibraryRecommendationsQueryValidator>();
+        services.AddScoped<IValidator<GetOutsideLibraryRecommendationsQuery>>(
+            serviceProvider => serviceProvider.GetRequiredService<GetOutsideLibraryRecommendationsQueryValidator>());
+        services.AddHandler<GetOutsideLibraryRecommendationsQueryHandler, GetOutsideLibraryRecommendationsQuery, GetOutsideLibraryRecommendationsResult>();
         services.AddScoped<RecordOutsideLibraryChoiceCommandValidator>();
         services.AddScoped<IValidator<RecordOutsideLibraryChoiceCommand>>(
             serviceProvider => serviceProvider.GetRequiredService<RecordOutsideLibraryChoiceCommandValidator>());
