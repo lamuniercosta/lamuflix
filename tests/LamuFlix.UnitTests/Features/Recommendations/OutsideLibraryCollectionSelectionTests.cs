@@ -13,6 +13,130 @@ public sealed class OutsideLibraryCollectionSelectionTests
     private static readonly DateTimeOffset Now = new(2026, 5, 1, 0, 0, 0, TimeSpan.Zero);
 
     [Fact]
+    public void Admit_PostDev589Ranking_ProducesTheOrderedFirstRowBaseline()
+    {
+        // arrange
+        Dictionary<int, CandidateImdbEvidence> evidence = new()
+        {
+            [300] = Complete(800),
+            [301] = Complete(800),
+            [302] = Complete(null),
+            [303] = Complete(801),
+            [304] = Complete(801),
+            [305] = Failure(),
+            [306] = Complete(null),
+        };
+        var lookup = new OutsideLibraryEvidenceLookup(evidence, Now);
+        OutsideLibraryRecommendationContribution[] contributions =
+        [
+            Contribution(1, 300, liked: true),
+            Marked(700, 300, "Marked Choice"),
+            Contribution(3, 301, liked: true),
+            Contribution(4, 301, liked: true),
+            Contribution(5, 302, liked: true),
+            Contribution(6, 302, liked: true),
+            Contribution(7, 303, liked: true),
+            Contribution(8, 303, liked: true),
+            Contribution(9, 304, liked: true),
+            Contribution(10, 304, liked: true),
+            Contribution(11, 305, liked: true),
+            Contribution(12, 306, liked: true),
+        ];
+
+        // act
+        var cards = OutsideLibraryCollectionSelection.Admit(Snapshot(contributions), Options(), lookup);
+
+        // assert
+        cards.ShouldBe([
+            new OutsideLibraryRecommendation(300, "Candidate 300", 2001, null, "Recommended for Seed 1 and Marked Choice"),
+            new OutsideLibraryRecommendation(302, "Candidate 302", 2001, null, "Recommended for Seed 5 and Seed 6"),
+            new OutsideLibraryRecommendation(303, "Candidate 303", 2001, null, "Recommended for Seed 7 and Seed 8"),
+            new OutsideLibraryRecommendation(306, "Candidate 306", 2001, null, "Recommended for Seed 12"),
+        ]);
+    }
+
+    [Fact]
+    public void Partition_MixedCollections_AdmitsEachTitleOnceWithinCapacityAndCollectionUniqueness()
+    {
+        // arrange
+        var ids = Enumerable.Range(500, 45).ToArray();
+        Dictionary<int, CandidateImdbEvidence> evidence = ids.ToDictionary(
+            id => id,
+            id => Complete(id < 530 ? 1000 + (id - 500) % 10 : null));
+
+        // act
+        var partition = PartitionEvidence(ids, evidence, requestedBatch: 2);
+
+        // assert
+        var all = partition.Batches.SelectMany(batch => batch.Cards).ToArray();
+        partition.Batches.Select(batch => batch.Cards.Count).ShouldBe([20, 15, 10]);
+        all.Select(card => card.TmdbId).Distinct().Count().ShouldBe(ids.Length);
+        partition.Batches.ShouldAllBe(batch => batch.Cards.Count <= OutsideLibraryCollectionSelection.MaxAdmitted);
+        partition.Batches.ShouldAllBe(batch =>
+            batch.Collections.Count == batch.Cards.Count(card =>
+                evidence[card.TmdbId].CollectionId.GetValueOrDefault() > 0));
+        partition.ServedBatch.ShouldBe(2);
+        partition.ServedCards.Select(card => card.TmdbId)
+            .ShouldBe([.. ids.Skip(10).Take(10), .. ids.Skip(40)]);
+    }
+
+    [Fact]
+    public void Partition_SameCollection_SpreadsAcrossBatchesInRankOrder()
+    {
+        // arrange
+        var ids = Enumerable.Range(800, 5).ToArray();
+        Dictionary<int, CandidateImdbEvidence> evidence = ids.ToDictionary(id => id, _ => Complete(3000));
+
+        // act
+        var partition = PartitionEvidence(ids, evidence, requestedBatch: 3);
+
+        // assert
+        partition.Batches.Select(batch => batch.Cards.Single().TmdbId).ShouldBe(ids);
+        partition.Batches.Select(batch => batch.BatchNumber).ShouldBe([1, 2, 3, 4, 5]);
+        partition.ServedBatch.ShouldBe(3);
+        partition.ServedCards.Select(card => card.TmdbId).ShouldBe([802]);
+    }
+
+    [Fact]
+    public void Partition_UncollectedTitles_UseTheEarliestBatchWithRoom()
+    {
+        // arrange
+        var ids = Enumerable.Range(600, 23).ToArray();
+        Dictionary<int, CandidateImdbEvidence> evidence = ids.ToDictionary(
+            id => id,
+            id => Complete(id < 620 ? 2000 + id : null));
+
+        // act
+        var partition = PartitionEvidence(ids, evidence, requestedBatch: 2);
+
+        // assert
+        partition.Batches[0].Cards.Count.ShouldBe(20);
+        partition.Batches[1].Cards.Select(card => card.TmdbId).ShouldBe([620, 621, 622]);
+        partition.ServedCards.Select(card => card.TmdbId).ShouldBe([620, 621, 622]);
+    }
+
+    [Fact]
+    public void Partition_RankedPrefixSkippedForBatchOneCollection_IsPlacedBeforeTheSuffix()
+    {
+        // arrange
+        var ids = Enumerable.Range(700, 22).ToArray();
+        Dictionary<int, CandidateImdbEvidence> evidence = ids.ToDictionary(
+            id => id,
+            id => Complete(id == 721 ? 2001 : id == 720 ? 2000 : 3000 + id));
+
+        // act
+        var partition = PartitionEvidence(ids, evidence, requestedBatch: int.MaxValue);
+
+        // assert
+        partition.Batches[0].Cards.Select(card => card.TmdbId).ShouldBe(ids.Take(20));
+        partition.Batches[1].Cards.Select(card => card.TmdbId).ShouldBe([720, 721]);
+        partition.ServedBatch.ShouldBe(1);
+        partition.Counters.CandidateEvaluations.ShouldBe(ids.Length);
+        partition.Counters.Traversals.ShouldBe(1);
+        partition.Counters.OutboundResolutions.ShouldBe(0);
+    }
+
+    [Fact]
     public void Admit_FirstEligibleTitleRepresentsItsCollection()
     {
         // arrange
@@ -484,6 +608,33 @@ public sealed class OutsideLibraryCollectionSelectionTests
         // assert
         cards.Select(card => card.TmdbId).ShouldBe([201, 202]);
     }
+
+    private static OutsideLibraryPartitionEvidence PartitionEvidence(
+        int[] tmdbIds,
+        IReadOnlyDictionary<int, CandidateImdbEvidence> evidence,
+        int requestedBatch) =>
+        OutsideLibraryPartitionEvidenceBuilder.Partition(
+            Snapshot(Contributions(tmdbIds[0], tmdbIds.Length)),
+            Options(),
+            requestedBatch,
+            evidence,
+            now: Now);
+
+    private static OutsideLibraryRecommendationContribution Marked(
+        int markedTmdbId,
+        int candidateTmdbId,
+        string choiceTitle) =>
+        new(
+            new MovieId(markedTmdbId),
+            "Marked",
+            Review.None,
+            false,
+            false,
+            candidateTmdbId,
+            $"Candidate {candidateTmdbId}",
+            2001,
+            null,
+            new OutsideLibraryMarkedSeed(markedTmdbId, choiceTitle, OutsideLibraryChoice.Liked));
 
     private static CandidateImdbEvidence Complete(int? collectionId, DateTimeOffset? expiresAtUtc = null) =>
         new(
