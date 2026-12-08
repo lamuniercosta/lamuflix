@@ -140,7 +140,8 @@
   font-size: 0.75rem;
 }
 
-.browser-player-menu-item {
+.browser-player-menu-item,
+.subtitle-selector-option {
   display: flex;
   align-items: center;
   gap: var(--lamu-space-2);
@@ -153,6 +154,10 @@
   cursor: pointer;
 }
 
+.subtitle-selector-option {
+  width: 100%;
+}
+
 .browser-player-menu-item:hover,
 .browser-player-menu-item:focus-visible {
   background: var(--color-reel);
@@ -163,7 +168,8 @@
   outline-offset: -2px;
 }
 
-.browser-player-menu-label {
+.browser-player-menu-label,
+.subtitle-selector-option-label {
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -174,7 +180,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-.browser-player-menu-check {
+.browser-player-menu-check,
+.subtitle-selector-check {
   display: inline-block;
   width: 1rem;
 }
@@ -188,13 +195,13 @@
   color: var(--color-accent);
 }
 
-.browser-player-trigger {
+.browser-player-trigger,
+.subtitle-panel-close {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   min-width: 2.5rem;
   min-height: 2.5rem;
-  padding: 0 var(--lamu-space-2);
   border: 1px solid transparent;
   background: transparent;
   color: inherit;
@@ -203,11 +210,18 @@
   cursor: pointer;
 }
 
+.browser-player-trigger {
+  padding: 0 var(--lamu-space-2);
+}
+
 .browser-player-trigger:hover {
   background: var(--color-panel);
 }
 
-.browser-player-trigger:focus-visible {
+.browser-player-trigger:focus-visible,
+.subtitle-panel-close:focus-visible,
+.subtitle-panel-tab:focus-visible,
+.subtitle-selector-option:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 2px;
 }
@@ -225,7 +239,8 @@
 }
 
 .browser-player-state-line,
-.browser-player-error {
+.browser-player-error,
+.subtitle-selector-status {
   margin: 0;
   color: var(--color-ink);
 }
@@ -292,26 +307,6 @@
   color: var(--color-ink);
 }
 
-.subtitle-panel-tab:focus-visible,
-.subtitle-panel-close:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 2px;
-}
-
-.subtitle-panel-close {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 2.5rem;
-  min-height: 2.5rem;
-  border: 1px solid transparent;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  line-height: 1;
-  cursor: pointer;
-}
-
 .subtitle-panel-close:hover {
   background: var(--color-reel);
 }
@@ -332,42 +327,8 @@
   gap: var(--lamu-space-1);
 }
 
-.subtitle-selector-option {
-  display: flex;
-  align-items: center;
-  gap: var(--lamu-space-2);
-  width: 100%;
-  padding: var(--lamu-space-1) var(--lamu-space-2);
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
 .subtitle-selector-option[aria-checked='true'] {
   color: var(--color-accent);
-}
-
-.subtitle-selector-option:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 2px;
-}
-
-.subtitle-selector-check {
-  display: inline-block;
-  width: 1rem;
-}
-
-.subtitle-selector-option-label {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.subtitle-selector-status {
-  margin: 0;
-  color: var(--color-ink);
 }
 
 @media (prefers-reduced-motion: reduce) {

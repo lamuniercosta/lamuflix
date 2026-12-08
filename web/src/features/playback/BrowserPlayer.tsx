@@ -133,6 +133,42 @@ function focusElement(element: HTMLElement | null): void {
   (inner ?? element).focus();
 }
 
+function settingsHeaderLabel(section: SettingsSurface['section']): string {
+  if (section === 'speed') return SPEED_LABEL;
+  if (section === 'boost') return VOLUME_BOOST_LABEL;
+  return SETTINGS_LABEL;
+}
+
+interface MenuRadioItem {
+  key: number;
+  label: string;
+  checked: boolean;
+  boostOption?: number;
+}
+
+function MenuRadioList({
+  items,
+  onSelect,
+}: {
+  items: readonly MenuRadioItem[];
+  onSelect: (key: number) => void;
+}) {
+  return items.map((item) => (
+    <button
+      key={item.key}
+      type="button"
+      role="menuitemradio"
+      aria-checked={item.checked}
+      {...(item.boostOption === undefined ? {} : { 'data-boost-option': item.boostOption })}
+      className="browser-player-menu-item"
+      onClick={() => onSelect(item.key)}
+    >
+      <span className="browser-player-menu-check" aria-hidden="true" />
+      <span className="browser-player-menu-label">{item.label}</span>
+    </button>
+  ));
+}
+
 function exitFullscreenIfActive(): boolean {
   if (!document.fullscreenElement) return false;
   void document.exitFullscreen?.().catch(() => {});
@@ -245,11 +281,8 @@ export default function BrowserPlayer({
 
   useEffect(() => {
     ccOpenRef.current = ccOpen;
-  }, [ccOpen]);
-
-  useEffect(() => {
     menuOpenRef.current = settingsOpen;
-  }, [settingsOpen]);
+  }, [ccOpen, settingsOpen]);
 
   const cancelPendingClick = useCallback(() => {
     if (pendingClickRef.current === null) return;
@@ -331,16 +364,6 @@ export default function BrowserPlayer({
     return () => mediaElement.removeEventListener('ratechange', sync);
   }, [mediaElement]);
 
-  const openCcPanel = useCallback(() => {
-    cancelPendingClick();
-    setSettingsState(freshSettings(movieId));
-    setCcSurface({ movieId, open: true, tab: 'subtitles' });
-  }, [cancelPendingClick, movieId]);
-
-  const closeCcPanel = useCallback(() => {
-    setCcSurface(freshSurface(movieId));
-  }, [movieId]);
-
   const restoreTriggerFocus = useCallback((opened: 'cc' | 'menu') => {
     const trigger = opened === 'cc' ? ccTriggerRef.current : gearTriggerRef.current;
     if (trigger?.isConnected) {
@@ -350,21 +373,36 @@ export default function BrowserPlayer({
     regionRef.current?.focus();
   }, []);
 
-  const closeCcPanelAndRestore = useCallback(() => {
-    const wasOpen = ccOpenRef.current;
-    closeCcPanel();
-    if (wasOpen) restoreTriggerFocus('cc');
-  }, [closeCcPanel, restoreTriggerFocus]);
+  const closeSurface = useCallback(
+    (surface: 'cc' | 'menu') => {
+      if (surface === 'cc') setCcSurface(freshSurface(movieId));
+      else setSettingsState(freshSettings(movieId));
+    },
+    [movieId],
+  );
 
-  const closeSettings = useCallback(() => {
-    setSettingsState(freshSettings(movieId));
-  }, [movieId]);
+  const closeSurfaceAndRestore = useCallback(
+    (surface: 'cc' | 'menu') => {
+      const wasOpen = surface === 'cc' ? ccOpenRef.current : menuOpenRef.current;
+      closeSurface(surface);
+      if (wasOpen) restoreTriggerFocus(surface);
+    },
+    [closeSurface, restoreTriggerFocus],
+  );
 
-  const closeSettingsAndRestore = useCallback(() => {
-    const wasOpen = menuOpenRef.current;
-    closeSettings();
-    if (wasOpen) restoreTriggerFocus('menu');
-  }, [closeSettings, restoreTriggerFocus]);
+  const openSurface = useCallback(
+    (surface: 'cc' | 'menu') => {
+      cancelPendingClick();
+      if (surface === 'cc') {
+        setSettingsState(freshSettings(movieId));
+        setCcSurface({ movieId, open: true, tab: 'subtitles' });
+      } else {
+        setCcSurface(freshSurface(movieId));
+        setSettingsState({ movieId, open: true, section: 'root' });
+      }
+    },
+    [cancelPendingClick, movieId],
+  );
 
   const openSettingsSection = useCallback(
     (section: 'speed' | 'boost') => {
@@ -383,21 +421,19 @@ export default function BrowserPlayer({
 
   const toggleCcPanel = useCallback(() => {
     if (ccOpen) {
-      closeCcPanelAndRestore();
+      closeSurfaceAndRestore('cc');
       return;
     }
-    openCcPanel();
-  }, [ccOpen, closeCcPanelAndRestore, openCcPanel]);
+    openSurface('cc');
+  }, [ccOpen, closeSurfaceAndRestore, openSurface]);
 
   const toggleSettings = useCallback(() => {
     if (settingsOpen) {
-      closeSettingsAndRestore();
+      closeSurfaceAndRestore('menu');
       return;
     }
-    cancelPendingClick();
-    setCcSurface(freshSurface(movieId));
-    setSettingsState({ movieId, open: true, section: 'root' });
-  }, [cancelPendingClick, closeSettingsAndRestore, movieId, settingsOpen]);
+    openSurface('menu');
+  }, [openSurface, closeSurfaceAndRestore, settingsOpen]);
 
   const selectRate = useCallback(
     (rate: number) => {
@@ -405,17 +441,17 @@ export default function BrowserPlayer({
       if (!video) return;
       video.playbackRate = rate;
       setLiveRate(rate);
-      closeSettingsAndRestore();
+      closeSurfaceAndRestore('menu');
     },
-    [closeSettingsAndRestore, videoRef],
+    [closeSurfaceAndRestore, videoRef],
   );
 
   const selectBoost = useCallback(
     (percent: number) => {
       setBoost(percent);
-      closeSettingsAndRestore();
+      closeSurfaceAndRestore('menu');
     },
-    [closeSettingsAndRestore, setBoost],
+    [closeSurfaceAndRestore, setBoost],
   );
 
   const handleMenuKeyDown = useCallback((event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -509,8 +545,8 @@ export default function BrowserPlayer({
       if (!cc && !menu) return;
       const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
       if (path.some((node) => withinSurface(node) || withinTrigger(node))) return;
-      if (cc) closeCcPanel();
-      if (menu) closeSettings();
+      if (cc) closeSurface('cc');
+      if (menu) closeSurface('menu');
     };
 
     let wasFullscreen: boolean | null = null;
@@ -523,8 +559,8 @@ export default function BrowserPlayer({
       const cc = ccOpenRef.current;
       const menu = menuOpenRef.current;
       if (!cc && !menu) return;
-      if (cc) closeCcPanelAndRestore();
-      if (menu) closeSettingsAndRestore();
+      if (cc) closeSurfaceAndRestore('cc');
+      if (menu) closeSurfaceAndRestore('menu');
     };
 
     document.addEventListener('pointerdown', onPointerDown);
@@ -533,14 +569,7 @@ export default function BrowserPlayer({
       document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('fullscreenchange', onFullscreenChange);
     };
-  }, [
-    cancelPendingClick,
-    closeCcPanel,
-    closeCcPanelAndRestore,
-    closeSettings,
-    closeSettingsAndRestore,
-    panelId,
-  ]);
+  }, [cancelPendingClick, closeSurface, closeSurfaceAndRestore, panelId]);
 
   const handleEscapeKey = useCallback(
     (event: ReactKeyboardEvent<HTMLElement>): boolean => {
@@ -549,26 +578,26 @@ export default function BrowserPlayer({
       const menu = menuOpenRef.current;
       if (cc || menu) {
         event.preventDefault();
-        if (cc) closeCcPanelAndRestore();
-        if (menu) closeSettingsAndRestore();
+        if (cc) closeSurfaceAndRestore('cc');
+        if (menu) closeSurfaceAndRestore('menu');
         return true;
       }
       if (exitFullscreenIfActive()) event.preventDefault();
       return true;
     },
-    [closeCcPanelAndRestore, closeSettingsAndRestore],
+    [closeSurfaceAndRestore],
   );
 
   const handleTabKey = useCallback(
     (event: ReactKeyboardEvent<HTMLElement>): boolean => {
       if (event.key !== 'Tab') return false;
-      const openSurface = menuOpenRef.current
+      const activeSurface = menuOpenRef.current
         ? menuRef.current
         : ccOpenRef.current
           ? document.getElementById(panelId)
           : null;
-      if (!openSurface) return false;
-      const items = focusableWithin(openSurface);
+      if (!activeSurface) return false;
+      const items = focusableWithin(activeSurface);
       if (items.length === 0) return false;
       const active = document.activeElement;
       const first = items[0];
@@ -583,7 +612,7 @@ export default function BrowserPlayer({
         last.focus();
         return true;
       }
-      if (active === null || !openSurface.contains(active)) {
+      if (active === null || !activeSurface.contains(active)) {
         event.preventDefault();
         first.focus();
         return true;
@@ -795,13 +824,7 @@ export default function BrowserPlayer({
               onKeyDown={handleMenuKeyDown}
             >
               {settingsOpen ? (
-                <p className="browser-player-menu-header">
-                  {settingsSection === 'speed'
-                    ? SPEED_LABEL
-                    : settingsSection === 'boost'
-                      ? VOLUME_BOOST_LABEL
-                      : SETTINGS_LABEL}
-                </p>
+                <p className="browser-player-menu-header">{settingsHeaderLabel(settingsSection)}</p>
               ) : null}
               {settingsItems.map((item) => (
                 <button
@@ -817,37 +840,27 @@ export default function BrowserPlayer({
                   <span className="browser-player-menu-value">{item.value}</span>
                 </button>
               ))}
-              {settingsOpen && settingsSection === 'speed'
-                ? PLAYBACK_RATE_OPTIONS.map((rate) => (
-                    <button
-                      key={rate}
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={rate === liveRate}
-                      className="browser-player-menu-item"
-                      onClick={() => selectRate(rate)}
-                    >
-                      <span className="browser-player-menu-check" aria-hidden="true" />
-                      <span className="browser-player-menu-label">{playbackRateLabel(rate)}</span>
-                    </button>
-                  ))
-                : null}
-              {settingsOpen && settingsSection === 'boost'
-                ? boostOptions.map((percent) => (
-                    <button
-                      key={percent}
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={percent === boostPercent}
-                      data-boost-option={percent}
-                      className="browser-player-menu-item"
-                      onClick={() => selectBoost(percent)}
-                    >
-                      <span className="browser-player-menu-check" aria-hidden="true" />
-                      <span className="browser-player-menu-label">{boostOptionLabel(percent)}</span>
-                    </button>
-                  ))
-                : null}
+              {settingsOpen && settingsSection === 'speed' ? (
+                <MenuRadioList
+                  items={PLAYBACK_RATE_OPTIONS.map((rate) => ({
+                    key: rate,
+                    label: playbackRateLabel(rate),
+                    checked: rate === liveRate,
+                  }))}
+                  onSelect={selectRate}
+                />
+              ) : null}
+              {settingsOpen && settingsSection === 'boost' ? (
+                <MenuRadioList
+                  items={boostOptions.map((percent) => ({
+                    key: percent,
+                    label: boostOptionLabel(percent),
+                    checked: percent === boostPercent,
+                    boostOption: percent,
+                  }))}
+                  onSelect={selectBoost}
+                />
+              ) : null}
             </div>
             {ccOpen ? (
               <SubtitlePanel
@@ -857,7 +870,7 @@ export default function BrowserPlayer({
                 movieId={Number(movieId)}
                 playback={subtitles}
                 onTabChange={selectTab}
-                onClose={closeCcPanelAndRestore}
+                onClose={() => closeSurfaceAndRestore('cc')}
                 options={{
                   delayMs: options.delayMs,
                   timingEnabled,

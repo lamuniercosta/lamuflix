@@ -638,13 +638,6 @@ export function useBrowserPlayer({
     [recoverElement],
   );
 
-  const setBoost = useCallback(
-    (percent: number) => {
-      applySelection(percent);
-    },
-    [applySelection],
-  );
-
   const resetBoost = useCallback(() => {
     applySelection(BOOST_MIN_PERCENT);
   }, [applySelection]);
@@ -719,7 +712,7 @@ export function useBrowserPlayer({
     boostOptions: BOOST_PERCENT_OPTIONS,
     boostActive: activeBoost.active,
     boostPending: activeBoost.pending,
-    setBoost,
+    setBoost: applySelection,
     resetBoost,
     retry,
     togglePlay,
