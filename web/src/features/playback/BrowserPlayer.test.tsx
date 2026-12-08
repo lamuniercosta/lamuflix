@@ -49,6 +49,7 @@ import {
   FIND_SUBTITLES_COPY,
   SUBTITLE_FIND_MORE_COPY,
 } from './SubtitlesTab';
+import { DOWNLOAD_COUNT_PREFIX } from './FindSubtitlesDialog';
 
 const STREAM = '/api/movies/1/stream';
 const UNVERIFIED_MATCHING_STREAM = '/api/movies/1/stream?via=unverified';
@@ -4282,5 +4283,93 @@ describe('DEV-593 US3 result-row hotkey arbitration (Group B rebound)', () => {
     fireEvent.keyDown(checkbox, { key: 'ArrowLeft' });
     expect(video().currentTime).toBe(0);
     expect(screen.getByRole('dialog', { name: DIALOG_TITLE })).toBeInTheDocument();
+  });
+});
+
+describe('DEV-593 US4 serial batch at the player boundary', () => {
+  const DIALOG_TITLE = `${FIND_SUBTITLES_COPY} · Dune (2021)`;
+  const SEARCH_BODY = {
+    candidates: [
+      {
+        candidateId: 'us4-one',
+        language: 'pt-BR',
+        releaseName: 'Row-ONE',
+        matchPercent: 96,
+        downloadCount: 12,
+        providerId: 'Provider-A',
+        hashMatch: false,
+      },
+      {
+        candidateId: 'us4-two',
+        language: 'pt-BR',
+        releaseName: 'Row-TWO',
+        matchPercent: 90,
+        downloadCount: 10,
+        providerId: 'Provider-A',
+        hashMatch: false,
+      },
+    ],
+    quota: { remainingDownloads: 5, resetAtUtc: null },
+    downloadAvailability: { enabled: true, reason: '' },
+    providers: [
+      {
+        providerId: 'Provider-A',
+        state: 'ok',
+        reason: 'ok',
+        quota: { remainingDownloads: 5, resetAtUtc: null },
+      },
+    ],
+  } as const;
+
+  function trackFor(candidateId: string) {
+    return {
+      id: `published-${candidateId}`,
+      label: `Published ${candidateId}`,
+      language: 'pt-BR',
+      isDefault: false,
+      provider: null,
+      releaseName: null,
+    };
+  }
+
+  it('keeps the video playing and activates the first successful row with its captions', async () => {
+    const downloads: string[] = [];
+    const published = SEARCH_BODY.candidates.map((candidate) => trackFor(candidate.candidateId));
+    server.use(
+      http.get('*/api/movies/:id/subtitles/search', () => HttpResponse.json(SEARCH_BODY)),
+      http.get('*/api/movies/:id/subtitles', () => HttpResponse.json(published)),
+      http.post('*/api/movies/:id/subtitles/download', async ({ request }) => {
+        const body = (await request.json()) as { candidateId: string };
+        downloads.push(body.candidateId);
+        return HttpResponse.json(
+          { track: trackFor(body.candidateId), quota: { remainingDownloads: 4, resetAtUtc: null } },
+          { status: 201 },
+        );
+      }),
+    );
+
+    renderPlayer({ year: 2021 });
+    await settlePlayback();
+    fireEvent.click(ccTrigger());
+    await openPanel();
+    fireEvent.click(screen.getByRole('button', { name: SUBTITLE_FIND_MORE_COPY }));
+    const dialog = await screen.findByRole('dialog', { name: DIALOG_TITLE });
+    const checkboxes = await within(dialog).findAllByRole('checkbox');
+    media.calls.length = 0;
+
+    fireEvent.click(checkboxes[0]);
+    fireEvent.click(checkboxes[1]);
+    fireEvent.click(within(dialog).getByRole('button', { name: `${DOWNLOAD_COUNT_PREFIX} 2` }));
+
+    await waitFor(() => expect(downloads).toEqual(['us4-one', 'us4-two']));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(video().paused).toBe(false);
+    expect(media.calls).not.toContain('pause');
+
+    const selected = Array.from(region().querySelectorAll('[role="radio"]')).filter(
+      (radio) => radio.getAttribute('aria-checked') === 'true',
+    );
+    expect(selected.map((radio) => radio.getAttribute('aria-label'))).toEqual([published[0].label]);
+    expect(region().querySelector('track[data-track-id="published-us4-one"]')).not.toBeNull();
   });
 });

@@ -24,22 +24,16 @@ import {
   SUBTITLE_BATCH_WAITING_COPY,
   SUBTITLE_CHOOSE_LANGUAGE_COPY,
   SUBTITLE_DELAY_LABEL,
-  SUBTITLE_GETTING_COPY,
-  SUBTITLE_GET_COPY,
   SUBTITLE_LANGUAGE_LABEL,
   SUBTITLE_NO_RESULTS_COPY,
   SUBTITLE_PROVIDER_FAILURE_COPY,
   SUBTITLE_PROVIDER_SUMMARY_LABEL,
   SUBTITLE_QUOTA_REACHED_COPY,
   SUBTITLE_QUOTA_UNAVAILABLE_COPY,
-  SUBTITLE_READY_COPY,
   SUBTITLE_READ_ONLY_COPY,
   SUBTITLE_SEARCH_FAILURE_COPY,
   SUBTITLE_SEARCH_INCOMPLETE_COPY,
   SUBTITLE_SEARCH_RATE_LIMITED_COPY,
-  SUBTITLE_STALE_CANDIDATE_COPY,
-  subtitleDownloadSelectedLabel,
-  subtitleGetLabel,
   subtitleGroupHeading,
   subtitlePanelLabel,
   subtitleRetryLanguageLabel,
@@ -54,11 +48,24 @@ import {
   SUBTITLE_NO_TRACKS_COPY,
 } from './SubtitlesTab';
 import {
+  BATCH_PROGRESS_UNIT,
   DETAILS_LABEL,
+  DOWNLOAD_AND_PLAY_COPY,
+  DOWNLOAD_COUNT_PREFIX,
   EXACT_FILE_COPY,
   ON_THIS_MOVIE_COPY,
   OUT_OF_QUOTA_COPY,
 } from './FindSubtitlesDialog';
+
+/** FR-022: `Download and play` for one row, `Download n` for more. */
+function downloadLabel(count: number): string {
+  return count === 1 ? DOWNLOAD_AND_PLAY_COPY : `${DOWNLOAD_COUNT_PREFIX} ${count}`;
+}
+
+/** FR-023: how far the serial batch has got. */
+function batchProgressCopy(done: number, total: number): string {
+  return `${done} of ${total} ${BATCH_PROGRESS_UNIT}`;
+}
 
 const RESULT_COLUMNS = ['Tick', 'Release', 'Match', 'Downloads', 'Provider'];
 import { server } from '../../test/server';
@@ -219,6 +226,32 @@ function resultCheckbox(releaseName: string): HTMLInputElement {
   }) as HTMLInputElement;
 }
 
+/**
+ * DEV-593 FR-022–FR-023: the serial batch replaced the per-row Get button, so one row is
+ * downloaded by ticking it and submitting the one-row batch.
+ */
+function downloadSubmit(): HTMLElement {
+  return within(findDialog()).getByRole('button', { name: /^(Download and play|Download \d+)$/ });
+}
+
+function downloadRow(releaseName: string): void {
+  fireEvent.click(resultCheckbox(releaseName));
+  fireEvent.click(downloadSubmit());
+}
+
+/** FR-023: the result row a candidate lives on inside the popup table. */
+function popupRow(releaseName: string): HTMLElement {
+  const row = within(findDialog()).getByText(releaseName).closest('tr');
+  if (!(row instanceof HTMLElement)) throw new Error(`No popup row for ${releaseName}`);
+  return row;
+}
+
+/** Opens the popup and settles every group, replacing the removed tab-level status gate. */
+async function openResults(): Promise<void> {
+  openFindDialog();
+  await readyPopup();
+}
+
 function groupFor(code: string): HTMLElement {
   const group = findDialog().querySelector<HTMLElement>(`[data-language="${code}"]`);
   if (!group) throw new Error(`No language group for ${code}`);
@@ -370,10 +403,6 @@ function serveDownloadProblem(status: number, problem: Record<string, unknown>) 
       });
     }),
   );
-}
-
-function getButtons(): HTMLElement[] {
-  return within(region()).getAllByRole('button', { name: /^Get subtitle / });
 }
 
 function retryGroup(code: string): HTMLElement {
@@ -613,11 +642,9 @@ describe('subtitle language search', () => {
 describe('subtitle download states', () => {
   it('posts only the candidate id and activates the returned track for the current movie', async () => {
     renderPlayer();
-    await screen.findByText(SUBTITLE_READY_COPY);
+    await openResults();
 
-    fireEvent.click(
-      screen.getByRole('button', { name: subtitleGetLabel(SEARCH.candidates[0].releaseName) }),
-    );
+    downloadRow(SEARCH.candidates[0].releaseName);
 
     await waitFor(() => expect(downloadBodies).toEqual([{ candidateId: 'cand-96' }]));
     await waitFor(() => {
@@ -628,28 +655,26 @@ describe('subtitle download states', () => {
     });
   });
 
-  it('shows Getting while one download is in flight and blocks a second Get', async () => {
+  it('shows the row waiting while one download is in flight and never starts a second batch', async () => {
     serveDownload(DOWNLOADED, { delayMs: 120 });
     renderPlayer();
-    await screen.findByText(SUBTITLE_READY_COPY);
+    await openResults();
 
-    fireEvent.click(
-      screen.getByRole('button', { name: subtitleGetLabel(SEARCH.candidates[0].releaseName) }),
-    );
+    downloadRow(SEARCH.candidates[0].releaseName);
 
-    const getting = await screen.findByRole('button', {
-      name: subtitleGetLabel(SEARCH.candidates[0].releaseName),
-    });
-    expect(getting).toHaveTextContent(SUBTITLE_GETTING_COPY);
-    getButtons().forEach((button) => expect(button).toBeDisabled());
-    expect(downloadBodies).toHaveLength(1);
-
-    await waitFor(() =>
-      expect(getButtons().every((button) => !button.matches(':disabled'))).toBe(true),
-    );
     expect(
-      screen.getByRole('button', { name: subtitleGetLabel(SEARCH.candidates[0].releaseName) }),
-    ).toHaveTextContent(SUBTITLE_GET_COPY);
+      within(popupRow(SEARCH.candidates[0].releaseName)).getByText(SUBTITLE_BATCH_WAITING_COPY),
+    ).toBeInTheDocument();
+    for (const candidate of SEARCH.candidates) {
+      expect(resultCheckbox(candidate.releaseName)).toBeDisabled();
+    }
+    expect(
+      within(findDialog()).queryByRole('button', { name: /^(Download and play|Download \d+)$/ }),
+    ).toBeNull();
+    await waitFor(() => expect(downloadBodies).toHaveLength(1));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(downloadBodies).toHaveLength(1);
   });
 
   it('never fires POST when download availability is disabled and searches anyway', async () => {
@@ -679,19 +704,20 @@ describe('subtitle download states', () => {
     expect(downloadBodies).toEqual([]);
   });
 
-  it('maps a download quota 429 to quota copy with a local reset and disables Get', async () => {
+  it('maps a download quota 429 to quota copy with a local reset and disables the row tick', async () => {
     serveDownloadProblem(429, {
       status: 429,
       reason: 'download_quota_exhausted',
       quota: { remainingDownloads: 0, resetAtUtc: '2026-03-04T14:32:00+00:00' },
     });
     renderPlayer();
-    await screen.findByText(SUBTITLE_READY_COPY);
+    await openResults();
 
-    fireEvent.click(getButtons()[0]);
+    downloadRow(SEARCH.candidates[0].releaseName);
 
     expect(await screen.findByText(/Download quota reached\. Resets at .+\./)).toBeInTheDocument();
     expect(screen.queryByText(SUBTITLE_SEARCH_RATE_LIMITED_COPY)).toBeNull();
+    await waitFor(() => expect(resultCheckbox(SEARCH.candidates[0].releaseName)).toBeDisabled());
   });
 
   it('maps a search 429 to search rate-limit copy and never to download quota copy', async () => {
@@ -710,16 +736,16 @@ describe('subtitle download states', () => {
   it('shows a stale candidate 400 inline without retrying the paid call', async () => {
     serveDownloadProblem(400, { status: 400, reason: 'stale_candidate' });
     renderPlayer();
-    await screen.findByText(SUBTITLE_READY_COPY);
+    await openResults();
 
-    fireEvent.click(getButtons()[0]);
+    downloadRow(SEARCH.candidates[0].releaseName);
 
-    expect(await screen.findByText(SUBTITLE_STALE_CANDIDATE_COPY)).toBeInTheDocument();
+    expect(await screen.findByText(SUBTITLE_BATCH_EXPIRED_COPY)).toBeInTheDocument();
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 40));
     });
     expect(downloadBodies).toHaveLength(1);
-    expect(getButtons().every((button) => !button.matches(':disabled'))).toBe(true);
+    expect(resultCheckbox(SEARCH.candidates[0].releaseName)).toBeEnabled();
   });
 
   it('offers a manual Retry after a provider timeout without an automatic retry', async () => {
@@ -745,7 +771,7 @@ describe('subtitle download states', () => {
 
   it('keeps playback and the active local track through every acquisition failure', async () => {
     renderPlayer();
-    await screen.findByText(SUBTITLE_READY_COPY);
+    await openResults();
     fireEvent.click(within(region()).getByRole('radio', { name: TRACKS[0].label }));
     await waitFor(() =>
       expect(within(region()).getByRole('radio', { name: TRACKS[0].label })).toHaveAttribute(
@@ -755,10 +781,10 @@ describe('subtitle download states', () => {
     );
 
     serveDownloadProblem(502, { status: 502, reason: 'provider_unavailable' });
-    fireEvent.click(getButtons()[0]);
+    downloadRow(SEARCH.candidates[0].releaseName);
 
-    expect(await screen.findByText('The subtitle provider is unavailable.')).toBeInTheDocument();
-    expect(within(region()).getByRole('radio', { name: TRACKS[0].label })).toHaveAttribute(
+    expect(await screen.findByText(new RegExp(SUBTITLE_PROVIDER_FAILURE_COPY))).toBeInTheDocument();
+    expect(await screen.findByRole('radio', { name: TRACKS[0].label })).toHaveAttribute(
       'aria-checked',
       'true',
     );
@@ -801,12 +827,10 @@ describe('subtitle download states', () => {
       ),
     );
     renderPlayer();
-    await screen.findByText('Dune.2021.pt-BR-pt-BR');
+    await openResults();
+    await within(findDialog()).findByText('Dune.2021.pt-BR-pt-BR');
 
-    fireEvent.click(getButtons()[0]);
-    fireEvent.change(languageSelect(), { target: { value: 'en' } });
-    fireEvent.click(screen.getByRole('button', { name: SUBTITLE_ADD_LANGUAGE_LABEL }));
-    await screen.findByText('Dune.2021.en-en');
+    downloadRow('Dune.2021.pt-BR-pt-BR');
 
     await waitFor(() => expect(downloadBodies).toHaveLength(1));
     await waitFor(() => {
@@ -814,13 +838,22 @@ describe('subtitle download states', () => {
         within(region()).getByRole('radio', { name: DOWNLOADED.track.label }),
       ).toBeInTheDocument();
     });
-    expect(within(region()).getByText('Dune.2021.en-en')).toBeInTheDocument();
-    expect(within(region()).getByText('Dune.2021.pt-BR-pt-BR')).toBeInTheDocument();
+    // FR-025: the successful one-row batch closed the popup; reopening still lists both
+    // languages' newest results instead of the download consuming them.
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    openFindDialog();
+    await readyPopup();
+    fireEvent.change(languageSelect(), { target: { value: 'en' } });
+    fireEvent.click(
+      within(findDialog()).getByRole('button', { name: SUBTITLE_ADD_LANGUAGE_LABEL }),
+    );
+    await within(findDialog()).findByText('Dune.2021.en-en');
+    expect(within(findDialog()).getByText('Dune.2021.pt-BR-pt-BR')).toBeInTheDocument();
   });
 
   it('marks the active local track only and never shows a candidate active indicator', async () => {
     renderPlayer();
-    await screen.findByText(SUBTITLE_READY_COPY);
+    await openResults();
 
     fireEvent.click(within(region()).getByRole('radio', { name: TRACKS[0].label }));
     await waitFor(() =>
@@ -836,11 +869,10 @@ describe('subtitle download states', () => {
     expect(checked.map((radio) => radio.getAttribute('aria-label'))).toEqual([TRACKS[0].label]);
 
     for (const candidate of SEARCH.candidates) {
-      const row = within(region()).getByTitle(candidate.releaseName).closest('li');
-      expect(row).not.toBeNull();
-      expect(row?.querySelector('[aria-checked]')).toBeNull();
-      expect(row?.querySelector('[role="radio"]')).toBeNull();
-      expect(row?.textContent).not.toMatch(/active/i);
+      const row = popupRow(candidate.releaseName);
+      expect(row.querySelector('[aria-checked]')).toBeNull();
+      expect(row.querySelector('[role="radio"]')).toBeNull();
+      expect(row.textContent).not.toMatch(/active/i);
     }
   });
 });
@@ -857,9 +889,9 @@ describe('subtitle download refresh selection', () => {
       }),
     );
     renderPlayer();
-    await screen.findByText(SUBTITLE_READY_COPY);
+    await openResults();
 
-    fireEvent.click(getButtons()[0]);
+    downloadRow(SEARCH.candidates[0].releaseName);
 
     await waitFor(() => expect(listCalls).toBeGreaterThanOrEqual(2));
     await waitFor(() => {
@@ -886,9 +918,9 @@ describe('subtitle download refresh selection', () => {
       }),
     );
     renderPlayer();
-    await screen.findByText(SUBTITLE_READY_COPY);
+    await openResults();
 
-    fireEvent.click(getButtons()[0]);
+    downloadRow(SEARCH.candidates[0].releaseName);
     await waitFor(() => expect(listCalls).toBe(2));
     fireEvent.click(within(region()).getByRole('radio', { name: TRACKS[0].label }));
 
@@ -918,9 +950,9 @@ describe('subtitle download refresh selection', () => {
       }),
     );
     renderPlayer();
-    await screen.findByText(SUBTITLE_READY_COPY);
+    await openResults();
 
-    fireEvent.click(getButtons()[0]);
+    downloadRow(SEARCH.candidates[0].releaseName);
     await waitFor(() => expect(listCalls).toBe(2));
     fireEvent.click(within(region()).getByRole('radio', { name: 'Off' }));
 
@@ -948,9 +980,9 @@ describe('subtitle download refresh selection', () => {
       }),
     );
     renderPlayer();
-    await screen.findByText(SUBTITLE_READY_COPY);
+    await openResults();
 
-    fireEvent.click(getButtons()[0]);
+    downloadRow(SEARCH.candidates[0].releaseName);
     await waitFor(() => expect(listCalls).toBeGreaterThanOrEqual(2));
     await waitFor(() => {
       const options = within(region()).getAllByRole('radio');
@@ -1139,18 +1171,24 @@ describe('API failure reporting for raw subtitle calls', () => {
     });
 
     renderWithToasts();
-    await screen.findByText(SUBTITLE_READY_COPY);
+    await openResults();
 
-    fireEvent.click(getButtons()[0]);
+    downloadRow(SEARCH.candidates[0].releaseName);
 
     await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
     expectOneToast('Quota reached', '429', 'download_quota_exhausted', 'trace-quota');
     expect(await screen.findByText(/Download quota reached\. Resets at .+\./)).toBeInTheDocument();
 
-    await waitFor(() =>
-      expect(getButtons().every((button) => !button.matches(':disabled'))).toBe(true),
+    await waitFor(() => expect(resultCheckbox(SEARCH.candidates[0].releaseName)).toBeDisabled());
+
+    // A newer search restores a fresh quota, so the next execution reports exactly once more.
+    serveSearch();
+    fireEvent.click(
+      within(findDialog()).getByRole('button', { name: SUBTITLE_ADD_LANGUAGE_LABEL }),
     );
-    fireEvent.click(getButtons()[0]);
+    await readyPopup();
+    await waitFor(() => expect(resultCheckbox(SEARCH.candidates[0].releaseName)).toBeEnabled());
+    downloadRow(SEARCH.candidates[0].releaseName);
 
     await waitFor(() => expect(publish).toHaveBeenCalledTimes(2));
     expect(shownToasts()).toHaveLength(2);
@@ -1167,8 +1205,7 @@ describe('API failure reporting for raw subtitle calls', () => {
     });
 
     renderWithToasts();
-    await screen.findByText(SUBTITLE_READY_COPY);
-    fireEvent.click(within(region()).getByRole('radio', { name: TRACKS[0].label }));
+    fireEvent.click(await screen.findByRole('radio', { name: TRACKS[0].label }));
     await waitFor(() =>
       expect(within(region()).getByRole('radio', { name: TRACKS[0].label })).toHaveAttribute(
         'aria-checked',
@@ -1176,14 +1213,17 @@ describe('API failure reporting for raw subtitle calls', () => {
       ),
     );
 
-    fireEvent.click(getButtons()[0]);
+    await openResults();
+    downloadRow(SEARCH.candidates[0].releaseName);
 
     await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
     expectOneToast('Request failed', '500', 'provider_unavailable', 'Unavailable');
-    expect(await screen.findByText(SUBTITLE_PROVIDER_FAILURE_COPY)).toBeInTheDocument();
-    expect(within(region()).getByRole('radio', { name: TRACKS[0].label })).toHaveAttribute(
-      'aria-checked',
-      'true',
+    expect(await screen.findByText(new RegExp(SUBTITLE_PROVIDER_FAILURE_COPY))).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole('radio', { name: TRACKS[0].label })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      ),
     );
     expect(document.body.textContent).not.toContain('hidden download path');
   });
@@ -1204,12 +1244,12 @@ describe('API failure reporting for raw subtitle calls', () => {
     server.use(http.post('*/api/movies/:id/subtitles/download', () => HttpResponse.error()));
 
     renderWithToasts();
-    await screen.findByText(SUBTITLE_READY_COPY);
-    fireEvent.click(getButtons()[0]);
+    await openResults();
+    downloadRow(SEARCH.candidates[0].releaseName);
 
     await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
     expectNetworkToast();
-    expect(await screen.findByText(SUBTITLE_PROVIDER_FAILURE_COPY)).toBeInTheDocument();
+    expect(await screen.findByText(new RegExp(SUBTITLE_PROVIDER_FAILURE_COPY))).toBeInTheDocument();
     expect(document.body.textContent).not.toContain('Failed to fetch');
   });
 
@@ -1305,10 +1345,10 @@ describe('API failure reporting for raw subtitle calls', () => {
     vi.spyOn(client, 'POST').mockRejectedValueOnce(new Error('programming bug'));
 
     renderWithToasts();
-    await screen.findByText(SUBTITLE_READY_COPY);
-    fireEvent.click(getButtons()[0]);
+    await openResults();
+    downloadRow(SEARCH.candidates[0].releaseName);
 
-    expect(await screen.findByText(SUBTITLE_PROVIDER_FAILURE_COPY)).toBeInTheDocument();
+    expect(await screen.findByText(new RegExp(SUBTITLE_PROVIDER_FAILURE_COPY))).toBeInTheDocument();
     expect(publish).not.toHaveBeenCalled();
     expect(shownToasts()).toEqual([]);
     expect(document.body.textContent).not.toContain('programming bug');
@@ -1815,19 +1855,17 @@ describe('subtitle batch download', () => {
   }
 
   function rowFor(releaseName: string): HTMLElement {
-    const row = screen.getByTitle(releaseName).closest('li');
-    if (!(row instanceof HTMLElement)) throw new Error(`No candidate row for ${releaseName}`);
-    return row;
+    return popupRow(releaseName);
   }
 
   function selectRows(releaseNames: readonly string[]): void {
     for (const releaseName of releaseNames) {
-      fireEvent.click(within(rowFor(releaseName)).getByRole('checkbox'));
+      fireEvent.click(resultCheckbox(releaseName));
     }
   }
 
   function submitBatch(count: number): void {
-    fireEvent.click(screen.getByRole('button', { name: subtitleDownloadSelectedLabel(count) }));
+    fireEvent.click(within(findDialog()).getByRole('button', { name: downloadLabel(count) }));
   }
 
   function problem(status: number, reason: string) {
@@ -1879,7 +1917,7 @@ describe('subtitle batch download', () => {
       ),
     );
     renderPlayer();
-    await screen.findByText(SUBTITLE_READY_COPY);
+    await openResults();
     const before = trackListRequests.filter((id) => id === '1').length;
 
     selectRows(SEARCH.candidates.map((candidate) => candidate.releaseName));
@@ -1893,11 +1931,8 @@ describe('subtitle batch download', () => {
     await waitFor(() =>
       expect(trackListRequests.filter((id) => id === '1')).toHaveLength(before + 1),
     );
-    for (const candidate of SEARCH.candidates) {
-      expect(
-        within(rowFor(candidate.releaseName)).getByText(SUBTITLE_BATCH_DONE_COPY),
-      ).toBeInTheDocument();
-    }
+    // FR-025: every row succeeded, so the popup closed instead of lingering on the batch.
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   it('marks failed and expired rows but still downloads later rows and reloads once', async () => {
@@ -1907,7 +1942,7 @@ describe('subtitle batch download', () => {
       return HttpResponse.json(DOWNLOADED, { status: 201 });
     });
     renderPlayer();
-    await screen.findByText(SUBTITLE_READY_COPY);
+    await openResults();
     const before = trackListRequests.filter((id) => id === '1').length;
 
     selectRows(SEARCH.candidates.map((candidate) => candidate.releaseName));
@@ -1945,6 +1980,7 @@ describe('subtitle batch download', () => {
       return HttpResponse.json(DOWNLOADED, { status: 201 });
     });
     renderPlayer();
+    openFindDialog();
     await screen.findByText('Batch-EXPIRED');
     const before = trackListRequests.filter((id) => id === '1').length;
 
@@ -1997,7 +2033,7 @@ describe('subtitle batch download', () => {
   it('reloads tracks once when every download in a batch fails', async () => {
     serveBatchDownload(() => problem(502, 'provider_unavailable'));
     renderPlayer();
-    await screen.findByText(SUBTITLE_READY_COPY);
+    await openResults();
     const before = trackListRequests.filter((id) => id === '1').length;
 
     selectRows([SEARCH.candidates[0].releaseName, SEARCH.candidates[1].releaseName]);
@@ -2025,13 +2061,13 @@ describe('subtitle batch download', () => {
       return HttpResponse.json(DOWNLOADED, { status: 201 });
     });
     const view = renderPlayer();
-    await screen.findByText(SUBTITLE_READY_COPY);
+    await openResults();
     selectRows([SEARCH.candidates[0].releaseName]);
     submitBatch(1);
     await waitFor(() => expect(downloadBodies).toHaveLength(1));
 
     view.rerender(<BrowserPlayer title="Dune" movieId={2} streamUrl="/api/movies/2/stream" />);
-    await waitFor(() => expect(searchQueries).toContain('pt-BR'));
+    await waitFor(() => expect(trackListRequests).toContain('2'));
     await act(async () => {
       await sleep(220);
     });
@@ -2051,6 +2087,7 @@ describe('subtitle batch download', () => {
       return HttpResponse.json(DOWNLOADED, { status: 201 });
     });
     renderPlayer();
+    openFindDialog();
     await screen.findByText('Batch-B');
 
     selectRows(['Batch-B', 'Batch-A']);
@@ -2059,9 +2096,13 @@ describe('subtitle batch download', () => {
     await waitFor(() =>
       expect(
         within(languageGroup('pt-BR'))
-          .getAllByTitle(/^Batch-/)
-          .map((row) => row.getAttribute('title')),
-      ).toEqual(['Batch-C', 'Batch-B', 'Batch-A']),
+          .getAllByRole('checkbox')
+          .map((box) => box.getAttribute('aria-label')),
+      ).toEqual([
+        subtitleSelectCandidateLabel('Batch-C'),
+        subtitleSelectCandidateLabel('Batch-B'),
+        subtitleSelectCandidateLabel('Batch-A'),
+      ]),
     );
     expect(
       within(languageGroup('pt-BR')).getByRole('checkbox', {
@@ -2076,7 +2117,10 @@ describe('subtitle batch download', () => {
 
     submitBatch(2);
     expect(within(rowFor('Batch-B')).getByText(SUBTITLE_BATCH_WAITING_COPY)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /^Download selected \(/ }));
+    // FR-023: the claim is taken before any download work, so there is no second submit control.
+    expect(
+      within(findDialog()).queryByRole('button', { name: /^(Download and play|Download \d+)$/ }),
+    ).toBeNull();
 
     serveBatchSearch([batchCandidate('batch-d', 'Batch-D', 100), ...reordered]);
     fireEvent.click(screen.getByRole('button', { name: SUBTITLE_ADD_LANGUAGE_LABEL }));
@@ -2121,16 +2165,17 @@ describe('subtitle batch download', () => {
       ),
     );
     renderPlayer();
+    openFindDialog();
     await screen.findByText('Spend-A1');
 
     selectRows(['Spend-A1', 'Spend-A2', 'Spend-B1']);
     expect(
-      within(region()).getByText(subtitleSelectedSpendCopy('Provider-A', 2)),
+      within(findDialog()).getByText(subtitleSelectedSpendCopy('Provider-A', 2)),
     ).toBeInTheDocument();
     expect(
-      within(region()).getByText(subtitleSelectedSpendCopy('Provider-B', 1)),
+      within(findDialog()).getByText(subtitleSelectedSpendCopy('Provider-B', 1)),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: subtitleDownloadSelectedLabel(3) })).toBeEnabled();
+    expect(within(findDialog()).getByRole('button', { name: downloadLabel(3) })).toBeEnabled();
 
     submitBatch(3);
     await waitFor(() => expect(downloadBodies).toHaveLength(3));
@@ -2176,13 +2221,19 @@ describe('subtitle batch download', () => {
     );
     serveBatchDownload(() =>
       HttpResponse.json(
-        { ...DOWNLOADED, quota: { remainingDownloads: 5, resetAtUtc: null } },
-        { status: 201 },
+        {
+          status: 429,
+          reason: 'download_quota_exhausted',
+          quota: { remainingDownloads: 5, resetAtUtc: null },
+        },
+        { status: 429, headers: { 'Content-Type': 'application/problem+json' } },
       ),
     );
     renderPlayer();
+    openFindDialog();
     await screen.findByText('EN-Row');
-    const list = await within(region()).findByRole('list', {
+    openDetails();
+    const list = await within(findDialog()).findByRole('list', {
       name: SUBTITLE_PROVIDER_SUMMARY_LABEL,
     });
     await waitFor(() =>
@@ -2191,7 +2242,7 @@ describe('subtitle batch download', () => {
       ).toBeInTheDocument(),
     );
 
-    fireEvent.click(screen.getByRole('button', { name: subtitleGetLabel('EN-Row') }));
+    downloadRow('EN-Row');
     await waitFor(() =>
       expect(
         within(providerLine(list, 'Provider-A')).getByText(/Quota: 5 downloads left/),
@@ -2233,10 +2284,14 @@ describe('subtitle batch download', () => {
       }),
     );
     renderPlayer();
+    openFindDialog();
     await screen.findByText(SUBTITLE_READ_ONLY_COPY);
 
     selectRows([SEARCH.candidates[0].releaseName]);
-    const batch = screen.getByRole('button', { name: subtitleDownloadSelectedLabel(1) });
+    expect(resultCheckbox(SEARCH.candidates[0].releaseName)).toBeDisabled();
+    const batch = within(findDialog()).getByRole('button', {
+      name: downloadLabel(1),
+    });
     expect(batch).toBeDisabled();
     fireEvent.click(batch);
     await act(async () => {
@@ -2272,30 +2327,20 @@ describe('subtitle selection accessibility', () => {
 
   it('announces the selection count on the batch control as rows are checked', async () => {
     renderPlayer();
-    await screen.findByText(SUBTITLE_READY_COPY);
-
-    const batch = within(region()).getByRole('button', {
-      name: subtitleDownloadSelectedLabel(0),
-    });
-    const announcedId = batch.getAttribute('aria-describedby');
-    expect(announcedId).toBeTruthy();
-    const announcement = document.getElementById(announcedId as string);
-    expect(announcement).toHaveTextContent(subtitleSelectedCountCopy(0));
-    expect(announcement).toHaveAttribute('aria-live', 'polite');
-    expect(announcement).toHaveAttribute('aria-atomic', 'true');
+    await openResults();
 
     for (const candidate of SEARCH.candidates.slice(0, 2)) {
-      fireEvent.click(
-        within(region()).getByRole('checkbox', {
-          name: subtitleSelectCandidateLabel(candidate.releaseName),
-        }),
-      );
+      fireEvent.click(resultCheckbox(candidate.releaseName));
     }
 
-    expect(
-      within(region()).getByRole('button', { name: subtitleDownloadSelectedLabel(2) }),
-    ).toBeEnabled();
+    const announcement = findDialog().querySelector('.find-download-count');
     expect(announcement).toHaveTextContent(subtitleSelectedCountCopy(2));
+    expect(announcement).toHaveAttribute('aria-live', 'polite');
+    expect(announcement).toHaveAttribute('aria-atomic', 'true');
+    expect(within(findDialog()).getByRole('button', { name: downloadLabel(2) })).toBeEnabled();
+
+    fireEvent.click(resultCheckbox(SEARCH.candidates[1].releaseName));
+    expect(announcement).toHaveTextContent(subtitleSelectedCountCopy(1));
   });
 });
 
@@ -2335,16 +2380,12 @@ describe('must keep working (DEV-593 phase 2 regression pin)', () => {
     );
 
     renderPlayer();
-    await screen.findByText(SUBTITLE_READY_COPY);
+    await openResults();
 
     for (const candidate of SEARCH.candidates) {
-      fireEvent.click(
-        within(region()).getByRole('checkbox', {
-          name: subtitleSelectCandidateLabel(candidate.releaseName),
-        }),
-      );
+      fireEvent.click(resultCheckbox(candidate.releaseName));
     }
-    fireEvent.click(screen.getByRole('button', { name: subtitleDownloadSelectedLabel(3) }));
+    fireEvent.click(within(findDialog()).getByRole('button', { name: downloadLabel(3) }));
 
     await waitFor(() => expect(downloadBodies).toHaveLength(3));
     await waitFor(() => {
@@ -2397,9 +2438,9 @@ describe('must keep working (DEV-593 phase 2 regression pin)', () => {
       quota: { remainingDownloads: 0, resetAtUtc: '2026-03-04T14:32:00+00:00' },
     });
     renderPlayer();
-    await screen.findByText(SUBTITLE_READY_COPY);
+    await openResults();
 
-    fireEvent.click(getButtons()[0]);
+    downloadRow(SEARCH.candidates[0].releaseName);
 
     expect(await screen.findByText(/Download quota reached\. Resets at .+\./)).toBeInTheDocument();
     expect(within(region()).getByRole('radio', { name: TRACKS[0].label })).toBeInTheDocument();
@@ -3061,5 +3102,245 @@ describe('DEV-593 US3 find subtitles search, groups and provider line', () => {
     );
     expect(findDialog().querySelectorAll('th[scope="col"]')).toHaveLength(RESULT_COLUMNS.length);
     expect(resultCheckbox(SEARCH.candidates[0].releaseName)).toBeEnabled();
+  });
+});
+
+describe('DEV-593 US4 viewer-submitted serial batch and activation', () => {
+  const SUBMIT_LABEL = /^(Download and play|Download \d+)$/;
+
+  const published: SubtitleTrackDto[] = SEARCH.candidates.map((candidate) => ({
+    id: `published-${candidate.candidateId}`,
+    label: `Published ${candidate.releaseName}`,
+    language: candidate.language,
+    isDefault: false,
+    provider: null,
+    releaseName: null,
+  }));
+
+  /** Serves one published track per candidate so activation and the track list are observable. */
+  function servePublishedDownloads(trackOf: (candidateId: string) => SubtitleTrackDto) {
+    server.use(
+      http.post('*/api/movies/:id/subtitles/download', async ({ request }) => {
+        const body = (await request.json()) as { candidateId: string };
+        downloadBodies.push(body);
+        return HttpResponse.json(
+          { ...DOWNLOADED, track: trackOf(body.candidateId) },
+          { status: 201 },
+        );
+      }),
+    );
+  }
+
+  it('shows the download bar only with a ticked row, with the count, the spend and the one-row label', async () => {
+    renderPlayer();
+    await openResults();
+
+    expect(findDialog().querySelector('[data-find-download-bar]')).toBeNull();
+
+    fireEvent.click(resultCheckbox(SEARCH.candidates[0].releaseName));
+
+    const bar = findDialog().querySelector('[data-find-download-bar]');
+    expect(bar).toHaveTextContent(subtitleSelectedCountCopy(1));
+    expect(bar).toHaveTextContent(subtitleSelectedSpendCopy('OpenSubtitles', 1));
+    expect(
+      within(findDialog()).getByRole('button', { name: DOWNLOAD_AND_PLAY_COPY }),
+    ).toBeEnabled();
+
+    fireEvent.click(resultCheckbox(SEARCH.candidates[1].releaseName));
+    expect(within(findDialog()).getByRole('button', { name: downloadLabel(2) })).toBeEnabled();
+  });
+
+  it('runs the ticked rows serially in display order with per-row states and batch progress', async () => {
+    const order: string[] = [];
+    server.use(
+      http.post('*/api/movies/:id/subtitles/download', async ({ request }) => {
+        const body = (await request.json()) as { candidateId: string };
+        downloadBodies.push(body);
+        order.push(`start:${body.candidateId}`);
+        await sleep(30);
+        order.push(`end:${body.candidateId}`);
+        return HttpResponse.json(
+          { ...DOWNLOADED, track: { ...DOWNLOADED.track, id: `track-${body.candidateId}` } },
+          { status: 201 },
+        );
+      }),
+    );
+
+    renderPlayer();
+    await openResults();
+    const [first, second] = SEARCH.candidates;
+    fireEvent.click(resultCheckbox(first.releaseName));
+    fireEvent.click(resultCheckbox(second.releaseName));
+    fireEvent.click(within(findDialog()).getByRole('button', { name: downloadLabel(2) }));
+
+    expect(
+      within(popupRow(first.releaseName)).getByText(SUBTITLE_BATCH_WAITING_COPY),
+    ).toBeInTheDocument();
+
+    await waitFor(() => expect(downloadBodies).toEqual([{ candidateId: first.candidateId }]));
+    expect(await within(findDialog()).findByText(batchProgressCopy(1, 2))).toBeInTheDocument();
+
+    await waitFor(() => expect(order).toHaveLength(4));
+    expect(order).toEqual([
+      `start:${first.candidateId}`,
+      `end:${first.candidateId}`,
+      `start:${second.candidateId}`,
+      `end:${second.candidateId}`,
+    ]);
+  });
+
+  it('keeps the popup open on a failed row, marks successes On this movie and refreshes once', async () => {
+    server.use(
+      http.post('*/api/movies/:id/subtitles/download', async ({ request }) => {
+        const body = (await request.json()) as { candidateId: string };
+        downloadBodies.push(body);
+        if (body.candidateId === 'cand-82') {
+          return HttpResponse.json(
+            { status: 502, reason: 'provider_unavailable' },
+            { status: 502, headers: { 'Content-Type': 'application/problem+json' } },
+          );
+        }
+        return HttpResponse.json(
+          {
+            ...DOWNLOADED,
+            track: published.find((track) => track.id === `published-${body.candidateId}`),
+          },
+          { status: 201 },
+        );
+      }),
+    );
+    renderPlayer();
+    await openResults();
+    const before = trackListRequests.filter((id) => id === '1').length;
+
+    for (const candidate of SEARCH.candidates) {
+      fireEvent.click(resultCheckbox(candidate.releaseName));
+    }
+    fireEvent.click(within(findDialog()).getByRole('button', { name: downloadLabel(3) }));
+
+    await waitFor(() => expect(downloadBodies).toHaveLength(3));
+    expect(findDialog()).toBeInTheDocument();
+    expect(
+      within(popupRow('Dune.2021.1080p.BluRay.x264-GROUP')).getByText(ON_THIS_MOVIE_COPY),
+    ).toBeInTheDocument();
+    expect(
+      within(popupRow('Dune.2021.WEB-DL.H264-OTHER')).getByText(
+        new RegExp(`^${SUBTITLE_BATCH_FAILED_COPY}`),
+      ),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(trackListRequests.filter((id) => id === '1')).toHaveLength(before + 1),
+    );
+  });
+
+  it('closes the popup when every row succeeded and activates the first successful row', async () => {
+    let listCalls = 0;
+    server.use(
+      http.get('*/api/movies/:id/subtitles', () => {
+        listCalls += 1;
+        return HttpResponse.json(listCalls === 1 ? TRACKS : [...published, ...TRACKS], {
+          status: 200,
+        });
+      }),
+    );
+    servePublishedDownloads(
+      (candidateId) =>
+        published.find((track) => track.id === `published-${candidateId}`) as SubtitleTrackDto,
+    );
+
+    renderPlayer();
+    await openResults();
+    for (const candidate of SEARCH.candidates) {
+      fireEvent.click(resultCheckbox(candidate.releaseName));
+    }
+    fireEvent.click(within(findDialog()).getByRole('button', { name: downloadLabel(3) }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(listCalls).toBe(2);
+    for (const track of published) {
+      expect(within(region()).getByRole('radio', { name: track.label })).toBeInTheDocument();
+    }
+    const checked = within(region())
+      .getAllByRole('radio')
+      .filter((radio) => radio.getAttribute('aria-checked') === 'true');
+    expect(checked.map((radio) => radio.getAttribute('aria-label'))).toEqual([published[0].label]);
+    expect(media.calls).not.toContain('pause');
+  });
+
+  it('keeps a submitted batch running after dismissal and shows its progress on reopen', async () => {
+    let releaseSecond!: () => void;
+    const secondGate = new Promise<void>((resolve) => {
+      releaseSecond = resolve;
+    });
+    server.use(
+      http.post('*/api/movies/:id/subtitles/download', async ({ request }) => {
+        const body = (await request.json()) as { candidateId: string };
+        downloadBodies.push(body);
+        if (downloadBodies.length === 2) await secondGate;
+        return HttpResponse.json(
+          {
+            ...DOWNLOADED,
+            track: published.find((track) => track.id === `published-${body.candidateId}`),
+          },
+          { status: 201 },
+        );
+      }),
+    );
+    renderPlayer();
+    await openResults();
+    const before = trackListRequests.filter((id) => id === '1').length;
+
+    fireEvent.click(resultCheckbox(SEARCH.candidates[0].releaseName));
+    fireEvent.click(resultCheckbox(SEARCH.candidates[1].releaseName));
+    fireEvent.click(within(findDialog()).getByRole('button', { name: downloadLabel(2) }));
+
+    await waitFor(() => expect(downloadBodies).toHaveLength(1));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    openFindDialog();
+    await readyPopup();
+    await waitFor(() =>
+      expect(within(findDialog()).getByText(batchProgressCopy(1, 2))).toBeInTheDocument(),
+    );
+    // FR-026: reopening renders the running batch and cannot submit a duplicate.
+    expect(within(findDialog()).queryByRole('button', { name: SUBMIT_LABEL })).toBeNull();
+    expect(downloadBodies).toHaveLength(2);
+
+    await act(async () => {
+      releaseSecond();
+      await secondGate;
+    });
+    await waitFor(() => expect(downloadBodies).toHaveLength(2));
+    expect(downloadBodies).toHaveLength(2);
+    await waitFor(() =>
+      expect(trackListRequests.filter((id) => id === '1')).toHaveLength(before + 1),
+    );
+  });
+
+  it('never downloads automatically and never mutates a newly shown movie', async () => {
+    servePublishedDownloads(() => DOWNLOADED.track);
+    const view = renderPlayer();
+    await openResults();
+    await act(async () => {
+      await sleep(60);
+    });
+    expect(downloadBodies).toEqual([]);
+
+    fireEvent.click(resultCheckbox(SEARCH.candidates[0].releaseName));
+    await act(async () => {
+      await sleep(30);
+    });
+    expect(downloadBodies).toEqual([]);
+
+    fireEvent.click(within(findDialog()).getByRole('button', { name: DOWNLOAD_AND_PLAY_COPY }));
+    await waitFor(() => expect(downloadBodies).toHaveLength(1));
+    view.rerender(<BrowserPlayer title="Dune" movieId={2} streamUrl="/api/movies/2/stream" />);
+    await waitFor(() => expect(trackListRequests).toContain('2'));
+    await act(async () => {
+      await sleep(120);
+    });
+    expect(downloadBodies).toHaveLength(1);
+    expect(trackListRequests.filter((id) => id === '2')).toHaveLength(1);
   });
 });

@@ -8,11 +8,16 @@ import {
 } from 'react';
 import {
   SUBTITLE_ADD_LANGUAGE_LABEL,
+  SUBTITLE_BATCH_DONE_COPY,
+  SUBTITLE_BATCH_EXPIRED_COPY,
+  SUBTITLE_BATCH_FAILED_COPY,
+  SUBTITLE_BATCH_WAITING_COPY,
   SUBTITLE_CHOOSE_LANGUAGE_COPY,
   SUBTITLE_LANGUAGE_LABEL,
   SUBTITLE_NO_RESULTS_COPY,
   SUBTITLE_PROVIDER_FAILURE_COPY,
   SUBTITLE_PROVIDER_SUMMARY_LABEL,
+  SUBTITLE_QUOTA_REACHED_COPY,
   SUBTITLE_QUOTA_UNAVAILABLE_COPY,
   SUBTITLE_READ_ONLY_COPY,
   SUBTITLE_RETRY_COPY,
@@ -21,10 +26,14 @@ import {
   SUBTITLE_SEARCH_RATE_LIMITED_COPY,
   SUBTITLE_INVALID_REQUEST_COPY,
   SUBTITLE_PROVIDER_TIMEOUT_COPY,
+  SUBTITLE_STALE_CANDIDATE_COPY,
   subtitleGroupHeading,
   subtitleProviderOutcomeCopy,
+  subtitleQuotaReachedResetCopy,
   subtitleRetryLanguageLabel,
   subtitleSelectCandidateLabel,
+  subtitleSelectedCountCopy,
+  subtitleSelectedSpendCopy,
 } from './subtitleCopy';
 import {
   formatCount,
@@ -37,6 +46,7 @@ import {
 } from './subtitleAcquisition';
 import type {
   SubtitleAcquisition,
+  SubtitleBatchRow,
   SubtitleProviderSummary,
   SubtitleSearchGroup,
 } from './useSubtitleAcquisition';
@@ -60,6 +70,50 @@ export const ON_THIS_MOVIE_COPY = 'On this movie';
 export const OUT_OF_QUOTA_COPY = 'Out of quota';
 /** FR-021: opens the per-provider list. */
 export const DETAILS_LABEL = 'Details';
+/** FR-022: the submit label for a single ticked row, which also starts playback. */
+export const DOWNLOAD_AND_PLAY_COPY = 'Download and play';
+/** FR-022: the submit label for more than one row is `Download n`. */
+export const DOWNLOAD_COUNT_PREFIX = 'Download';
+/** FR-023: the unit of the batch progress line. */
+export const BATCH_PROGRESS_UNIT = 'downloaded';
+
+/** FR-023: the reason copy a failed row carries, with no provider detail leaked. */
+function downloadReasonCopy(problem: SubtitleProblem): string {
+  switch (problem.reason) {
+    case 'stale_candidate':
+      return SUBTITLE_STALE_CANDIDATE_COPY;
+    case 'download_quota_exhausted': {
+      const localReset = formatResetTime(problem.quota?.resetAtUtc ?? null);
+      return localReset ? subtitleQuotaReachedResetCopy(localReset) : SUBTITLE_QUOTA_REACHED_COPY;
+    }
+    case 'read_only_library':
+      return SUBTITLE_READ_ONLY_COPY;
+    case 'provider_timeout':
+      return SUBTITLE_PROVIDER_TIMEOUT_COPY;
+    case 'invalid_request':
+      return SUBTITLE_INVALID_REQUEST_COPY;
+    case 'search_rate_limited':
+      return SUBTITLE_SEARCH_RATE_LIMITED_COPY;
+    default:
+      return SUBTITLE_PROVIDER_FAILURE_COPY;
+  }
+}
+
+/** FR-023: waiting, done, failed with its reason, or an expiry stating itself. */
+function batchRowCopy(row: SubtitleBatchRow): string {
+  switch (row.status) {
+    case 'waiting':
+      return SUBTITLE_BATCH_WAITING_COPY;
+    case 'done':
+      return SUBTITLE_BATCH_DONE_COPY;
+    case 'expired':
+      return SUBTITLE_BATCH_EXPIRED_COPY;
+    case 'failed':
+      return row.problem
+        ? `${SUBTITLE_BATCH_FAILED_COPY}: ${downloadReasonCopy(row.problem)}`
+        : SUBTITLE_BATCH_FAILED_COPY;
+  }
+}
 
 function outOfQuotaResetCopy(localReset: string): string {
   return `${OUT_OF_QUOTA_COPY}. Resets at ${localReset}.`;
@@ -210,6 +264,8 @@ interface ResultRowProps {
   checked: boolean;
   disabled: boolean;
   reason: string | null;
+  /** FR-023: this row's place in the running or last batch, when it has one. */
+  batchRow?: SubtitleBatchRow;
   onToggle: (candidateId: string) => void;
 }
 
@@ -218,7 +274,7 @@ interface ResultRowProps {
  * pressing Space on the focused checkbox, each toggle the tick exactly once. There is no
  * per-row Get button.
  */
-function ResultRow({ candidate, checked, disabled, reason, onToggle }: ResultRowProps) {
+function ResultRow({ candidate, checked, disabled, reason, batchRow, onToggle }: ResultRowProps) {
   const checkboxId = useId();
   return (
     <tr
@@ -254,6 +310,11 @@ function ResultRow({ candidate, checked, disabled, reason, onToggle }: ResultRow
           {candidate.releaseName}
         </label>
         {reason ? <span className="find-row-reason">{reason}</span> : null}
+        {batchRow ? (
+          <span className="find-row-batch" role="status">
+            {batchRowCopy(batchRow)}
+          </span>
+        ) : null}
       </td>
       <td className="find-col-match">
         <span className="subtitles-tab-metric">{formatMatchPercent(candidate.matchPercent)}</span>
@@ -274,9 +335,18 @@ interface SearchGroupProps {
   acquisition: SubtitleAcquisition;
   tracks: readonly SubtitleTrack[];
   readOnly: boolean;
+  batchRows: ReadonlyMap<string, SubtitleBatchRow>;
+  batchActive: boolean;
 }
 
-function SearchGroup({ group, acquisition, tracks, readOnly }: SearchGroupProps) {
+function SearchGroup({
+  group,
+  acquisition,
+  tracks,
+  readOnly,
+  batchRows,
+  batchActive,
+}: SearchGroupProps) {
   const option = acquisition.languages.find((language) => language.code === group.language);
   const count = group.candidates.length;
   const heading = option ? subtitleGroupHeading(option, count) : `${group.language} (${count})`;
@@ -337,16 +407,21 @@ function SearchGroup({ group, acquisition, tracks, readOnly }: SearchGroupProps)
           </thead>
           <tbody>
             {group.candidates.map((candidate) => {
+              const batchRow = batchRows.get(candidate.candidateId);
+              // FR-025: a row this batch downloaded now lives on the movie, so it is untickable.
               const reason = readOnly
                 ? null
-                : rowReason(candidate, tracks, quotaByProvider.get(candidate.providerId) ?? null);
+                : batchRow?.status === 'done'
+                  ? ON_THIS_MOVIE_COPY
+                  : rowReason(candidate, tracks, quotaByProvider.get(candidate.providerId) ?? null);
               return (
                 <ResultRow
                   key={candidate.candidateId}
                   candidate={candidate}
                   checked={acquisition.selectedCandidateIds.includes(candidate.candidateId)}
-                  disabled={readOnly || reason !== null}
+                  disabled={readOnly || batchActive || reason !== null}
                   reason={reason}
+                  batchRow={batchRow}
                   onToggle={acquisition.toggleCandidate}
                 />
               );
@@ -455,6 +530,22 @@ export default function FindSubtitlesDialog({
     .filter((summary) => summary.outcomes.some((outcome) => outcome.state !== 'ok'))
     .map((summary) => summary.providerId);
 
+  /** FR-023: the running or last batch's per-row state, keyed by candidate. */
+  const batch = acquisition.batch;
+  const batchActive = batch?.active === true;
+  const batchRows = new Map<string, SubtitleBatchRow>();
+  for (const row of batch?.rows ?? []) batchRows.set(row.candidateId, row);
+  const selectedCount = acquisition.selectedCandidateIds.length;
+  const doneCount = (batch?.rows ?? []).filter((row) => row.status === 'done').length;
+  const batchTotal = batch?.rows.length ?? 0;
+  /** FR-022: the metered spend of the current selection, counted per provider. */
+  const selectedSpend = new Map<string, number>();
+  for (const candidate of acquisition.candidates) {
+    if (!acquisition.selectedCandidateIds.includes(candidate.candidateId)) continue;
+    selectedSpend.set(candidate.providerId, (selectedSpend.get(candidate.providerId) ?? 0) + 1);
+  }
+  const showDownloadBar = selectedCount > 0 || batch !== null;
+
   return (
     <div
       className="find-subtitles-backdrop"
@@ -538,9 +629,46 @@ export default function FindSubtitlesDialog({
               acquisition={acquisition}
               tracks={playback.tracks}
               readOnly={readOnlyLine !== null}
+              batchRows={batchRows}
+              batchActive={batchActive}
             />
           ))}
         </div>
+
+        {showDownloadBar ? (
+          <div className="find-download-bar" data-find-download-bar="">
+            <p
+              className="subtitles-tab-status find-download-count"
+              role="status"
+              aria-live="polite"
+              aria-atomic="true"
+            >
+              {subtitleSelectedCountCopy(selectedCount)}
+            </p>
+            {Array.from(selectedSpend, ([providerId, count]) => (
+              <p key={providerId} className="subtitles-tab-status find-download-spend">
+                {subtitleSelectedSpendCopy(providerId, count)}
+              </p>
+            ))}
+            {batch !== null ? (
+              <p className="subtitles-tab-status find-download-progress" role="status">
+                {`${doneCount} of ${batchTotal} ${BATCH_PROGRESS_UNIT}`}
+              </p>
+            ) : null}
+            {selectedCount > 0 ? (
+              <button
+                type="button"
+                className="lamu-action-primary find-download-submit"
+                disabled={readOnlyLine !== null || batchActive}
+                onClick={acquisition.downloadSelected}
+              >
+                {selectedCount === 1
+                  ? DOWNLOAD_AND_PLAY_COPY
+                  : `${DOWNLOAD_COUNT_PREFIX} ${selectedCount}`}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
 
         <div className="find-subtitles-footer">
           <div className="find-subtitles-provider-line">

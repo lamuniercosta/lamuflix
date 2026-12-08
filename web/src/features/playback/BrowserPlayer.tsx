@@ -409,6 +409,55 @@ export default function BrowserPlayer({
     else regionRef.current?.focus();
   }, [acquisition, movieId]);
 
+  /**
+   * FR-024/FR-025: after the whole batch settles the track list reloads once and the first
+   * successful row in display order becomes the active track with its captions. When every row
+   * succeeded the popup closes; a failed or expired row keeps it open (FR-025).
+   */
+  const settledBatchIdRef = useRef<number | null>(null);
+  const batchRowsRef = useRef(acquisition.batch?.rows ?? []);
+  /** FR-028: a total-failure reload must not drop the track the viewer was watching. */
+  const reselectTrackIdRef = useRef<string | null>(null);
+  const settledBatch = acquisition.settledBatch;
+  const batchRows = acquisition.batch?.rows;
+  const refreshAfterDownload = subtitles.refreshAfterDownload;
+  const retryTrackList = subtitles.retryList;
+  const watchedTrackId = subtitles.selection?.trackId ?? null;
+  useEffect(() => {
+    batchRowsRef.current = batchRows ?? [];
+  }, [batchRows]);
+  useEffect(() => {
+    if (!settledBatch || settledBatch.movieId !== movieId) return;
+    if (settledBatch.id === settledBatchIdRef.current) return;
+    settledBatchIdRef.current = settledBatch.id;
+    if (settledBatch.track) {
+      refreshAfterDownload(settledBatch.track);
+    } else {
+      reselectTrackIdRef.current = watchedTrackId;
+      retryTrackList();
+    }
+    const rows = batchRowsRef.current;
+    const allSucceeded = rows.length > 0 && rows.every((row) => row.status === 'done');
+    if (allSucceeded) dismissFindDialog();
+  }, [
+    dismissFindDialog,
+    movieId,
+    refreshAfterDownload,
+    retryTrackList,
+    settledBatch,
+    watchedTrackId,
+  ]);
+
+  const { listStatus: trackListStatus, tracks: installedTracks, select: selectTrack } = subtitles;
+  useEffect(() => {
+    const pending = reselectTrackIdRef.current;
+    if (!pending || trackListStatus !== 'ready') return;
+    reselectTrackIdRef.current = null;
+    if (subtitles.selection === null && installedTracks.some((track) => track.id === pending)) {
+      selectTrack(pending);
+    }
+  }, [installedTracks, selectTrack, subtitles.selection, trackListStatus]);
+
   const restoreTriggerFocus = useCallback((opened: 'cc' | 'menu') => {
     const trigger = opened === 'cc' ? ccTriggerRef.current : gearTriggerRef.current;
     if (trigger?.isConnected) {
