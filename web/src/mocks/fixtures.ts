@@ -267,15 +267,18 @@ const forYouRecommendationsData = {
   hasSeeds: true,
 } satisfies Schemas['ForYouRecommendationsPageDto'];
 
-const outsideLibraryRecommendationsData = [
-  {
-    tmdbId: 945961,
-    title: 'Outside Library Movie',
-    releaseYear: 1995,
-    posterPath: '/outside-library.jpg',
-    reason: 'Recommended for Heat and Collateral',
-  },
-] satisfies Schemas['OutsideLibraryRecommendation'][];
+const outsideLibraryRecommendationsData = {
+  batch: 1,
+  cards: [
+    {
+      tmdbId: 945961,
+      title: 'Outside Library Movie',
+      releaseYear: 1995,
+      posterPath: '/outside-library.jpg',
+      reason: 'Recommended for Heat and Collateral',
+    },
+  ],
+} satisfies Schemas['OutsideLibraryRecommendationsResponseDto'];
 
 export const outsideLibraryRecommendations = Object.freeze(outsideLibraryRecommendationsData);
 
