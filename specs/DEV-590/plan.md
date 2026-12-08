@@ -1,8 +1,8 @@
 # Implementation Plan: Not in your library yet batches and Show different picks
 
-**Branch**: `feature/590-spec` | **Date**: 2026-12-06 | **Spec**: `F:/Dev/LamuFlix.worktrees/feature-590-spec/specs/DEV-590/spec.md`
+**Branch**: `feature/590-spec` | **Date**: 2026-12-06 | **Spec**: `[historical-development-root]/LamuFlix.worktrees/feature-590-spec/specs/DEV-590/spec.md`
 
-**Input**: Feature specification at `F:/Dev/LamuFlix.worktrees/feature-590-spec/specs/DEV-590/spec.md`, grounded in `F:/Dev/LamuFlix.worktrees/feature-590-spec/specs/DEV-590/brief.md` and the `recon-DEV-590` note. Resolved private planning mirrors: `C:/Users/lamun/AppData/Local/LamuFlix/artifacts/LamuFlix/DEV-590/plan.md` and `.../tasks.md`.
+**Input**: Feature specification at `[historical-development-root]/LamuFlix.worktrees/feature-590-spec/specs/DEV-590/spec.md`, grounded in `[historical-development-root]/LamuFlix.worktrees/feature-590-spec/specs/DEV-590/brief.md` and the `recon-DEV-590` note. Resolved private planning mirrors: `C:/Users/lamun/AppData/Local/LamuFlix/artifacts/LamuFlix/DEV-590/plan.md` and `.../tasks.md`.
 
 ## Summary
 
@@ -44,10 +44,10 @@ Carry requested batch and a Core served-batch result through query, handler, can
 ### Documentation
 
 ```text
-F:/Dev/LamuFlix.worktrees/feature-590-spec/specs/DEV-590/spec.md
-F:/Dev/LamuFlix.worktrees/feature-590-spec/specs/DEV-590/plan.md
-F:/Dev/LamuFlix.worktrees/feature-590-spec/specs/DEV-590/tasks.md
-F:/Dev/LamuFlix.worktrees/feature-590-spec/specs/DEV-590/brief.md
+[historical-development-root]/LamuFlix.worktrees/feature-590-spec/specs/DEV-590/spec.md
+[historical-development-root]/LamuFlix.worktrees/feature-590-spec/specs/DEV-590/plan.md
+[historical-development-root]/LamuFlix.worktrees/feature-590-spec/specs/DEV-590/tasks.md
+[historical-development-root]/LamuFlix.worktrees/feature-590-spec/specs/DEV-590/brief.md
 C:/Users/lamun/AppData/Local/LamuFlix/artifacts/LamuFlix/DEV-590/plan.md
 C:/Users/lamun/AppData/Local/LamuFlix/artifacts/LamuFlix/DEV-590/tasks.md
 ```

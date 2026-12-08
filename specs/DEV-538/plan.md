@@ -1,6 +1,6 @@
 # Implementation Plan: For You page grouped by reason
 
-**Branch**: `feature/538-spec` (worktree `F:/Dev/LamuFlix.worktrees/feature-538-spec`) | **Date**: 2026-11-21 | **Spec**: `specs/DEV-538/spec.md`
+**Branch**: `feature/538-spec` (worktree `[historical-development-root]/LamuFlix.worktrees/feature-538-spec`) | **Date**: 2026-11-21 | **Spec**: `specs/DEV-538/spec.md`
 
 **Input**: Grill-closed `brief.md` (Q1–Q8); `CONCLUSIONS.md`; `ASSUMPTIONS.md`; Maestri notes `DEV-538`, `recon-DEV-538`; `specs/PRODUCT.md`; `.specify/memory/constitution.md` (cite only).
 

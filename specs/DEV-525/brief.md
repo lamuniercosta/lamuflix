@@ -1,6 +1,6 @@
 # DEV-525 — Subtitle search and apply brief
 
-**Worktree:** `F:/Dev/LamuFlix.worktrees/feature-525-spec` · `feature/525-spec` · Size M  
+**Worktree:** `[historical-development-root]/LamuFlix.worktrees/feature-525-spec` · `feature/525-spec` · Size M\
 **Decision record:** [CONCLUSIONS.md](CONCLUSIONS.md). The runtime failure and its cause remain to be established during implementation.
 
 ## Frozen scope

@@ -1,6 +1,6 @@
 # Implementation Plan: Whole-library Related strong matches
 
-**Branch** — `feature/544-spec` | **Date** — 2026-11-19 | **Worktree** — `F:/Dev/LamuFlix.worktrees/feature-544-spec`
+**Branch** — `feature/544-spec` | **Date** — 2026-11-19 | **Worktree** — `[historical-development-root]/LamuFlix.worktrees/feature-544-spec`
 
 **Status** — **PLAN FROZEN** after the three-axis challenge. The owner Gate 1 merge, implementation and runtime acceptance remain pending.
 

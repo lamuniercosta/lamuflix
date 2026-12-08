@@ -1,6 +1,6 @@
 # Tasks: Not in your library yet batches and Show different picks
 
-**Input**: `F:/Dev/LamuFlix.worktrees/feature-590-spec/specs/DEV-590/spec.md`, the plan at `F:/Dev/LamuFlix.worktrees/feature-590-spec/specs/DEV-590/plan.md`, and DEV-590 brief/recon.
+**Input**: `[historical-development-root]/LamuFlix.worktrees/feature-590-spec/specs/DEV-590/spec.md`, the plan at `[historical-development-root]/LamuFlix.worktrees/feature-590-spec/specs/DEV-590/plan.md`, and DEV-590 brief/recon.
 
 **Prerequisites**: Owner Gate 1 is open and the DEV-589 delivery change is merged. Rebase/verify the approved worktree against that post-merge baseline before implementation; establish batch-1 parity from that baseline.
 

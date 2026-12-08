@@ -1,6 +1,6 @@
 # Implementation Plan: For You load more and suggestion replacement
 
-**Branch**: `feature/517-spec` (worktree `F:/Dev/LamuFlix.worktrees/feature-517-spec`) | **Date**: 2026-11-21 | **Spec**: `specs/DEV-517/spec.md`
+**Branch**: `feature/517-spec` (worktree `[historical-development-root]/LamuFlix.worktrees/feature-517-spec`) | **Date**: 2026-11-21 | **Spec**: `specs/DEV-517/spec.md`
 
 **Input**: Grill-closed `brief.md` (Q1–Q8); `specs/DEV-517/CONCLUSIONS.md`; `ASSUMPTIONS.md`; Maestri notes `DEV-517`, `recon-DEV-517` (HEAD `1bbc8a637b97ec2efdf0eaa6f2be6da8abbbc089`); `specs/PRODUCT.md`; `.specify/memory/constitution.md` (cite only).
 

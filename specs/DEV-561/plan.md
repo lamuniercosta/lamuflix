@@ -1,6 +1,6 @@
 # Implementation Plan: Outside-library discovery on For You
 
-**Branch** — `feature/561-spec` | **Date** — 2026-11-24 | **Worktree** — `F:/Dev/LamuFlix.worktrees/feature-561-spec`
+**Branch** — `feature/561-spec` | **Date** — 2026-11-24 | **Worktree** — `[historical-development-root]/LamuFlix.worktrees/feature-561-spec`
 
 **Status** — PLAN FROZEN after the Size L plan-plus-ADR challenge. Ready for owner Gate 1. The spec PR merge is the Gate 1 receipt. Phase B pickup, implementation, and runtime acceptance follow separately. See [the challenge dispositions](brief.md#phase-2-step-6-adjudication).
 

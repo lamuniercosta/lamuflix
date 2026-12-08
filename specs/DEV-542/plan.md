@@ -1,6 +1,6 @@
 # Implementation Plan: Recommendation cards show seed and evidence
 
-**Branch**: `feature/542-spec` (worktree `F:/Dev/LamuFlix.worktrees/feature-542-spec`) | **Date**: 2026-11-19 | **Spec**: `specs/DEV-542/spec.md`
+**Branch**: `feature/542-spec` (worktree `[historical-development-root]/LamuFlix.worktrees/feature-542-spec`) | **Date**: 2026-11-19 | **Spec**: `specs/DEV-542/spec.md`
 
 **Input**: Grill-closed private `brief.md` (Q1–Q5); `specs/DEV-542/CONCLUSIONS.md`; Maestri notes `DEV-542`, `recon-DEV-542` (lines 44–69, 71–97; HEAD `1ac83297c1ba8ffc936987e8b198ce8dc612b01a`); `specs/PRODUCT.md`; `.specify/memory/constitution.md` (cite only).
 

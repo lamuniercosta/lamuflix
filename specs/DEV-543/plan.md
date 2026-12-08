@@ -2,7 +2,7 @@
 
 **Branch**: `feature/543-spec` | **Date**: 2026-11-19 | **Spec**: `specs/DEV-543/spec.md`
 
-**Worktree**: `F:/Dev/LamuFlix.worktrees/feature-543-spec`
+**Worktree**: `[historical-development-root]/LamuFlix.worktrees/feature-543-spec`
 
 **Input**: Grill-closed `brief.md` (Q1–Q8); `CONCLUSIONS.md`; `ASSUMPTIONS.md`; Maestri note `DEV-543`; the authoritative DEV-543 YouTrack export provided by the Conductor in disposable `specs/DEV-543/ticket-text.txt`; historical intake pointers `recon-DEV-543` / `recon-DEV-543-2` (see `DRAFTING_RECEIPT.md` for pickup evidence); `specs/PRODUCT.md`; `.specify/memory/constitution.md` (cite only).
 

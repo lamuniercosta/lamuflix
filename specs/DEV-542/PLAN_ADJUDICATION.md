@@ -2,7 +2,7 @@
 
 **Status**: PLAN FROZEN (2026-11-19). All 28 findings are dispositioned and planning repairs were reread against brief, plan, tasks, spec, contract and Patron ruling. Gate 1, Build, and runtime acceptance remain pending.
 
-**Evidence**: `findings-DEV-542-Sentry` (12), `findings-DEV-542-Ledger` (8), and `findings-DEV-542-Compass` (8) in the Maestri LamuFlix notes. These dispositions use `recon-DEV-542:44–97`, the private brief Q1–Q5, the spec and contract, and Patron’s Plan Challenge Ruling in `CONCLUSIONS.md`. Worktree `F:/Dev/LamuFlix.worktrees/feature-542-spec`, branch `feature/542-spec`.
+**Evidence**: `findings-DEV-542-Sentry` (12), `findings-DEV-542-Ledger` (8), and `findings-DEV-542-Compass` (8) in the Maestri LamuFlix notes. These dispositions use `recon-DEV-542:44–97`, the private brief Q1–Q5, the spec and contract, and Patron’s Plan Challenge Ruling in `CONCLUSIONS.md`. Worktree `[historical-development-root]/LamuFlix.worktrees/feature-542-spec`, branch `feature/542-spec`.
 
 ## Dispositions
 

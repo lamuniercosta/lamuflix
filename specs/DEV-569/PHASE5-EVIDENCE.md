@@ -1,7 +1,7 @@
 # DEV-569 Phase 5 live Test URLs portal evidence (T012–T013)
 
 Session: `Test URLs` portal at `http://localhost:3000/movies/512`, worktree
-`F:/Dev/LamuFlix.worktrees/DEV-569`, branch `feature/DEV-569`, HEAD `d0c0509c`
+`[historical-development-root]/LamuFlix.worktrees/DEV-569`, branch `feature/DEV-569`, HEAD `d0c0509c`
 for the original run and HEAD `9be74d60` for the T012–T013 rerun below (no
 production code edits in either). All measurements are session-only page
 evaluation; no shipping instrumentation, exports or globals are used by the

@@ -123,7 +123,7 @@ Receipt for `specs/DEV-472/tasks.md:46` (T000). Recorded by Cog under the Phase 
 | Merged at | 2026-11-15T07:43:58Z |
 | Merge performed by | the user (ordinary owner Gate 1 merge); no seat claimed it |
 
-Verification commands, read-only, from `F:/Dev/LamuFlix.worktrees/DEV-472`:
+Verification commands, read-only, from `[historical-development-root]/LamuFlix.worktrees/DEV-472`:
 
 - `gh pr view 413 --json number,state,mergedAt,mergeCommit,baseRefName,url` → exit 0; `state` `MERGED`, `mergeCommit.oid` `52f6fb2e69eb25b1ae5f1143ade96009fc810dec`, `baseRefName` `main`, `mergedAt` `2026-11-15T07:43:58Z`.
 - `git fetch origin main` then `git merge-base --is-ancestor 52f6fb2e origin/main` → exit 0, so the merge commit is contained in `origin/main` (`d19668de114727c217aeebf567d762b0f75a0c9e` at read-back).

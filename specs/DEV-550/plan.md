@@ -1,6 +1,6 @@
 # Implementation Plan: HTTP client outbound address guard and architecture rules
 
-**Branch**: `feature/550-spec` (worktree `F:/Dev/LamuFlix.worktrees/feature-550-spec`) | **Date**: 2026-11-28 | **Spec**: `specs/DEV-550/spec.md`
+**Branch**: `feature/550-spec` (worktree `[historical-development-root]/LamuFlix.worktrees/feature-550-spec`) | **Date**: 2026-11-28 | **Spec**: `specs/DEV-550/spec.md`
 
 **Input**: Grill-closed `brief.md` (Q1–Q6); `CONCLUSIONS.md`; Maestri notes `DEV-550`, `recon-DEV-550`; `specs/PRODUCT.md`; `.specify/memory/constitution.md` (cite only).
 

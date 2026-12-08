@@ -1,6 +1,6 @@
 # DEV-588 planning brief
 
-- Lane: Phase 2 steps 1–3.1, size M, no `ui:` tag. Worktree `F:/Dev/LamuFlix.worktrees/feature-588-spec`, branch `feature/588-spec`, intake base `5eec4f0287f6902211244dad9f264b52c46cb6f4`.
+- Lane: Phase 2 steps 1–3.1, size M, no `ui:` tag. Worktree `[historical-development-root]/LamuFlix.worktrees/feature-588-spec`, branch `feature/588-spec`, intake base `5eec4f0287f6902211244dad9f264b52c46cb6f4`.
 - Sources: live DEV-588 (Wanted 1–9, Done when, Out of scope, Where it lands, Open points and Needs), notes DEV-588 and recon-DEV-588, `specs/PRODUCT.md` §§1, 3–5, and the Maestri charter §2.3.
 
 ## Frozen scope

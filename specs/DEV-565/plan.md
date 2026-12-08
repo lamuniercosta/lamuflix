@@ -2,7 +2,7 @@
 
 **Branch**: `feature/565-spec` | **Date**: 2026-11-23 | **Spec**: `specs/DEV-565/spec.md`
 
-**Worktree**: `F:/Dev/LamuFlix.worktrees/feature-565-spec`
+**Worktree**: `[historical-development-root]/LamuFlix.worktrees/feature-565-spec`
 
 **Input**: Grill-closed `brief.md` (Q1–Q8) plus analyze-time Q9; `CONCLUSIONS.md` Q1–Q9; Maestri notes `DEV-565`, `recon-DEV-565` (HEAD `15c1e43af7ba6c3d5f37efbabd4a313164588932`); `specs/DEV-565/ticket-text.txt`; `specs/PRODUCT.md`; `.specify/memory/constitution.md` (cite only in this drafting round — no amendment here).
 

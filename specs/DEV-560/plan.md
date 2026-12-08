@@ -1,6 +1,6 @@
 # Implementation Plan: Status page — every dependency with its cause and its fix
 
-**Branch**: `feature/560-spec` (worktree `F:/Dev/LamuFlix.worktrees/feature-560-spec`) | **Date**: 2026-11-28 | **Spec**: `specs/DEV-560/spec.md`
+**Branch**: `feature/560-spec` (worktree `[historical-development-root]/LamuFlix.worktrees/feature-560-spec`) | **Date**: 2026-11-28 | **Spec**: `specs/DEV-560/spec.md`
 
 **Input**: Grill-closed `brief.md` (Q1–Q12, §5.6 D1–D8, §5.7 D4-amended + D9–D19 + addendum); `CONCLUSIONS.md`; `ASSUMPTIONS.md`; Maestri notes `DEV-560`, `recon-DEV-560`; `specs/PRODUCT.md`; `.specify/memory/constitution.md` (cite only).
 

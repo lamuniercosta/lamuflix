@@ -1,6 +1,6 @@
 # DEV-510 plan adjudication
 
-Date: 2026-11-15. Seat: Keel. Current worktree/branch: F:/Dev/LamuFlix.worktrees/DEV-510; feature/DEV-510. Historical spec-phase provenance: F:/Dev/LamuFlix.worktrees/feature-510-spec; feature/510-spec. Recon/review baseline: 6edd0d16f0dd51950c56e21f2c866467dc5dff77. Original freeze text reviewed uncommitted planning work over that baseline; this is not an implementation-head review.
+Date: 2026-11-15. Seat: Keel. Current worktree/branch: [historical-development-root]/LamuFlix.worktrees/DEV-510; feature/DEV-510. Historical spec-phase provenance: [historical-development-root]/LamuFlix.worktrees/feature-510-spec; feature/510-spec. Recon/review baseline: 6edd0d16f0dd51950c56e21f2c866467dc5dff77. Original freeze text reviewed uncommitted planning work over that baseline; this is not an implementation-head review.
 
 ## Authority and closing bar
 

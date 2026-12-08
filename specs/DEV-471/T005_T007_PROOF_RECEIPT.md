@@ -1,7 +1,7 @@
 # DEV-471 Phase 3 proof receipt — User Story 3 (T005–T007)
 
 Scrubbed receipt for the stubbed fixture-correlated full-flow smoke. Captured 2026-11-16 on
-`feature/DEV-471` in `F:/Dev/LamuFlix.worktrees/DEV-471`. No credentials, generated settings
+`feature/DEV-471` in `[historical-development-root]/LamuFlix.worktrees/DEV-471`. No credentials, generated settings
 values, or connection strings appear here.
 
 ## Environment

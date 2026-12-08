@@ -1,6 +1,6 @@
 # Implementation Plan: Movie details About section
 
-**Branch**: `feature/570-spec` (worktree `F:/Dev/LamuFlix.worktrees/feature-570-spec`) | **Date**: 2026-11-25 | **Spec**: `specs/DEV-570/spec.md`
+**Branch**: `feature/570-spec` (worktree `[historical-development-root]/LamuFlix.worktrees/feature-570-spec`) | **Date**: 2026-11-25 | **Spec**: `specs/DEV-570/spec.md`
 
 **Input**: Grill-closed `brief.md` (Q1–Q5); `CONCLUSIONS.md`; `ASSUMPTIONS.md`; Maestri notes `DEV-570`, `recon-DEV-570`; `specs/PRODUCT.md`; `.specify/memory/constitution.md` (cite only).
 

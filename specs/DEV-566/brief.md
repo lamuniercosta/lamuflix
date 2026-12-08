@@ -1,6 +1,6 @@
 # DEV-566 Brief
 
-**PLAN FROZEN** · Size M · Owner Gate 1 pending. Worktree `F:/Dev/LamuFlix.worktrees/feature-566-spec`, branch `feature/566-spec`. Source recon pinned to `c7d5fb025b3793680a02fdf5f1785553becf9343`. Authority is the [ticket](ticket-text.txt), the [eight Patron rulings](CONCLUSIONS.md) and the [plan adjudication](PLAN_ADJUDICATION.md).
+**PLAN FROZEN** · Size M · Owner Gate 1 pending. Worktree `[historical-development-root]/LamuFlix.worktrees/feature-566-spec`, branch `feature/566-spec`. Source recon pinned to `c7d5fb025b3793680a02fdf5f1785553becf9343`. Authority is the [ticket](ticket-text.txt), the [eight Patron rulings](CONCLUSIONS.md) and the [plan adjudication](PLAN_ADJUDICATION.md).
 
 ## Frozen scope and review terms
 

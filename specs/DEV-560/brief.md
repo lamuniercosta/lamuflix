@@ -1,6 +1,6 @@
 # DEV-560 brief: Status page, every dependency with its cause and its fix
 
-Author: Keel (Thinker). Size: L. Worktree `F:\Dev\LamuFlix.worktrees\feature-560-spec`, branch `feature/560-spec`, base HEAD `e1649d533018ee7311144c8c3953895c8cfcb0e2`.
+Author: Keel (Thinker). Size: L. Worktree `[historical-development-root]\LamuFlix.worktrees\feature-560-spec`, branch `feature/560-spec`, base HEAD `e1649d533018ee7311144c8c3953895c8cfcb0e2`.
 Sources: ticket DEV-560 (`scripts/get-task.ps1 -TaskId DEV-560`), note `recon-DEV-560`, `specs/PRODUCT.md`, Patron rulings in `specs/DEV-560/CONCLUSIONS.md` and `specs/DEV-560/ASSUMPTIONS.md`, questions in `specs/DEV-560/grill-questions.md`.
 If a decision is not in this file, it is not decided. Quill drafts `spec.md`, `plan.md` and `tasks.md` from it.
 

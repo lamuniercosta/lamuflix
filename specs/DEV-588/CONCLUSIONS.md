@@ -22,7 +22,7 @@
 
 **Keel asked**
 
-> [from Keel] DEV-588 grill Q2 in F:/Dev/LamuFlix.worktrees/feature-588-spec, branch feature/588-spec. Evidence: DEV-588, recon-DEV-588 lines 12-14 and 22-25, ticket Wanted 3-5 and Done when. What write semantics should Quill specify when a caller repeats a PUT, sends a different choice for an existing title, or clicks a card whose snapshot aged out before the request? I recommend a local metadata lookup by TMDb ID in persisted recommendation contributions, atomic one-row-per-ID write, identical choice as a true no-op including timestamp, and a different valid choice as a replacement of that row without adding a UI edit route. Capture clicked-card metadata via the local source and use injected UTC time. Preserving the ticket's choice-only body and 204/400 contract leaves an unresolved case if no local snapshot exists at all. Please rule on that boundary explicitly, including whether authorizing any new response or field would require an owner checkbox. Please reply in chat and leave the artifacts to Keel.
+> [from Keel] DEV-588 grill Q2 in [historical-development-root]/LamuFlix.worktrees/feature-588-spec, branch feature/588-spec. Evidence: DEV-588, recon-DEV-588 lines 12-14 and 22-25, ticket Wanted 3-5 and Done when. What write semantics should Quill specify when a caller repeats a PUT, sends a different choice for an existing title, or clicks a card whose snapshot aged out before the request? I recommend a local metadata lookup by TMDb ID in persisted recommendation contributions, atomic one-row-per-ID write, identical choice as a true no-op including timestamp, and a different valid choice as a replacement of that row without adding a UI edit route. Capture clicked-card metadata via the local source and use injected UTC time. Preserving the ticket's choice-only body and 204/400 contract leaves an unresolved case if no local snapshot exists at all. Please rule on that boundary explicitly, including whether authorizing any new response or field would require an owner checkbox. Please reply in chat and leave the artifacts to Keel.
 
 **Patron answered**
 
@@ -40,7 +40,7 @@
 
 **Keel asked**
 
-> [from Keel] DEV-588 Q3, F:/Dev/LamuFlix.worktrees/feature-588-spec branch feature/588-spec. Where should the single Undo notice appear? I recommend directly under the row heading, a stable in-section position that stays visible when the last card leaves and avoids needing a shared notice system. Keep the ticket copy, polite announcement and keyboard access. DEV-588 Wanted 8 and Open points, recon-DEV-588 lines 14-15, and the DEV-588 note (no ui tag) are the basis. Please reply here. Keel will record the exchange.
+> [from Keel] DEV-588 Q3, [historical-development-root]/LamuFlix.worktrees/feature-588-spec branch feature/588-spec. Where should the single Undo notice appear? I recommend directly under the row heading, a stable in-section position that stays visible when the last card leaves and avoids needing a shared notice system. Keep the ticket copy, polite announcement and keyboard access. DEV-588 Wanted 8 and Open points, recon-DEV-588 lines 14-15, and the DEV-588 note (no ui tag) are the basis. Please reply here. Keel will record the exchange.
 
 **Patron answered**
 
@@ -56,7 +56,7 @@
 
 **Keel asked**
 
-> [from Keel] DEV-588 Q4, F:/Dev/LamuFlix.worktrees/feature-588-spec branch feature/588-spec. Approve this Undo race policy? Start 10s on click. Undo restores the card immediately, but DELETE waits for that PUT to succeed. If PUT fails, restore just that card and show the save error. If DELETE fails, re-hide the card and announce Undo failed. A newer click owns the single notice; stale responses never change it or resurrect other hidden IDs. Basis: DEV-588 Wanted 7-8 and recon-DEV-588 lines 12-15. This keeps the existing section and query API; no new route or dependency.
+> [from Keel] DEV-588 Q4, [historical-development-root]/LamuFlix.worktrees/feature-588-spec branch feature/588-spec. Approve this Undo race policy? Start 10s on click. Undo restores the card immediately, but DELETE waits for that PUT to succeed. If PUT fails, restore just that card and show the save error. If DELETE fails, re-hide the card and announce Undo failed. A newer click owns the single notice; stale responses never change it or resurrect other hidden IDs. Basis: DEV-588 Wanted 7-8 and recon-DEV-588 lines 12-15. This keeps the existing section and query API; no new route or dependency.
 
 **Patron answered**
 
@@ -72,7 +72,7 @@
 
 **Keel asked**
 
-> [from Keel] DEV-588 Q5, F:/Dev/LamuFlix.worktrees/feature-588-spec branch feature/588-spec. Approve the review closing bar for DEV-588? I recommend that Critical/High findings with a verified concrete failure, any proven frozen acceptance or contract violation at any severity, and applicable red required gates block. Limit fixes to the ADR/doc alignment, choice storage/API, exact-ID pre-evidence filtering, card/Undo, and their verification. Cap at two review rounds and two fix commits per round; carry unresolved blockers to owner review with the PR. Basis: DEV-588 Done when, recon-DEV-588, task-pipeline and agent-pipeline Loop Discipline.
+> [from Keel] DEV-588 Q5, [historical-development-root]/LamuFlix.worktrees/feature-588-spec branch feature/588-spec. Approve the review closing bar for DEV-588? I recommend that Critical/High findings with a verified concrete failure, any proven frozen acceptance or contract violation at any severity, and applicable red required gates block. Limit fixes to the ADR/doc alignment, choice storage/API, exact-ID pre-evidence filtering, card/Undo, and their verification. Cap at two review rounds and two fix commits per round; carry unresolved blockers to owner review with the PR. Basis: DEV-588 Done when, recon-DEV-588, task-pipeline and agent-pipeline Loop Discipline.
 
 **Patron answered**
 
@@ -88,7 +88,7 @@
 
 **Keel asked**
 
-> [from Keel] DEV-588 Q6, F:/Dev/LamuFlix.worktrees/feature-588-spec branch feature/588-spec. Approve the delivery sequence from DEV-588 and recon-DEV-588? ADR Accepted first; glossary and Product alignment; confirm DEV-587 merged before ranking edits; real DB storage proof, API and pre-provider exclusion tests; generate OpenAPI and TS; use existing For You styles for the ticket design pass within the web task (no separate Palette handoff, no ui tag), then component/e2e regressions and home-library before/after evidence. Apply Size M backend and web gates. This keeps build tasks dependent on Gate 1 and adds no new layer or dependency.
+> [from Keel] DEV-588 Q6, [historical-development-root]/LamuFlix.worktrees/feature-588-spec branch feature/588-spec. Approve the delivery sequence from DEV-588 and recon-DEV-588? ADR Accepted first; glossary and Product alignment; confirm DEV-587 merged before ranking edits; real DB storage proof, API and pre-provider exclusion tests; generate OpenAPI and TS; use existing For You styles for the ticket design pass within the web task (no separate Palette handoff, no ui tag), then component/e2e regressions and home-library before/after evidence. Apply Size M backend and web gates. This keeps build tasks dependent on Gate 1 and adds no new layer or dependency.
 
 **Patron answered**
 

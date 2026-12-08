@@ -1,6 +1,6 @@
 # Implementation Plan: Restore subtitle search and apply
 
-**Branch**: `feature/525-spec` (worktree `F:/Dev/LamuFlix.worktrees/feature-525-spec`) | **Date**: 2026-11-19 | **Spec**: `specs/DEV-525/spec.md`
+**Branch**: `feature/525-spec` (worktree `[historical-development-root]/LamuFlix.worktrees/feature-525-spec`) | **Date**: 2026-11-19 | **Spec**: `specs/DEV-525/spec.md`
 
 **Input**: Grill-closed `brief.md` (Q1–Q3 and plan challenge decisions), `CONCLUSIONS.md`, `PLAN_ADJUDICATION.md`, task note `DEV-525`, and recon note `recon-DEV-525` (lines 9–12, 14–21, 26–31). Recon revisions record historical inspections.
 

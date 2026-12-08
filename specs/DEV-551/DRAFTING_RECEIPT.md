@@ -1,7 +1,7 @@
 # DEV-551 drafting receipt (Quill)
 
 **Date**: 2026-11-28
-**Worktree**: `F:/Dev/LamuFlix.worktrees/feature-551-spec`
+**Worktree**: `[historical-development-root]/LamuFlix.worktrees/feature-551-spec`
 **Branch**: `feature/551-spec` (verified)
 **HEAD at draft**: `6328e801` (plan-challenge fix round 2; uncommitted)
 **PYTHONUTF8**: 1

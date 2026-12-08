@@ -2,7 +2,7 @@
 
 ## Evidence and sequencing
 
-Size M, no `ui:` tag. Plan against `feature/590-spec` at `5eec4f0287f6902211244dad9f264b52c46cb6f4` in `F:/Dev/LamuFlix.worktrees/feature-590-spec`. Authority for scope and acceptance is the ticket reproduced in `recon-DEV-590` lines 38–94. Code baseline and test inventory are in lines 8–29. Patron's complete rulings follow below and are recorded in [CONCLUSIONS.md](CONCLUSIONS.md). See [ASSUMPTIONS.md](ASSUMPTIONS.md) for the taste decisions.
+Size M, no `ui:` tag. Plan against `feature/590-spec` at `5eec4f0287f6902211244dad9f264b52c46cb6f4` in `[historical-development-root]/LamuFlix.worktrees/feature-590-spec`. Authority for scope and acceptance is the ticket reproduced in `recon-DEV-590` lines 38–94. Code baseline and test inventory are in lines 8–29. Patron's complete rulings follow below and are recorded in [CONCLUSIONS.md](CONCLUSIONS.md). See [ASSUMPTIONS.md](ASSUMPTIONS.md) for the taste decisions.
 
 Quill drafts the spec, plan and tasks from this brief. Keel analyzes them read-only, and size-M plan challenge precedes provisional Gate 1. Build begins after owner Gate 1 and the DEV-589 delivery merge. DEV-589's merge is a sequencing prerequisite because it changes the same ranking code. Establish current-row parity against that post-merge baseline. The no-`ui:` classification means no Palette design artifact is required.
 

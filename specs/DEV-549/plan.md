@@ -1,6 +1,6 @@
 # Implementation Plan: Shared service fakes and test egress guard
 
-**Branch**: `feature/549-spec` (worktree `F:/Dev/LamuFlix.worktrees/feature-549-spec`) | **Date**: 2026-11-28 | **Spec**: `specs/DEV-549/spec.md`
+**Branch**: `feature/549-spec` (worktree `[historical-development-root]/LamuFlix.worktrees/feature-549-spec`) | **Date**: 2026-11-28 | **Spec**: `specs/DEV-549/spec.md`
 
 **Input**: Grill-closed `brief.md` (Q1–Q11 and Step 6); `CONCLUSIONS.md`; `ASSUMPTIONS.md`; Maestri notes `DEV-549`, `recon-DEV-549`; `specs/PRODUCT.md`; `.specify/memory/constitution.md` (cite only).
 

@@ -1,6 +1,6 @@
 # DEV-517 | For You load more and suggestion replacement
 
-**PLAN FROZEN.** Patron closed the Q1–Q8 grill and ruled on the round-one refinements in `CONCLUSIONS.md`. Size M, branch `feature/517-spec`, worktree `F:/Dev/LamuFlix.worktrees/feature-517-spec`. Intake recon is pinned to `1bbc8a637b97ec2efdf0eaa6f2be6da8abbbc089`. Gate 1, implementation, runtime acceptance and merge clearance remain pending.
+**PLAN FROZEN.** Patron closed the Q1–Q8 grill and ruled on the round-one refinements in `CONCLUSIONS.md`. Size M, branch `feature/517-spec`, worktree `[historical-development-root]/LamuFlix.worktrees/feature-517-spec`. Intake recon is pinned to `1bbc8a637b97ec2efdf0eaa6f2be6da8abbbc089`. Gate 1, implementation, runtime acceptance and merge clearance remain pending.
 
 ## Frozen scope
 

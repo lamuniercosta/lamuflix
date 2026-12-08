@@ -1,6 +1,6 @@
 # Implementation Plan: Distinct downloaded subtitle track labels
 
-**Branch**: `feature/553-spec` (worktree `F:/Dev/LamuFlix.worktrees/feature-553-spec`) | **Date**: 2026-11-28 | **Spec**: `specs/DEV-553/spec.md`
+**Branch**: `feature/553-spec` (worktree `[historical-development-root]/LamuFlix.worktrees/feature-553-spec`) | **Date**: 2026-11-28 | **Spec**: `specs/DEV-553/spec.md`
 
 **Input**: Grill-closed `brief.md` (Q1–Q10); `CONCLUSIONS.md`; `ASSUMPTIONS.md`; Maestri notes `DEV-553`, `recon-DEV-553`; `specs/PRODUCT.md`; `.specify/memory/constitution.md` (cite only).
 

@@ -1,7 +1,7 @@
 # DEV-552 drafting receipt (Quill)
 
 **Date**: 2026-11-28
-**Worktree**: `F:/Dev/LamuFlix.worktrees/feature-552-spec`
+**Worktree**: `[historical-development-root]/LamuFlix.worktrees/feature-552-spec`
 **Branch**: `feature/552-spec` (verified)
 **HEAD at this repair**: `e9175fcb813bfc3ef17e4f17c0b99bb041ce690d` (Q1–Q8 ruling commits; brief/ADR Keel-owned)
 **PYTHONUTF8**: 1
@@ -80,10 +80,10 @@ Canonical: `brief.md` Plan challenge dispositions items 1–9; `CONCLUSIONS.md` 
 
 ## Final matching hashes (final Phase 2 repair; canonical = private)
 
-- Canonical plan: `F:\Dev\LamuFlix.worktrees\feature-552-spec\specs\DEV-552\plan.md`
+- Canonical plan: `[historical-development-root]\LamuFlix.worktrees\feature-552-spec\specs\DEV-552\plan.md`
 - Private plan: `C:\Users\lamun\AppData\Local\LamuFlix\artifacts\LamuFlix\DEV-552\plan.md`
 - plan.md SHA-256 (canonical = private): `8B6A64C8E4A67178F7B196D9DD08D2192F1016751E4553007FA916E450CBFD5C`
-- Canonical tasks: `F:\Dev\LamuFlix.worktrees\feature-552-spec\specs\DEV-552\tasks.md`
+- Canonical tasks: `[historical-development-root]\LamuFlix.worktrees\feature-552-spec\specs\DEV-552\tasks.md`
 - Private tasks: `C:\Users\lamun\AppData\Local\LamuFlix\artifacts\LamuFlix\DEV-552\tasks.md`
 - tasks.md SHA-256 (canonical = private): `626C9BB78D0B2884F61DAC7223A8712D0F91729C6CD538B41B5EC062D5F3EED3`
 - `git diff --no-index` plan/tasks: exit 0 (byte-identical)

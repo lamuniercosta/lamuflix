@@ -4,9 +4,9 @@
 
 Phase 2 grill closed with Patron after seven questions (cap: twelve). PLAN FROZEN — Keel, 2026-11-15, after Patron PA1 and independent reread; see PLAN_ADJUDICATION.md. Gate 1 / T000 is complete: spec PR #415 merged at 22261b356b8aec7f06b00380d42f4dbf2b755d28, as recorded in CONCLUSIONS.md Phase B pickup synchronization. T001b serializer seam is complete at f6647681; T002 baseline is measured at d1809a46 and feasibility PASSED under amended A1 (Patron 4abc7c53). T003+ remains held for derivative repair and independent reread of Findings 1-2. Implementation verification, T010 post-change measurements, delivery merge, promotion and runtime acceptance remain pending; no all-green gate result is claimed.
 
-Current implementation worktree: `F:/Dev/LamuFlix.worktrees/DEV-510`.
+Current implementation worktree: `[historical-development-root]/LamuFlix.worktrees/DEV-510`.
 Current branch: `feature/DEV-510`.
-Historical spec-phase worktree/branch: `F:/Dev/LamuFlix.worktrees/feature-510-spec`, `feature/510-spec`.
+Historical spec-phase worktree/branch: `[historical-development-root]/LamuFlix.worktrees/feature-510-spec`, `feature/510-spec`.
 Recon baseline: `6edd0d16f0dd51950c56e21f2c866467dc5dff77`.
 
 Authoritative ticket provenance: `recon-DEV-510` lines 51-67, recording `scripts/get-task.ps1 DEV-510` from this worktree. Implementation/test mapping: recon lines 27-37. Earlier recon statements that ticket text was unavailable are superseded by lines 51-67. Full grill exchanges, cited bases and implications are in [CONCLUSIONS.md](CONCLUSIONS.md); quantified acceptance interpretations are tagged `[assumed]` in [ASSUMPTIONS.md](ASSUMPTIONS.md).

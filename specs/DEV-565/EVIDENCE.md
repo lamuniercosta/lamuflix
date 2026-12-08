@@ -6,7 +6,7 @@ Status: T010 README complete; T011 hosted checks green; T012 live receipts **pen
 
 | Field | Value |
 |---|---|
-| Worktree | `F:/Dev/LamuFlix.worktrees/DEV-565` |
+| Worktree | `[historical-development-root]/LamuFlix.worktrees/DEV-565` |
 | Branch | `feature/DEV-565` |
 | Runtime/cutover commit verified | `a37c5e2c993bcba71f7d4de945542d8b57a9a197` (`DEV-565 - Phase 4 deploy parity guard and gitleaks`) |
 | Phase 5 additions verified | `README.md`, `specs/DEV-565/tasks.md`, this evidence file |

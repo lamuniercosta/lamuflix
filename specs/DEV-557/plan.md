@@ -1,6 +1,6 @@
 # Implementation Plan: OMDb and TMDb metadata-provider contract suite
 
-**Branch**: `feature/557-spec` (worktree `F:/Dev/LamuFlix.worktrees/feature-557-spec`) | **Date**: 2026-11-28 | **Spec**: `specs/DEV-557/spec.md`
+**Branch**: `feature/557-spec` (worktree `[historical-development-root]/LamuFlix.worktrees/feature-557-spec`) | **Date**: 2026-11-28 | **Spec**: `specs/DEV-557/spec.md`
 
 **Input**: Grill-closed `brief.md` (Q1–Q7); `CONCLUSIONS.md`; Maestri notes `DEV-557`, `recon-DEV-557`; `specs/PRODUCT.md`; `.specify/memory/constitution.md` (cite only).
 

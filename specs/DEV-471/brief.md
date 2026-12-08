@@ -2,7 +2,7 @@
 
 Status: PLAN FROZEN — Keel, 2026-11-15. Gate 1 spec PR #414 merged at 0e6a68934ef8767dc00618aecd22d3376f8fb913 (receipt synchronized 2026-11-16). Phase B T001 complete on 2026-11-16; Anvil cleared for local tasks.md Phase 2 T002-T004. See T001 closure and Phase 2 dispatch clearance below. Compose runtime acceptance, implementation gate results, protection verification and merge clearance remain open.
 
-Worktree: F:/Dev/LamuFlix.worktrees/feature-471-spec  
+Worktree: [historical-development-root]/LamuFlix.worktrees/feature-471-spec\
 Branch: feature/471-spec  
 Intake HEAD: e06587031dae1d974a41ee98e7b23aa291107129. Latest recon snapshot: 0e13095865948a342ffe30b4279e059c66440eab. These identify evidence snapshots, not a claim of the current post-document-write HEAD.  
 Claimed ADR: 0043, assigned by Conductor and recorded in chain.  
@@ -148,7 +148,7 @@ This freeze supersedes historical pending/withheld language in earlier entries. 
 
 ## T001 closure and Phase 2 dispatch clearance — Keel (2026-11-16)
 
-Decision: T001 is complete; Anvil is cleared for local tasks.md Phase 2 T002-T004 in `F:/Dev/LamuFlix.worktrees/DEV-471`, branch `feature/DEV-471`. This supersedes the earlier T001-open/dispatch-blocked status and historical Gate 1 pending language. The scope, approach, task order, authorized files, test strategy and closing bar stay as frozen.
+Decision: T001 is complete; Anvil is cleared for local tasks.md Phase 2 T002-T004 in `[historical-development-root]/LamuFlix.worktrees/DEV-471`, branch `feature/DEV-471`. This supersedes the earlier T001-open/dispatch-blocked status and historical Gate 1 pending language. The scope, approach, task order, authorized files, test strategy and closing bar stay as frozen.
 
 Basis: prior pickup reanalysis and recon disposition recorded above and in DEV-471 task note lines 41-57; pre-edit baseline receipts in DEV-471:20-24; remaining fixture-decoding prerequisite now demonstrated by Wisp in `recon-DEV-471:12-35`, section Chromium probe execution. The approved script is in note `DEV-471-Keel-Chromium-probe`. Receipt: exit 0, verdict PASS; `docker/sample-library/Big Buck Bunny (2008).mp4`, 202927 bytes, SHA-256 `3a82a333fe6127cc03bcdbc4e3aff69a6c99abcd34a9a14d60e870d9ced8de07`; Playwright 1.65.0, Chromium 158.0.8127.18; dimensions 320x180, duration 8 seconds, currentTime 0 to 0.004345, readyState 4. These are supplied execution facts, not a probe rerun by Keel. Earlier recon line references retain their historical layout; current probe evidence is specifically lines 12-35.
 

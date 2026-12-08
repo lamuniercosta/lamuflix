@@ -4,7 +4,7 @@
 
 Runtime acceptance is **not** claimed here. Layers 1 (static assertions) and 2 (`scripts/Test-RunMutation.ps1`) are recorded below, and Layer 3b now carries the hosted evidence ledger; every hosted receipt (T009–T011) and the residual hosted exit-2 label proof remain **pending**.
 
-- Worktree: `F:/Dev/LamuFlix.worktrees/DEV-472`
+- Worktree: `[historical-development-root]/LamuFlix.worktrees/DEV-472`
 - Branch: `feature/DEV-472`
 - HEAD at validation: `180e51ddb96af07713bf738740a3aad8a0128c22` (T004/T005, US2)
 - Comparison base: `origin/main` = `b98a4b0a6287673e56015145862be43c2e3dd3d0`
@@ -132,7 +132,7 @@ No gate is folded into PASS: the five exit-2 results are recorded as `SKIPPED (s
 
 ## Layer 3b — Hosted evidence ledger (T008)
 
-Ledger state as of 2026-11-16, before this phase's commit, from worktree `F:/Dev/LamuFlix.worktrees/DEV-472` on `feature/DEV-472`:
+Ledger state as of 2026-11-16, before this phase's commit, from worktree `[historical-development-root]/LamuFlix.worktrees/DEV-472` on `feature/DEV-472`:
 
 - HEAD: `6428db07756740f1f913328d2e839a7b1b041374` (T006/T007, US3 validation)
 - `origin/main`: `b98a4b0a6287673e56015145862be43c2e3dd3d0` — the delivered `ci.yml` is **not** on `main`

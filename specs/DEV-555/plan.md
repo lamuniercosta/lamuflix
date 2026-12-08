@@ -1,6 +1,6 @@
 # Implementation Plan: Subtitles BSPlayer provider
 
-**Branch**: `feature/555-spec` (worktree `F:/Dev/LamuFlix.worktrees/feature-555-spec`) | **Date**: 2026-11-28 | **Spec**: `specs/DEV-555/spec.md`
+**Branch**: `feature/555-spec` (worktree `[historical-development-root]/LamuFlix.worktrees/feature-555-spec`) | **Date**: 2026-11-28 | **Spec**: `specs/DEV-555/spec.md`
 
 **Input**: Grill-closed `brief.md` (Q1–Q5 and plan-challenge D1–D15); `CONCLUSIONS.md`; `ASSUMPTIONS.md` (Q3); Maestri notes `DEV-555`, `recon-DEV-555`; `specs/PRODUCT.md`; `.specify/memory/constitution.md` (cite principles only).
 
