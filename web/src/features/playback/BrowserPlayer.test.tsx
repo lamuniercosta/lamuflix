@@ -4246,3 +4246,41 @@ describe('DEV-593 US2 popup hotkey arbitration (Group B)', () => {
     expect(screen.getByRole('dialog', { name: DIALOG_TITLE })).toBeInTheDocument();
   });
 });
+
+describe('DEV-593 US3 result-row hotkey arbitration (Group B rebound)', () => {
+  const DIALOG_TITLE = `${FIND_SUBTITLES_COPY} · Dune (2021)`;
+
+  async function openFindWithRows(): Promise<HTMLElement> {
+    fireEvent.click(ccTrigger());
+    const surface = await openPanel();
+    await within(surface).findByRole('button', { name: SUBTITLE_FIND_MORE_COPY });
+    fireEvent.click(screen.getByRole('button', { name: SUBTITLE_FIND_MORE_COPY }));
+    const dialog = await screen.findByRole('dialog', { name: DIALOG_TITLE });
+    await within(dialog).findAllByRole('checkbox');
+    return dialog;
+  }
+
+  it('toggles the focused result checkbox with Space instead of pausing and never seeks with arrows', async () => {
+    renderPlayer({ year: 2021 });
+    await settlePlayback();
+    media.setSeekable(video(), [[0, 100]]);
+    const dialog = await openFindWithRows();
+    const checkbox = within(dialog).getAllByRole('checkbox')[0] as HTMLInputElement;
+    media.calls.length = 0;
+    checkbox.focus();
+    expect(checkbox).not.toBeChecked();
+
+    fireEvent.keyDown(checkbox, { key: ' ' });
+    fireEvent.keyUp(checkbox, { key: ' ' });
+
+    expect(within(dialog).getAllByRole('checkbox')[0]).toBeChecked();
+    expect(media.calls).toEqual([]);
+    expect(video().paused).toBe(false);
+
+    fireEvent.keyDown(checkbox, { key: 'ArrowRight' });
+    expect(video().currentTime).toBe(0);
+    fireEvent.keyDown(checkbox, { key: 'ArrowLeft' });
+    expect(video().currentTime).toBe(0);
+    expect(screen.getByRole('dialog', { name: DIALOG_TITLE })).toBeInTheDocument();
+  });
+});

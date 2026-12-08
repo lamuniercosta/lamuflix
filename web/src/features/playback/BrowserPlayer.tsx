@@ -46,6 +46,7 @@ import { useBrowserPlayer, type MediaDiagnostic } from './useBrowserPlayer';
 import { useSubtitleCues, type SubtitleCueList } from './useSubtitleCues';
 import { useSubtitleOptions } from './useSubtitleOptions';
 import { useSubtitlePlayback } from './useSubtitlePlayback';
+import { useSubtitleAcquisition } from './useSubtitleAcquisition';
 import type { SubtitleStorage } from './subtitlePreferences';
 import './BrowserPlayer.css';
 
@@ -245,8 +246,6 @@ export default function BrowserPlayer({
     movieId,
     open: false,
   }));
-  /** Movie-scoped like the CC surface: navigating to another movie never inherits the popup. */
-  const findOpen = findDialog.movieId === movieId && findDialog.open;
   /** Synchronous mirror of `findOpen` so the two dismissal paths cannot both run. */
   const findOpenRef = useRef(false);
   const surface = ccSurface.movieId === movieId ? ccSurface : freshSurface(movieId);
@@ -258,6 +257,12 @@ export default function BrowserPlayer({
   const settingsSection = settings.section;
   const [liveRate, setLiveRate] = useState(1);
   const subtitles = useSubtitlePlayback(movieId);
+  /**
+   * DEV-593 FR-014/FR-026: search is dialog-scoped and detaches on dismissal, while a submitted
+   * batch stays at this movie boundary. Both live in the existing acquisition seam.
+   */
+  const findOpen = findDialog.movieId === movieId && findDialog.open;
+  const acquisition = useSubtitleAcquisition(movieId, { active: findOpen });
   const { selection, contentStatus, tracks } = subtitles;
   const showTrack = selection !== null && contentStatus === 'ready';
   const selectionTrackId = selection?.trackId ?? null;
@@ -396,11 +401,13 @@ export default function BrowserPlayer({
   const dismissFindDialog = useCallback(() => {
     if (!findOpenRef.current) return;
     findOpenRef.current = false;
+    // FR-014: the popup closes, focus returns and the dialog-only search detaches once.
+    acquisition.detachSearch();
     setFindDialog({ movieId, open: false });
     const trigger = findMoreRef.current;
     if (trigger?.isConnected) trigger.focus();
     else regionRef.current?.focus();
-  }, [movieId]);
+  }, [acquisition, movieId]);
 
   const restoreTriggerFocus = useCallback((opened: 'cc' | 'menu') => {
     const trigger = opened === 'cc' ? ccTriggerRef.current : gearTriggerRef.current;
@@ -954,6 +961,8 @@ export default function BrowserPlayer({
                 title={title}
                 year={year}
                 narrowPlayer={surfaceWidthPx < NARROW_PLAYER_WIDTH_PX}
+                acquisition={acquisition}
+                playback={subtitles}
                 onDismiss={dismissFindDialog}
               />
             ) : null}

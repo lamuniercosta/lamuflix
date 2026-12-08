@@ -100,7 +100,17 @@ export interface SubtitleAcquisition {
   toggleCandidate: (candidateId: string) => void;
   downloadSelected: () => void;
   retrySearch: (language?: string) => void;
+  /** DEV-593 FR-014: dismiss detaches the dialog-only search and invalidates the opening. */
+  detachSearch: () => void;
   observeDownloadQuota: (providerId: string, quota: SubtitleQuota | null) => void;
+}
+
+export interface SubtitleAcquisitionOptions {
+  /**
+   * DEV-593 FR-014: search runs only while the Find subtitles dialog is open. The catalog read
+   * stays at the movie boundary, so a dismissal detaches search without losing a submitted batch.
+   */
+  active?: boolean;
 }
 
 interface CatalogSnapshot {
@@ -220,7 +230,10 @@ function applySettled(session: SearchSession, event: ProviderSettledEvent): Sear
   };
 }
 
-export function useSubtitleAcquisition(movieId: number | string): SubtitleAcquisition {
+export function useSubtitleAcquisition(
+  movieId: number | string,
+  { active = true }: SubtitleAcquisitionOptions = {},
+): SubtitleAcquisition {
   const numericId = Number(movieId);
   const [catalog, setCatalog] = useState<CatalogSnapshot>(INITIAL_CATALOG);
   const [sessions, setSessions] = useState<readonly SearchSession[]>([]);
@@ -236,6 +249,8 @@ export function useSubtitleAcquisition(movieId: number | string): SubtitleAcquis
   >({});
 
   const catalogGeneration = useRef(0);
+  /** DEV-593 FR-014: one identity per dialog opening; dismissal and navigation invalidate it. */
+  const openGeneration = useRef(0);
   const activeSearches = useRef(new Map<string, ActiveSearch>());
   const downloadGeneration = useRef(0);
   const observationSequence = useRef(0);
@@ -245,7 +260,15 @@ export function useSubtitleAcquisition(movieId: number | string): SubtitleAcquis
   const batchSequence = useRef(0);
   const settlementSequence = useRef(0);
 
+  /** Aborts and forgets every in-flight dialog search without touching the batch state. */
+  const detachSearches = useCallback(() => {
+    const searches = activeSearches.current;
+    searches.forEach(({ controller }) => controller.abort());
+    searches.clear();
+  }, []);
+
   useEffect(() => {
+    openGeneration.current += 1;
     const generation = catalogGeneration.current + 1;
     const searches = activeSearches.current;
     catalogGeneration.current = generation;
@@ -289,19 +312,6 @@ export function useSubtitleAcquisition(movieId: number | string): SubtitleAcquis
       if (generation !== catalogGeneration.current) return;
       if (failure !== undefined) reportApiFailure(failure);
       setCatalog(next);
-      if (next.status !== 'ready') return;
-      const automatic =
-        next.preferredLanguageCodes.length > 0
-          ? next.preferredLanguageCodes
-          : next.defaultLanguage
-            ? [next.defaultLanguage]
-            : [];
-      setSessions(
-        automatic.map((language) =>
-          createSession(language, false, 0, ++observationSequence.current),
-        ),
-      );
-      setChosenLanguage(automatic[0] ?? null);
     })();
 
     return () => {
@@ -310,6 +320,48 @@ export function useSubtitleAcquisition(movieId: number | string): SubtitleAcquis
       searches.clear();
     };
   }, [numericId]);
+
+  /** Any dismissal stops the dialog-only search work; a submitted batch is untouched (FR-026). */
+  useEffect(() => {
+    if (active) return;
+    detachSearches();
+  }, [active, detachSearches]);
+
+  useEffect(() => {
+    if (!active || catalog.status !== 'ready') return;
+    openGeneration.current += 1;
+    const automatic =
+      catalog.preferredLanguageCodes.length > 0
+        ? catalog.preferredLanguageCodes
+        : catalog.defaultLanguage
+          ? [catalog.defaultLanguage]
+          : [];
+    if (automatic.length === 0) return;
+    setSessions((current) =>
+      current.length > 0
+        ? current
+        : automatic.map((language) =>
+            createSession(language, false, 0, ++observationSequence.current),
+          ),
+    );
+    setChosenLanguage((current) => current ?? automatic[0] ?? null);
+  }, [active, catalog]);
+
+  /**
+   * DEV-593 FR-014: an explicit dismissal closes the popup, detaches the dialog-only search and
+   * invalidates the opening so a late answer cannot populate a later opening for this movie.
+   */
+  const detachSearch = useCallback(() => {
+    openGeneration.current += 1;
+    detachSearches();
+    selectedCandidates.current = new Set<string>();
+    setSessions([]);
+    setSelectedIds([]);
+    setChosenLanguage(null);
+    setDownloadProblem(null);
+    setLastDownload(null);
+    setDownloadingCandidateId(null);
+  }, [detachSearches]);
 
   const observeSearchQuota = useCallback((providerId: string, quota: SubtitleQuota | null) => {
     setProviderQuotas((current) =>
@@ -448,15 +500,19 @@ export function useSubtitleAcquisition(movieId: number | string): SubtitleAcquis
 
   const startSearch = useCallback(
     (session: SearchSession) => {
-      const key = `${numericId}:${session.language}:${session.attempt}`;
+      const generation = openGeneration.current;
+      const key = `${numericId}:${generation}:${session.language}:${session.attempt}`;
       const existing = activeSearches.current.get(session.language);
       if (existing?.key === key) return;
       existing?.controller.abort();
       const controller = new AbortController();
       activeSearches.current.set(session.language, { key, controller });
 
+      /** FR-014: a late answer must belong to the opening and the movie still shown. */
       const isCurrent = () =>
-        activeSearches.current.get(session.language)?.key === key && !controller.signal.aborted;
+        generation === openGeneration.current &&
+        activeSearches.current.get(session.language)?.key === key &&
+        !controller.signal.aborted;
       const update = (change: (current: SearchSession) => SearchSession) => {
         if (!isCurrent()) return;
         setSessions((current) =>
@@ -783,6 +839,7 @@ export function useSubtitleAcquisition(movieId: number | string): SubtitleAcquis
     toggleCandidate,
     downloadSelected,
     retrySearch,
+    detachSearch,
     observeDownloadQuota,
   };
 }

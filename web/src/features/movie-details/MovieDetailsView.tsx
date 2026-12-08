@@ -394,6 +394,7 @@ function MovieDetailsViewInner({
             <BrowserPlayer
               title={movie.title}
               movieId={movie.id}
+              year={metadata?.releaseYear ?? null}
               streamUrl={movieStreamUrl(movie.id)}
               localPlayEnabled={capability === 'enabled'}
               onOpenLocal={handleOpenLocal}
