@@ -944,10 +944,11 @@ describe('BrowserPlayer video click arbitration', () => {
     await playingPlayer();
     vi.useFakeTimers();
 
-    fireEvent.click(video());
-    fireEvent.click(video());
-    fireEvent.click(video());
-    fireEvent.doubleClick(video());
+    fireEvent.click(video(), { detail: 1 });
+    fireEvent.click(video(), { detail: 2 });
+    fireEvent.doubleClick(video(), { detail: 2 });
+    fireEvent(document, new Event('fullscreenchange'));
+    fireEvent.click(video(), { detail: 3 });
     await advance(arbitration * 2);
 
     expect(media.calls).toEqual([]);
@@ -3432,17 +3433,16 @@ describe('BrowserPlayer hook boost lifecycle', () => {
     });
     await waitForHookSourceLoads(2);
     await act(async () => {
+      hookControls(capture).setBoost(200);
+    });
+    await act(async () => {
       pending.resolve();
     });
 
-    expect(audio.sources).toHaveLength(0);
     expect(audio.contexts[0].closed).toBe(true);
-
-    await act(async () => {
-      hookControls(capture).setBoost(200);
-    });
     await waitFor(() => expect(audio.sources).toHaveLength(1));
 
+    expect(hookControls(capture).boostPercent).toBe(200);
     expect(audio.sources[0].element).toBe(element);
     expect(audio.contexts[1].gains[0].gain.value).toBe(2);
   });

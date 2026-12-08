@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
 } from 'react';
 import {
   MediaController,
@@ -704,13 +705,17 @@ export default function BrowserPlayer({
     [handleDelayKey, handleEscapeKey, handleSeekKey, handleTabKey, handleToggleKey],
   );
 
-  const handleVideoClick = useCallback(() => {
-    cancelPendingClick();
-    pendingClickRef.current = window.setTimeout(() => {
-      pendingClickRef.current = null;
-      togglePlay();
-    }, CLICK_ARBITRATION_MS);
-  }, [cancelPendingClick, togglePlay]);
+  const handleVideoClick = useCallback(
+    (event: ReactMouseEvent<HTMLElement>) => {
+      cancelPendingClick();
+      if (event.detail > 1) return;
+      pendingClickRef.current = window.setTimeout(() => {
+        pendingClickRef.current = null;
+        togglePlay();
+      }, CLICK_ARBITRATION_MS);
+    },
+    [cancelPendingClick, togglePlay],
+  );
 
   const handleVideoDoubleClick = useCallback(() => {
     cancelPendingClick();
