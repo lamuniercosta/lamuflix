@@ -14,7 +14,7 @@ Basis:
 
 ### Q1 closure — owner live probe, 2026-12-08
 
-The owner supplied the live SubDL v2 filtered and unfiltered responses. This closes Q1's missing-probe question. Source: `F:/Dev/lamuflix-player-rework/evidence-2026-12-08/EVIDENCE.md` (DEV-594 section) and the sanitized files in its `subdl/` directory.
+The owner supplied the live SubDL v2 filtered and unfiltered responses. This closes Q1's missing-probe question. Source: owner evidence bundle `evidence-2026-12-08`, specifically the DEV-594 section of `EVIDENCE.md` and the sanitized files in the bundle's `subdl/` directory.
 
 | Canonical app language | Verified SubDL request code | Response `language` | Positive control (saved body) |
 | --- | --- | --- | --- |
