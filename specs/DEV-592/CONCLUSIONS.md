@@ -43,3 +43,14 @@ Q4 ruling: Approved — preserve existing CC panel behaviour and media-chrome ho
 - Basis: DEV-592 ticket Scope — gear opens settings with Playback speed and Volume boost items showing current values and checked submenus (boost Off/125/150/175/200/250/300%), menus and CC panel work in fullscreen, close on Escape/outside click, are keyboard-only usable, and open above the bar inside the player.
 - Basis: DEV-592 ticket Must keep working / Acceptance — hotkeys Space/K, M, arrows ±10s, F, Escape, G/H, an open menu or focused slider takes the arrows otherwise they seek, seek hover uses media-chrome preview time, keyboard-only receipt covers gear/speed/boost/Escape and volume arrows, and Dependencies: None.
 - Basis: recon-DEV-592 lines 9-10 and 15 — `BrowserPlayer.tsx:562-584` already holds the CC trigger and playback-speed settings to extend, and `BrowserPlayer.test.tsx:368-419,740+` already covers control-bar composition and the gear speed menu, so this extends existing ownership rather than adding a layer.
+
+## Q5 — Permitted file scope (§2.3)
+
+### Keel
+[from Keel] DEV-592 Q5. What is the permitted file scope under charter §2.3? I recommend edits confined to the existing BrowserPlayer.tsx, BrowserPlayer.css, useBrowserPlayer.ts, and BrowserPlayer.test.tsx, with existing HLS/subtitle suites used for regression verification. Keep MovieDetailsView.tsx as an integration caller unless the tested open-to-view criterion forces a caller change under §2.3(6). No dependency changes, new project/layer, schema, API changes, Features:LocalPlay, secrets, or Process.Start. The cost is rebase coordination with DEV-584 in the shared test file, as the ticket states. Do you agree?
+
+### Patron
+Q5 ruling: Approved — implementation edits are confined to `BrowserPlayer.tsx`, `BrowserPlayer.css`, `useBrowserPlayer.ts`, and `BrowserPlayer.test.tsx`, with HLS/subtitle suites run as regression verification only; `MovieDetailsView.tsx` stays read-only unless the ticket-tested open-into-view criterion demonstrably forces a minimal caller change, which is then in scope as an AC-forced edit under §2.3(6) and must cite that criterion. No dependency, new project/layer, schema, API, `Features:LocalPlay`, secrets, or `Process.Start` change is permitted.
+- Basis: recon-DEV-592 lines 8-17 — the existing implementation, styles, hook, and tests live in those four files, `MovieDetailsView.tsx:394` is the sole integration caller, and the HLS/subtitle suites are regression consumers.
+- Basis: DEV-592 ticket Dependencies/Pipeline — Dependencies: None, and DEV-584 touches the same test file so whichever lands second rebases; ticket Scope names no dependency, schema, API, or local-play execution change.
+- Basis: `specs/PRODUCT.md` §5 care list items 1-6 and recon-DEV-592 line 21 — no new dependency, project/layer, schema, public API shape, secret, or `Process.Start` change is implicated, and no `Features:LocalPlay` match exists in the scoped player files.
