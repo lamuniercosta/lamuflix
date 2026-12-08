@@ -154,3 +154,18 @@ DEV-593 gate1: provisional — recorded 2026-12-08.
 - Basis: `/speckit-analyze` clean after plan-challenge fixes (33 FRs, 10 SCs, 21 tasks, full coverage, no constitution conflicts) and all 20 plan-challenge findings dispositioned (15 accepted, 1 accepted in part, 4 noted, no ticket) with above-bar fixes verified in the frozen package, per the Fix closure and Spec Kit read-back above.
 - Basis: `specs/DEV-593/checklists/requirements.md` User-Visible Outcome items are ticked, and `spec.md` names no owner question — no ticket contradiction and no constitution departure in Q1–Q6 or the supplemental Q3 ruling, so no `blocked: structural` escalation applies.
 - Effect: `spec.md` Status line is `gate1: provisional`; owner Gate 1 remains pending at T000 until the user merges the DEV-593 spec PR. Rigger may open the DEV-593: spec PR and set YouTrack State to Gate 1.
+
+---
+
+## T000 owner Gate 1 merge receipt
+
+[Spec PR #588](https://github.com/lamuniercosta/LamuFlix/pull/588) (`DEV-593: spec`) was verified as `MERGED` into `main` from `feature/593-spec` by Lamunier Costa (`lamuniercosta`) at `2026-12-08T10:47:26Z`. The merge commit is `d3360cf4ab0cc1d3f99ba9f5b7c4f8612afb9de2`, also the Build pickup HEAD. Source: `recon-DEV-593:28–33`. The owner merge completes Gate 1.
+
+## T001 pickup receipt
+
+Read-only comparison of the brief, spec, plan and tasks with the pickup evidence at `d3360cf4ab0cc1d3f99ba9f5b7c4f8612afb9de2` found no drift that changes the approved scope or task order.
+
+- The six playback files are present: `BrowserPlayer.tsx`, `SubtitlePanel.tsx`, `SubtitlesTab.tsx`, `SubtitlesTab.css`, `useSubtitleAcquisition.ts` and `subtitleAcquisition.ts`. The existing acquisition hook and helpers remain the implementation seams. The existing language, search, track content, download and sidecar routes are available through the generated contract in `web/src/api/types.ts`. Source: `recon-DEV-593:37–39`.
+- The existing `subtitlesTab.test.tsx` and `BrowserPlayer.test.tsx` suites are present. Under `web/e2e/`, `dev525-subtitle-search.e2e.ts`, `dev552-subtitle-batch.e2e.ts` and `dev567-api-failure-toast.e2e.ts` drive the current in-tab `Subtitle search` region. Their locator and test patterns support the T019 rebinding and the separate new e2e spec. Runner configuration, API shape, generated artifacts, database, dependencies, `Features:LocalPlay` and backend tests are outside the approved edit scope. Source: `recon-DEV-593:14–23,35–43`.
+
+T002+ is ready to begin.
