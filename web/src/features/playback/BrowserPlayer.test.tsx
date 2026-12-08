@@ -3944,3 +3944,73 @@ describe('BrowserPlayer Phase 4 remediation regressions', () => {
     expect(media.calls).toContain('play');
   });
 });
+
+describe('DEV-593 US1 docked side panel geometry', () => {
+  function playerFrame(title = 'Dune'): HTMLElement {
+    const frame = region(title).querySelector('.browser-player-frame');
+    if (!frame) throw new Error('expected the player frame');
+    return frame as HTMLElement;
+  }
+
+  function stubPlayerWidth(width: number): void {
+    const height = Math.round((width * 9) / 16);
+    vi.spyOn(HTMLMediaElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      width,
+      height,
+      top: 0,
+      left: 0,
+      right: width,
+      bottom: height,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    } as DOMRect);
+  }
+
+  async function measure(): Promise<void> {
+    await act(async () => {
+      window.dispatchEvent(new Event('resize'));
+    });
+  }
+
+  it('renders the panel inside the player frame beside the control bar', async () => {
+    renderPlayer();
+    fireEvent.click(ccTrigger());
+    const surface = await openPanel();
+
+    expect(playerFrame().contains(surface)).toBe(true);
+    expect(playerFrame().querySelector('media-control-bar')).not.toBeNull();
+    expect(surface.closest('media-controller')).not.toBeNull();
+  });
+
+  it('carries the docked layout hook on the panel', async () => {
+    renderPlayer();
+    fireEvent.click(ccTrigger());
+    const surface = await openPanel();
+
+    expect(surface).toHaveAttribute('data-panel-layout', 'docked');
+    expect(surface.className).toContain('subtitle-panel-docked');
+  });
+
+  it('carries the right-column width rule above about 36rem', async () => {
+    stubPlayerWidth(1024);
+    renderPlayer();
+    fireEvent.click(ccTrigger());
+    const surface = await openPanel();
+    await measure();
+
+    await waitFor(() => expect(surface).toHaveAttribute('data-panel-width', 'right'));
+    expect(surface).toHaveAttribute('data-panel-layout', 'docked');
+  });
+
+  it('carries the full-player-width rule below about 36rem', async () => {
+    stubPlayerWidth(480);
+    renderPlayer();
+    fireEvent.click(ccTrigger());
+    const surface = await openPanel();
+    await measure();
+
+    await waitFor(() => expect(surface).toHaveAttribute('data-panel-width', 'full'));
+    expect(surface.className).toContain('subtitle-panel-full');
+  });
+});
