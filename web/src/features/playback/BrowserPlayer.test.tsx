@@ -2,6 +2,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StrictMode, useLayoutEffect, useRef, type ComponentProps } from 'react';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import BrowserPlayer, { CLICK_ARBITRATION_MS } from './BrowserPlayer';
 import { useBrowserPlayer } from './useBrowserPlayer';
 import { createFakeCueList, fakeCues, type FakeCueList } from './subtitleTestDoubles';
@@ -1078,6 +1080,73 @@ describe('BrowserPlayer video click arbitration', () => {
     item.focus();
     fireEvent.keyDown(item, { key: 'ArrowRight' });
     expect(video().currentTime).toBe(10);
+  });
+
+  it('disables the media-chrome gesture receiver so arbitration owns video clicks', () => {
+    renderPlayer();
+
+    const controller = region().querySelector('media-controller');
+    expect(controller?.hasAttribute('gesturesdisabled')).toBe(true);
+  });
+});
+
+describe('BrowserPlayer surfaces layout contract', () => {
+  const REM_PX = 16;
+  const SMOKE_BAR_TOP_PX = 100;
+  const MIN_BAR_GAP_PX = 8;
+  const surfacesCss = readFileSync(
+    join(process.cwd(), 'src/features/playback/BrowserPlayer.css'),
+    'utf8',
+  );
+
+  function ruleBody(selector: string): string {
+    const start = surfacesCss.indexOf(`${selector} {`);
+    if (start < 0) throw new Error(`expected a ${selector} rule`);
+    const open = surfacesCss.indexOf('{', start);
+    const close = surfacesCss.indexOf('}', open);
+    if (open < 0 || close < 0) throw new Error(`expected a closed ${selector} rule`);
+    return surfacesCss.slice(open + 1, close);
+  }
+
+  function bottomOffsetPx(): number {
+    const body = ruleBody('.browser-player-frame');
+    const marker = '--browser-player-surfaces-bottom:';
+    const markerStart = body.indexOf(marker);
+    if (markerStart < 0) throw new Error('expected a shared surfaces bottom offset');
+    const value = body.slice(markerStart + marker.length).trim();
+    const rem = Number.parseFloat(value);
+    if (Number.isNaN(rem) || !value.startsWith(`${rem}rem`))
+      throw new Error('expected a rem offset');
+    return rem * REM_PX;
+  }
+
+  it('holds both surfaces above the control bar on one shared offset', () => {
+    // arrange
+    const minimum = SMOKE_BAR_TOP_PX + MIN_BAR_GAP_PX;
+
+    // act
+    const offset = bottomOffsetPx();
+
+    // assert
+    expect(offset).toBeGreaterThanOrEqual(minimum);
+    expect(ruleBody('.browser-player-menu')).toContain(
+      'bottom: var(--browser-player-surfaces-bottom)',
+    );
+    expect(ruleBody('.subtitle-panel')).toContain('bottom: var(--browser-player-surfaces-bottom)');
+  });
+
+  it('caps both surfaces to the space above the bar so neither reaches the player top', () => {
+    // arrange
+    const heightCap = 'max-height: min(16rem, calc(100% - var(--browser-player-surfaces-bottom)';
+    const panelCap = 'max-height: min(18rem, calc(100% - var(--browser-player-surfaces-bottom)';
+
+    // act
+    const menu = ruleBody('.browser-player-menu');
+    const panel = ruleBody('.subtitle-panel');
+
+    // assert
+    expect(menu).toContain(heightCap);
+    expect(panel).toContain(panelCap);
   });
 });
 

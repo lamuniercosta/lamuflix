@@ -742,7 +742,12 @@ export default function BrowserPlayer({
       onKeyDown={handleKeyDown}
     >
       <div className="browser-player-frame" ref={frameRef}>
-        <MediaController ref={assignChrome} noHotkeys className="browser-player-chrome">
+        <MediaController
+          ref={assignChrome}
+          noHotkeys
+          gesturesDisabled
+          className="browser-player-chrome"
+        >
           <video
             key={elementKey}
             ref={assignVideo}
