@@ -1,0 +1,124 @@
+# DEV-593 grill conclusions
+
+---
+
+## Q1 UI classification and design artifact
+
+### Keel
+
+[from Keel] /grill-with-docs DEV-593. Worktree F:/Dev/LamuFlix.worktrees/feature-593-spec, branch feature/593-spec, HEAD 187f0beadd129bd1a326795272eebfa099495a9c. Read DEV-593, recon-DEV-593 (verbatim ticket at lines 28-151), and specs/PRODUCT.md. One question at a time, max 12; from Q13 onward recommendations go into ASSUMPTIONS.md as [assumed], with deliberate cited Patron rulings for any section 2.3 item in specs/DEV-593/CONCLUSIONS.md. Keel appends the full exchange there after each answer. Q1: Should DEV-593 enter Phase 2 as UI-design work, with the ui: tag and a Palette design.md? I recommend yes because ticket Scope introduces a fullscreen-safe player modal, responsive layout and keyboard/focus states, and Acceptance requires five Chromium layouts. This adds a Palette artifact before plan challenge and leaves ticket scope intact. Please give a cited ruling and determine the tag recording with Rigger under the charter. Reply directly with Q1 ruling. Facts come from recon-DEV-593. If you need one that is not there, reply needs recon: <question> and stop there.
+
+### Patron
+
+DEV-593 Q1 ACCEPT: Yes - enter Phase 2 as UI-design work with ui: tag and Palette specs/DEV-593/design.md before plan challenge. Basis: (1) Ticket Scope requires fullscreen-safe in-player modal, responsive panel/popup sizing, and keyboard/focus/hotkey states - recon-DEV-593 lines 36, 39-42, 52-59, 109 - and Acceptance requires four sizes plus fullscreen Chromium receipts, lines 117-126; specs/PRODUCT.md lines 27-28 makes that ticket text authoritative. (2) task-pipeline line 16 assigns Palette design.md on ui: tickets at size L (DEV-593 is size-L, DEV-593 note line 4) and line 84 places Palette design.md at Phase 2 step 4, before plan challenge at step 6. (3) No section 2.3 care item is triggered and ticket scope is unchanged - recon-DEV-593 lines 19-21 finds no dependency, project/layer, schema, API shape, LocalPlay, secret or Process.Start change; specs/PRODUCT.md lines 45-52. Tag recording determined: Patron decides the ui: classification; Rigger alone records it on DEV-593 via Edit-YouTrackIssue.ps1 and reports the verified line per task-pipeline lines 53 and 57 - Patron and Keel do not write YouTrack. No owner checkbox and no blocked structural.
+
+
+---
+
+## Q2 Numbered ADR
+
+### Keel
+
+[from Keel] /grill-with-docs DEV-593, Q2. Worktree F:/Dev/LamuFlix.worktrees/feature-593-spec, notes DEV-593 and recon-DEV-593. Does DEV-593 require a numbered ADR at Phase 2 step 5? I recommend yes under task-pipeline lines 16 and 85 and Keel role, since size-L is confirmed. Keep the ADR narrow: fullscreen ownership requires the modal under the player, which couples focus and hotkey arbitration to the player boundary and rules out a document-root overlay. Record the trade-off without changing architecture or scope. Draft waits for the Conductor-assigned number in the step 5 ask. Please send the reply back to Keel via maestri ask Keel so it survives terminal clipping. Please reply with your cited ruling. Facts come from recon-DEV-593. If you need one that is not there, reply needs recon: <question> and stop there.
+
+### Patron
+
+DEV-593 Q2 ACCEPT: Yes - a narrow numbered ADR is required at Phase 2 step 5, drafted by Keel once the Conductor assigns its number. Basis: (1) DEV-593 is size-L (DEV-593 note line 4), and task-pipeline line 16 assigns Keel ADR on the L tier while line 85 states on L tickets Keel drafts ADR in docs/adr/. (2) The ticket itself fixes the decision the ADR records: the popup is rendered inside the player so it shows in fullscreen and focus returns and hotkeys are suppressed while it is open - recon-DEV-593 lines 52-59 and 109 - so the ADR records fullscreen ownership under the player boundary with focus and hotkey arbitration coupled to it, and a document-root overlay ruled out. (3) This records a ticket-mandated trade-off only: no architecture, scope, dependency, schema or API change, and no section 2.3 care item per recon-DEV-593 lines 19-21 and specs/PRODUCT.md lines 45-52; ticket text is authoritative per specs/PRODUCT.md lines 27-28. No owner checkbox and no blocked structural.
+
+
+---
+
+## Q3 Web file boundary and §2.3 item 6
+
+### Keel
+
+[from Keel] /grill-with-docs DEV-593, Q3. Worktree F:/Dev/LamuFlix.worktrees/feature-593-spec, notes DEV-593 and recon-DEV-593. Which file and architecture boundary should Quill plan from? I recommend keep BrowserPlayer and SubtitlePanel as player/CC integration, use SubtitlesTab for installed tracks and the new in-player FindSubtitlesDialog.tsx in the existing playback folder for search controls/results, reuse useSubtitleAcquisition and subtitleAcquisition for existing behavior, and keep CSS local to that feature. Bound existing source edits to the six recon lines 24 files, with targeted edits only where ticket behavior requires them. Update the two recon line 25 web tests and add the ticket-required e2e in the existing web test conventions. Keep generated API, endpoint, DB, dependencies, LocalPlay and configuration outside this scope. Please confirm a deliberate section 2.3 file-scope ruling for any tracked edits in this envelope, and reply via maestri ask Keel. Please reply with your cited ruling. Facts come from recon-DEV-593. If you need one that is not there, reply needs recon: <question> and stop there.
+
+### Patron
+
+DEV-593 Q3 ACCEPT with section 2.3 file-scope ruling: Quill plans from BrowserPlayer and SubtitlePanel as player/CC integration, SubtitlesTab for installed tracks only, a new in-player FindSubtitlesDialog.tsx in the existing web/src/features/playback folder for search controls and results, reuse of useSubtitleAcquisition and subtitleAcquisition, and CSS local to that feature. Basis: (1) This is the deliberate section 2.3 item 6 ruling per specs/PRODUCT.md lines 45-52: existing tracked source edits are bounded to the six files at recon-DEV-593 line 24 - SubtitlesTab.tsx, SubtitlesTab.css, SubtitlePanel.tsx, BrowserPlayer.tsx, useSubtitleAcquisition.ts, subtitleAcquisition.ts - with targeted edits only where ticket behaviour requires them; any tracked edit, deletion or rewrite outside that envelope returns to Patron for a fresh ruling. (2) The envelope is ticket-forced, not added scope: the ticket moves search, language, provider, quota and download controls from the Subtitles tab to an in-player popup while the tab keeps only installed tracks - recon-DEV-593 lines 43-60 - and ticket text is authoritative per specs/PRODUCT.md lines 27-28; the new dialog file in the existing playback folder is not a new project, folder or layer, and no new dependency, generated API, endpoint, DB, LocalPlay or configuration work is in scope per recon-DEV-593 lines 17-21. (3) Tests are bounded to updating the two web tests at recon-DEV-593 line 25 - subtitlesTab.test.tsx and BrowserPlayer.test.tsx - plus the ticket-required e2e in existing web test conventions per recon-DEV-593 lines 143-147, with no backend test or contract change implied. No owner checkbox and no blocked structural.
+
+
+---
+
+## Q4 Dialog and batch lifecycle
+
+### Keel
+
+[from Keel] /grill-with-docs DEV-593, Q4. Worktree F:/Dev/LamuFlix.worktrees/feature-593-spec, notes DEV-593 and recon-DEV-593. Which lifecycle should govern dialog search and a viewer-submitted batch if the user closes the dialog mid-flight? I recommend opening alone starts one scoped search session (plus explicitly added languages/retries), closing can detach/cancel dialog-only search work, but an already submitted download batch runs to completion for the same movie. Snapshot ticked rows in display order at submit, process serially, refresh once, and activate the first successful row in that snapshot. Explicit dismiss always works and restores focus. Reopen during the same batch shows its progress and avoids duplicate submission, and an old movie cannot mutate the new movie after navigation. This reconciles Escape/backdrop, streaming results, sequential downloads and selection order in recon lines 57-64 and 88-96 without changing the API. Reply via maestri ask Keel. Please reply with your cited ruling. Facts come from recon-DEV-593. If you need one that is not there, reply needs recon: <question> and stop there.
+
+### Patron
+
+DEV-593 Q4 ACCEPT: Adopt that lifecycle - opening alone starts one scoped search session, explicit dismiss always closes and restores focus, dialog-only search is detached or cancelled on close, and a viewer-submitted batch for the same movie runs to completion from a display-order snapshot of ticked rows, processed serially with one refresh and activation of the first successful row in that snapshot; reopening during the same batch shows its progress with no duplicate submission, and a batch from a previous movie must not mutate the newly shown movie. Basis: (1) Ticket fixes open, close and focus behaviour - opening starts the search across preferred languages and providers, and the popup closes by close button, Escape or outside click with focus returning to Find more - recon-DEV-593 lines 53-60 and Acceptance lines 135-136. (2) Ticket fixes batch semantics - rows show waiting, done or failed without one failure stopping the rest, the track list reloads once, and the first successful row in popup display order becomes active - recon-DEV-593 lines 84-96; snapshot-in-display-order plus serial processing is the reading that preserves that order without changing the existing sequential download route at lines 99-107. (3) No API or scope change follows: downloads stay viewer-selected and never automatic per recon-DEV-593 line 111, and recon-DEV-593 lines 17-21 identifies no new endpoint, dependency or section 2.3 touch. No owner checkbox and no blocked structural.
+
+
+---
+
+## Q5 Implementation order, evidence and gates
+
+### Keel
+
+[from Keel] /grill-with-docs DEV-593, Q5. Worktree F:/Dev/LamuFlix.worktrees/feature-593-spec, notes DEV-593 and recon-DEV-593. What implementation and evidence order should the plan require? I recommend first establish the two targeted React/Vitest regressions then extract installed tracks and the in-player modal with responsive/focus/hotkey behavior; next move search/results/provider controls; then implement viewer-submitted batch, single refresh, activation and failure handling with regression tests per slice. Add deterministic two-provider e2e using existing web conventions after integration, separate from 15 real-movie Chromium receipts (four sizes plus fullscreen) through the connected Test URLs portal and the ticket's six-row and no-clipping checks. Prove web lint/typecheck/tests/check:vocabulary and diff-scoped run-web-gates exit 0 on the implementation head, with no C# feature scope and standing gate semantics for any scope-empty scripts. Start production work only after Gate 1. Basis recon lines 98-147 and DEV-593 lines 16-19. Reply via maestri ask Keel. Please reply with your cited ruling. Facts come from recon-DEV-593. If you need one that is not there, reply needs recon: <question> and stop there.
+
+### Patron
+
+DEV-593 Q5 ACCEPT: Require that implementation and evidence order - targeted React and Vitest regressions first, then installed-tracks extraction and the in-player modal with responsive, focus and hotkey behaviour, then search, results and provider controls, then viewer-submitted batch with single refresh, activation and failure handling with regression tests per slice, then the deterministic two-provider e2e, with the 15 real-movie Chromium receipts kept separate. Basis: (1) Ticket Acceptance fixes the evidence set: receipts at 1920x1080, 1366x768, 1024x768, 480x800 plus fullscreen with three screenshots each, the 1366x768 first-screen checks for the panel and at least six popup rows, the no-clipping scrollWidth check, and no quota or provider text in the panel or above the first popup group - recon-DEV-593 lines 117-131 - plus web tests at lines 132-142, the two-provider e2e at lines 143-146, and lint, typecheck, tests and check:vocabulary at line 147. (2) Must-keep behaviour from DEV-552, DEV-553, DEV-501 and DEV-507 at recon-DEV-593 lines 98-111 is regression-first work, and the recorded baseline at DEV-593 lines 16-19 (195 of 195 Vitest passed, tsc and eslint clean) is the comparison point. (3) Gates run diff-scoped on the implementation head with standing scope-empty semantics, no C-sharp feature scope follows from recon-DEV-593 lines 17-21, and production work starts only after Gate 1 per the Phase 2 step 7 boundary in task-pipeline. No section 2.3 item, no owner checkbox and no blocked structural.
+
+
+---
+
+## Q6 Closing bar, frozen scope and caps
+
+### Keel
+
+[from Keel] /grill-with-docs DEV-593, Q6. Worktree F:/Dev/LamuFlix.worktrees/feature-593-spec, notes DEV-593 and recon-DEV-593. What closing bar and caps should govern the frozen DEV-593 review? I recommend actionable Critical/High and Medium findings with a concrete in-scope user-facing failure or ticket acceptance breach block, and any explicit acceptance or required gate/evidence miss blocks regardless of attached severity. Log explicit dispositions for other Medium and Low findings. Close with two review rounds max, two fix commits per round max, re-review the fix diff only, and route unresolved above-bar items at cap to the owner via the PR without declaring closure. Freeze to ticket Scope and Acceptance in recon lines 32-147 and the Q3 web file boundary. Anything else is a follow-up issue, not a finding in this round. Basis task-pipeline lines 25-29, 112 and 118-125 and the agent-pipeline Loop Discipline. Is that the closing contract, with the grill complete and no open or assumed decisions? Reply via maestri ask Keel. Please reply with your cited ruling. Facts come from recon-DEV-593. If you need one that is not there, reply needs recon: <question> and stop there.
+
+### Patron
+
+DEV-593 Q6 ACCEPT as amended: That is the closing contract and the grill is complete at Q6 with no open or assumed decisions - Q1 to Q6 are deliberate cited rulings, the ADR number and Palette design.md are assigned artifacts not open decisions, and the Rigger tag recording is an execution step not an open decision. Basis: (1) Blocking bar as stated: actionable Critical, High and Medium findings with a concrete in-scope user-facing failure or ticket acceptance breach block, and any explicit acceptance, required gate or required evidence miss blocks regardless of attached severity, with explicit dispositions logged for other Medium and Low findings; caps are two review rounds and two fix commits per round with re-review of the fix diff only, and unresolved above-bar items at cap go to the owner via the PR without declaring closure - task-pipeline lines 25-29 and Phase 4 adjudication at lines 118-125. (2) Frozen scope is the ticket Scope and Acceptance at recon-DEV-593 lines 32-147 within the Q3 web file boundary, and ticket text is authoritative per specs/PRODUCT.md lines 27-28. (3) Amendment on follow-ups only: out-of-round items are not findings in this round, and a follow-up ticket is filed only where the charter threshold is met - Critical or High severity, broken behaviour, or owner request - otherwise it is recorded as noted, no ticket in specs/DEV-593/CONCLUSIONS.md; Patron decides and Rigger alone files. Standing gate semantics at task-pipeline line 112 remain in force. No owner checkbox and no blocked structural.
+
+
+## Phase 2 step 6 plan challenge
+
+Reviewed `feature/593-spec` at `187f0beadd129bd1a326795272eebfa099495a9c` against the brief closing contract, Q1–Q6 and the ticket text in `recon-DEV-593`. All three size-L axes are present. Finding IDs and severities below use the source notes. Accepted fixes are specified in the brief before routing. Verification is pending.
+
+### Sentry (0 Critical, 3 High, 4 Medium, 2 Low)
+
+| ID | Severity | Disposition and basis |
+| --- | --- | --- |
+| F1 | High | **Accept, blocking.** `plan.md` Q4 and `tasks.md` T010/T011 need the movie and generation guards and the late-resolve witness for the same movie after reopen. FR-014 and Q4 make stale results an in-scope failure. |
+| F2 | High | **Accept, blocking.** `design.md` §6 assumes page Escape precedes native fullscreen exit. `recon-DEV-593` lines 155–162 and 174 show the current exit listener closes the panel, and native delivery cannot be relied on. Keep Escape dismissal, preserve the CC panel and restore Find more focus via the common `fullscreenchange` exit path. Verify with real Chromium and keep all layout receipts. Q2/Q4, FR-011. |
+| F3 | High | **Accept, blocking.** T014/T015 need a synchronous movie-scoped single-flight claim, progress on reopen, disabled submit and one refresh at terminal settlement. The rapid-submit witness protects against duplicate quota spend. Q4, FR-023–026. |
+| F4 | Medium | **Accept, blocking.** Provider/release strings and reasons in FR-017/019/021 and Design §§2b/5 must display as literal text. Pin the rendering rule and a markup-shaped witness to prevent data entering the HTML tree. |
+| F5 | Medium | **Accept, blocking.** FR-018 and T010 require one toggle. Cover separate row body, checkbox, label and native Space activation and require one activation path per action. |
+| F6 | Medium | **Accept, blocking.** T011 must implement shrinkable Release wrapping for unbroken tokens. Exercise such a token in the existing per-cell Chromium check. FR-017 and SC-003. |
+| F7 | Medium | **Accept, blocking.** T007/T008 must isolate the backdrop interaction from video and player controls, prove playback state/position remain unaffected, and keep all three focus-return paths. FR-011/012. |
+| F8 | Low | **Accept, blocking acceptance evidence.** Design §2c must preserve row/header associations and checkbox accessibility in the stacked layout. Retain narrow-size checkbox name and count witnesses for FR-030. |
+| F9 | Low | **Covered, noted, no ticket.** T004/T007 intentionally check structure and require the full downstream Chromium evidence for physical dimensions. Q5 and SC-001/002/005 already prohibit substituting jsdom witnesses for the browser proof. |
+
+### Ledger (0 Critical, 0 High, 3 Medium, 4 Low)
+
+| ID | Severity | Disposition and basis |
+| --- | --- | --- |
+| M1 | Medium | **Accept, non-blocking clarification.** `plan.md` Status, Approach and artifact tree still describe design and ADR as pending. Cite the existing Palette design and ADR 0058 and maintain pending owner Gate 1. Q1/Q2. |
+| M2 | Medium | **Accept, blocking.** The removed tab entry point is driven by the three e2e cases and the already-authorized tab suite in `recon-DEV-593` lines 164–175. The final full-suite gate and the must-keep regressions require rebinding. Name the new two-provider e2e separately. Any addition of the three tracked e2e files to Q3 requires a cited Patron ruling. |
+| M3 | Medium | **Accept, non-blocking clarification.** ADR 0058 records the rejected document-root portal, BrowserPlayer focus/hotkey coupling and the existing movie-owned submitted-batch boundary. Q2/Q4. |
+| L1 | Low | **Noted, no ticket.** Repeated fifteen-screenshot counts agree with the five-by-three ticket acceptance matrix. |
+| L2 | Low | **Noted, no ticket.** Plan and tasks already distinguish current note anchors from historical ticket numbering and spell out the evidence, so retaining current note citations presents no in-scope acceptance gap. |
+| L3 | Low | **Accept, non-blocking clarification.** Use existing `SubtitlesTab.css` and theme tokens for the dialog under Q3. |
+| L4 | Low | **Noted, no ticket.** ADR 0058 records the accepted Q2 architectural decision. Owner Gate 1 remains pending in the spec and T000. |
+
+### Compass (0 Critical, 0 High, 2 Medium, 2 Low)
+
+| ID | Severity | Disposition and basis |
+| --- | --- | --- |
+| M1 | Medium | **Accept, non-blocking clarification.** Design §3 children are internal to `FindSubtitlesDialog.tsx` per Q3 and FR-032. |
+| M2 | Medium | **Accept in part, blocking with Sentry F2.** Preserve the still-open CC panel and Find more focus for page Escape and native fullscreen exit. The application initiates no fullscreen exit for page Escape. The proposed assertion that native fullscreen must remain active conflicts with `recon-DEV-593` lines 155–162 and 174 and has no ticket basis. Prove both paths separately. |
+| L1 | Low | **Accept, non-blocking copy alignment.** Design §4 matches §2a and ticket no-tracks wording at `recon-DEV-593` line 40. FR-006. |
+| L2 | Low | **Accept, blocking evidence alignment.** Reference Design §2c from T011 and retain the 480×800 receipt, with the Sentry F8 table/label witness. Q1/Q5 and FR-017/030. |
+
+---
+
+## Supplemental Q3 ruling — Ledger M2 e2e rebinding
+
+DEV-593 Q3 SUPPLEMENTAL ACCEPT: Targeted selector and navigation rebinding is authorized in exactly `web/e2e/dev525-subtitle-search.e2e.ts`, `web/e2e/dev552-subtitle-batch.e2e.ts`, and `web/e2e/dev567-api-failure-toast.e2e.ts` so each drives Find more subtitles into the Find subtitles dialog instead of the removed in-tab Subtitle search region, preserving every existing regression assertion; the separate `web/e2e/dev593-find-subtitles-dialog.e2e.ts` is added under the existing Q3 approval for the ticket-required e2e. Basis: (1) `recon-DEV-593` lines 164-175 names the complete affected set and supporting paths/lines — the three e2e specs above plus `subtitlesTab.test.tsx`, already authorized under Q3. (2) This is the deliberate §2.3 item 6 ruling for tracked test files outside the original Q3 envelope; it preserves ticket behaviour, with Must keep working at ticket lines 91-104 and the e2e acceptance at lines 136-140 requiring DEV-552/DEV-553 regressions and the two-provider dialog flow to keep passing. (3) Q5 preservation and the green full suite require the rebinding with no assertion dropped, and no production file, dependency, API shape, schema, or LocalPlay change follows. No owner checkbox and no blocked structural.
