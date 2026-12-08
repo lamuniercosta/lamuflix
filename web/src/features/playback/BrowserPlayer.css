@@ -14,24 +14,81 @@
   border-radius: var(--lamu-radius-media);
   overflow: hidden;
   background: #000;
+  container-name: player;
+  container-type: inline-size;
 }
 
 .browser-player-chrome {
   display: block;
   width: 100%;
   aspect-ratio: 16 / 9;
+  max-height: 100dvh;
 }
 
-.browser-player-chrome media-control-bar {
+.browser-player-bar {
+  position: absolute;
+  inset: auto 0 0 0;
+  display: grid;
+  gap: var(--lamu-space-1);
+  padding: var(--lamu-space-2);
+  background: linear-gradient(to top, rgb(0 0 0 / 0.75), transparent);
+}
+
+.browser-player-row {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--lamu-space-1);
+  min-width: 0;
 }
 
-.browser-player-chrome media-time-range {
-  flex: 1 1 8rem;
-  min-width: 6rem;
+.browser-player-row[data-player-row='seek'] > media-time-range {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+}
+
+.browser-player-row[data-player-row='controls'] {
+  flex-wrap: nowrap;
+}
+
+.browser-player-group {
+  display: flex;
+  align-items: center;
+  gap: var(--lamu-space-1);
+  min-width: 0;
+}
+
+.browser-player-group[data-player-group='primary'] {
+  flex: 1 1 auto;
+}
+
+.browser-player-group[data-player-group='secondary'] {
+  flex: 0 0 auto;
+}
+
+.browser-player-volume {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lamu-space-1);
+  min-width: 0;
+}
+
+.browser-player-volume media-volume-range {
+  width: 0;
+  max-width: 0;
+  min-width: 0;
+  opacity: 0;
+  transition:
+    width 0.15s ease,
+    max-width 0.15s ease,
+    opacity 0.15s ease;
+}
+
+.browser-player-volume:hover media-volume-range,
+.browser-player-volume:focus-within media-volume-range {
+  width: 5rem;
+  max-width: 5rem;
+  opacity: 1;
 }
 
 .browser-player-chrome media-time-display {
@@ -44,6 +101,91 @@
   width: 100%;
   height: 100%;
   display: block;
+  object-fit: contain;
+}
+
+.browser-player-surfaces {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.browser-player-menu {
+  position: absolute;
+  right: var(--lamu-space-2);
+  bottom: 5rem;
+  z-index: 3;
+  display: grid;
+  min-width: 12rem;
+  max-width: calc(100% - var(--lamu-space-6));
+  max-height: min(16rem, calc(100% - var(--lamu-space-6)));
+  overflow-y: auto;
+  padding: var(--lamu-space-1) 0;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--lamu-radius-control);
+  background: var(--color-panel);
+  color: var(--color-ink);
+  pointer-events: auto;
+}
+
+.browser-player-menu[hidden] {
+  display: none;
+}
+
+.browser-player-menu-header {
+  margin: 0;
+  padding: var(--lamu-space-1) var(--lamu-space-2);
+  border-bottom: 1px solid var(--color-rule);
+  color: var(--color-dim);
+  font-size: 0.75rem;
+}
+
+.browser-player-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--lamu-space-2);
+  padding: var(--lamu-space-1) var(--lamu-space-2);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.browser-player-menu-item:hover,
+.browser-player-menu-item:focus-visible {
+  background: var(--color-reel);
+}
+
+.browser-player-menu-item:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+.browser-player-menu-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.browser-player-menu-value {
+  margin-left: auto;
+  color: var(--color-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.browser-player-menu-check {
+  display: inline-block;
+  width: 1rem;
+}
+
+.browser-player-menu-item[role='menuitemradio'][aria-checked='true']
+  .browser-player-menu-check::before {
+  content: '\2713';
+}
+
+.browser-player-menu-item[role='menuitemradio'][aria-checked='true'] {
+  color: var(--color-accent);
 }
 
 .browser-player-trigger {
@@ -70,74 +212,10 @@
   outline-offset: 2px;
 }
 
-.browser-player-boost {
-  display: inline-flex;
-  align-items: center;
-  flex: 0 0 auto;
-  gap: var(--lamu-space-1);
-  padding: 0 var(--lamu-space-1);
-}
-
-.browser-player-boost-label {
-  font-size: 0.75rem;
-  white-space: nowrap;
-}
-
-.browser-player-boost-range {
-  width: 6rem;
-  min-height: 2.5rem;
-  accent-color: var(--color-accent);
-}
-
-.browser-player-boost-range:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 2px;
-}
-
-.browser-player-boost-pending {
-  color: var(--color-dim);
-  font-size: 0.75rem;
-  white-space: nowrap;
-}
-
-.browser-player-boost-value {
-  min-width: 3ch;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-
-.browser-player-chrome media-settings-menu-button,
-.browser-player-chrome media-settings-menu-button::part(button) {
-  color: inherit;
-  font: inherit;
-}
-
-.browser-player-chrome media-settings-menu-button:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 2px;
-}
-
-.browser-player-chrome media-playback-rate-menu {
-  --media-menu-background: var(--color-panel);
-  --media-settings-menu-background: var(--color-panel);
-  --media-settings-menu-min-width: 12rem;
-  --media-menu-border: 1px solid var(--color-rule);
-  --media-menu-border-radius: var(--lamu-radius-control);
-  --media-text-color: var(--color-ink);
-  --media-primary-color: var(--color-ink);
-  --media-menu-item-checked-background: var(--color-reel);
-  --media-menu-item-hover-background: var(--color-reel);
-  --media-control-background: var(--color-panel);
-  --media-secondary-color: var(--color-panel);
-  --media-icon-color: var(--color-accent);
-  --media-menu-item-checked-indicator-display: inline-block;
-  /* media-chrome keeps a hidden menu in layout (visibility only), which lifted the
-     control bar off the bottom of the frame; float it above the bar instead. */
-  position: absolute;
-  right: var(--lamu-space-2);
-  bottom: 3.5rem;
-  max-width: calc(100% - var(--lamu-space-6));
-  overflow-y: auto;
+@container player (max-width: 30rem) {
+  .browser-player-volume media-volume-range {
+    display: none;
+  }
 }
 
 .browser-player-state {
@@ -168,7 +246,8 @@
 .subtitle-panel {
   position: absolute;
   right: var(--lamu-space-3);
-  bottom: var(--lamu-space-3);
+  bottom: 5rem;
+  pointer-events: auto;
   z-index: 2;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
@@ -292,11 +371,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .browser-player *,
-  .browser-player-chrome media-playback-rate-menu,
-  .browser-player-chrome media-playback-rate-menu::part(menu),
-  .browser-player-chrome media-playback-rate-menu media-chrome-menu-item,
-  .browser-player-chrome media-playback-rate-menu media-chrome-menu-item::part(indicator) {
+  .browser-player * {
     animation: none !important;
     transition: none !important;
   }

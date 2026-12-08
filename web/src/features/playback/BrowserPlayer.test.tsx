@@ -2,22 +2,21 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StrictMode, useLayoutEffect, useRef, type ComponentProps } from 'react';
-import BrowserPlayer from './BrowserPlayer';
+import BrowserPlayer, { CLICK_ARBITRATION_MS } from './BrowserPlayer';
 import { useBrowserPlayer } from './useBrowserPlayer';
 import { createFakeCueList, fakeCues, type FakeCueList } from './subtitleTestDoubles';
 import { autoplayDenial, installMediaStubs, type MediaStubHandle } from '../../test/mediaElement';
 import { server } from '../../test/server';
 import {
   AUTOPLAY_BLOCKED_COPY,
-  BOOST_MAX_PERCENT,
   BOOST_MIN_PERCENT,
-  BOOST_STEP_PERCENT,
   BOOST_VALUE_SUFFIX,
   ENDED_ANNOUNCEMENT,
   ERROR_COPY,
   LOADING_COPY,
   OPEN_LOCAL_COPY,
   SETTINGS_LABEL,
+  SPEED_LABEL,
   RESET_BOOST_COPY,
   VOLUME_BOOST_LABEL,
   playbackRateLabel,
@@ -93,26 +92,16 @@ async function openPanel(title = 'Dune'): Promise<HTMLElement> {
   return screen.getByRole('region', { name: subtitlePanelLabel(title) });
 }
 
-interface SpeedMenuElement extends HTMLElement {
-  shadowRoot: ShadowRoot;
-}
-
 function gearTrigger(title = 'Dune'): HTMLElement {
   return within(region(title)).getByRole('button', { name: SETTINGS_LABEL });
 }
 
-function speedMenu(title = 'Dune'): SpeedMenuElement {
-  const element = region(title).querySelector('media-playback-rate-menu');
-  if (!element || !element.shadowRoot) {
-    throw new Error('expected the settings speed menu inside the player region');
-  }
-  return element as SpeedMenuElement;
+function speedMenu(title = 'Dune'): HTMLElement {
+  return settingsMenu(title);
 }
 
 function speedOptions(title = 'Dune'): HTMLElement[] {
-  return Array.from(
-    speedMenu(title).shadowRoot.querySelectorAll<HTMLElement>('[role="menuitemradio"]'),
-  );
+  return settingsEntries(settingsMenu(title));
 }
 
 function speedLabels(title = 'Dune'): string[] {
@@ -120,15 +109,14 @@ function speedLabels(title = 'Dune'): string[] {
 }
 
 function checkedSpeed(title = 'Dune'): string {
-  const index = speedOptions(title).findIndex(
+  const checked = speedOptions(title).find(
     (option) => option.getAttribute('aria-checked') === 'true',
   );
-  return speedLabels(title)[index];
+  return (checked?.textContent ?? '').trim();
 }
 
 async function openGear(title = 'Dune'): Promise<void> {
-  fireEvent.click(gearTrigger(title));
-  await waitFor(() => expect(speedMenu(title).hasAttribute('hidden')).toBe(false));
+  await openSettingsSection(new RegExp(SPEED_LABEL), title);
 }
 
 async function setLiveRate(rate: number): Promise<void> {
@@ -137,6 +125,37 @@ async function setLiveRate(rate: number): Promise<void> {
     element.playbackRate = rate;
     element.dispatchEvent(new Event('ratechange'));
   });
+}
+
+function settingsMenu(title = 'Dune'): HTMLElement {
+  const element = region(title).querySelector<HTMLElement>(
+    `[role="menu"][aria-label="${SETTINGS_LABEL}"]`,
+  );
+  if (!element) throw new Error('expected the settings menu inside the player region');
+  return element;
+}
+
+function settingsPending(title = 'Dune'): boolean {
+  return settingsMenu(title).hasAttribute('hidden');
+}
+
+async function openSettings(title = 'Dune'): Promise<HTMLElement> {
+  if (gearTrigger(title).getAttribute('aria-expanded') !== 'true') {
+    fireEvent.click(gearTrigger(title));
+  }
+  await waitFor(() => expect(settingsPending(title)).toBe(false));
+  return settingsMenu(title);
+}
+
+async function openSettingsSection(label: string | RegExp, title = 'Dune'): Promise<HTMLElement> {
+  const menu = await openSettings(title);
+  fireEvent.click(within(menu).getByRole('menuitem', { name: label }));
+  await waitFor(() => expect(within(menu).getAllByRole('menuitemradio').length).toBeGreaterThan(0));
+  return menu;
+}
+
+function settingsEntries(menu: HTMLElement): HTMLElement[] {
+  return within(menu).queryAllByRole('menuitemradio');
 }
 
 beforeEach(() => {
@@ -149,6 +168,7 @@ afterEach(() => {
   audio = null as unknown as BoostAudioHarness;
   media.restore();
   vi.restoreAllMocks();
+  vi.useRealTimers();
   Reflect.deleteProperty(document, 'fullscreenElement');
   Reflect.deleteProperty(document, 'exitFullscreen');
 });
@@ -418,6 +438,649 @@ describe('BrowserPlayer control bar composition', () => {
   });
 });
 
+describe('BrowserPlayer control rows', () => {
+  function rows(): HTMLElement[] {
+    return Array.from(controlBar().querySelectorAll<HTMLElement>('[data-player-row]'));
+  }
+
+  function seekRow(): HTMLElement {
+    const element = controlBar().querySelector<HTMLElement>('[data-player-row="seek"]');
+    if (!element) throw new Error('expected a seek row inside the control bar');
+    return element;
+  }
+
+  function controlRow(): HTMLElement {
+    const element = controlBar().querySelector<HTMLElement>('[data-player-row="controls"]');
+    if (!element) throw new Error('expected a control row inside the control bar');
+    return element;
+  }
+
+  function group(name: 'primary' | 'secondary'): HTMLElement {
+    const element = controlRow().querySelector<HTMLElement>(`[data-player-group="${name}"]`);
+    if (!element) throw new Error(`expected the ${name} group inside the control row`);
+    return element;
+  }
+
+  it('owns a seek row and a control row inside one bar that shows and hides them together', () => {
+    renderPlayer();
+
+    expect(rows().map((row) => row.dataset.playerRow)).toEqual(['seek', 'controls']);
+    expect(rows().every((row) => !row.hasAttribute('hidden'))).toBe(true);
+    expect(rows().every((row) => controlBar().contains(row))).toBe(true);
+
+    const controller = region().querySelector('media-controller');
+    expect(controller).not.toBeNull();
+    controller?.setAttribute('userinactive', '');
+
+    expect(rows()).toHaveLength(2);
+    expect(rows().every((row) => !row.hasAttribute('hidden'))).toBe(true);
+  });
+
+  it('keeps the seek bar alone on the first row spanning the player', () => {
+    renderPlayer();
+
+    expect(seekRow().querySelectorAll('media-time-range')).toHaveLength(1);
+    expect(
+      seekRow().querySelectorAll(
+        'media-play-button, media-time-display, media-mute-button, media-volume-range, media-fullscreen-button',
+      ),
+    ).toHaveLength(0);
+  });
+
+  it('groups play, mute with volume and time on the left and CC, gear and fullscreen on the right', () => {
+    renderPlayer();
+
+    const primary = group('primary');
+    const secondary = group('secondary');
+    expect(primary.querySelectorAll('media-play-button')).toHaveLength(1);
+    expect(primary.querySelectorAll('media-mute-button')).toHaveLength(1);
+    expect(primary.querySelectorAll('media-volume-range')).toHaveLength(1);
+    expect(primary.querySelectorAll('media-time-display')).toHaveLength(1);
+    expect(secondary.contains(ccTrigger())).toBe(true);
+    expect(secondary.contains(gearTrigger())).toBe(true);
+    expect(secondary.querySelectorAll('media-fullscreen-button')).toHaveLength(1);
+
+    const volume = primary.querySelector('[data-player-volume]');
+    expect(volume?.querySelectorAll('media-mute-button, media-volume-range')).toHaveLength(2);
+  });
+
+  it('keeps no boost slider, readout, pending sentence or reset in the bar', () => {
+    audio = installAudioStubs();
+    renderPlayer();
+
+    const bar = controlBar();
+    expect(bar.querySelector('input[data-boost-range]')).toBeNull();
+    expect(bar.querySelector('[data-reset-boost]')).toBeNull();
+    expect(within(bar).queryByText(VOLUME_BOOST_LABEL)).toBeNull();
+    expect(within(bar).queryByText(RESET_BOOST_COPY)).toBeNull();
+    expect(within(bar).queryByText(`200${BOOST_VALUE_SUFFIX}`)).toBeNull();
+    expect(audio.contexts).toHaveLength(0);
+  });
+});
+
+describe('BrowserPlayer panels and player fit', () => {
+  it('owns the CC panel and the settings menu inside the player frame with the controls', async () => {
+    renderPlayer();
+    const frame = region().querySelector('.browser-player-frame');
+
+    fireEvent.click(ccTrigger());
+    const surface = await openPanel();
+    expect(frame?.contains(controlBar())).toBe(true);
+    expect(frame?.contains(surface)).toBe(true);
+    expect(surface.closest('[noautohide]')).not.toBeNull();
+
+    await openSettings();
+    await waitFor(() => expect(ccTrigger()).toHaveAttribute('aria-expanded', 'false'));
+    expect(settingsMenu().closest('.browser-player-surfaces')).not.toBeNull();
+    expect(controlBar().closest('.browser-player-surfaces')).toBeNull();
+    expect(frame?.contains(settingsMenu())).toBe(true);
+  });
+
+  it('keeps both surfaces interactive after the controls auto-hide and in fullscreen', async () => {
+    renderPlayer();
+    const controller = region().querySelector('media-controller');
+    const surfaces = region().querySelector('.browser-player-surfaces');
+    expect(surfaces?.hasAttribute('noautohide')).toBe(true);
+
+    controller?.setAttribute('userinactive', '');
+    await openSettings();
+    controller?.setAttribute('userinactive', '');
+
+    const menu = await openSettingsSection(new RegExp(SPEED_LABEL));
+    expect(settingsEntries(menu)).toHaveLength(7);
+
+    const descriptor = Object.getOwnPropertyDescriptor(document, 'fullscreenElement');
+    Object.defineProperty(document, 'fullscreenElement', {
+      configurable: true,
+      get: () => region(),
+    });
+    fireEvent(document, new Event('fullscreenchange'));
+
+    fireEvent.click(settingsEntries(menu)[4]);
+    await waitFor(() => expect(video().playbackRate).toBe(1.5));
+
+    if (descriptor) Object.defineProperty(document, 'fullscreenElement', descriptor);
+  });
+
+  it('closes the settings menu on Escape and on an outside pointerdown', async () => {
+    renderPlayer();
+    await openSettings();
+
+    fireEvent.keyDown(settingsMenu(), { key: 'Escape' });
+    await waitFor(() => expect(settingsPending()).toBe(true));
+
+    await openSettings();
+    const destination = document.createElement('a');
+    destination.href = '#elsewhere';
+    destination.textContent = 'elsewhere';
+    document.body.append(destination);
+    fireEvent.pointerDown(destination);
+
+    await waitFor(() => expect(settingsPending()).toBe(true));
+    destination.remove();
+  });
+
+  it('keeps subtitles present during auto-hide and while the bar shows', async () => {
+    const cues = installCueTracks();
+    server.use(
+      http.get('*/api/movies/:id/subtitles', () =>
+        HttpResponse.json([{ id: 'f8a2c1', label: 'English', language: 'en', isDefault: true }], {
+          status: 200,
+        }),
+      ),
+    );
+    renderPlayer();
+    await selectTrack('English');
+    await act(async () => {
+      video().currentTime = 1.5;
+      video().dispatchEvent(new Event('timeupdate'));
+    });
+
+    const controller = region().querySelector('media-controller');
+    expect(liveOverlay()).not.toBeNull();
+    controller?.setAttribute('userinactive', '');
+    expect(liveOverlay()).not.toBeNull();
+    expect(liveOverlay()?.closest('[noautohide]')).not.toBeNull();
+
+    fireEvent.click(gearTrigger());
+    await waitFor(() => expect(settingsPending()).toBe(false));
+    expect(liveOverlay()).not.toBeNull();
+
+    cues.restore();
+  });
+
+  function mockFrameRect(rect: Partial<DOMRect>): void {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      width: 1280,
+      height: 720,
+      top: 0,
+      bottom: 720,
+      left: 0,
+      right: 1280,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+      ...rect,
+    } as DOMRect);
+  }
+
+  function stubScrollIntoView(): ReturnType<typeof vi.fn> {
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      writable: true,
+      value: scrollIntoView,
+    });
+    return scrollIntoView;
+  }
+
+  it('brings the player fully into view on a windowed open when any part is out of view', () => {
+    const scrollIntoView = stubScrollIntoView();
+    mockFrameRect({ top: 900, bottom: 1620, y: 900 });
+
+    renderPlayer();
+
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', behavior: 'auto' });
+    Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+  });
+
+  it('leaves a player that is already fully in view alone', () => {
+    const scrollIntoView = stubScrollIntoView();
+    mockFrameRect({ top: 20, bottom: 740, y: 20 });
+
+    renderPlayer();
+
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+  });
+
+  it('does not reveal the player on a fullscreen open', () => {
+    const scrollIntoView = stubScrollIntoView();
+    mockFrameRect({ top: 900, bottom: 1620, y: 900 });
+    Object.defineProperty(document, 'fullscreenElement', {
+      configurable: true,
+      get: () => region(),
+    });
+
+    renderPlayer();
+
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+  });
+});
+
+describe('BrowserPlayer settings menu options', () => {
+  function checkedEntry(menu: HTMLElement): HTMLElement | undefined {
+    return settingsEntries(menu).find((entry) => entry.getAttribute('aria-checked') === 'true');
+  }
+
+  it('shows Playback speed and Volume boost with their current values and acquires nothing', async () => {
+    audio = installAudioStubs();
+    renderPlayer();
+
+    const menu = await openSettings();
+    const items = within(menu).getAllByRole('menuitem');
+    expect(items).toHaveLength(2);
+    expect(items[0].textContent).toContain(SPEED_LABEL);
+    expect(items[0].textContent).toContain('1x (Normal)');
+    expect(items[1].textContent).toContain(VOLUME_BOOST_LABEL);
+    expect(items[1].textContent).toContain('Off');
+    expect(audio.contexts).toHaveLength(0);
+    expect(audio.sources).toHaveLength(0);
+  });
+
+  it('offers the seven volume boost values with Off checked', async () => {
+    audio = installAudioStubs();
+    renderPlayer();
+
+    const menu = await openSettingsSection(new RegExp(VOLUME_BOOST_LABEL));
+
+    expect(settingsEntries(menu).map((entry) => entry.textContent)).toEqual([
+      'Off (100%)',
+      '125%',
+      '150%',
+      '175%',
+      '200%',
+      '250%',
+      '300%',
+    ]);
+    expect(checkedEntry(menu)?.textContent).toBe('Off (100%)');
+    expect(audio.contexts).toHaveLength(0);
+  });
+
+  it('checks the chosen boost and shows the value on the parent item', async () => {
+    audio = installAudioStubs();
+    renderPlayer();
+
+    const menu = await openSettingsSection(new RegExp(VOLUME_BOOST_LABEL));
+    fireEvent.click(settingsEntries(menu)[2]);
+    await waitFor(() => expect(audio.contexts[0]?.gains[0].gain.value).toBe(1.5));
+
+    const reopened = await openSettings();
+    expect(within(reopened).getAllByRole('menuitem')[1].textContent).toContain('150%');
+
+    fireEvent.click(within(reopened).getAllByRole('menuitem')[1]);
+    await waitFor(() => expect(settingsEntries(reopened)).toHaveLength(7));
+    expect(checkedEntry(reopened)?.textContent).toBe('150%');
+  });
+
+  it('keeps the seven speed choices with their current value and checked state', async () => {
+    renderPlayer();
+    await setLiveRate(1.75);
+
+    const menu = await openSettingsSection(new RegExp(SPEED_LABEL));
+    expect(settingsEntries(menu).map((entry) => entry.textContent)).toEqual([
+      '0.5x',
+      '0.75x',
+      '1x (Normal)',
+      '1.25x',
+      '1.5x',
+      '1.75x',
+      '2x',
+    ]);
+    expect(checkedEntry(menu)?.textContent).toBe('1.75x');
+
+    fireEvent.click(settingsEntries(menu)[4]);
+    await waitFor(() => expect(video().playbackRate).toBe(1.5));
+    const reopened = await openSettingsSection(new RegExp(SPEED_LABEL));
+    expect(checkedEntry(reopened)?.textContent).toBe('1.5x');
+  });
+
+  it('hides Volume boost when the stream fails the eligibility check', async () => {
+    renderPlayer({ streamUrl: UNVERIFIED_MATCHING_STREAM });
+
+    const menu = await openSettings();
+    expect(within(menu).getAllByRole('menuitem')).toHaveLength(1);
+    expect(menu.textContent).not.toContain(VOLUME_BOOST_LABEL);
+  });
+
+  it('hides Volume boost when Web Audio is unavailable', async () => {
+    vi.stubGlobal('AudioContext', undefined);
+    renderPlayer();
+
+    const menu = await openSettings();
+    expect(within(menu).getAllByRole('menuitem')).toHaveLength(1);
+    expect(menu.textContent).not.toContain(VOLUME_BOOST_LABEL);
+
+    vi.unstubAllGlobals();
+  });
+});
+
+describe('BrowserPlayer settings keyboard ownership', () => {
+  function muteButton(): HTMLElement {
+    const element = region().querySelector<HTMLElement>('media-mute-button');
+    if (!element) throw new Error('expected a mute button inside the player region');
+    return element;
+  }
+
+  function focusWithin(host: HTMLElement | null): boolean {
+    if (!host) return false;
+    return document.activeElement === host || Boolean(host.shadowRoot?.activeElement);
+  }
+
+  it('keeps focus inside the open settings menu while tabbing', async () => {
+    renderPlayer();
+    const menu = await openSettings();
+    const items = within(menu).getAllByRole('menuitem');
+    const last = items[items.length - 1];
+
+    last.focus();
+    fireEvent.keyDown(last, { key: 'Tab' });
+
+    expect(document.activeElement).toBe(items[0]);
+    expect(menu.contains(document.activeElement)).toBe(true);
+  });
+
+  it('keeps focus inside the open CC panel while tabbing', async () => {
+    renderPlayer();
+    fireEvent.click(ccTrigger());
+    const surface = await openPanel();
+    const close = within(surface).getByRole('button', { name: CLOSE_SUBTITLES_PANEL_LABEL });
+
+    close.focus();
+    fireEvent.keyDown(close, { key: 'Tab' });
+
+    expect(surface.contains(document.activeElement)).toBe(true);
+  });
+
+  it('closes the settings menu with Escape and returns focus to the gear trigger', async () => {
+    renderPlayer();
+    const menu = await openSettingsSection(new RegExp(SPEED_LABEL));
+    const item = settingsEntries(menu)[3];
+
+    item.focus();
+    fireEvent.keyDown(item, { key: 'Escape' });
+
+    await waitFor(() => expect(settingsPending()).toBe(true));
+    expect(gearTrigger()).toHaveFocus();
+  });
+
+  it('falls back to the player when the trigger is no longer mounted', async () => {
+    renderPlayer();
+    await openSettings();
+    gearTrigger().remove();
+
+    fireEvent.keyDown(settingsMenu(), { key: 'Escape' });
+
+    await waitFor(() => expect(settingsPending()).toBe(true));
+    expect(region()).toHaveFocus();
+  });
+
+  it('re-shows the controls when a focused control would be lost to auto-hide', async () => {
+    renderPlayer();
+    const controller = region().querySelector('media-controller');
+    const play = playControl();
+
+    play.focus();
+    controller?.setAttribute('userinactive', '');
+
+    await waitFor(() => expect(controller?.hasAttribute('userinactive')).toBe(false));
+    expect(play).toHaveFocus();
+  });
+
+  it('hands focus from a width-hidden volume slider to mute', async () => {
+    renderPlayer();
+    const range = region().querySelector<HTMLElement>('media-volume-range');
+    const input = range?.shadowRoot?.querySelector<HTMLElement>('input');
+    expect(input).toBeTruthy();
+
+    input?.focus();
+    expect(document.activeElement).toBe(range);
+
+    vi.spyOn(video(), 'getBoundingClientRect').mockReturnValue({
+      width: 320,
+      height: 180,
+      top: 0,
+      bottom: 180,
+      left: 0,
+      right: 320,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    } as DOMRect);
+    fireEvent(window, new Event('resize'));
+
+    await waitFor(() => expect(focusWithin(muteButton())).toBe(true));
+    expect(focusWithin(range)).toBe(false);
+  });
+
+  it('keeps both menus operable after auto-hide and in fullscreen', async () => {
+    renderPlayer();
+    const controller = region().querySelector('media-controller');
+    controller?.setAttribute('userinactive', '');
+
+    const menu = await openSettingsSection(new RegExp(SPEED_LABEL));
+    fireEvent.click(settingsEntries(menu)[3]);
+    await waitFor(() => expect(video().playbackRate).toBe(1.25));
+
+    fireEvent.click(ccTrigger());
+    const surface = await openPanel();
+    expect(surface).toBeInTheDocument();
+
+    fireEvent.keyDown(surface, { key: 'Escape' });
+    await waitFor(() => expect(ccTrigger()).toHaveAttribute('aria-expanded', 'false'));
+    expect(ccTrigger()).toHaveFocus();
+  });
+});
+
+describe('BrowserPlayer video click arbitration', () => {
+  const arbitration = CLICK_ARBITRATION_MS;
+
+  async function playingPlayer(): Promise<void> {
+    renderPlayer();
+    await settlePlayback();
+    await act(async () => {
+      video().dispatchEvent(new Event('playing'));
+    });
+    media.calls.length = 0;
+  }
+
+  function requestFullscreen(): ReturnType<typeof vi.fn> {
+    const spy = vi.fn().mockResolvedValue(undefined);
+    HTMLElement.prototype.requestFullscreen = spy;
+    return spy;
+  }
+
+  async function advance(ms: number): Promise<void> {
+    await act(async () => {
+      vi.advanceTimersByTime(ms);
+    });
+  }
+
+  it('turns a single video click into exactly one play or pause action', async () => {
+    await playingPlayer();
+    vi.useFakeTimers();
+
+    fireEvent.click(video());
+    expect(media.calls).toEqual([]);
+
+    await advance(arbitration);
+    expect(media.calls).toEqual(['pause']);
+
+    vi.useRealTimers();
+  });
+
+  it('toggles fullscreen on a double click and never toggles playback', async () => {
+    const fullscreen = requestFullscreen();
+    await playingPlayer();
+    vi.useFakeTimers();
+
+    fireEvent.click(video());
+    fireEvent.click(video());
+    fireEvent.doubleClick(video());
+    await advance(arbitration * 2);
+
+    expect(media.calls).toEqual([]);
+    expect(fullscreen).toHaveBeenCalledTimes(1);
+
+    vi.useRealTimers();
+  });
+
+  it('leaves no pending toggle after a third click in the same sequence', async () => {
+    const fullscreen = requestFullscreen();
+    await playingPlayer();
+    vi.useFakeTimers();
+
+    fireEvent.click(video());
+    fireEvent.click(video());
+    fireEvent.click(video());
+    fireEvent.doubleClick(video());
+    await advance(arbitration * 2);
+
+    expect(media.calls).toEqual([]);
+    expect(fullscreen).toHaveBeenCalledTimes(1);
+
+    vi.useRealTimers();
+  });
+
+  it('cancels a pending click on a fullscreen change, a context menu and unmount', async () => {
+    await playingPlayer();
+    vi.useFakeTimers();
+
+    fireEvent.click(video());
+    fireEvent(document, new Event('fullscreenchange'));
+    await advance(arbitration * 2);
+    expect(media.calls).toEqual([]);
+
+    fireEvent.click(video());
+    fireEvent.contextMenu(video());
+    await advance(arbitration * 2);
+    expect(media.calls).toEqual([]);
+
+    vi.useRealTimers();
+  });
+
+  it('cancels a pending click when the seek bar or an open surface takes ownership', async () => {
+    await playingPlayer();
+    vi.useFakeTimers();
+
+    fireEvent.click(video());
+    fireEvent.pointerDown(controlBar().querySelector('media-time-range') as HTMLElement);
+    await advance(arbitration * 2);
+    expect(media.calls).toEqual([]);
+
+    fireEvent.click(video());
+    fireEvent.click(gearTrigger());
+    await advance(arbitration * 2);
+    expect(media.calls).toEqual([]);
+
+    vi.useRealTimers();
+  });
+
+  it('cancels a pending click on a movie change and on unmount', async () => {
+    const view = renderPlayer();
+    await settlePlayback();
+    media.calls.length = 0;
+    vi.useFakeTimers();
+
+    fireEvent.click(video());
+    await act(async () => {
+      view.rerender(<BrowserPlayer title="Heat" movieId={2} streamUrl="/api/movies/2/stream" />);
+    });
+    const beforeMovieChange = media.calls.length;
+    await advance(arbitration * 2);
+    expect(media.calls.slice(beforeMovieChange).filter((call) => call === 'pause')).toEqual([]);
+
+    fireEvent.click(video(region('Heat')));
+    view.unmount();
+    const beforeUnmount = media.calls.length;
+    await advance(arbitration * 2);
+    expect(media.calls.slice(beforeUnmount).filter((call) => call === 'pause')).toEqual([]);
+
+    vi.useRealTimers();
+  });
+
+  it('adds no double-click action to the control bar, the menus or the CC panel', async () => {
+    const fullscreen = requestFullscreen();
+    await playingPlayer();
+
+    fireEvent.doubleClick(controlBar());
+    fireEvent.doubleClick(playControl());
+    fireEvent.doubleClick(ccTrigger());
+    fireEvent.doubleClick(settingsMenu());
+
+    expect(fullscreen).not.toHaveBeenCalled();
+    expect(media.calls).toEqual([]);
+  });
+
+  it('recognizes no custom touch gesture on the video surface', async () => {
+    await playingPlayer();
+    vi.useFakeTimers();
+
+    fireEvent.pointerDown(video(), { pointerType: 'touch' });
+    fireEvent.pointerDown(video(), { pointerType: 'touch' });
+    await advance(arbitration * 2);
+
+    expect(media.calls).toEqual([]);
+
+    vi.useRealTimers();
+  });
+
+  it('shows media-chrome preview time under the seek pointer', async () => {
+    renderPlayer();
+    await settlePlayback();
+    media.setSeekable(video(), [[0, 600]]);
+    await act(async () => {});
+
+    const range = controlBar().querySelector('media-time-range') as HTMLElement & {
+      shadowRoot: ShadowRoot | null;
+    };
+    expect(range.shadowRoot?.querySelector('media-preview-time-display')).not.toBeNull();
+
+    expect(range.shadowRoot?.querySelector('media-preview-time-display')).not.toBeNull();
+    expect(range.shadowRoot?.querySelector('#preview-rail')).not.toBeNull();
+
+    video().currentTime = 30;
+    fireEvent.pointerMove(range, { clientX: 120, clientY: 5 });
+    fireEvent.pointerMove(range, { clientX: 200, clientY: 5 });
+
+    expect(video().currentTime).toBe(30);
+  });
+
+  it('leaves the arrow keys to a focused slider or an open menu and seeks otherwise', async () => {
+    renderPlayer();
+    await settlePlayback();
+    media.setSeekable(video(), [[0, 100]]);
+
+    region().focus();
+    fireEvent.keyDown(region(), { key: 'ArrowRight' });
+    expect(video().currentTime).toBe(10);
+
+    const range = region().querySelector<HTMLElement>('media-volume-range');
+    const input = range?.shadowRoot?.querySelector<HTMLElement>('input');
+    input?.focus();
+    fireEvent.keyDown(input as HTMLElement, { key: 'ArrowRight' });
+    expect(video().currentTime).toBe(10);
+
+    const menu = await openSettingsSection(new RegExp(SPEED_LABEL));
+    const item = settingsEntries(menu)[0];
+    item.focus();
+    fireEvent.keyDown(item, { key: 'ArrowRight' });
+    expect(video().currentTime).toBe(10);
+  });
+});
+
 describe('BrowserPlayer seeking', () => {
   it('ignores seeks until valid seekable bounds exist', async () => {
     renderPlayer();
@@ -458,6 +1121,7 @@ describe('BrowserPlayer seeking', () => {
 describe('BrowserPlayer keyboard scope', () => {
   it('toggles playback once for Space and K with region focus and prevents scrolling', async () => {
     renderPlayer();
+    await settlePlayback();
     await act(async () => {
       video().dispatchEvent(new Event('playing'));
     });
@@ -473,6 +1137,7 @@ describe('BrowserPlayer keyboard scope', () => {
 
   it('toggles exactly once when Space is pressed on a focused control', async () => {
     renderPlayer();
+    await settlePlayback();
     await act(async () => {
       video().dispatchEvent(new Event('playing'));
     });
@@ -548,6 +1213,7 @@ describe('BrowserPlayer keyboard scope', () => {
 
   it('ignores shortcuts from editable fields, dialogs and outside the player', async () => {
     renderPlayer();
+    await settlePlayback();
     await act(async () => {
       video().dispatchEvent(new Event('playing'));
     });
@@ -742,7 +1408,6 @@ describe('BrowserPlayer gear speed menu', () => {
     renderPlayer();
     await openGear();
 
-    expect(speedMenu().getAttribute('rates')).toBe('0.5 0.75 1 1.25 1.5 1.75 2');
     expect(speedLabels()).toEqual(['0.5x', '0.75x', '1x (Normal)', '1.25x', '1.5x', '1.75x', '2x']);
   });
 
@@ -750,7 +1415,7 @@ describe('BrowserPlayer gear speed menu', () => {
     renderPlayer();
     await openGear();
 
-    expect(speedMenu().hasAttribute('noautohide')).toBe(true);
+    expect(speedMenu().closest('[noautohide]')).not.toBeNull();
   });
 
   it('opens the speed menu from the gear trigger and closes it again', async () => {
@@ -775,10 +1440,12 @@ describe('BrowserPlayer gear speed menu', () => {
 
     fireEvent.click(speedOptions()[4]);
     await waitFor(() => expect(video().playbackRate).toBe(1.5));
+    await openGear();
     expect(checkedSpeed()).toBe('1.5x');
 
     fireEvent.click(speedOptions()[0]);
     await waitFor(() => expect(video().playbackRate).toBe(0.5));
+    await openGear();
     expect(checkedSpeed()).toBe('0.5x');
   });
 
@@ -1160,13 +1827,14 @@ describe('BrowserPlayer hotkey isolation on panel and menu controls', () => {
       new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, composed: true }),
     );
 
-    const focused = speedMenu().shadowRoot.activeElement as HTMLElement | null;
-    expect(focused).not.toBeNull();
+    const focused = document.activeElement as HTMLElement | null;
+    expect(focused).toBe(speedOptions()[1]);
     focused?.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, composed: true }),
     );
 
     await waitFor(() => expect(video().playbackRate).toBe(0.75));
+    await openGear();
     expect(checkedSpeed()).toBe('0.75x');
     expect(media.calls.filter((call) => call === 'pause')).toHaveLength(0);
   });
@@ -1961,16 +2629,13 @@ function installAudioStubs(): BoostAudioHarness {
   };
 }
 
-function boostSlider(container: HTMLElement = region()): HTMLInputElement {
-  const element = container.querySelector<HTMLInputElement>('input[data-boost-range]');
-  if (!element) throw new Error('expected a Volume boost range inside the player');
-  return element;
-}
-
-function resetBoostButton(container: HTMLElement = region()): HTMLElement {
-  const element = container.querySelector<HTMLElement>('button[data-reset-boost]');
-  if (!element) throw new Error('expected a Reset boost button inside the player');
-  return element;
+async function chooseBoost(percent: number, title = 'Dune'): Promise<void> {
+  const menu = await openSettingsSection(new RegExp(VOLUME_BOOST_LABEL), title);
+  const entry = settingsEntries(menu).find(
+    (option) => option.dataset.boostOption === String(percent),
+  );
+  if (!entry) throw new Error(`expected a ${percent} volume boost entry in the settings menu`);
+  fireEvent.click(entry);
 }
 
 interface PlaybackContinuity {
@@ -2029,61 +2694,65 @@ function BoostHookHarness({
 }
 
 describe('BrowserPlayer Phase 2 volume boost', () => {
-  it('maps 100, 200 and 300 percent to gain 1, 2 and 3 with unity reset', async () => {
+  it('maps 200 and 300 percent to gain 2 and 3 and resets to unity at Off', async () => {
     audio = installAudioStubs();
     renderPlayer();
 
-    const slider = boostSlider();
-    expect(slider).toHaveAttribute('min', String(BOOST_MIN_PERCENT));
-    expect(slider).toHaveAttribute('max', String(BOOST_MAX_PERCENT));
-    expect(slider).toHaveAttribute('step', String(BOOST_STEP_PERCENT));
-    expect(slider).toHaveAttribute('aria-valuetext', `100${BOOST_VALUE_SUFFIX}`);
-    expect(screen.getByText(`100${BOOST_VALUE_SUFFIX}`)).toBeInTheDocument();
     expect(audio.sources).toHaveLength(0);
 
-    fireEvent.change(slider, { target: { value: '200' } });
+    await chooseBoost(200);
     await waitFor(() => expect(audio.sources).toHaveLength(1));
     expect(audio.contexts).toHaveLength(1);
     expect(audio.contexts[0].gains[0].gain.value).toBe(2);
-    expect(audio.contexts[0].compressors[0].ratio.value).toBeGreaterThan(1);
-    expect(audio.contexts[0].compressors[0].reduction).toBe(0);
-    expect(screen.getByText(`200${BOOST_VALUE_SUFFIX}`)).toBeInTheDocument();
-    expect(slider).toHaveValue('200');
 
-    fireEvent.change(slider, { target: { value: '300' } });
+    await chooseBoost(300);
     await waitFor(() => expect(audio.contexts[0].gains[0].gain.value).toBe(3));
 
-    fireEvent.click(resetBoostButton());
+    await chooseBoost(100);
     await waitFor(() => expect(audio.contexts[0].gains[0].gain.value).toBe(1));
-    expect(audio.contexts[0].compressors[0].threshold.value).toBe(0);
-    expect(audio.contexts[0].compressors[0].ratio.value).toBe(1);
-    expect(slider).toHaveValue('100');
     expect(audio.sources).toHaveLength(1);
-    expect(audio.contexts[0].gains[0].connections).toEqual([audio.contexts[0].compressors[0]]);
-    expect(audio.contexts[0].compressors[0].connections).toEqual([audio.contexts[0].destination]);
+    expect(audio.contexts[0].gains[0].connections).toEqual([audio.contexts[0].destination]);
+    expect(audio.contexts[0].compressors).toHaveLength(0);
   });
 
-  it('keeps the 200 percent compressor onset above the boosted quiet stimulus', async () => {
+  it('keeps gain purely multiplicative through 300 percent with no compressor or limiter', async () => {
     audio = installAudioStubs();
     renderPlayer();
 
-    fireEvent.change(boostSlider(), { target: { value: '200' } });
+    await chooseBoost(200);
     await waitFor(() => expect(audio.sources).toHaveLength(1));
 
     expect(audio.contexts[0].gains[0].gain.value).toBe(2);
-    expect(audio.contexts[0].compressors[0].threshold.value).toBe(0);
-    expect(audio.contexts[0].compressors[0].knee.value).toBe(0);
-    expect(audio.contexts[0].compressors[0].ratio.value).toBe(12);
+    expect(audio.contexts[0].compressors).toHaveLength(0);
+
+    await chooseBoost(300);
+    await waitFor(() => expect(audio.contexts[0].gains[0].gain.value).toBe(3));
+    expect(audio.contexts[0].compressors).toHaveLength(0);
   });
 
-  it('keeps native playback with no boost control when Web Audio is missing', async () => {
+  it('keeps native playback with no boost item when Web Audio is missing', async () => {
     renderPlayer();
     await settlePlayback();
 
+    const menu = await openSettings();
+    expect(menu.textContent).not.toContain(VOLUME_BOOST_LABEL);
     expect(screen.queryByRole('slider', { name: VOLUME_BOOST_LABEL })).toBeNull();
-    expect(screen.queryByRole('button', { name: RESET_BOOST_COPY })).toBeNull();
     expect(media.calls).toContain(`src:${STREAM}`);
     expect(media.calls).toContain('play');
+  });
+
+  it('hides boost from the menu and leaves native playback for an ineligible source', async () => {
+    audio = installAudioStubs();
+    renderPlayer({ streamUrl: UNVERIFIED_MATCHING_STREAM });
+    await settlePlayback(UNVERIFIED_MATCHING_STREAM);
+
+    const menu = await openSettings();
+    expect(menu.textContent).not.toContain(VOLUME_BOOST_LABEL);
+    expect(screen.queryByRole('slider', { name: VOLUME_BOOST_LABEL })).toBeNull();
+    expect(media.calls).toContain(`src:${UNVERIFIED_MATCHING_STREAM}`);
+    expect(media.calls).toContain('play');
+    expect(audio.contexts).toHaveLength(0);
+    expect(audio.sources).toHaveLength(0);
   });
 
   it.each([
@@ -2096,33 +2765,34 @@ describe('BrowserPlayer Phase 2 volume boost', () => {
     renderPlayer({ streamUrl });
     await settlePlayback(streamUrl);
 
+    const menu = await openSettings();
+    expect(menu.textContent).not.toContain(VOLUME_BOOST_LABEL);
     expect(screen.queryByRole('slider', { name: VOLUME_BOOST_LABEL })).toBeNull();
-    expect(screen.queryByRole('button', { name: RESET_BOOST_COPY })).toBeNull();
     expect(media.calls).toContain(`src:${streamUrl}`);
     expect(media.calls).toContain('play');
     expect(audio.contexts).toHaveLength(0);
     expect(audio.sources).toHaveLength(0);
   });
 
-  it('does not activate on focus or keydown alone and keeps focused range keys native', async () => {
+  it('does not activate on focus or keydown alone and keeps the menu keys owned', async () => {
     audio = installAudioStubs();
     renderPlayer();
     await settlePlayback();
 
-    const slider = boostSlider();
-    slider.focus();
+    await openSettings();
     expect(audio.contexts).toHaveLength(0);
     expect(audio.sources).toHaveLength(0);
 
     media.setSeekable(video(), [[0, 60]]);
     video().currentTime = 5;
-    expect(fireEvent.keyDown(slider, { key: 'ArrowRight' })).toBe(true);
-    expect(fireEvent.keyDown(slider, { key: 'Home' })).toBe(true);
+    const firstItem = within(settingsMenu()).getAllByRole('menuitem')[0];
+    firstItem.focus();
+    expect(fireEvent.keyDown(firstItem, { key: 'ArrowRight' })).toBe(true);
     expect(video().currentTime).toBe(5);
     expect(audio.sources).toHaveLength(0);
 
-    fireEvent.change(slider, { target: { value: '101' } });
-    await waitFor(() => expect(audio.contexts[0].gains[0].gain.value).toBeCloseTo(1.01));
+    await chooseBoost(125);
+    await waitFor(() => expect(audio.contexts[0].gains[0].gain.value).toBe(1.25));
     expect(audio.sources).toHaveLength(1);
 
     fireEvent.keyDown(region(), { key: 'ArrowRight' });
@@ -2140,7 +2810,7 @@ describe('BrowserPlayer Phase 2 volume boost', () => {
     const element = video();
     element.volume = 0.4;
     element.muted = true;
-    fireEvent.change(boostSlider(), { target: { value: '200' } });
+    await chooseBoost(200);
 
     await waitFor(() => expect(audio.sources).toHaveLength(1));
     expect(audio.sources[0].element).toBe(element);
@@ -2153,17 +2823,15 @@ describe('BrowserPlayer Phase 2 volume boost', () => {
     expect(audio.contexts[0].gains[0].gain.value).toBe(2);
   });
 
-  it('keeps the boost controls in the control bar in windowed and fullscreen playback', () => {
+  it('keeps no boost control in the bar in windowed and fullscreen playback', async () => {
     audio = installAudioStubs();
     renderPlayer();
+    await chooseBoost(150);
 
-    expect(
-      within(controlBar()).getByRole('slider', { name: VOLUME_BOOST_LABEL }),
-    ).toBeInTheDocument();
-    const volumeRange = controlBar().querySelector('media-volume-range');
-    expect(volumeRange?.compareDocumentPosition(boostSlider())).toBe(
-      Node.DOCUMENT_POSITION_FOLLOWING,
-    );
+    expect(within(controlBar()).queryByRole('slider', { name: VOLUME_BOOST_LABEL })).toBeNull();
+    expect(within(controlBar()).queryByText(RESET_BOOST_COPY)).toBeNull();
+    expect(controlBar().querySelector('input[data-boost-range]')).toBeNull();
+    expect(controlBar().textContent).not.toContain(VOLUME_BOOST_LABEL);
 
     Object.defineProperty(document, 'fullscreenElement', {
       configurable: true,
@@ -2171,30 +2839,27 @@ describe('BrowserPlayer Phase 2 volume boost', () => {
     });
     fireEvent(document, new Event('fullscreenchange'));
 
-    expect(
-      within(controlBar()).getByRole('slider', { name: VOLUME_BOOST_LABEL }),
-    ).toBeInTheDocument();
-    expect(
-      within(controlBar()).getByRole('button', { name: RESET_BOOST_COPY }),
-    ).toBeInTheDocument();
+    expect(within(controlBar()).queryByRole('slider', { name: VOLUME_BOOST_LABEL })).toBeNull();
+    expect(within(controlBar()).queryByRole('button', { name: RESET_BOOST_COPY })).toBeNull();
+    expect(controlBar().textContent).not.toContain(VOLUME_BOOST_LABEL);
   });
 
   it('binds once across repeated activation and re-render', async () => {
     audio = installAudioStubs();
     const { rerender } = renderPlayer();
 
-    fireEvent.change(boostSlider(), { target: { value: '200' } });
+    await chooseBoost(200);
     await waitFor(() => expect(audio.sources).toHaveLength(1));
     const context = audio.contexts[0];
 
-    fireEvent.change(boostSlider(), { target: { value: '250' } });
+    await chooseBoost(250);
     await waitFor(() => expect(context.gains[0].gain.value).toBe(2.5));
     rerender(<BrowserPlayer title="Dune" movieId={1} streamUrl={STREAM} />);
 
     expect(audio.contexts).toHaveLength(1);
     expect(audio.sources).toHaveLength(1);
     expect(context.gains).toHaveLength(1);
-    expect(context.compressors).toHaveLength(1);
+    expect(context.compressors).toHaveLength(0);
     expect(context.closed).toBe(false);
     expect(context.resumeCalls).toBeGreaterThanOrEqual(1);
   });
@@ -2202,7 +2867,7 @@ describe('BrowserPlayer Phase 2 volume boost', () => {
   it('binds the replacement element once after an actual remount', async () => {
     audio = installAudioStubs();
     const first = renderPlayer();
-    fireEvent.change(boostSlider(), { target: { value: '200' } });
+    await chooseBoost(200);
     await waitFor(() => expect(audio.sources).toHaveLength(1));
     const firstVideo = video();
 
@@ -2211,17 +2876,17 @@ describe('BrowserPlayer Phase 2 volume boost', () => {
     const secondVideo = video();
     expect(secondVideo).not.toBe(firstVideo);
 
-    fireEvent.change(boostSlider(), { target: { value: '180' } });
+    await chooseBoost(175);
     await waitFor(() => expect(audio.sources).toHaveLength(2));
     expect(audio.sources[1].element).toBe(secondVideo);
     expect(audio.contexts).toHaveLength(2);
-    expect(audio.contexts[1].gains[0].gain.value).toBe(1.8);
+    expect(audio.contexts[1].gains[0].gain.value).toBe(1.75);
   });
 
   it('reuses the live binding when the hook reinitializes on the same actual element', async () => {
     audio = installAudioStubs();
     renderPlayer();
-    fireEvent.change(boostSlider(), { target: { value: '200' } });
+    await chooseBoost(200);
     await waitFor(() => expect(audio.sources).toHaveLength(1));
     const element = video();
     const context = audio.contexts[0];
@@ -2254,7 +2919,7 @@ describe('BrowserPlayer Phase 2 volume boost', () => {
     renderPlayer();
     const element = video();
 
-    fireEvent.change(boostSlider(), { target: { value: '200' } });
+    await chooseBoost(200);
     await act(async () => {
       pending.reject(new Error('resume denied'));
     });
@@ -2272,7 +2937,7 @@ describe('BrowserPlayer Phase 2 volume boost', () => {
     const { rerender } = renderPlayer();
     const oldElement = video();
 
-    fireEvent.change(boostSlider(), { target: { value: '200' } });
+    await chooseBoost(200);
     rerender(<BrowserPlayer title="Heat" movieId={2} streamUrl="/api/movies/2/stream" />);
     await act(async () => {
       pending.resolve();
@@ -2291,7 +2956,7 @@ describe('BrowserPlayer Phase 2 volume boost', () => {
     const view = renderPlayer();
     const oldElement = video();
 
-    fireEvent.change(boostSlider(), { target: { value: '200' } });
+    await chooseBoost(200);
     view.unmount();
     await act(async () => {
       pending.resolve();
@@ -2321,7 +2986,7 @@ describe('BrowserPlayer Phase 2 volume boost', () => {
     });
     media.calls.length = 0;
 
-    fireEvent.change(boostSlider(), { target: { value: '200' } });
+    await chooseBoost(200);
     await waitForFreshElement(oldElement);
     const freshElement = video();
 
@@ -2332,15 +2997,13 @@ describe('BrowserPlayer Phase 2 volume boost', () => {
     media.setSeekable(freshElement, [[0, 120]]);
     fireEvent(freshElement, new Event('loadedmetadata'));
     expectPlaybackContinuity(freshElement, continuity);
-    expect(
-      within(controlBar()).getByRole('slider', { name: VOLUME_BOOST_LABEL }),
-    ).toBeInTheDocument();
+    expect(audio.sources).toHaveLength(0);
   });
 
   it('recovers on a fresh native element when a bound source becomes ineligible', async () => {
     audio = installAudioStubs();
     const { rerender } = renderPlayer();
-    fireEvent.change(boostSlider(), { target: { value: '200' } });
+    await chooseBoost(200);
     await waitFor(() => expect(audio.sources).toHaveLength(1));
     const oldElement = video();
     const continuity: PlaybackContinuity = {
@@ -2384,7 +3047,7 @@ describe('BrowserPlayer Phase 2 volume boost', () => {
     fireEvent.click(within(options).getByRole('button', { name: SUBTITLE_DELAY_LATER_LABEL }));
     expect(delayValue(options)).toBe('+0.1 s');
 
-    fireEvent.change(boostSlider(), { target: { value: '200' } });
+    await chooseBoost(200);
     await waitFor(() => expect(audio.sources).toHaveLength(1));
     const oldElement = video();
 
@@ -2885,7 +3548,7 @@ describe('BrowserPlayer Phase 4 remediation regressions', () => {
   it('closes the live boost context on unmount with an active boost', async () => {
     audio = installAudioStubs();
     const first = renderPlayer();
-    fireEvent.change(boostSlider(), { target: { value: '200' } });
+    await chooseBoost(200);
     await waitFor(() => expect(audio.sources).toHaveLength(1));
 
     first.unmount();
@@ -2915,7 +3578,7 @@ describe('BrowserPlayer Phase 4 remediation regressions', () => {
     });
     media.calls.length = 0;
 
-    fireEvent.change(boostSlider(), { target: { value: '200' } });
+    await chooseBoost(200);
     await waitForFreshElement(oldElement);
     const freshElement = video();
 
@@ -2944,7 +3607,7 @@ describe('BrowserPlayer Phase 4 remediation regressions', () => {
     });
     media.calls.length = 0;
 
-    fireEvent.change(boostSlider(), { target: { value: '200' } });
+    await chooseBoost(200);
     await waitForFreshElement(oldElement);
     const freshElement = video();
 
@@ -2975,7 +3638,7 @@ describe('BrowserPlayer Phase 4 remediation regressions', () => {
     });
     media.calls.length = 0;
 
-    fireEvent.change(boostSlider(), { target: { value: '200' } });
+    await chooseBoost(200);
     await waitForFreshElement(oldElement);
     const freshElement = video();
 
@@ -3007,7 +3670,7 @@ describe('BrowserPlayer Phase 4 remediation regressions', () => {
     });
     media.calls.length = 0;
 
-    fireEvent.change(boostSlider(), { target: { value: '200' } });
+    await chooseBoost(200);
     await waitForFreshElement(oldElement);
     const freshElement = video();
     media.setSeekable(freshElement, []);
@@ -3027,7 +3690,7 @@ describe('BrowserPlayer Phase 4 remediation regressions', () => {
   it('retains the live binding across an eligible source change after a reload generation', async () => {
     audio = installAudioStubs();
     const { rerender } = renderPlayer();
-    fireEvent.change(boostSlider(), { target: { value: '200' } });
+    await chooseBoost(200);
     await waitFor(() => expect(audio.sources).toHaveLength(1));
     const element = video();
     const context = audio.contexts[0];
@@ -3048,15 +3711,15 @@ describe('BrowserPlayer Phase 4 remediation regressions', () => {
     expect(audio.sources).toHaveLength(1);
     expect(context.closed).toBe(false);
 
-    fireEvent.change(boostSlider(region('Heat')), { target: { value: '220' } });
-    await waitFor(() => expect(context.gains[0].gain.value).toBe(2.2));
+    await chooseBoost(250, 'Heat');
+    await waitFor(() => expect(context.gains[0].gain.value).toBe(2.5));
     expect(audio.sources).toHaveLength(1);
   });
 
   it('keeps a live same-element binding when its hook reinitializes and unmounts', async () => {
     audio = installAudioStubs();
     renderPlayer();
-    fireEvent.change(boostSlider(), { target: { value: '200' } });
+    await chooseBoost(200);
     await waitFor(() => expect(audio.sources).toHaveLength(1));
     const element = video();
     const context = audio.contexts[0];
@@ -3080,15 +3743,15 @@ describe('BrowserPlayer Phase 4 remediation regressions', () => {
 
     expect(element.isConnected).toBe(true);
     expect(context.closed).toBe(false);
-    fireEvent.change(boostSlider(), { target: { value: '230' } });
-    await waitFor(() => expect(context.gains[0].gain.value).toBe(2.3));
+    await chooseBoost(175);
+    await waitFor(() => expect(context.gains[0].gain.value).toBe(1.75));
     expect(audio.sources).toHaveLength(1);
   });
 
   it('reuses the live binding when the hook module reloads on the same connected element', async () => {
     audio = installAudioStubs();
     renderPlayer();
-    fireEvent.change(boostSlider(), { target: { value: '200' } });
+    await chooseBoost(200);
     await waitFor(() => expect(audio.sources).toHaveLength(1));
     const element = video();
     const context = audio.contexts[0];
@@ -3144,15 +3807,14 @@ describe('BrowserPlayer Phase 4 remediation regressions', () => {
     expect(context.closed).toBe(false);
     expect(context.gains[0].gain.value).toBe(2.2);
     expect(audio.sources[0].connections).toEqual([context.gains[0]]);
-    expect(context.gains[0].connections).toEqual([context.compressors[0]]);
-    expect(context.compressors[0].connections).toEqual([context.destination]);
+    expect(context.gains[0].connections).toEqual([context.destination]);
     harness.unmount();
   });
 
   it('resets position and resumes playback when recovery follows a different movie', async () => {
     audio = installAudioStubs();
     const { rerender } = renderPlayer();
-    fireEvent.change(boostSlider(), { target: { value: '200' } });
+    await chooseBoost(200);
     await waitFor(() => expect(audio.sources).toHaveLength(1));
     const oldElement = video();
     setPlaybackContinuity(oldElement, {
