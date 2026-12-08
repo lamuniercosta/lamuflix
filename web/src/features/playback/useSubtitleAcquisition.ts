@@ -452,6 +452,7 @@ export function useSubtitleAcquisition(
         const row = rows[index];
         let rowProblem: SubtitleProblem | null = null;
         let rowQuota: SubtitleQuota | null = null;
+        let rowFailure: unknown;
         let downloaded = false;
         try {
           const result = await client.POST('/api/movies/{id}/subtitles/download', {
@@ -459,6 +460,7 @@ export function useSubtitleAcquisition(
             body: { candidateId: row.candidateId },
           });
           if (result.error !== undefined || result.response.status >= 400) {
+            rowFailure = result;
             rowProblem = readSubtitleProblem(result.error);
           } else {
             downloaded = true;
@@ -467,9 +469,12 @@ export function useSubtitleAcquisition(
           }
         } catch (error) {
           rowProblem = UNREACHABLE_PROBLEM;
-          reportApiFailure(markApiTransportFailure(error));
+          // The API client already marks a transport failure; a plain programming error stays
+          // unmarked, so it reports nothing instead of a false network failure.
+          rowFailure = error;
         }
         if (generation !== catalogGeneration.current) return;
+        if (rowFailure !== undefined) reportApiFailure(rowFailure);
         if (rowProblem?.reason === 'stale_candidate') {
           progress[index] = { ...row, status: 'expired', problem: rowProblem };
         } else if (rowProblem) {
