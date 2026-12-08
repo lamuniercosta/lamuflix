@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-08
 
-**Status**: Draft — live SubDL v2 evidence recorded and the size-M plan challenge repairs applied; Gate 1 pending Keel's independent reread of the repaired head and the owner merge
+**Status**: gate1: provisional
 
 **Input**: DEV-594 ticket (Scope, Acceptance, named file boundaries and SubDL language rules transcribed in `recon-DEV-594:32–104`) and the settled rulings in `specs/DEV-594/brief.md` and `specs/DEV-594/CONCLUSIONS.md` (Q1–Q4).
 
