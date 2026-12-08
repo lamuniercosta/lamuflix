@@ -179,3 +179,13 @@ DEV-593 Q3 SUPPLEMENTAL ACCEPT (option 1): The Q3 envelope is amended to add exa
 - Basis: `spec.md:216` FR-010 MUST render `Find subtitles — <title> (<year>)`; keeping the envelope strict and omitting the year (option 2) would breach FR-010, so it is rejected.
 - Basis: This is the deliberate §2.3 item 6 ruling for one tracked file outside the Q3 envelope (`CONCLUSIONS.md:39`, `brief.md:29`); verified at HEAD `7d81631c` that `BrowserPlayer` already accepts/forwards optional `year` in-envelope (`BrowserPlayer.tsx:81,674`) and `metadata.releaseYear` is in scope in `MovieDetailsView.tsx:157,61`.
 - Basis: No new dependency, API shape, schema, `Features:LocalPlay`, secret, or `Process.Start` change follows. No owner checkbox and no blocked structural.
+
+---
+
+## Supplemental Q3 ruling — third selectable subtitle candidate (dev552 batch)
+
+DEV-593 Q3 SUPPLEMENTAL ACCEPT (option 1): The Q3 envelope is extended to add exactly one third selectable `Movie` candidate to `SUBTITLE_PROVIDER_FIXTURE.additionalCandidates` in `web/e2e/fixtures.mjs` (unique fileId, release, cue text and SRT distinct from 910525/910527, same movie and language), plus the minimal fixture-derived selection update in `web/e2e/dev552-subtitle-batch.e2e.ts` to tick the two selectable additional candidates instead of the installed primary candidate and to reflect the resulting English group count. Option 2 (relaxing the two-row assertion) is rejected. No other file or change is authorized by this ruling; any further change returns to Patron.
+
+- Basis: In the full `npm run e2e` stack `dev525` installs `Big Buck Bunny 2008 1080p DEV525-FIXTURE` (910525) on Big Buck Bunny, so FR-019 (`spec.md:225`) renders that row `On this movie` with a disabled tick; `fixtures.mjs:266-284` offers only that candidate plus one additional candidate (910527), leaving one tickable row for `dev552` (`tasks.md:236`), while `stub.mjs:852-866` maps every additional candidate to the same movie/language as a `Movie` row.
+- Basis: `tasks.md:226` (T019) and the supplemental Q3 ruling above (`CONCLUSIONS.md:124`) require preserving every existing behavioural assertion; relaxing `dev552` to one row would breach both, whereas option 1 keeps its two ticked rows, `Download 2`, two 201 downloads, two distinct new tracks and first-success behaviour (`dev552-subtitle-batch.e2e.ts:158-221`) intact.
+- Basis: This is the deliberate §2.3 item 6 ruling for tracked test/fixture files outside the original Q3 envelope (`CONCLUSIONS.md:39`, `brief.md:29`); no production file, dependency, API shape, schema, `Features:LocalPlay`, secret or `Process.Start` change follows. No owner checkbox and no blocked structural.
