@@ -2,7 +2,7 @@
 
 **Branch**: `feature/571-spec` | **Date**: 2026-11-25 | **Spec**: [spec.md](spec.md)
 
-**Worktree**: `F:/Dev/LamuFlix.worktrees/feature-571-spec` @ `147a48becee09777f9d6c423108c29772f383d16` (Phase 2 ruling; challenge base `ef6dd3e694aa82d3bddd7effe3e31f96b5289a75`)
+**Worktree**: `[historical-development-root]/LamuFlix.worktrees/feature-571-spec` @ `147a48becee09777f9d6c423108c29772f383d16` (Phase 2 ruling; challenge base `ef6dd3e694aa82d3bddd7effe3e31f96b5289a75`)
 
 **Input**: Grill-closed `brief.md` (Q1–Q5 + Q3/Q4 update + Phase 2 plan-challenge decisions); `CONCLUSIONS.md` (Phase 2 ruling); Maestri notes `DEV-571`, `recon-DEV-571`; `specs/PRODUCT.md`; `.specify/memory/constitution.md` (cite only — Quill does not edit it; ordinary Build excludes constitution edits).
 

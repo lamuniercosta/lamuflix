@@ -66,7 +66,7 @@ regeneration — both environment-gated). Total 5921 passed, 0 failed, 3 skipped
 ## F1 live acceptance (2026-11-17, HEAD 1f1be1e36f3b4d743d97328fb6b2c70d4354c59f)
 
 Environment: Windows 11, .NET 10 SDK, Docker 29.9.3, worktree
-`F:/Dev/LamuFlix.worktrees/DEV-441`, branch `feature/DEV-441`.
+`[historical-development-root]/LamuFlix.worktrees/DEV-441`, branch `feature/DEV-441`.
 
 1. Hub negotiate + event flow (live API host):
 `dotnet test tests/LamuFlix.IntegrationTests --filter

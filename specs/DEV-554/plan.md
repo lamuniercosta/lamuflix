@@ -1,6 +1,6 @@
 # Implementation Plan: SubDL provider and shared archive reader
 
-**Branch**: `feature/554-spec` (worktree `F:/Dev/LamuFlix.worktrees/feature-554-spec`) | **Date**: 2026-11-28 | **Spec**: `specs/DEV-554/spec.md`
+**Branch**: `feature/554-spec` (worktree `[historical-development-root]/LamuFlix.worktrees/feature-554-spec`) | **Date**: 2026-11-28 | **Spec**: `specs/DEV-554/spec.md`
 
 **Input**: Grill-closed `brief.md` (Q1–Q7 + Step 3.3 governance ruling at `508f8e48`); `CONCLUSIONS.md`; Maestri notes `DEV-554`, `recon-DEV-554`; `specs/PRODUCT.md`; `.specify/memory/constitution.md` (cite only).
 

@@ -2,7 +2,7 @@
 
 Status: **developmental only**. Superseded by T010 final-candidate proof.
 Recorded by Anvil (Build lane) on 2026-11-16 in worktree
-`F:/Dev/LamuFlix.worktrees/DEV-471`, branch `feature/DEV-471`.
+`[historical-development-root]/LamuFlix.worktrees/DEV-471`, branch `feature/DEV-471`.
 
 This receipt records one executed developmental run of
 `scripts/run-compose-smoke.ps1 -RegressionProof`. It is not the delivery

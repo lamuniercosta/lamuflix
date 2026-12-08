@@ -1,7 +1,7 @@
 # DEV-471 Phase 4 proof receipt — User Story 4 (T008)
 
 Receipt for the dedicated unconditional CI wiring. Captured 2026-11-16 on `feature/DEV-471`
-in `F:/Dev/LamuFlix.worktrees/DEV-471`. No credentials, generated settings values, or
+in `[historical-development-root]/LamuFlix.worktrees/DEV-471`. No credentials, generated settings values, or
 connection strings appear here.
 
 ## Deliverable

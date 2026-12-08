@@ -2,7 +2,7 @@
 
 ## Authority and scope
 
-- Size M. Intake `feature/570-spec` at `ef6dd3e694aa82d3bddd7effe3e31f96b5289a75` in `F:/Dev/LamuFlix.worktrees/feature-570-spec`. The subsequent commits on the spec branch record Patron's rulings.
+- Size M. Intake `feature/570-spec` at `ef6dd3e694aa82d3bddd7effe3e31f96b5289a75` in `[historical-development-root]/LamuFlix.worktrees/feature-570-spec`. The subsequent commits on the spec branch record Patron's rulings.
 - Ticket authority is the verbatim Scope and Acceptance in `recon-DEV-570` lines 49–68, per `specs/PRODUCT.md` §3. The implementation map is in recon lines 15–38. See [CONCLUSIONS.md](CONCLUSIONS.md) for the cited §2.3 rulings and [ASSUMPTIONS.md](ASSUMPTIONS.md) for the Writer/Writers label.
 - Frozen delivery scope covers projecting stored writers, genres and collection name through the existing movie details response, displaying them with directors and cast in About, preserving the existing cast interaction, and verifying that flow. Maturity rating and mood tags are excluded. Anything else is a follow-up issue, not a finding in this round.
 - Palette `design.md` does not apply. The ticket has only `size:M` and no `ui:` tag (recon line 76 and task-pipeline Phase 2 step 4). Quill should capture the ticket's layout and accessibility requirements in the ordinary spec and plan.

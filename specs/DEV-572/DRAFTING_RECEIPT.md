@@ -1,7 +1,7 @@
 # DEV-572 drafting receipt (Quill)
 
 **Date**: 2026-11-26
-**Worktree**: `F:/Dev/LamuFlix.worktrees/feature-572-spec`
+**Worktree**: `[historical-development-root]/LamuFlix.worktrees/feature-572-spec`
 **Branch**: `feature/572-spec` (verified)
 **HEAD at start of Step 6 repair**: `315a0e46ddbff87dd7429442db9adc7df6a8c2ce`
 **PYTHONUTF8**: 1

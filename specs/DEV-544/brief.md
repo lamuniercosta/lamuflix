@@ -1,6 +1,6 @@
 # DEV-544 brief
 
-Size M. Phase 2 Step 1, Patron grill settled on 2026-11-19. Worktree `F:/Dev/LamuFlix.worktrees/feature-544-spec`, branch `feature/544-spec`. Evidence is the `DEV-544` and `recon-DEV-544` notes, `specs/DEV-544/ticket-text.txt` (Goal, Wanted, Done when, Where it lands, Open points, Needs), and `specs/PRODUCT.md` §§2–5. The full confirmed exchanges are in [CONCLUSIONS.md](CONCLUSIONS.md). **PLAN FROZEN** after Phase 2 step 6.
+Size M. Phase 2 Step 1, Patron grill settled on 2026-11-19. Worktree `[historical-development-root]/LamuFlix.worktrees/feature-544-spec`, branch `feature/544-spec`. Evidence is the `DEV-544` and `recon-DEV-544` notes, `specs/DEV-544/ticket-text.txt` (Goal, Wanted, Done when, Where it lands, Open points, Needs), and `specs/PRODUCT.md` §§2–5. The full confirmed exchanges are in [CONCLUSIONS.md](CONCLUSIONS.md). **PLAN FROZEN** after Phase 2 step 6.
 
 ## Review loop
 

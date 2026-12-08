@@ -6,7 +6,7 @@ Status: Phase 2 (T002) before snapshot captured at capture base `b680e2be`. Impl
 
 | Field | Value |
 |---|---|
-| Worktree | `F:/Dev/LamuFlix.worktrees/DEV-544` |
+| Worktree | `[historical-development-root]/LamuFlix.worktrees/DEV-544` |
 | Branch | `feature/DEV-544` |
 | Capture base HEAD (`git rev-parse HEAD`) | `b680e2be3d1d4724ecba773e859d22b8001942e0` (spec/tasks-only commit; tree equals `origin/main`) |
 | `origin/main` at capture | `2f1647b260963f645882eb2711cf425e143fa6ff` — `DEV-518 - Remove explicit MMR caps for Related recommendations` (merged DEV-518 six-criterion scorer) |

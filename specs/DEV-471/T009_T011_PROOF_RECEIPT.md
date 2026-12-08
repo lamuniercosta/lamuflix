@@ -2,7 +2,7 @@
 
 Scrubbed receipt for the failure-path proofs, the final-candidate controlled-revert evidence, and the
 required-check registration status. Captured 2026-11-16 on `feature/DEV-471` in
-`F:/Dev/LamuFlix.worktrees/DEV-471`. No credentials, generated settings values, or connection
+`[historical-development-root]/LamuFlix.worktrees/DEV-471`. No credentials, generated settings values, or connection
 strings appear here.
 
 ## Environment

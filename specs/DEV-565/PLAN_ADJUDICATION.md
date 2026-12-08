@@ -2,7 +2,7 @@
 
 **Status** — PLAN FROZEN. Ready for Gate 1 ruling. The Q9 owner checkbox remains open.
 
-**Scope** — Phase 2 step 6, `feature/565-spec` in `F:/Dev/LamuFlix.worktrees/feature-565-spec`, at base `15c1e43af7ba6c3d5f37efbabd4a313164588932`. Review inputs are the worktree planning artifacts and the reports in LamuFlix notes.
+**Scope** — Phase 2 step 6, `feature/565-spec` in `[historical-development-root]/LamuFlix.worktrees/feature-565-spec`, at base `15c1e43af7ba6c3d5f37efbabd4a313164588932`. Review inputs are the worktree planning artifacts and the reports in LamuFlix notes.
 
 **Coverage** — 24 dispositions, covering all 9 Sentry, 8 Ledger and 7 Compass findings. Dispositions total 19 accepted, 4 partial and 1 declined. Partial dispositions resolve the in-scope portion and record the boundary of the remainder.
 

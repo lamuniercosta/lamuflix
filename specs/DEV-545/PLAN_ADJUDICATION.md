@@ -2,7 +2,7 @@
 
 Status: **PLAN FROZEN** — all 21 plan challenge findings CLOSED or explicitly dispositioned under Patron PC1-PC4. Sentry F7 is CLOSED (`noted, no ticket`) by PC4. Two repair rounds completed; no third round sent. Zero missing axes and zero structural owner checkboxes. Gate 1 approval/merge, implementation gates, runtime acceptance and baseline publication remain pending.
 
-Worktree: F:/Dev/LamuFlix.worktrees/feature-545-spec. Branch: feature/545-spec. Challenge source baseline: 2c8f0504b3c2550c8fd655eb58457fa9658f3e25; planning artifacts are uncommitted working-tree additions, so that commit alone does not identify their reviewed content. Review source: the three named immutable-in-this-round notes below and the pre-repair draft locations cited here.
+Worktree: [historical-development-root]/LamuFlix.worktrees/feature-545-spec. Branch: feature/545-spec. Challenge source baseline: 2c8f0504b3c2550c8fd655eb58457fa9658f3e25; planning artifacts are uncommitted working-tree additions, so that commit alone does not identify their reviewed content. Review source: the three named immutable-in-this-round notes below and the pre-repair draft locations cited here.
 
 ## Evidence and method
 
@@ -86,7 +86,7 @@ No new decision is needed: both are incomplete applications of approved PC3 item
 
 ## Historical final independent reread — repair round 2 before PC4 (2026-11-17)
 
-Worktree/branch verified: F:/Dev/LamuFlix.worktrees/feature-545-spec, feature/545-spec. Keel checked the repaired EVIDENCE runbook, spec FR-005/FR-011/FR-013 and US5, plan approach/evidence notes, T010/T011/T016/T018/T020/T021, CHK021/CHK028, requirements checklist and Quill per-fix receipt against round-2 items 1-2 and the already recorded PC1-PC3. No production survey, implementation gate, secret read or runtime run was performed.
+Worktree/branch verified: [historical-development-root]/LamuFlix.worktrees/feature-545-spec, feature/545-spec. Keel checked the repaired EVIDENCE runbook, spec FR-005/FR-011/FR-013 and US5, plan approach/evidence notes, T010/T011/T016/T018/T020/T021, CHK021/CHK028, requirements checklist and Quill per-fix receipt against round-2 items 1-2 and the already recorded PC1-PC3. No production survey, implementation gate, secret read or runtime run was performed.
 
 ### Round-2 item 1 — CLOSED (planning)
 

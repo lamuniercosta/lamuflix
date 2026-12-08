@@ -2,7 +2,7 @@
 
 **Branch**: `feature/567-spec` | **Date**: 2026-11-23 | **Spec**: `specs/DEV-567/spec.md`
 
-**Worktree**: `F:/Dev/LamuFlix.worktrees/feature-567-spec`
+**Worktree**: `[historical-development-root]/LamuFlix.worktrees/feature-567-spec`
 
 **Input**: Grill-closed `brief.md` (Q1–Q8); `CONCLUSIONS.md`; `ASSUMPTIONS.md`; Maestri notes `DEV-567`, `recon-DEV-567` (intake HEAD `c7d5fb025b3793680a02fdf5f1785553becf9343`, addendum lines 4–30); `specs/PRODUCT.md`; `.specify/memory/constitution.md` (cite only).
 

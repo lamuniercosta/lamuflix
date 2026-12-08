@@ -1,7 +1,7 @@
 # DEV-543 drafting receipt (Quill)
 
 **Date**: 2026-11-19
-**Worktree**: `F:/Dev/LamuFlix.worktrees/feature-543-spec`
+**Worktree**: `[historical-development-root]/LamuFlix.worktrees/feature-543-spec`
 **Branch**: `feature/543-spec` (verified)
 **PYTHONUTF8**: 1
 

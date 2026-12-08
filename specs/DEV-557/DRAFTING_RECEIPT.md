@@ -1,7 +1,7 @@
 # DEV-557 drafting receipt (Quill)
 
 **Date**: 2026-11-28
-**Worktree**: `F:/Dev/LamuFlix.worktrees/feature-557-spec`
+**Worktree**: `[historical-development-root]/LamuFlix.worktrees/feature-557-spec`
 **Branch**: `feature/557-spec` (verified)
 **HEAD at draft**: `a0dc21f2`
 **HEAD at analyze-fixes-r1 apply**: `c8a1b696` (base; working tree dirty with fix edits)

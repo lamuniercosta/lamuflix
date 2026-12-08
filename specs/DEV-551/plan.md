@@ -1,6 +1,6 @@
 # Implementation Plan: Multi-provider subtitle acquisition seam
 
-**Branch**: `feature/551-spec` (worktree `F:/Dev/LamuFlix.worktrees/feature-551-spec`) | **Date**: 2026-11-28 | **Spec**: `specs/DEV-551/spec.md`
+**Branch**: `feature/551-spec` (worktree `[historical-development-root]/LamuFlix.worktrees/feature-551-spec`) | **Date**: 2026-11-28 | **Spec**: `specs/DEV-551/spec.md`
 
 **Input**: Grill-closed `brief.md` (Q1–Q12); `CONCLUSIONS.md`; `ASSUMPTIONS.md` (Q6); Proposed ADR `docs/adr/0052-multi-provider-subtitle-acquisition.md`; Maestri notes `DEV-551`, `recon-DEV-551`; `specs/PRODUCT.md`; `.specify/memory/constitution.md` (cite only).
 

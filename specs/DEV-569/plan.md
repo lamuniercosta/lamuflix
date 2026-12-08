@@ -1,6 +1,6 @@
 # Implementation Plan: Web player volume boost above 100%
 
-**Branch**: `feature/569-spec` (worktree `F:/Dev/LamuFlix.worktrees/feature-569-spec`) | **Date**: 2026-11-24 | **Spec**: `specs/DEV-569/spec.md`
+**Branch**: `feature/569-spec` (worktree `[historical-development-root]/LamuFlix.worktrees/feature-569-spec`) | **Date**: 2026-11-24 | **Spec**: `specs/DEV-569/spec.md`
 
 **Input**: Grill-closed `brief.md` (Q1–Q7 + Plan challenge decisions); `CONCLUSIONS.md` (Plan challenge ruling and Keel dispositions); `ASSUMPTIONS.md`; Maestri notes `DEV-569`, `recon-DEV-569`; `specs/PRODUCT.md`; `.specify/memory/constitution.md` (cite only).
 

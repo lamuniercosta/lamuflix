@@ -4,7 +4,7 @@
 
 Grill closed with Patron confirmation after 7 of at most 12 questions. PLAN FROZEN after the plan challenge adjudication below. Gate 1 approval, implementation authorization, runtime acceptance, and merge clearance remain separate and open. No production code or tests were changed in this Spec phase.
 
-- Worktree: `F:/Dev/LamuFlix.worktrees/feature-522-spec`.
+- Worktree: `[historical-development-root]/LamuFlix.worktrees/feature-522-spec`.
 - Branch: `feature/522-spec`.
 - Recon base: `2c8f0504b3c2550c8fd655eb58457fa9658f3e25`.
 - Facts: `recon-DEV-522`, especially lines 24, 28–32 and 41–75; earlier tool-limited statements at lines 35–39 are superseded for code locations by lines 41–72.

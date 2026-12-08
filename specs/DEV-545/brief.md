@@ -2,7 +2,7 @@
 
 Status: GRILL CLOSED — Patron confirmed shared understanding across Q1-Q9. Ready for Quill to draft; not PLAN FROZEN, not Gate 1 approval, not implementation or runtime acceptance.
 
-Worktree: `F:/Dev/LamuFlix.worktrees/feature-545-spec`.
+Worktree: `[historical-development-root]/LamuFlix.worktrees/feature-545-spec`.
 Branch: `feature/545-spec`.
 Recon baseline: `2c8f0504b3c2550c8fd655eb58457fa9658f3e25` (recon provenance, not a claim about future execution HEAD).
 Authoritative facts: `recon-DEV-545` and `recon-DEV-545-2` in LamuFlix notes; the latter contains the full ticket and seed-ID absence evidence. Decisions: Patron Q1-Q9, reproduced below; complete questions, answers, rationale and implications are in `CONCLUSIONS.md`.

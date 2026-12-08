@@ -2,7 +2,7 @@
 
 **Seat**: Quill
 **Date**: 2026-11-19
-**Worktree**: `F:/Dev/LamuFlix.worktrees/feature-542-spec`
+**Worktree**: `[historical-development-root]/LamuFlix.worktrees/feature-542-spec`
 **Branch**: `feature/542-spec` (verified)
 **PYTHONUTF8**: set to `1` for this drafting shell
 

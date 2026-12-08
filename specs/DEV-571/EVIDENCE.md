@@ -6,7 +6,7 @@ Scope: API and observable row/grid parity plus the Q4 rollout receipt. T019 gate
 
 | Field | Value |
 |---|---|
-| Worktree | `F:/Dev/LamuFlix.worktrees/feature-dev-571` |
+| Worktree | `[historical-development-root]/LamuFlix.worktrees/feature-dev-571` |
 | Branch | `feature/dev-571` |
 | Phase 5 handoff commit | `38776c212cfb3725374979def4b61ae970332a93` |
 | Merge base / Gate 1 amendment | `9e94faa16358ffeefdd0c76a75a79264ee7486bc` (PR #508, Constitution 2.1.0) |

@@ -2,7 +2,7 @@
 
 **PLAN FROZEN** · Phase 2 step 6 complete. Gate 1 and runtime acceptance are pending.
 
-**Grill closed with Patron on Q1–Q10.** Size M. Worktree `F:/Dev/LamuFlix.worktrees/feature-541-spec`, branch `feature/541-spec`. Scope and evidence come from DEV-541, `recon-DEV-541`, and the recorded Patron rulings. [Plan challenge dispositions](PLAN_ADJUDICATION.md) record the three-axis evidence and the decisions below.
+**Grill closed with Patron on Q1–Q10.** Size M. Worktree `[historical-development-root]/LamuFlix.worktrees/feature-541-spec`, branch `feature/541-spec`. Scope and evidence come from DEV-541, `recon-DEV-541`, and the recorded Patron rulings. [Plan challenge dispositions](PLAN_ADJUDICATION.md) record the three-axis evidence and the decisions below.
 
 ## Scope and review terms
 

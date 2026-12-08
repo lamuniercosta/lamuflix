@@ -2,7 +2,7 @@
 
 **Branch**: `feature/545-spec` | **Date**: 2026-11-17 | **Spec**: `specs/DEV-545/spec.md`
 
-**Worktree**: `F:/Dev/LamuFlix.worktrees/feature-545-spec`
+**Worktree**: `[historical-development-root]/LamuFlix.worktrees/feature-545-spec`
 
 **Input**: Grill-closed `brief.md` (Q1–Q9); `CONCLUSIONS.md`; `ASSUMPTIONS.md`; ADR `docs/adr/0045-read-only-recommendation-evaluation.md`; Maestri notes `DEV-545`, `recon-DEV-545`, `recon-DEV-545-2` (Wanted 1–21, Done when, Where it lands, open points; recon HEAD `2c8f0504b3c2550c8fd655eb58457fa9658f3e25`); `specs/PRODUCT.md`; `.specify/memory/constitution.md` (cite only).
 

@@ -1,6 +1,6 @@
 # DEV-554 SubDL provider and shared archive reader
 
-Phase 2 grill close. Size M. Worktree `F:/Dev/LamuFlix.worktrees/feature-554-spec`, branch `feature/554-spec`.
+Phase 2 grill close. Size M. Worktree `[historical-development-root]/LamuFlix.worktrees/feature-554-spec`, branch `feature/554-spec`.
 
 Sources are the `DEV-554` ticket as recorded in `recon-DEV-554:19–75`, the repository handoff in `recon-DEV-554:77–112`, `specs/PRODUCT.md` §§2–5, and Patron's recorded [conclusions](CONCLUSIONS.md). Provider documentation was verified in recon against the [SubDL developer docs](https://subdl.com/developers) and [legacy API docs](https://subdl.com/api-doc).
 

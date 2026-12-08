@@ -1,7 +1,7 @@
 # DEV-543 evidence slots (Phase B)
 
 **Status**: Slots only — no invented measurements, seed IDs beyond ticket-named titles, or gate PASS claims from planning.
-**Worktree**: `F:/Dev/LamuFlix.worktrees/DEV-543`
+**Worktree**: `[historical-development-root]/LamuFlix.worktrees/DEV-543`
 **Rules**: Never commit credentials, connection strings, tokens, or live secret values. Presence-only checks for any environment credentials. Scrub disposable artifacts.
 
 ## 0. Prerequisites and identity
@@ -9,7 +9,7 @@
 | Slot | Command / note | Result |
 | --- | --- | --- |
 | Gate 1 | CONCLUSIONS.md, verified spec PR merge receipt | T000 complete. PR #450 landed at `18e012145a9a8b2f1a3c00b1437611870b5a2433`. |
-| Worktree / branch | Pickup identity | `F:/Dev/LamuFlix.worktrees/DEV-543` / `feature/DEV-543` |
+| Worktree / branch | Pickup identity | `[historical-development-root]/LamuFlix.worktrees/DEV-543` / `feature/DEV-543` |
 | Pickup HEAD | `git log -1` | `345d3974657d577d60d5caaeac477197dd6d9c2f` |
 | Landed main | `git rev-parse main origin/main`; `git merge-base HEAD origin/main` | Both refs and the merge base resolve to `1bbc8a637b97ec2efdf0eaa6f2be6da8abbbc089`. |
 | DEV-518 implementation | Wisp, recon-DEV-543:51–52, 65 | **MERGED**. `2f1647b2` is an ancestor of pickup main. `SimilarityScorer` is present. Missing-feature semantics still need a pinned source reference for T001. |
@@ -72,7 +72,7 @@
 
 ## 2. DEV-545 before (capture before behaviour change)
 
-**T002 executed on 2026-11-21 before any T003/T004/T005 edit**, on worktree `F:/Dev/LamuFlix.worktrees/DEV-543`, branch `feature/DEV-543`, HEAD `52c48c21` (production recommendation sources identical to `origin/main` at pickup; no scoring edit yet).
+**T002 executed on 2026-11-21 before any T003/T004/T005 edit**, on worktree `[historical-development-root]/LamuFlix.worktrees/DEV-543`, branch `feature/DEV-543`, HEAD `52c48c21` (production recommendation sources identical to `origin/main` at pickup; no scoring edit yet).
 
 ### Timing protocol (pinned — reused at T025 and T021)
 
@@ -123,7 +123,7 @@ Ticket reference: 155 of 422 qualifying candidates on 2026-11-16 — reference d
 
 **Harness disclosure.** `scripts/run-recommendation-snapshot.ps1` (DEV-545, not a DEV-543 file) rejects the response shape now landed on main: it requires `GET /api/recommendations/for-you` to return a bare JSON array, while the handler returns `{"items":[…]}` (`scripts/run-recommendation-snapshot.ps1` line ~825 → `Read-ApiList`; error: `The for-you response … must be a JSON array`). The script was **not modified** (outside this ticket's boundary). The equivalent read-only probe below reads the same endpoint's `items` array (`take=30` for the top-10 checks and `take=50` for the eligibility/rank lookup) and evaluates the same acceptance questions. The Related half of the snapshot is covered by the Compose UI smoke in §8 (SMOKE-002).
 
-**Fixture.** Live home library dumped 2026-11-21T10:28Z and restored into a disposable local pgvector container: **447 movies, 11 liked, 56 watched (all 11 liked are also watched), 39 watchlist**. The 2026-11-16 review/watched state is no longer recoverable: every home backup on disk (`F:/Dev/lamuflix-home/backups`, latest 2026-11-15) has zero reviews and zero watched flags, and DEV-545 §9 recorded liked 4 / watched 27 on 2026-11-18. The numbers below are therefore the candidate's behaviour on the **current** home library, not on the ticket's frozen snapshot. No value was tuned or invented.
+**Fixture.** Live home library dumped 2026-11-21T10:28Z and restored into a disposable local pgvector container: **447 movies, 11 liked, 56 watched (all 11 liked are also watched), 39 watchlist**. The 2026-11-16 review/watched state is no longer recoverable: every home backup on disk (`[historical-development-root]/lamuflix-home/backups`, latest 2026-11-15) has zero reviews and zero watched flags, and DEV-545 §9 recorded liked 4 / watched 27 on 2026-11-18. The numbers below are therefore the candidate's behaviour on the **current** home library, not on the ticket's frozen snapshot. No value was tuned or invented.
 
 | Check | Expected | Measured on the current home library | Outcome |
 | --- | --- | --- | --- |
@@ -323,7 +323,7 @@ Fixture: 447-movie clone of the home library with the liked cohort raised to 150
 | `artifacts/dev543/leave-one-out-round2-before.json` (17:38 local) | `ef2a2c8068d0b7` | liked 150, watched 56 |
 | `artifacts/dev543/leave-one-out-round2-after.json` (16:52 local) | `8b45c34dd2a88fa` | liked 150, watched 56 |
 
-Before provenance: executed from the before-worktree `F:/Dev/LamuFlix.worktrees/DEV-543-LOO-before`, verified clean at `1bbc8a63` (the review base_sha, pre-DEV-543). After build: worktree content committed as `6ac86aab`. The two files cannot share a source build: their quality numbers differ well beyond noise (below), and the before timestamp postdates the after run, consistent with a separate pre-fix-code session.
+Before provenance: executed from the before-worktree `[historical-development-root]/LamuFlix.worktrees/DEV-543-LOO-before`, verified clean at `1bbc8a63` (the review base_sha, pre-DEV-543). After build: worktree content committed as `6ac86aab`. The two files cannot share a source build: their quality numbers differ well beyond noise (below), and the before timestamp postdates the after run, consistent with a separate pre-fix-code session.
 
 | Cohort | Before HR@1 / HR@3 / HR@10 | After HR@1 / HR@3 / HR@10 | Before MRR | After MRR |
 | --- | --- | --- | --- | --- |
@@ -365,7 +365,7 @@ Solution suite `dotnet test LamuFlix.sln --blame-hang --blame-hang-timeout 10m`,
 
 ### T024 compose smoke round-2 (verification only; no `/web` edits)
 
-Stack `dev543round2` from `F:\Dev\LamuFlix.worktrees\DEV-543\docker-compose.yml`: api image `dev543round2-api:latest` `0d11dd3f` (built 18:57 local from this worktree, post-`6ac86aab`), web `dev543round2-web:latest` `110e58cc1b71`, postgres/rabbitmq/ollama companions; services up since 18:58 local, api `/health/ready` 200, zero restarts. Fixture (live-counted in the compose postgres): **447 movies, 11 liked, 56 watched, 39 watchlist** -- the current home-library state, same as the T020 probe fixture.
+Stack `dev543round2` from `[historical-development-root]\LamuFlix.worktrees\DEV-543\docker-compose.yml`: api image `dev543round2-api:latest` `0d11dd3f` (built 18:57 local from this worktree, post-`6ac86aab`), web `dev543round2-web:latest` `110e58cc1b71`, postgres/rabbitmq/ollama companions; services up since 18:58 local, api `/health/ready` 200, zero restarts. Fixture (live-counted in the compose postgres): **447 movies, 11 liked, 56 watched, 39 watchlist** -- the current home-library state, same as the T020 probe fixture.
 
 | Scenario | Surface | Expected | Outcome |
 | --- | --- | --- | --- |

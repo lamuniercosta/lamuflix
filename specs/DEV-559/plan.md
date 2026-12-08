@@ -1,6 +1,6 @@
 # Implementation Plan: README overhaul and operations docs move
 
-**Branch**: `feature/559-spec` (worktree `F:/Dev/LamuFlix.worktrees/feature-559-spec`) | **Date**: 2026-11-28 | **Spec**: `specs/DEV-559/spec.md`
+**Branch**: `feature/559-spec` (worktree `[historical-development-root]/LamuFlix.worktrees/feature-559-spec`) | **Date**: 2026-11-28 | **Spec**: `specs/DEV-559/spec.md`
 
 **Input**: Grill-closed `brief.md` (Q1–Q10, Q9 Keel amendment; plan-challenge amendments); `CONCLUSIONS.md` (Analyze Fix 1; Plan challenge rulings P1–P5); `ASSUMPTIONS.md`; Maestri notes `DEV-559`, `recon-DEV-559`; `specs/PRODUCT.md`; `.specify/memory/constitution.md` (cite only).
 

@@ -4,7 +4,7 @@
 
 **Status** — PLAN FROZEN after the three-axis plan challenge and independent Spec Kit analysis. Ready for the ordinary Gate 1 process. See the freeze receipt in CONCLUSIONS.md.
 
-**Planning base** — `feature/569-spec` at `6fb9c3799ac954dbb3f8f43262806de9956e22f1` in `F:/Dev/LamuFlix.worktrees/feature-569-spec`.
+**Planning base** — `feature/569-spec` at `6fb9c3799ac954dbb3f8f43262806de9956e22f1` in `[historical-development-root]/LamuFlix.worktrees/feature-569-spec`.
 
 **Authority** — DEV-569 Scope and Acceptance in `recon-DEV-569` lines 39–57, `specs/PRODUCT.md` §§3–5, and the [complete Patron exchange](CONCLUSIONS.md). The [taste assumptions](ASSUMPTIONS.md) capture Q4 and Q5.
 

@@ -1,6 +1,6 @@
 # Implementation Plan: First release v0.1.0 (CHANGELOG and running-app version)
 
-**Branch**: `feature/547-spec` (worktree `F:/Dev/LamuFlix.worktrees/feature-547-spec`) | **Date**: 2026-11-24 | **Spec**: `specs/DEV-547/spec.md`
+**Branch**: `feature/547-spec` (worktree `[historical-development-root]/LamuFlix.worktrees/feature-547-spec`) | **Date**: 2026-11-24 | **Spec**: `specs/DEV-547/spec.md`
 
 **Input**: Grill-closed `brief.md` (Q1–Q6); `CONCLUSIONS.md`; `ASSUMPTIONS.md`; Maestri notes `DEV-547`, `recon-DEV-547`; `specs/PRODUCT.md`; `.specify/memory/constitution.md` (cite only).
 

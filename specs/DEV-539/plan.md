@@ -1,6 +1,6 @@
 # Implementation Plan: TMDb Crowd similarity criterion
 
-**Branch** — `feature/539-spec` | **Date** — 2026-11-21 | **Worktree** — `F:/Dev/LamuFlix.worktrees/feature-539-spec`
+**Branch** — `feature/539-spec` | **Date** — 2026-11-21 | **Worktree** — `[historical-development-root]/LamuFlix.worktrees/feature-539-spec`
 
 **Status** — PLAN FROZEN. See [plan adjudication](PLAN_ADJUDICATION.md) and [Patron's ruling](CONCLUSIONS.md#plan-challenge-adjudication-ledger-h1h2m1m2m4l1-compass-f1-sentry-m2). Gate 1, implementation and runtime acceptance remain pending.
 

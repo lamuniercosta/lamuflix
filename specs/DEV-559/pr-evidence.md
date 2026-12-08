@@ -1,7 +1,7 @@
 # DEV-559 PR evidence — Phase 4 (T007 / T008)
 
 Source: tasks.md Phase 4, US1/US6 currency pass and on-the-day command verification.
-Worktree: `F:/Dev/LamuFlix.worktrees/feature-DEV-559-readme-overhaul-and-update`
+Worktree: `[historical-development-root]/LamuFlix.worktrees/feature-DEV-559-readme-overhaul-and-update`
 Branch: `feature/DEV-559-readme-overhaul-and-update`; start HEAD `5cbb5bbf` (before this phase's commit).
 On-the-day date: 2026-12-01 (local). Facts about pickup/scope came from `recon-DEV-559`; every currency fact below was re-checked against files at this HEAD.
 
@@ -117,7 +117,7 @@ On-the-day date: 2026-12-02 (local). Facts about the approach came from `recon-D
 
 ### T012 — root PRODUCT.md
 
-- `F:/Dev/LamuFlix/PRODUCT.md` was copied verbatim to the worktree root `PRODUCT.md` (`cmp` exit 0; 3,379 bytes in both files). The main checkout was not edited; its `PRODUCT.md` is still untracked there and the copy is a separate worktree file. It was not merged with `specs/PRODUCT.md`.
+- `[historical-development-root]/LamuFlix/PRODUCT.md` was copied verbatim to the worktree root `PRODUCT.md` (`cmp` exit 0; 3,379 bytes in both files). The main checkout was not edited; its `PRODUCT.md` is still untracked there and the copy is a separate worktree file. It was not merged with `specs/PRODUCT.md`.
 - The whole file was read (58 lines). Scrub scan found no email addresses, URLs, absolute drive paths, or key/password/secret/token strings; no private data was found, so the owner's wording was left unchanged. The file is staged for tracking (`git add PRODUCT.md`).
 
 ## Carry-forward for T014 / PR body
@@ -129,7 +129,7 @@ On-the-day date: 2026-12-02 (local). Facts about the approach came from `recon-D
 
 ## Phase 6 (T013 / T014) — closing evidence
 
-On-the-day date: 2026-12-02 (local). Worktree `F:/Dev/LamuFlix.worktrees/feature-DEV-559-readme-overhaul-and-update`, branch `feature/DEV-559-readme-overhaul-and-update`, HEAD `2c9c07c6`. The before inventory and before link/image counts are from `recon-DEV-559` at pickup HEAD `aa3bb4e7`; every after fact below was checked at `2c9c07c6`. No new tooling was added: counts, link checks and prose sweeps used read-only inline scans; the .NET gates used the repository scripts.
+On-the-day date: 2026-12-02 (local). Worktree `[historical-development-root]/LamuFlix.worktrees/feature-DEV-559-readme-overhaul-and-update`, branch `feature/DEV-559-readme-overhaul-and-update`, HEAD `2c9c07c6`. The before inventory and before link/image counts are from `recon-DEV-559` at pickup HEAD `aa3bb4e7`; every after fact below was checked at `2c9c07c6`. No new tooling was added: counts, link checks and prose sweeps used read-only inline scans; the .NET gates used the repository scripts.
 
 ### T013 — after heading inventory
 

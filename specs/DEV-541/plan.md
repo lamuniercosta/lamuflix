@@ -2,7 +2,7 @@
 
 **Branch**: `feature/541-spec` | **Date**: 2026-11-19 | **Spec**: `specs/DEV-541/spec.md`
 
-**Worktree**: `F:/Dev/LamuFlix.worktrees/feature-541-spec`
+**Worktree**: `[historical-development-root]/LamuFlix.worktrees/feature-541-spec`
 
 **Input**: Grill-closed `brief.md` (Q1–Q10); `CONCLUSIONS.md`; Maestri notes `DEV-541`, `recon-DEV-541`; `specs/PRODUCT.md`; `.specify/memory/constitution.md` (cite only).
 

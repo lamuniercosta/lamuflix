@@ -6,7 +6,7 @@
 
 [from Keel] /grill-with-docs DEV-555
 
-Read DEV-555 and recon-DEV-555 in LamuFlix notes, especially verbatim Wanted / Done when / Out of scope / Where it lands / Open points / Needs (recon lines 68–106), and use F:/Dev/LamuFlix.worktrees/feature-555-spec at 6bd8be6712c6239065b22609db1599b4f91d3955. Phase 2, one decision at a time, cap 12. I will append the full confirmed exchange to specs/DEV-555/CONCLUSIONS.md. Please answer here and do not edit files. Report back to Keel if the session runs long.
+Read DEV-555 and recon-DEV-555 in LamuFlix notes, especially verbatim Wanted / Done when / Out of scope / Where it lands / Open points / Needs (recon lines 68–106), and use [historical-development-root]/LamuFlix.worktrees/feature-555-spec at 6bd8be6712c6239065b22609db1599b4f91d3955. Phase 2, one decision at a time, cap 12. I will append the full confirmed exchange to specs/DEV-555/CONCLUSIONS.md. Please answer here and do not edit files. Report back to Keel if the session runs long.
 
 Q1. How do you rule on Principle VII for the ticket-mandated typed BSPlayer options and DEV-551 scoped AllowPlainHttp? I recommend retaining Subtitles:OpenSubtitles and requiring the exact DEV-551 constitutional authority for deferred BSPlayer validation under Subtitles:BsPlayer. If that authority is absent or does not cover this adapter and a departure is needed, record it as blocked: structural per PRODUCT §5 for owner resolution. Effect: existing-track and language operations keep their independence, and this provider cannot silently broaden the acquisition validation exception. Cite recon and the constitution.
 

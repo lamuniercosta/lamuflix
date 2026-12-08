@@ -1,6 +1,6 @@
 # Implementation Plan: Stop duplicate movie imports
 
-**Branch**: `feature/522-spec` (worktree `F:/Dev/LamuFlix.worktrees/feature-522-spec`) | **Date**: 2026-11-17 | **Spec**: `specs/DEV-522/spec.md`
+**Branch**: `feature/522-spec` (worktree `[historical-development-root]/LamuFlix.worktrees/feature-522-spec`) | **Date**: 2026-11-17 | **Spec**: `specs/DEV-522/spec.md`
 
 **Input**: Grill-closed `brief.md` (Q1–Q7); `CONCLUSIONS.md`; `ASSUMPTIONS.md`; Maestri notes `DEV-522`, `recon-DEV-522` (lines 24, 28–32, 41–75; HEAD `2c8f0504b3c2550c8fd655eb58457fa9658f3e25`); `specs/PRODUCT.md`; `.specify/memory/constitution.md` (cite only).
 

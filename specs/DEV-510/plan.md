@@ -1,8 +1,8 @@
 # Implementation Plan: Shrink the cached taste profile
 
-**Branch**: `feature/DEV-510` (current worktree `F:/Dev/LamuFlix.worktrees/DEV-510`) | **Date**: 2026-11-15 | **Spec**: `specs/DEV-510/spec.md`
+**Branch**: `feature/DEV-510` (current worktree `[historical-development-root]/LamuFlix.worktrees/DEV-510`) | **Date**: 2026-11-15 | **Spec**: `specs/DEV-510/spec.md`
 
-**Historical provenance**: Spec-phase worktree/branch `F:/Dev/LamuFlix.worktrees/feature-510-spec` / `feature/510-spec` (Gate 1 / planning freeze era only).
+**Historical provenance**: Spec-phase worktree/branch `[historical-development-root]/LamuFlix.worktrees/feature-510-spec` / `feature/510-spec` (Gate 1 / planning freeze era only).
 
 **Input**: Grill-closed `brief.md` (Q1–Q7); `CONCLUSIONS.md`; `ASSUMPTIONS.md`; Maestri notes `DEV-510`, `recon-DEV-510` (lines 27–37, 51–67; HEAD `6edd0d16f0dd51950c56e21f2c866467dc5dff77`); `specs/PRODUCT.md`; `.specify/memory/constitution.md` (cite only).
 

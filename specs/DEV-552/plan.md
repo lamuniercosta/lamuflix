@@ -1,6 +1,6 @@
 # Implementation Plan: Subtitle picker grouped search and batch download
 
-**Branch**: `feature/552-spec` (worktree `F:/Dev/LamuFlix.worktrees/feature-552-spec`) | **Date**: 2026-11-28 | **Spec**: `specs/DEV-552/spec.md`
+**Branch**: `feature/552-spec` (worktree `[historical-development-root]/LamuFlix.worktrees/feature-552-spec`) | **Date**: 2026-11-28 | **Spec**: `specs/DEV-552/spec.md`
 
 **Input**: Grill-closed `brief.md` (Q1–Q8); `CONCLUSIONS.md`; `ASSUMPTIONS.md` (Q3, Q5); Proposed ADR `docs/adr/0053-incremental-subtitle-provider-results.md`; Maestri notes `DEV-552`, `recon-DEV-552`; `specs/PRODUCT.md`; `.specify/memory/constitution.md` (cite only). Plan-challenge dispositions items 1–9 at HEAD `e9175fcb`.
 

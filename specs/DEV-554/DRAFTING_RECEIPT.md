@@ -1,7 +1,7 @@
 # DEV-554 drafting receipt (Quill)
 
 **Date**: 2026-11-28
-**Worktree**: `F:/Dev/LamuFlix.worktrees/feature-554-spec`
+**Worktree**: `[historical-development-root]/LamuFlix.worktrees/feature-554-spec`
 **Branch**: `feature/554-spec` (verified)
 **PYTHONUTF8**: 1
 **HEAD at repair** (no Quill commit): `508f8e48c98d12465d9f418a9c5e86b6b9a61e89` (Patron Step 3.3 ruling commit; draft artifacts remain uncommitted)

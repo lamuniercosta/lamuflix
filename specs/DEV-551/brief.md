@@ -1,6 +1,6 @@
 # DEV-551 Phase 2 grill brief
 
-The grill closed after Q12. This brief freezes the scope for Quill's draft. Plan challenge and owner Gate 1 remain pending. The Phase 2 baseline is feature/551-spec at 6bd8be67 in F:/Dev/LamuFlix.worktrees/feature-551-spec. During the grill, the branch advanced to c3a64718 with only the Q6 assumption record. DEV-551 is size L, UI none. Sources are the live YouTrack DEV-551 ticket, recon-DEV-551, specs/PRODUCT.md, the constitution, ADR 0041 and the Conductor's claim of ADR 0052. [CONCLUSIONS.md](CONCLUSIONS.md) carries the full decision trail. [ASSUMPTIONS.md](ASSUMPTIONS.md) records Q6.
+The grill closed after Q12. This brief freezes the scope for Quill's draft. Plan challenge and owner Gate 1 remain pending. The Phase 2 baseline is feature/551-spec at 6bd8be67 in [historical-development-root]/LamuFlix.worktrees/feature-551-spec. During the grill, the branch advanced to c3a64718 with only the Q6 assumption record. DEV-551 is size L, UI none. Sources are the live YouTrack DEV-551 ticket, recon-DEV-551, specs/PRODUCT.md, the constitution, ADR 0041 and the Conductor's claim of ADR 0052. [CONCLUSIONS.md](CONCLUSIONS.md) carries the full decision trail. [ASSUMPTIONS.md](ASSUMPTIONS.md) records Q6.
 
 ## Frozen scope
 

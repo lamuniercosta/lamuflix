@@ -1,6 +1,6 @@
 # Implementation Plan: Subtitle download-host fail-closed guard
 
-**Branch** — `feature/566-spec` | **Date** — 2026-11-23 | **Worktree** — `F:/Dev/LamuFlix.worktrees/feature-566-spec`
+**Branch** — `feature/566-spec` | **Date** — 2026-11-23 | **Worktree** — `[historical-development-root]/LamuFlix.worktrees/feature-566-spec`
 
 **Status** — **PLAN FROZEN**. Ready for owner Gate 1 ruling. See [plan adjudication](PLAN_ADJUDICATION.md).
 
