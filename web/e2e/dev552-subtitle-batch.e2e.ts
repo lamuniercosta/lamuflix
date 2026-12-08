@@ -49,8 +49,13 @@ function playerRegion(page: Page) {
   return page.getByRole('region', { name: /^Movie player: / });
 }
 
-function subtitleSearchTab(page: Page) {
-  return playerRegion(page).getByRole('region', { name: 'Subtitle search' });
+/** DEV-593: the popup, not the tab, now owns search, results and the batch control. */
+function findSubtitlesDialog(page: Page) {
+  return playerRegion(page).getByRole('dialog', { name: /^Find subtitles/ });
+}
+
+function findMoreButton(page: Page) {
+  return playerRegion(page).getByRole('button', { name: 'Find more subtitles' });
 }
 
 function trackGroup(page: Page, title: string) {
@@ -131,12 +136,17 @@ test.describe('DEV-552 grouped subtitle picker batch', () => {
     const movieId = await openPlayer(page, request, title);
 
     await startPlayback(page);
+    await playerRegion(page).getByRole('button', { name: 'Subtitles' }).click();
+    await expect(
+      playerRegion(page).getByRole('region', { name: `Subtitle settings for ${title}` }),
+    ).toBeVisible({ timeout: e2e.waitBudgetMs });
     const searchResponse = page.waitForResponse(
       (response) => response.url().includes('/subtitles/search'),
       { timeout: e2e.waitBudgetMs },
     );
-    await playerRegion(page).getByRole('button', { name: 'Subtitles' }).click();
-    await expect(subtitleSearchTab(page)).toBeVisible({ timeout: e2e.waitBudgetMs });
+    await findMoreButton(page).click();
+    const dialog = findSubtitlesDialog(page);
+    await expect(dialog).toBeVisible({ timeout: e2e.waitBudgetMs });
     const search = await searchResponse;
     expect(search.ok(), 'the opt-in search stream opens').toBe(true);
 
@@ -145,21 +155,16 @@ test.describe('DEV-552 grouped subtitle picker batch', () => {
       .toBeGreaterThan(0);
     const tracksBefore = await readTrackIds(page, title);
 
-    const tab = subtitleSearchTab(page);
-    const firstCheckbox = tab.getByRole('checkbox', {
+    const firstCheckbox = dialog.getByRole('checkbox', {
       name: `Select subtitle ${fixture.release}`,
     });
-    const secondCheckbox = tab.getByRole('checkbox', {
+    const secondCheckbox = dialog.getByRole('checkbox', {
       name: `Select subtitle ${extra.release}`,
     });
-    await expect(tab.getByRole('listitem').filter({ hasText: fixture.release })).toHaveCount(1, {
-      timeout: e2e.waitBudgetMs,
-    });
-    await expect(tab.getByRole('listitem').filter({ hasText: extra.release })).toHaveCount(1, {
-      timeout: e2e.waitBudgetMs,
-    });
+    await expect(firstCheckbox).toBeVisible({ timeout: e2e.waitBudgetMs });
+    await expect(secondCheckbox).toBeVisible({ timeout: e2e.waitBudgetMs });
     await expect(
-      tab.getByRole('heading', { level: 3 }).filter({ hasText: /English/i }),
+      dialog.getByRole('heading', { level: 3 }).filter({ hasText: /English/i }),
     ).toContainText('(2)');
 
     // The player panel keeps the native checkbox outside its visual clipping area.
@@ -167,9 +172,9 @@ test.describe('DEV-552 grouped subtitle picker batch', () => {
     await secondCheckbox.evaluate((element: HTMLInputElement) => element.click());
     await expect(firstCheckbox).toBeChecked();
     await expect(secondCheckbox).toBeChecked();
-    const batchButton = tab.getByRole('button', { name: 'Download selected (2)' });
+    const batchButton = dialog.getByRole('button', { name: 'Download 2' });
     await expect(batchButton).toBeEnabled();
-    await expect(tab.getByRole('status').filter({ hasText: '2 selected' })).toBeVisible();
+    await expect(dialog.getByText('2 selected')).toBeVisible();
 
     const downloads: Response[] = [];
     page.on('response', (response) => {
@@ -190,10 +195,8 @@ test.describe('DEV-552 grouped subtitle picker batch', () => {
     ).toEqual(expect.arrayContaining([expect.any(String), expect.any(String)]));
     expect(new Set(downloadBodies.map((body) => body.track.id)).size).toBe(2);
 
-    for (const release of [fixture.release, extra.release]) {
-      const row = tab.getByRole('listitem').filter({ hasText: release });
-      await expect(row.getByRole('status')).toHaveText('Done', { timeout: e2e.waitBudgetMs });
-    }
+    // FR-024: every row succeeded, so the popup closes on its own once the batch settles.
+    await expect(dialog).toBeHidden({ timeout: e2e.waitBudgetMs });
 
     const expectedLabels = [fixture.release, extra.release];
     const publishedLabels = downloadBodies.map((body) => body.track.label);

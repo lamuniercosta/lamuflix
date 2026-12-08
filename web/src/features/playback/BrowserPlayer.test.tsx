@@ -4373,3 +4373,111 @@ describe('DEV-593 US4 serial batch at the player boundary', () => {
     expect(region().querySelector('track[data-track-id="published-us4-one"]')).not.toBeNull();
   });
 });
+
+describe('DEV-593 US5 windowed Escape against a still-open dialog', () => {
+  const DIALOG_TITLE = `${FIND_SUBTITLES_COPY} · Dune (2021)`;
+  const SEARCH_BODY = {
+    candidates: [
+      {
+        candidateId: 'us5-one',
+        language: 'pt-BR',
+        releaseName: 'Row-ONE',
+        matchPercent: 96,
+        downloadCount: 12,
+        providerId: 'Provider-A',
+        hashMatch: false,
+      },
+      {
+        candidateId: 'us5-two',
+        language: 'pt-BR',
+        releaseName: 'Row-TWO',
+        matchPercent: 90,
+        downloadCount: 10,
+        providerId: 'Provider-A',
+        hashMatch: false,
+      },
+    ],
+    quota: { remainingDownloads: 5, resetAtUtc: null },
+    downloadAvailability: { enabled: true, reason: '' },
+    providers: [
+      {
+        providerId: 'Provider-A',
+        state: 'ok',
+        reason: 'ok',
+        quota: { remainingDownloads: 5, resetAtUtc: null },
+      },
+    ],
+  };
+
+  function trackFor(candidateId: string) {
+    return {
+      id: `published-${candidateId}`,
+      label: `Published ${candidateId}`,
+      language: 'pt-BR',
+      isDefault: false,
+      provider: null,
+      releaseName: null,
+    };
+  }
+
+  /** The separate, distinct proof from the all-success auto-close case (FR-025, FR-030). */
+  it('keeps the popup open after a partial failure and dismisses it with a page Escape', async () => {
+    const exitFullscreen = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(document, 'exitFullscreen', {
+      configurable: true,
+      value: exitFullscreen,
+    });
+    const downloads: string[] = [];
+    server.use(
+      http.get('*/api/movies/:id/subtitles/search', () => HttpResponse.json(SEARCH_BODY)),
+      http.get('*/api/movies/:id/subtitles', () => HttpResponse.json([trackFor('us5-one')])),
+      http.post('*/api/movies/:id/subtitles/download', async ({ request }) => {
+        const body = (await request.json()) as { candidateId: string };
+        downloads.push(body.candidateId);
+        if (body.candidateId === 'us5-two') {
+          return HttpResponse.json(
+            { status: 502, reason: 'provider_unavailable' },
+            { status: 502, headers: { 'Content-Type': 'application/problem+json' } },
+          );
+        }
+        return HttpResponse.json(
+          { track: trackFor(body.candidateId), quota: { remainingDownloads: 4, resetAtUtc: null } },
+          { status: 201 },
+        );
+      }),
+    );
+
+    renderPlayer({ year: 2021 });
+    await settlePlayback();
+    fireEvent.click(ccTrigger());
+    const surface = await openPanel();
+    await within(surface).findByRole('button', { name: SUBTITLE_FIND_MORE_COPY });
+    fireEvent.click(screen.getByRole('button', { name: SUBTITLE_FIND_MORE_COPY }));
+    const dialog = await screen.findByRole('dialog', { name: DIALOG_TITLE });
+    const checkboxes = await within(dialog).findAllByRole('checkbox');
+    video().currentTime = 42;
+
+    fireEvent.click(checkboxes[0]);
+    fireEvent.click(checkboxes[1]);
+    fireEvent.click(within(dialog).getByRole('button', { name: `${DOWNLOAD_COUNT_PREFIX} 2` }));
+
+    await waitFor(() => expect(downloads).toEqual(['us5-one', 'us5-two']));
+    // FR-025: the failed row keeps the popup open until an explicit dismissal.
+    await waitFor(() => expect(within(dialog).getAllByText(/^Failed/).length).toBeGreaterThan(0));
+    expect(screen.getByRole('dialog', { name: DIALOG_TITLE })).toBe(dialog);
+
+    const before = { paused: video().paused, time: video().currentTime };
+    media.calls.length = 0;
+
+    fireEvent.keyDown(document.activeElement ?? region(), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByRole('button', { name: SUBTITLE_FIND_MORE_COPY })).toHaveFocus();
+    expect(exitFullscreen).not.toHaveBeenCalled();
+    expect(media.calls).toEqual([]);
+    expect({ paused: video().paused, time: video().currentTime }).toEqual(before);
+    expect(ccTrigger()).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('tablist')).toBeInTheDocument();
+
+    Reflect.deleteProperty(document, 'exitFullscreen');
+  });
+});
