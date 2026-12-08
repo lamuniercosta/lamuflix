@@ -170,6 +170,64 @@ public sealed class OutsideLibraryRankingPropertyTests
     }
 
     [Fact]
+    public void RankAll_TwoUnmarkedSeeds_ReasonListsBothSeedTitles()
+    {
+        // arrange
+        Contribution[] contributions =
+        [
+            Contribution(1, 100, liked: true),
+            Contribution(2, 100, liked: true),
+        ];
+
+        // act
+        var candidate = OutsideLibraryRanking.RankAll(Snapshot(contributions), Options()).ShouldHaveSingleItem();
+
+        // assert
+        candidate.SeedCount.ShouldBe(2);
+        candidate.Score.ShouldBe(4);
+        candidate.Card.Reason.ShouldBe("Recommended for Seed 1 and Seed 2");
+    }
+
+    [Fact]
+    public void RankAll_ExactDuplicateContribution_CountsSeedOnce()
+    {
+        // arrange
+        var duplicate = Contribution(1, 100, liked: true);
+        Contribution[] contributions = [duplicate, duplicate];
+
+        // act
+        var candidate = OutsideLibraryRanking.RankAll(Snapshot(contributions), Options()).ShouldHaveSingleItem();
+
+        // assert
+        candidate.SeedCount.ShouldBe(1);
+        candidate.Score.ShouldBe(2);
+    }
+
+    [Fact]
+    public void RankAll_LibraryTitleWithAsymmetricSpacing_IsExcluded()
+    {
+        // arrange
+        var snapshot = new OutsideLibraryRecommendationSnapshot(
+            [new OutsideLibraryRecommendationContribution(
+                new MovieId(1),
+                "Seed 1",
+                Review.Liked,
+                IsWatched: false,
+                IsInWatchlist: false,
+                100,
+                "Candidate 100 ",
+                2001,
+                null)],
+            [new OutsideLibraryMovieIdentity(null, " Candidate 100", 2001)]);
+
+        // act
+        var ranked = OutsideLibraryRanking.RankAll(snapshot, Options());
+
+        // assert
+        ranked.ShouldBeEmpty();
+    }
+
+    [Fact]
     public void IsMarkedSeedEligible_AdmitsOnlyLikedAndWatched()
     {
         // act
