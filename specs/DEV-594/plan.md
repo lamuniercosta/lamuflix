@@ -1,6 +1,6 @@
 # Implementation Plan: SubDL language filtering (DEV-594)
 
-**Branch**: `feature/594-spec` | **Date**: 2026-12-08 | **Spec**: `specs/DEV-594/spec.md` in worktree `F:/Dev/LamuFlix.worktrees/feature-594-spec`
+**Branch**: `feature/594-spec` | **Date**: 2026-12-08 | **Spec**: `specs/DEV-594/spec.md` in the `feature/594-spec` worktree
 
 **Input**: Feature specification from `specs/DEV-594/spec.md`, the frozen scope and rulings in `specs/DEV-594/brief.md` and `specs/DEV-594/CONCLUSIONS.md` (Q1–Q4), and the facts in `recon-DEV-594`.
 
@@ -62,18 +62,18 @@ specs/DEV-594/
 ├── spec.md                  # /speckit-specify output (public allowlist surface)
 ├── CONCLUSIONS.md           # Patron rulings Q1–Q4 (Keel/Patron; not edited here)
 ├── brief.md                 # Keel brief (not edited here)
-├── plan.md                  # this file, mirrored byte-identically from the private artifact path
+├── plan.md                  # this file; the worktree copy under specs/DEV-594/ is the authoritative one
 ├── research.md              # Phase 0 output
 ├── data-model.md            # Phase 1 output
 ├── quickstart.md            # Phase 1 output
-├── tasks.md                 # Phase 2 output, mirrored byte-identically from the private artifact path
+├── tasks.md                 # Phase 2 output; the worktree copy under specs/DEV-594/ is the authoritative one
 ├── fixtures/
 │   └── subdl/               # the three staged, scrub-checked owner inputs (Q3)
 │       ├── sd_imdb_lang_BR_PT.json
 │       ├── sd_imdb_nolang.json
 │       └── sd_parasite_lang_ko.json
 └── checklists/
-    └── requirements.md      # spec quality checklist + evidence-request item
+    └── requirements.md      # spec quality checklist (evidence request retired; probe received)
 ```
 
 No `contracts/` directory is produced: the feature changes no public interface (FR-020), and the existing search and download routes, DTO field set and status codes are unchanged. The existing SubDL v2 adapter contract recorded in `specs/DEV-554/contracts/subdl-v2-adapter.md` remains the transport contract and is preserved, not extended.
@@ -126,7 +126,7 @@ tests/fakes/subdl/bodies/
 
 ## Evidence staging and pre-Gate-1 inputs (Q1, Q3)
 
-- The live SubDL v2 probe is complete. The owner supplied the scrubbed filtered and unfiltered bodies on 2026-12-08 (`F:/Dev/lamuflix-player-rework/evidence-2026-12-08/EVIDENCE.md`, DEV-594 section, and its `subdl/` directory), and the five verified mappings, the uppercase `subtitles[].language` code, the display-only `lang` field, request case insensitivity, unknown-code behaviour and `BR_PT` availability are recorded in `spec.md`.
+- The live SubDL v2 probe is complete. The owner supplied the scrubbed filtered and unfiltered bodies on 2026-12-08 in owner evidence bundle `evidence-2026-12-08` (`EVIDENCE.md`, DEV-594 section, with its `subdl/` directory holding `sd_imdb_lang_BR_PT.json`, `sd_imdb_nolang.json` and `sd_parasite_lang_ko.json`), and the five verified mappings, the uppercase `subtitles[].language` code, the display-only `lang` field, request case insensitivity, unknown-code behaviour and `BR_PT` availability are recorded in `spec.md`.
 - The other 47 catalog entries have no verified SubDL mapping and sit out with zero outbound requests under the Patron Q2 disposition; no code-or-no-code evidence is required for them before spec freeze or Gate 1.
 - The three scrub-checked fixture inputs are staged under `specs/DEV-594/fixtures/subdl/` on this specs-only pull request: [`sd_imdb_lang_BR_PT.json`](fixtures/subdl/sd_imdb_lang_BR_PT.json) (filtered About Time), [`sd_imdb_nolang.json`](fixtures/subdl/sd_imdb_nolang.json) (unfiltered mixed About Time) and [`sd_parasite_lang_ko.json`](fixtures/subdl/sd_parasite_lang_ko.json) (Korean positive control). Provenance and SHA-256 values are recorded in `spec.md`.
 - The executable fakes and WireMock matching rules are applied only after Gate 1 in Build (Q3). This plan writes no production or test file.

@@ -1,7 +1,7 @@
 # DEV-594 drafting receipt (Quill)
 
 **Date**: 2026-12-08
-**Worktree**: `F:/Dev/LamuFlix.worktrees/feature-594-spec`
+**Worktree**: the `feature/594-spec` worktree (the one containing `specs/DEV-594/`)
 **Branch**: `feature/594-spec` (verified with `git branch --show-current`)
 **HEAD**: `ef12de40194d3a56e7205a4170eeaf178da72b8c` (verified with `git rev-parse HEAD`; no commits made). The brief and the DEV-594 note name intake base `187f0bea`; the branch carries one further commit, `ef12de40 DEV-594 - Record Q1 live SubDL evidence ruling`. Reported, not resolved here.
 **PYTHONUTF8**: 1
@@ -31,7 +31,7 @@ Needs decision: none. Needs recon: none. The Q1 owner-evidence hold, all PENDING
 ## Commands run
 
 - `/speckit-specify` — wrote `specs/DEV-594/spec.md` and the quality checklist `specs/DEV-594/checklists/requirements.md`. `.specify/feature.json` already resolved to `specs/DEV-594`; no branch or feature-directory creation was performed.
-- `/speckit-plan` — wrote `plan.md` to the `IMPL_PLAN` path returned by `setup-plan.ps1 -Json` (`C:\Users\lamun\AppData\Local\LamuFlix\artifacts\LamuFlix\DEV-594\plan.md`), plus `specs/DEV-594/research.md`, `specs/DEV-594/data-model.md` and `specs/DEV-594/quickstart.md`. No `contracts/` directory: the feature changes no public interface (FR-020).
+- `/speckit-plan` — wrote `plan.md` to the `IMPL_PLAN` path returned by `setup-plan.ps1 -Json` (the private ticket artifact directory for DEV-594), plus `specs/DEV-594/research.md`, `specs/DEV-594/data-model.md` and `specs/DEV-594/quickstart.md`. No `contracts/` directory: the feature changes no public interface (FR-020).
 - `/speckit-tasks` — wrote `specs/DEV-594/tasks.md` at the `TASKS_PATH` returned by `setup-tasks.ps1 -Json`, and mirrored it to the private ticket directory.
 - Supporting: this receipt.
 - **Not run**: `/speckit-clarify` (not asked for; the four Patron rulings leave no ambiguity to ask about, and the only open items are evidence, not decisions); `/speckit-analyze` (Keel-owned — Quill applies fix lists only); `/speckit-checklist` (not asked for; the specify-step requirements checklist is written); the `before_specify` hook `grill-with-docs` (already closed at the brief); the `after_tasks` hook `speckit-analyze` (same ownership reason).
@@ -59,14 +59,14 @@ Applied the four numbered items of `specs/DEV-594/brief.md` under **Quill edits 
 1. **`spec.md`** — the Q1 hold and every pending evidence entry are replaced by the recorded owner probe of 2026-12-08: the five verified mappings and their positive-control sources, case-insensitive request codes, the uppercase `subtitles[].language` code with display-only `lang`, confirmed `BR_PT` availability, the unknown-code behaviour requiring one verified code per request, the 47 catalog rows marked `UNVERIFIED — sits out` with provider support undetermined and no code entered, the received-probe and Q3 fixture record in place of the all-catalog evidence requirement and the stale evidence-request item, and `no verified SubDL mapping` wording in the user path, SMOKE-002, US3, edge cases, FR-003/005/021, SC-002/003 and the key entities. FR-022 records the contingency as resolved by the verified `BR_PT` code; the positive adapter, route-to-sidecar and live-receipt acceptance examples stand.
 2. **`plan.md`** — status, summary, scale/scope, evidence staging, verification approach and the Phase 0/1 note cite the completed probe and the five-entry mapping, with the 47 unverified entries sitting out; the early exit is required before any outbound work; the three staged sources are linked and Gate 1 stays pending the spec workflow.
 3. **`tasks.md`** — Phase 0 and T000 are rewritten as Quill tasks recording the received evidence, the 47 sit-outs and the three scrub-checked inputs, and T000 is checked off; T001 and T002 stay open. T005 names the staged files and T021 carries them into the fakes. T006 is pinned to `BR_PT`, `EN` and `KO`; T009 and T014 to `subtitles[].language`; T012 and T013 to the five verified pairs and one code per search. T017, T018, T020, the adapter checkpoints, the delivery sequence and the notes carry the Q2 no-verified-mapping condition, and `de` is the unverified catalog language used for the zero-call and settlement tests.
-4. **Q3 fixture staging** — `sd_imdb_lang_BR_PT.json`, `sd_imdb_nolang.json` and `sd_parasite_lang_ko.json` were copied unmodified from `F:/Dev/lamuflix-player-rework/evidence-2026-12-08/subdl/` to `specs/DEV-594/fixtures/subdl/` under their original filenames. Each copy parses as JSON, carries no credentials (download URLs hold `api_key=<redacted>`) and is SHA-256 identical to its source; the hashes and the owner `EVIDENCE.md` provenance are cited in `spec.md`. The executable test fakes and WireMock rules remain post-Gate-1 Build work.
+4. **Q3 fixture staging** — `sd_imdb_lang_BR_PT.json`, `sd_imdb_nolang.json` and `sd_parasite_lang_ko.json` were copied unmodified from the owner evidence bundle `evidence-2026-12-08` (`subdl/` directory) to `specs/DEV-594/fixtures/subdl/` under their original filenames. Each copy parses as JSON, carries no credentials (download URLs hold `api_key=<redacted>`) and is SHA-256 identical to its source; the hashes and the owner `EVIDENCE.md` provenance are cited in `spec.md`. The executable test fakes and WireMock rules remain post-Gate-1 Build work.
 
 Needs decision: none for the four items. The two items below are outside the brief's named edit list and are recorded rather than acted on.
 
 ## needs decision
 
-- Round 3: `specs/DEV-594/research.md`, `specs/DEV-594/data-model.md`, `specs/DEV-594/quickstart.md` and `specs/DEV-594/checklists/requirements.md` still carry pending-evidence and evidence-hold wording. The brief names only `spec.md`, `plan.md`, `tasks.md`, this receipt and the fixture staging, so they were not edited. Keel to rule whether they are updated in this round or in the analyze fix round.
-- Round 3: the private mirrors `C:\Users\lamun\AppData\Local\LamuFlix\artifacts\LamuFlix\DEV-594\plan.md` and `...\tasks.md` are stale after this round. They sit outside the worktree and the ask's named write set, so they were not updated and the round-2 hashes below no longer hold.
+- Round 3: `specs/DEV-594/research.md`, `specs/DEV-594/data-model.md`, `specs/DEV-594/quickstart.md` and `specs/DEV-594/checklists/requirements.md` still carried pending-evidence and evidence-hold wording after round 3. Resolved in fix round 4 below.
+- Round 3: the private artifact copies of `plan.md` and `tasks.md` in the private ticket artifact directory are stale after round 3. They sit outside the worktree and the ask's named write set, so they were not updated and the round-2 hashes below no longer hold. Fix round 4 records the mirror sync and hash check as deferred rather than claiming equality.
 
 
 ## needs recon
@@ -75,10 +75,10 @@ Needs decision: none for the four items. The two items below are outside the bri
 
 ## Notes
 
-- The Q1 evidence hold applies at spec completion and Gate 1. This draft closes only the evidence-independent questions; Gate 1 stays closed until the pending entries are filled.
-- If the evidence shows SubDL has no Brazilian Portuguese code, the zero-request rule applies to `pt-BR` and the spec returns to Patron before completion; the positive `pt-BR` acceptance examples are preserved as written (FR-022).
-- Private mirrors: `C:\Users\lamun\AppData\Local\LamuFlix\artifacts\LamuFlix\DEV-594\plan.md` and `...\tasks.md`. The worktree copies under `specs/DEV-594/` are byte-identical.
-- No production edits, no test edits, no commits, no gate runs.
+- The Q1 evidence hold is closed: the owner probe is received and recorded, and the Patron Q2-47 disposition settles the 47 unverified catalog entries. Gate 1 stays pending the spec workflow only — a clean read-only `/speckit-analyze`, the size-M plan challenge, and the owner merge of the specs-only PR.
+- The verified `BR_PT` code resolves the Brazilian Portuguese contingency, so the zero-request rule does not apply to `pt-BR` and the positive `pt-BR` acceptance examples stand as written (FR-022).
+- Private artifact copies of `plan.md` and `tasks.md` exist in the private ticket artifact directory. No mirror-equality is claimed for the current head: the worktree copies under `specs/DEV-594/` are the authoritative ones, and the mirror sync and hash check are deferred to whoever owns the private artifact directory.
+- No production edits, no test edits, no gate runs.
 
 ## Files written / updated
 
@@ -92,7 +92,23 @@ Needs decision: none for the four items. The two items below are outside the bri
 - `specs/DEV-594/DRAFTING_RECEIPT.md`
 - Round 3 additions: `specs/DEV-594/fixtures/subdl/sd_imdb_lang_BR_PT.json`, `specs/DEV-594/fixtures/subdl/sd_imdb_nolang.json`, `specs/DEV-594/fixtures/subdl/sd_parasite_lang_ko.json`
 
-## Final matching hashes (worktree = private, as of round 2)
+## Historical hashes (round 2 only — no longer current, no mirror claim)
 
-- plan.md: `2806868785A8E7D3AFF200C41DBF015D3B5012713346049CAF2C276B3EF51B38`
-- tasks.md: `F88D67016100E4035F875729FA7E505EF8660DD5932C0B38267F416DF0EE2345`
+These values described the round-2 state and are retained as history only. They do not describe the current head, and no worktree-versus-private mirror equality is claimed for them.
+
+- plan.md (round 2, historical): `2806868785A8E7D3AFF200C41DBF015D3B5012713346049CAF2C276B3EF51B38`
+- tasks.md (round 2, historical): `F88D67016100E4035F875729FA7E505EF8660DD5932C0B38267F416DF0EE2345`
+
+Mirror sync and hash verification for the current head are deferred: the private artifact copies sit outside this worktree and outside the named write set.
+
+## Fix round 4 — Keel /speckit-analyze list (applied 2026-12-08)
+
+All five numbered items applied across the Quill docs under `specs/DEV-594/`. `brief.md` and `CONCLUSIONS.md` were not edited.
+
+1. **Research and data model** — `research.md` D3, D4 and D7 and its evidence-status table, and `data-model.md` mapping rules, response-language rules and state-transition table, now carry the Q1 closure and the Q2-47 disposition: the five verified pairs, one case-insensitive verified request code per request, the uppercase `subtitles[].language` code with display-only `lang`, unknown-code mixed results, resolved `BR_PT`, the 47 unverified entries sitting out with zero calls including the prerequisite lookup, no candidates, quota `Unknown` and `ok` / `language_not_offered`, plus the three staged inputs and the post-Gate-1 fakes.
+2. **Quickstart and checklist** — `quickstart.md` records the received probe, uses the unverified catalog language `de` for the SMOKE-002 zero-call settlement, and keeps Gate 1 pending the clean analysis, the plan challenge and the owner merge while the live before/after receipt stays open. `checklists/requirements.md` retires the pending-evidence checklist and records the closed Q1 and the ruled Q2-47 instead.
+3. **Plan and receipt** — `plan.md` retires the mirror-equality claims on its structure-tree lines and the evidence-request checklist label; this receipt retires its own mirror-equality and evidence-hold claims, labels the round-2 hashes historical, and records the mirror sync and hash check as deferred.
+4. **Spec and tasks precision** — `spec.md` SC-008 is aligned with FR-011: correctly matching OpenSubtitles rows, its existing grouping and its existing `languages` request behaviour are preserved, while wrong-language rows are deliberately dropped by the FR-008 guard. `tasks.md` T009 serves its blank, unknown and other-language rows from a test-specific WireMock response so the T021 shared filtered and mixed bodies stay the recorded shape, and T017 searches with a title-and-year input so the zero-request assertion proves the early exit precedes the prerequisite movie lookup.
+5. **Portable references** — machine paths are removed from the Quill docs and replaced with portable references. The owner evidence bundle ID `evidence-2026-12-08`, the source basenames (`EVIDENCE.md`, `sd_imdb_lang_BR_PT.json`, `sd_imdb_nolang.json`, `sd_parasite_lang_ko.json`), the relative staged paths under `specs/DEV-594/fixtures/subdl/` and the SHA-256 values are all preserved.
+
+Needs decision: none. Needs recon: none.

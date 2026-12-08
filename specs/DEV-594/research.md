@@ -2,7 +2,7 @@
 
 **Date**: 2026-12-08 | **Branch**: `feature/594-spec`
 
-Sources: `specs/DEV-594/brief.md` and `specs/DEV-594/CONCLUSIONS.md` (Patron rulings Q1–Q4, decisions); `recon-DEV-594` (facts); `specs/PRODUCT.md` §§2–5; `.specify/memory/constitution.md` (cited in `plan.md` only).
+Sources: `specs/DEV-594/brief.md` and `specs/DEV-594/CONCLUSIONS.md` (Patron rulings Q1–Q4, decisions); `recon-DEV-594` (facts); `specs/PRODUCT.md` §§2–5; `.specify/memory/constitution.md` (cited in `plan.md` only). The live SubDL v2 probe is recorded in the Q1 closure of `CONCLUSIONS.md` and in the Evidence record of `spec.md` (owner evidence bundle `evidence-2026-12-08`, `EVIDENCE.md` DEV-594 section).
 
 ## Decisions taken (from the brief and the rulings it rests on)
 
@@ -20,15 +20,15 @@ Sources: `specs/DEV-594/brief.md` and `specs/DEV-594/CONCLUSIONS.md` (Patron rul
 
 ### D3 — A language with no SubDL code makes zero requests and settles `ok` / `language_not_offered`
 
-- **Decision**: for a confirmed unmapped language the provider makes no outbound request at all — no subtitle search and no prerequisite movie lookup — and settles with no candidates, quota unknown, state `ok` and reason `language_not_offered` declared through the existing closed `SubtitleProviderReason` / `SubtitleProviderOutcomeNames` mechanism.
-- **Rationale**: Q2 (Patron §2.3 API-contract ruling within ticket authorization); ticket Scope and Acceptance (`recon-DEV-594:38`, `:73`). Existing reason strings are snake case (`provider_not_configured`, `no_search_input`), so the value is `language_not_offered`, and state `ok` keeps this settled search distinct from `off` for a disabled provider and from a failure state.
+- **Decision**: for a language with **no verified SubDL mapping** the provider makes no outbound request at all — no subtitle search and no prerequisite movie lookup — and settles with no candidates, quota `Unknown`, state `ok` and reason `language_not_offered` declared through the existing closed `SubtitleProviderReason` / `SubtitleProviderOutcomeNames` mechanism. This covers both a confirmed no-code language and an unverified catalog entry sitting out under the Patron Q2 disposition (2026-12-08), which settles the 47 catalog entries with no verified mapping and requires no code-or-no-code evidence for them before spec freeze or Gate 1.
+- **Rationale**: Q2 (Patron §2.3 API-contract ruling within ticket authorization) and its 2026-12-08 Q2-47 disposition; ticket Scope and Acceptance (`recon-DEV-594:38`, `:73`). Existing reason strings are snake case (`provider_not_configured`, `no_search_input`), so the value is `language_not_offered`, and state `ok` keeps this settled search distinct from `off` for a disabled provider and from a failure state. Unverified support is recorded as undetermined, never as provider-unsupported, and a code is added later only on live evidence.
 - **Alternatives considered**: a hyphenated reason name (rejected by Q2); a failure or `off` state (rejected: the ticket requires a not-a-failure settlement).
 
 ### D4 — Result language is read from the recorded response field, mapped to an app code, and blank / unknown / other-language results are dropped
 
-- **Decision**: the adapter maps each result's language value to an app canonical code and drops blank, unknown and non-searched-language results; the `en` default is removed.
-- **Rationale**: ticket Scope (`recon-DEV-594:39`); the current default to `en` is at `SubDlSubtitleProvider.cs:424–435` (`recon-DEV-594:9`).
-- **Alternatives considered**: keeping the `en` fallback for blank values (rejected by the ticket).
+- **Decision**: the adapter reads each result's language from the recorded response field `subtitles[].language`, whose values are uppercase SubDL codes (`EN`, `BR_PT`, `PT`, `ES`, `KO` among others such as `AR`, `FA`, `IT`, `JA`, `ML`, `SQ`, `TA` and `TH`), maps that code to an app canonical code through the same two-way mapping, and drops blank, unknown and non-searched-language results; the `en` default is removed. The separate `subtitles[].lang` field is display text with inconsistent spelling and casing (for example `Brazillian Portuguese` and `brazillian-portuguese`) and is never used for matching.
+- **Rationale**: ticket Scope (`recon-DEV-594:39`); the Q1 closure in `CONCLUSIONS.md` and the Evidence record in `spec.md`; the current default to `en` is at `SubDlSubtitleProvider.cs:424–435` (`recon-DEV-594:9`).
+- **Alternatives considered**: keeping the `en` fallback for blank values (rejected by the ticket); matching on the display-only `lang` field (rejected: its spelling and casing are inconsistent, so it cannot be mapped reliably).
 
 ### D5 — Provider-neutral exact-language guard and candidate-owned binding language
 
@@ -44,9 +44,9 @@ Sources: `specs/DEV-594/brief.md` and `specs/DEV-594/CONCLUSIONS.md` (Patron rul
 
 ### D7 — Evidence hold, fixture staging and the pt-BR contingency
 
-- **Decision**: the live SubDL v2 evidence is a pre-Gate-1 dependency; the mapping table, case sensitivity, response field and values, Brazilian Portuguese availability and sanitized bodies stay explicitly pending in `spec.md`; sanitized fixture inputs are staged under `specs/DEV-594/` on the specs-only PR; the executable fakes are applied after Gate 1. If the evidence shows no Brazilian Portuguese code, the zero-request rule applies and the spec returns to Patron before completion, with all acceptance text preserved.
-- **Rationale**: Q1 and Q3; `recon-DEV-594:49–58`, `:106–108`.
-- **Alternatives considered**: inferring the mapping from docs or the current fixtures (rejected by Q1); waiving the evidence (rejected: it would drop a ticket delivery).
+- **Decision**: the live SubDL v2 probe is received and recorded (owner evidence bundle `evidence-2026-12-08`, `EVIDENCE.md` DEV-594 section, and its `subdl/` directory). Five mappings are verified: `pt-BR ↔ BR_PT`, `pt ↔ PT`, `en ↔ EN`, `es ↔ ES`, `ko ↔ KO`; the response code is decoded from the uppercase `subtitles[].language` and `lang` is display-only; requests accept case variants for the five verified mappings (the `pt-BR` / `pt_BR` aliases resolve to `BR_PT` and the `pt-PT` / `PT_PT` aliases resolve to `PT`); `BR_PT` confirms Brazilian Portuguese availability, so the zero-request rule does not apply to `pt-BR` and the positive `pt-BR` acceptance examples stand. Exactly one verified code is sent per request, because unrecognized filters (`KR`, `xx`, `ZZ`) returned HTTP 200 with `status: true` and mixed languages, so an unknown code is silently ignored rather than rejected; multi-code behaviour is unresolved and both exact-language guards are retained. The other 47 `SupportedSubtitleLanguages` entries have no verified mapping and sit out with zero outbound calls under the Patron Q2 disposition. The three scrub-checked inputs are staged under `specs/DEV-594/fixtures/subdl/` on the specs-only PR; the executable fakes and WireMock rules are applied after Gate 1.
+- **Rationale**: the Q1 closure and the Q2-47 disposition in `CONCLUSIONS.md`; Q3 for the staging sequence; `recon-DEV-594:49–58`.
+- **Alternatives considered**: inferring the remaining codes from docs or the current fixtures (rejected: only live-verified codes may be sent); probing the other 47 entries before Gate 1 (rejected by the Q2-47 disposition); waiving the evidence (rejected: it would drop a ticket delivery).
 
 ### D8 — Delivery closing bar
 
@@ -66,14 +66,16 @@ Sources: `specs/DEV-594/brief.md` and `specs/DEV-594/CONCLUSIONS.md` (Patron rul
 - No §2.3 escalation is apparent from the current scope: no dependency, project or layer, no schema, no new public route, DTO field set or status code, and no `Features:LocalPlay`, secret or `Process.Start` touch (`:21–23`).
 - Baseline gates at intake HEAD `187f0bea` over the 8 in-scope files: `run-roslyn-analyzers.ps1 -Files` exit 0 (0 diagnostics), `run-cyclomatic-complexity.ps1 -Files` exit 0 (0 over threshold 15), `run-jetbrains-inspectcode.ps1 -Files` exit 0 (0 WARNING+) (`DEV-594` note line 8).
 
-## Pending — not decided here
+## Recorded evidence status
 
 | Item | Status |
 |---|---|
-| SubDL code for each of the 52 app-supported languages | PENDING (live evidence) |
-| Request case sensitivity for `languages` | PENDING |
-| Response field carrying a result's language, and its value shape | PENDING |
-| Whether SubDL has a Brazilian Portuguese code | PENDING |
-| Sanitized real response bodies for the replacement fakes | PENDING |
+| SubDL code per app-supported language | RECORDED for five entries (`pt-BR → BR_PT`, `pt → PT`, `en → EN`, `es → ES`, `ko → KO`); the other 47 catalog entries have no verified mapping and sit out under the Patron Q2 disposition (2026-12-08) |
+| Request case sensitivity for `languages` | RECORDED — case-insensitive for the five verified mappings |
+| Response field carrying a result's language, and its value shape | RECORDED — `subtitles[].language`, uppercase SubDL codes; `subtitles[].lang` is display-only |
+| Whether SubDL has a Brazilian Portuguese code | RECORDED — yes, `BR_PT` |
+| Sanitized real response bodies for the replacement fakes | RECORDED — `sd_imdb_lang_BR_PT.json`, `sd_imdb_nolang.json` and `sd_parasite_lang_ko.json` staged under `specs/DEV-594/fixtures/subdl/`, with SHA-256 values and owner provenance in `spec.md` |
+| Behaviour of an unrecognized request code | RECORDED — HTTP 200 with `status: true` and mixed languages; one verified code per request is required |
+| Multi-code requests | UNRESOLVED by the probe; one verified code per request is required |
 
-Missing or pending evidence is never proof that a language is unsupported, and no inferred absence ships (Q1, Q2).
+Absence of a verified mapping is never proof that a language is unsupported: an unverified entry's provider support is recorded as undetermined, and no inferred absence ships (Q1, Q2, and the 2026-12-08 Q2-47 disposition).

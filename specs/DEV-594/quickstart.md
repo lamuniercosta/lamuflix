@@ -1,6 +1,6 @@
 # Quickstart: SubDL language filtering (DEV-594)
 
-**Date**: 2026-12-08 | **Branch**: `feature/594-spec` | **Worktree**: `F:/Dev/LamuFlix.worktrees/feature-594-spec`
+**Date**: 2026-12-08 | **Branch**: `feature/594-spec` | **Worktree**: the `feature/594-spec` worktree containing `specs/DEV-594/`
 
 Backend-only feature (`ui:none`). No new dependency, no contract change, no schema change (FR-020).
 
@@ -10,7 +10,7 @@ Backend-only feature (`ui:none`). No new dependency, no contract change, no sche
 - Subtitle acquisition configured for the running app: a usable SubDL key under `Subtitles:SubDl` for SubDL rows; OpenSubtitles unchanged. Effectively-disabled or invalid SubDL makes zero outbound calls and is not an error (constitution Principle VII).
 - At least one library movie, for the smoke scenarios.
 - For the live receipt: a home-cluster library movie for which SubDL has Brazilian Portuguese results, with credentials scrubbed.
-- **Before Gate 1**: the live SubDL v2 evidence recorded in `spec.md` (accepted code per app language, request case sensitivity, response language field and values, Brazilian Portuguese availability, sanitized bodies). Until then the mapping is pending and no inferred mapping is built.
+- **Evidence**: the live SubDL v2 probe is received and recorded in `spec.md` (the five verified codes, case-insensitive request codes, the uppercase `subtitles[].language` response field with display-only `lang`, confirmed `BR_PT` availability, and the three staged sanitized bodies under `specs/DEV-594/fixtures/subdl/`). No inferred mapping is built. Gate 1 stays pending the spec workflow: a clean `/speckit-analyze`, the size-M plan challenge, and the owner merge of the specs-only PR.
 
 ## Run the app
 
@@ -37,7 +37,7 @@ Gate result semantics are the standing ones: exit 0 passes; exit 1 fails; exit 2
 ## Smoke scenarios (user terms)
 
 - **SMOKE-001**: movie with SubDL and OpenSubtitles results → search `Portuguese (BR)` → the `pt-BR` group shows only Brazilian Portuguese rows, and the other groups still show their own rows.
-- **SMOKE-002**: search a language SubDL does not offer → the provider line shows SubDL settled as not offered (state `ok`, reason `language_not_offered`) with no SubDL rows, and the other providers' rows are unaffected.
+- **SMOKE-002**: search a language with no verified SubDL mapping — `de` (German), which has no verified mapping and sits out under the Patron Q2 disposition → SubDL makes zero outbound calls of any kind, including the prerequisite movie lookup, and the provider line shows SubDL settled as not offered (state `ok`, reason `language_not_offered`, no candidates, quota `Unknown`) with no SubDL rows, while the other providers' rows are unaffected.
 - **SMOKE-003**: select a `Portuguese (BR)` row and download it → the new track appears as a `Portuguese (BR)` track, the download record names it, and the sidecar written is `-pt-BR.srt` holding that row's bytes.
 
 ## Live before/after receipt (separate from the automated tests)
@@ -51,4 +51,4 @@ On the home cluster, for one qualifying library movie, with credentials scrubbed
 
 ## Downstream checkpoints (not part of this draft)
 
-Gate-only verification, review, rebase and rebased-head gates are sequenced by the Conductor on the owning seats. This draft claims no gate result and no merge readiness. Gate 1 stays closed until the pending evidence entries in `spec.md` are filled.
+Gate-only verification, review, rebase and rebased-head gates are sequenced by the Conductor on the owning seats. This draft claims no gate result and no merge readiness. Gate 1 stays closed until the clean `/speckit-analyze`, the size-M plan challenge and the owner merge of the specs-only PR complete. The scrubbed live before/after delivery receipt remains owed and is not claimed by this draft.
