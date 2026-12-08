@@ -3,10 +3,16 @@ import { client } from '../../api/client';
 import type { components } from '../../api/types';
 
 export type OutsideLibraryCard = components['schemas']['OutsideLibraryRecommendation'];
+export type OutsideLibraryResponse =
+  components['schemas']['OutsideLibraryRecommendationsResponseDto'];
 export type OutsideLibraryChoice =
   components['schemas']['SetOutsideLibraryChoiceRequest']['choice'];
 
-export const outsideLibraryQueryKey = ['outsideLibraryRecommendations'] as const;
+export const FIRST_OUTSIDE_LIBRARY_BATCH = 1;
+
+export function outsideLibraryQueryKey(batch: number) {
+  return ['outsideLibraryRecommendations', batch] as const;
+}
 
 export class OutsideLibraryError extends Error {
   readonly status: number;
@@ -18,9 +24,11 @@ export class OutsideLibraryError extends Error {
 }
 
 export async function fetchOutsideLibraryRecommendations({
+  batch = FIRST_OUTSIDE_LIBRARY_BATCH,
   signal,
-}: { signal?: AbortSignal } = {}): Promise<OutsideLibraryCard[]> {
+}: { batch?: number; signal?: AbortSignal } = {}): Promise<OutsideLibraryResponse> {
   const { data, error, response } = await client.GET('/api/recommendations/not-in-library', {
+    params: { query: { batch } },
     signal,
   });
   const status = response.status;
@@ -30,11 +38,12 @@ export async function fetchOutsideLibraryRecommendations({
   return data;
 }
 
-export function useOutsideLibraryRecommendations() {
-  return useQuery<OutsideLibraryCard[], OutsideLibraryError>({
-    queryKey: outsideLibraryQueryKey,
+export function useOutsideLibraryRecommendations(batch: number = FIRST_OUTSIDE_LIBRARY_BATCH) {
+  return useQuery<OutsideLibraryResponse, OutsideLibraryError>({
+    queryKey: outsideLibraryQueryKey(batch),
     retry: false,
-    queryFn: async ({ signal }) => fetchOutsideLibraryRecommendations({ signal }),
+    staleTime: Infinity,
+    queryFn: async ({ signal }) => fetchOutsideLibraryRecommendations({ batch, signal }),
   });
 }
 

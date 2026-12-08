@@ -9,7 +9,8 @@ import { __resetMovieFeedbackStore } from '../../library/movieFeedbackStore';
 import { __resetWatchlistStore } from '../../library/watchlistStore';
 import ForYouPage from './ForYouPage';
 import OutsideLibrarySection from './OutsideLibrarySection';
-import type { OutsideLibraryCard } from './outsideLibraryApi';
+import { outsideLibraryQueryKey } from './outsideLibraryApi';
+import type { OutsideLibraryCard, OutsideLibraryResponse } from './outsideLibraryApi';
 
 const card: OutsideLibraryCard = {
   tmdbId: 945961,
@@ -24,12 +25,16 @@ function renderWithQuery(children: ReactNode) {
   return render(<QueryClientProvider client={queryClient}>{children}</QueryClientProvider>);
 }
 
-function deferred<T = OutsideLibraryCard[]>() {
+function deferred<T = OutsideLibraryResponse>() {
   let release!: (body: T) => void;
   const promise = new Promise<T>((resolve) => {
     release = resolve;
   });
   return { promise, release };
+}
+
+function outsideResponse(cards: OutsideLibraryCard[], batch = 1): OutsideLibraryResponse {
+  return { batch, cards };
 }
 
 function heading() {
@@ -44,7 +49,11 @@ describe('OutsideLibrarySection', () => {
 
   it('renders a distinct read-only card with poster, year, plain-text copy, safe link and credit', async () => {
     // arrange
-    server.use(http.get('*/api/recommendations/not-in-library', () => HttpResponse.json([card])));
+    server.use(
+      http.get('*/api/recommendations/not-in-library', () =>
+        HttpResponse.json(outsideResponse([card])),
+      ),
+    );
 
     // act
     renderWithQuery(<OutsideLibrarySection />);
@@ -92,7 +101,9 @@ describe('OutsideLibrarySection', () => {
       reason: '<b>Recommended</b> for Dune and Arrival',
     };
     server.use(
-      http.get('*/api/recommendations/not-in-library', () => HttpResponse.json([hostile])),
+      http.get('*/api/recommendations/not-in-library', () =>
+        HttpResponse.json(outsideResponse([hostile])),
+      ),
     );
 
     // act
@@ -115,7 +126,9 @@ describe('OutsideLibrarySection', () => {
       { ...card, tmdbId: 945972, title: 'Collection Representative' },
     ];
     server.use(
-      http.get('*/api/recommendations/not-in-library', () => HttpResponse.json(survivors)),
+      http.get('*/api/recommendations/not-in-library', () =>
+        HttpResponse.json(outsideResponse(survivors)),
+      ),
     );
 
     // act
@@ -136,7 +149,11 @@ describe('OutsideLibrarySection', () => {
     'stays hidden for the %s API 200 [] response',
     async () => {
       // arrange
-      server.use(http.get('*/api/recommendations/not-in-library', () => HttpResponse.json([])));
+      server.use(
+        http.get('*/api/recommendations/not-in-library', () =>
+          HttpResponse.json(outsideResponse([])),
+        ),
+      );
 
       // act
       renderWithQuery(<OutsideLibrarySection />);
@@ -161,7 +178,7 @@ describe('OutsideLibrarySection', () => {
 
     // assert
     expect(heading()).not.toBeInTheDocument();
-    gate.release([card]);
+    gate.release(outsideResponse([card]));
     expect(await screen.findByRole('region', { name: 'Not in your library yet' })).toBeVisible();
   });
 
@@ -188,9 +205,9 @@ describe('OutsideLibrarySection choices and Undo notice', () => {
   });
 
   function serve(cards: OutsideLibraryCard[]) {
-    let current = [...cards];
+    let current = outsideResponse(cards);
     server.use(http.get('*/api/recommendations/not-in-library', () => HttpResponse.json(current)));
-    return { replace: (next: OutsideLibraryCard[]) => (current = next) };
+    return { replace: (next: OutsideLibraryCard[]) => (current = outsideResponse(next)) };
   }
 
   const noContent = () => new HttpResponse(null, { status: 204 });
@@ -473,11 +490,13 @@ describe('OutsideLibrarySection choices and Undo notice', () => {
       server.use(
         http.get('*/api/recommendations/not-in-library', () =>
           HttpResponse.json(
-            !choiceMade
-              ? [first, second, third]
-              : deletes === 0
-                ? [first, third, refill]
-                : [refill, third, first, second],
+            outsideResponse(
+              !choiceMade
+                ? [first, second, third]
+                : deletes === 0
+                  ? [first, third, refill]
+                  : [refill, third, first, second],
+            ),
           ),
         ),
         http.put('*/api/recommendations/not-in-library/:tmdbId/choice', noContent),
@@ -506,15 +525,15 @@ describe('OutsideLibrarySection choices and Undo notice', () => {
       server.use(
         http.get('*/api/recommendations/not-in-library', () => {
           if (phase === 0) {
-            return HttpResponse.json([first, second, third]);
+            return HttpResponse.json(outsideResponse([first, second, third]));
           }
           if (phase === 1) {
-            return HttpResponse.json([first, third, refill]);
+            return HttpResponse.json(outsideResponse([first, third, refill]));
           }
           if (phase === 2) {
-            return HttpResponse.json([first, second, third]);
+            return HttpResponse.json(outsideResponse([first, second, third]));
           }
-          return HttpResponse.json([first, second, nextRefill]);
+          return HttpResponse.json(outsideResponse([first, second, nextRefill]));
         }),
         http.put('*/api/recommendations/not-in-library/:tmdbId/choice', noContent),
         http.delete('*/api/recommendations/not-in-library/:tmdbId/choice', () => {
@@ -574,10 +593,10 @@ describe('OutsideLibrarySection choices and Undo notice', () => {
       server.use(
         http.get('*/api/recommendations/not-in-library', () => {
           if (!choiceMade) {
-            return HttpResponse.json([first, second, third]);
+            return HttpResponse.json(outsideResponse([first, second, third]));
           }
           if (deletes === 0) {
-            return HttpResponse.json([first, third, refill]);
+            return HttpResponse.json(outsideResponse([first, third, refill]));
           }
           return HttpResponse.json(problemDetails(503), { status: 503 });
         }),
@@ -771,7 +790,9 @@ describe('ForYouPage with discovery', () => {
             hasSeeds: true,
           }),
         ),
-        http.get('*/api/recommendations/not-in-library', () => HttpResponse.json([])),
+        http.get('*/api/recommendations/not-in-library', () =>
+          HttpResponse.json(outsideResponse([])),
+        ),
       );
 
       // act
@@ -819,10 +840,268 @@ describe('ForYouPage with discovery', () => {
     renderWithQuery(<ForYouPage />);
     expect(await screen.findByText('The Batman')).toBeVisible();
     expect(heading()).not.toBeInTheDocument();
-    gate.release([card]);
+    gate.release(outsideResponse([card]));
 
     // assert
     expect(await screen.findByRole('region', { name: 'Not in your library yet' })).toBeVisible();
     expect(heading()).toBeInTheDocument();
+  });
+});
+
+describe('OutsideLibrarySection batch navigation', () => {
+  const first = { ...card, tmdbId: 1, title: 'Batch One Pick' };
+  const second = { ...card, tmdbId: 2, title: 'Batch Two Pick' };
+  const third = { ...card, tmdbId: 3, title: 'Batch Three Pick' };
+
+  function titles() {
+    return screen
+      .getAllByRole('listitem')
+      .map((item) => within(item).getByRole('heading', { level: 3 }).textContent);
+  }
+
+  function nextButton() {
+    return screen.getByRole('button', { name: 'Show different picks' });
+  }
+
+  function indicator() {
+    return screen.queryByText(/^Batch \d+$/)?.textContent ?? null;
+  }
+
+  function serveBatches(
+    batches: Record<number, OutsideLibraryCard[]>,
+    gate?: Promise<OutsideLibraryResponse>,
+  ) {
+    const requests: number[] = [];
+    server.use(
+      http.get('*/api/recommendations/not-in-library', async ({ request }) => {
+        const batch = Number(new URL(request.url).searchParams.get('batch') ?? '1');
+        requests.push(batch);
+        if (gate !== undefined && batch !== 1) {
+          return HttpResponse.json(await gate);
+        }
+        return batch in batches
+          ? HttpResponse.json(outsideResponse(batches[batch], batch))
+          : HttpResponse.json(outsideResponse(batches[1], 1));
+      }),
+    );
+    return requests;
+  }
+
+  it('requests the next batch and shows cards and indicator from that served response', async () => {
+    // arrange
+    const requests = serveBatches({ 1: [first], 2: [second], 3: [third] });
+    renderWithQuery(<OutsideLibrarySection />);
+    await screen.findByRole('heading', { name: first.title, level: 3 });
+
+    // act
+    fireEvent.click(nextButton());
+
+    // assert
+    expect(await screen.findByRole('heading', { name: second.title, level: 3 })).toBeVisible();
+    expect(indicator()).toBe('Batch 2');
+    expect(titles()).toEqual([second.title]);
+    expect(requests).toEqual([1, 2]);
+  });
+
+  it('starts every mount at batch 1 and clears the indicator', async () => {
+    // arrange
+    const requests = serveBatches({ 1: [first], 2: [second] });
+    const firstRender = renderWithQuery(<OutsideLibrarySection />);
+    await screen.findByRole('heading', { name: first.title, level: 3 });
+    fireEvent.click(nextButton());
+    await screen.findByRole('heading', { name: second.title, level: 3 });
+
+    // act
+    firstRender.unmount();
+    renderWithQuery(<OutsideLibrarySection />);
+
+    // assert
+    expect(await screen.findByRole('heading', { name: first.title, level: 3 })).toBeVisible();
+    expect(indicator()).toBeNull();
+    expect(requests).toEqual([1, 2, 1]);
+  });
+
+  it('refetches the batch currently being viewed after a choice', async () => {
+    // arrange
+    const requests = serveBatches({ 1: [first], 2: [second] });
+    renderWithQuery(<OutsideLibrarySection />);
+    await screen.findByRole('heading', { name: first.title, level: 3 });
+    fireEvent.click(nextButton());
+    await screen.findByRole('heading', { name: second.title, level: 3 });
+    server.use(
+      http.put(
+        '*/api/recommendations/not-in-library/:tmdbId/choice',
+        () => new HttpResponse(null, { status: 204 }),
+      ),
+    );
+
+    // act
+    fireEvent.click(
+      within(screen.getByRole('listitem')).getByRole('button', {
+        name: `👍 Liked it ${second.title}`,
+      }),
+    );
+
+    // assert
+    await waitFor(() => expect(requests).toEqual([1, 2, 2]));
+  });
+
+  it('suppresses a duplicate advance while the next batch is pending', async () => {
+    // arrange
+    const gate = deferred();
+    const requests = serveBatches({ 1: [first], 2: [second] }, gate.promise);
+    renderWithQuery(<OutsideLibrarySection />);
+    await screen.findByRole('heading', { name: first.title, level: 3 });
+
+    // act
+    fireEvent.click(nextButton());
+    expect(nextButton()).toBeDisabled();
+    fireEvent.click(nextButton());
+    gate.release(outsideResponse([second], 2));
+
+    // assert
+    expect(await screen.findByRole('heading', { name: second.title, level: 3 })).toBeVisible();
+    expect(requests).toEqual([1, 2]);
+    expect(nextButton()).toBeEnabled();
+  });
+
+  it('keeps the prior cards and retries the same next batch after a failed advance', async () => {
+    // arrange
+    const requests: number[] = [];
+    let failBatchTwo = true;
+    server.use(
+      http.get('*/api/recommendations/not-in-library', ({ request }) => {
+        const batch = Number(new URL(request.url).searchParams.get('batch') ?? '1');
+        requests.push(batch);
+        if (batch === 1) {
+          return HttpResponse.json(outsideResponse([first], 1));
+        }
+        if (failBatchTwo) {
+          failBatchTwo = false;
+          return HttpResponse.json(problemDetails(503), { status: 503 });
+        }
+        return HttpResponse.json(outsideResponse([second], 2));
+      }),
+    );
+    renderWithQuery(<OutsideLibrarySection />);
+    await screen.findByRole('heading', { name: first.title, level: 3 });
+
+    // act
+    fireEvent.click(nextButton());
+    await waitFor(() => expect(nextButton()).toBeEnabled());
+
+    // assert
+    expect(titles()).toEqual([first.title]);
+    expect(indicator()).toBeNull();
+    fireEvent.click(nextButton());
+    expect(await screen.findByRole('heading', { name: second.title, level: 3 })).toBeVisible();
+    expect(indicator()).toBe('Batch 2');
+    expect(requests).toEqual([1, 2, 2]);
+  });
+
+  it('wraps without a second request, overwrites batch 1 and requests batch 2 again', async () => {
+    // arrange
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    queryClient.setQueryData(outsideLibraryQueryKey(1), outsideResponse([third]));
+    const requests: number[] = [];
+    let batchTwoCalls = 0;
+    server.use(
+      http.get('*/api/recommendations/not-in-library', ({ request }) => {
+        const batch = Number(new URL(request.url).searchParams.get('batch') ?? '1');
+        requests.push(batch);
+        batchTwoCalls += 1;
+        return HttpResponse.json(
+          batchTwoCalls === 1 ? outsideResponse([first], 1) : outsideResponse([second], 2),
+        );
+      }),
+    );
+    render(
+      <QueryClientProvider client={queryClient}>
+        <OutsideLibrarySection />
+      </QueryClientProvider>,
+    );
+    await screen.findByRole('heading', { name: third.title, level: 3 });
+
+    // act
+    fireEvent.click(nextButton());
+
+    // assert
+    expect(await screen.findByRole('heading', { name: first.title, level: 3 })).toBeVisible();
+    expect(indicator()).toBeNull();
+    expect(requests).toEqual([2]);
+    expect(queryClient.getQueryData(outsideLibraryQueryKey(1))).toEqual(
+      outsideResponse([first], 1),
+    );
+    fireEvent.click(nextButton());
+    expect(await screen.findByRole('heading', { name: second.title, level: 3 })).toBeVisible();
+    expect(indicator()).toBe('Batch 2');
+    expect(requests).toEqual([2, 2]);
+  });
+
+  it('keeps the advance action for a single visible batch and hides an empty served batch', async () => {
+    // arrange
+    const requests = serveBatches({ 1: [first] });
+    const singleBatch = renderWithQuery(<OutsideLibrarySection />);
+    await screen.findByRole('heading', { name: first.title, level: 3 });
+    expect(nextButton()).toBeVisible();
+
+    // act
+    fireEvent.click(nextButton());
+
+    // assert
+    expect(await screen.findByRole('heading', { name: first.title, level: 3 })).toBeVisible();
+    expect(indicator()).toBeNull();
+    expect(requests).toEqual([1, 2]);
+
+    // act + assert
+    singleBatch.unmount();
+    const emptyRequests = serveBatches({ 1: [] });
+    const emptyRender = renderWithQuery(<OutsideLibrarySection />);
+    await waitFor(() => expect(heading()).not.toBeInTheDocument());
+    expect(emptyRender.queryByRole('button', { name: 'Show different picks' })).toBeNull();
+    expect(emptyRequests).toEqual([1]);
+  });
+
+  it('ignores a late choice refetch for the previously viewed batch after advancing', async () => {
+    // arrange
+    const late = deferred();
+    let holdFirstBatch = false;
+    const requests: number[] = [];
+    server.use(
+      http.get('*/api/recommendations/not-in-library', async ({ request }) => {
+        const batch = Number(new URL(request.url).searchParams.get('batch') ?? '1');
+        requests.push(batch);
+        if (batch === 1) {
+          if (holdFirstBatch) {
+            return HttpResponse.json(await late.promise);
+          }
+          return HttpResponse.json(outsideResponse([first], 1));
+        }
+        return HttpResponse.json(outsideResponse([second], 2));
+      }),
+      http.put(
+        '*/api/recommendations/not-in-library/:tmdbId/choice',
+        () => new HttpResponse(null, { status: 204 }),
+      ),
+    );
+    renderWithQuery(<OutsideLibrarySection />);
+    await screen.findByRole('heading', { name: first.title, level: 3 });
+    holdFirstBatch = true;
+    fireEvent.click(
+      within(screen.getByRole('listitem')).getByRole('button', {
+        name: `👍 Liked it ${first.title}`,
+      }),
+    );
+    await waitFor(() => expect(requests.filter((batch) => batch === 1)).toHaveLength(2));
+
+    // act
+    fireEvent.click(nextButton());
+    await screen.findByRole('heading', { name: second.title, level: 3 });
+    late.release(outsideResponse([first, third], 1));
+
+    // assert
+    await waitFor(() => expect(requests).toEqual([1, 1, 2]));
+    expect(titles()).toEqual([second.title]);
+    expect(indicator()).toBe('Batch 2');
   });
 });

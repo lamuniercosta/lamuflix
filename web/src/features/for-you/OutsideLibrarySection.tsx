@@ -1,11 +1,16 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import TmdbAttribution, { TMDB_TERMS_URL } from '../../ui/TmdbAttribution';
 import {
+  FIRST_OUTSIDE_LIBRARY_BATCH,
+  fetchOutsideLibraryRecommendations,
+  outsideLibraryQueryKey,
   recordOutsideLibraryChoice,
   removeOutsideLibraryChoice,
   useOutsideLibraryRecommendations,
   type OutsideLibraryCard,
   type OutsideLibraryChoice,
+  type OutsideLibraryResponse,
 } from './outsideLibraryApi';
 import { tmdbMoviePageUrl, tmdbPosterUrl } from './outsideLibraryUrls';
 import './OutsideLibrarySection.css';
@@ -16,6 +21,7 @@ export { TMDB_TERMS_URL };
 const NOTICE_DURATION_MS = 10_000;
 const SAVE_ERROR = 'Choice was not saved';
 const UNDO_FAILURE = 'Undo failed';
+const NEXT_BATCH_LABEL = 'Show different picks';
 
 const CHOICE_CONTROLS = [
   { choice: 'liked', label: '👍 Liked it' },
@@ -86,6 +92,12 @@ function idOf(card: OutsideLibraryCard): number {
   return Number(card.tmdbId);
 }
 
+type ServedBatch = Omit<OutsideLibraryResponse, 'batch'> & { batch: number };
+
+function normalizeServedResponse(response: OutsideLibraryResponse): ServedBatch {
+  return { ...response, batch: Number(response.batch) };
+}
+
 function OutsideLibraryPoster({ card }: { card: OutsideLibraryCard }) {
   const posterUrl = tmdbPosterUrl(card.posterPath);
   return posterUrl === null ? (
@@ -148,7 +160,14 @@ function OutsideLibraryCardView({ card, error, onChoice }: OutsideLibraryCardVie
 
 export default function OutsideLibrarySection() {
   const headingId = useId();
-  const { data, isPending, isError, refetch } = useOutsideLibraryRecommendations();
+  const queryClient = useQueryClient();
+  const [requestedBatch, setRequestedBatch] = useState(FIRST_OUTSIDE_LIBRARY_BATCH);
+  const { data, isPending, isError } = useOutsideLibraryRecommendations(requestedBatch);
+  const [served, setServed] = useState<ServedBatch | null>(null);
+  const [advancePending, setAdvancePending] = useState(false);
+  const advancePendingRef = useRef(false);
+  const generation = useRef(0);
+  const servedRef = useRef<ServedBatch | null>(null);
   const [excluded, setExcluded] = useState<Record<number, number>>({});
   const [restored, setRestored] = useState<Record<number, RestoredCard>>({});
   const [cardErrors, setCardErrors] = useState<
@@ -164,13 +183,73 @@ export default function OutsideLibrarySection() {
   const activeNotice = useRef<number | null>(null);
   const sequence = useRef(0);
 
+  function commitServed(response: OutsideLibraryResponse, expectedGeneration: number) {
+    const servedResponse = normalizeServedResponse(response);
+    queryClient.setQueryData(outsideLibraryQueryKey(servedResponse.batch), servedResponse);
+    if (expectedGeneration !== generation.current) {
+      return;
+    }
+    servedRef.current = servedResponse;
+    setServed(servedResponse);
+  }
+
+  async function refetchViewedBatch() {
+    const batch = servedRef.current?.batch ?? FIRST_OUTSIDE_LIBRARY_BATCH;
+    const expectedGeneration = ++generation.current;
+    try {
+      const response = await queryClient.fetchQuery({
+        queryKey: outsideLibraryQueryKey(batch),
+        queryFn: ({ signal }) => fetchOutsideLibraryRecommendations({ batch, signal }),
+        staleTime: 0,
+      });
+      commitServed(response, expectedGeneration);
+    } catch {
+      // Keep the served cards and indicator until the viewer chooses again.
+    }
+  }
+
+  async function handleAdvance() {
+    const current = servedRef.current;
+    if (current === null || advancePendingRef.current) {
+      return;
+    }
+    const nextBatch = current.batch + 1;
+    const expectedGeneration = ++generation.current;
+    advancePendingRef.current = true;
+    setAdvancePending(true);
+    setRequestedBatch(nextBatch);
+    try {
+      const response = await queryClient.fetchQuery({
+        queryKey: outsideLibraryQueryKey(nextBatch),
+        queryFn: ({ signal }) => fetchOutsideLibraryRecommendations({ batch: nextBatch, signal }),
+        staleTime: 0,
+      });
+      commitServed(response, expectedGeneration);
+      const servedBatch = Number(response.batch);
+      if (servedBatch !== nextBatch) {
+        setRequestedBatch(servedBatch);
+      }
+    } catch {
+      // Keep the prior cards and indicator; the next click retries this batch.
+    } finally {
+      advancePendingRef.current = false;
+      setAdvancePending(false);
+    }
+  }
+
   useEffect(() => {
     if (data === undefined) {
       return;
     }
-    latestData.current = data;
+    const servedResponse = normalizeServedResponse(data);
+    queryClient.setQueryData(outsideLibraryQueryKey(servedResponse.batch), servedResponse);
+    if (generation.current === 0) {
+      servedRef.current = servedResponse;
+      setServed(servedResponse);
+    }
+    latestData.current = data.cards;
 
-    const incoming = new Set(data.map(idOf));
+    const incoming = new Set(data.cards.map(idOf));
     if (serverIds.current === null) {
       serverIds.current = incoming;
       return;
@@ -216,7 +295,7 @@ export default function OutsideLibrarySection() {
       }
     }
     refillOwners.current = next;
-  }, [data]);
+  }, [data, queryClient]);
 
   useEffect(() => {
     if (notice === null) {
@@ -233,7 +312,7 @@ export default function OutsideLibrarySection() {
   }, [notice]);
 
   const cards = useMemo(() => {
-    const source = data ?? [];
+    const source = served?.cards ?? [];
     const blocked = new Set(Object.keys(excluded).map(Number));
     for (const id of Object.keys(restored).map(Number)) {
       blocked.add(id);
@@ -255,7 +334,7 @@ export default function OutsideLibrarySection() {
       }
     }
     return visible;
-  }, [data, excluded, restored]);
+  }, [served, excluded, restored]);
 
   function enqueue(tmdbId: number, task: () => Promise<void>): Promise<void> {
     const previous = queues.current.get(tmdbId) ?? Promise.resolve();
@@ -296,7 +375,7 @@ export default function OutsideLibrarySection() {
         if (operations.current.get(tmdbId)?.sequence !== operationId) {
           return;
         }
-        await refetch();
+        await refetchViewedBatch();
       } catch {
         put.resolve('failed');
         setCardErrors((current) =>
@@ -362,7 +441,7 @@ export default function OutsideLibrarySection() {
           (candidate) => candidate.sequence > operation.sequence,
         );
         if (superseded) {
-          await refetch();
+          await refetchViewedBatch();
           return;
         }
         const originalIds = new Set(operation.order);
@@ -382,7 +461,7 @@ export default function OutsideLibrarySection() {
             return next;
           });
         }
-        await refetch();
+        await refetchViewedBatch();
       } catch {
         if (operations.current.get(operation.tmdbId)?.sequence !== operation.sequence) {
           return;
@@ -394,7 +473,7 @@ export default function OutsideLibrarySection() {
     });
   }
 
-  if (isPending || data === undefined || (isError && data.length === 0)) {
+  if (served === null || (isPending && cards.length === 0) || (isError && cards.length === 0)) {
     return null;
   }
   if (cards.length === 0 && notice === null) {
@@ -407,8 +486,23 @@ export default function OutsideLibrarySection() {
         <h2 id={headingId} className="outside-library-heading">
           {OUTSIDE_LIBRARY_HEADING}
         </h2>
-        <div className="outside-library-credit">
-          <TmdbAttribution />
+        <div className="outside-library-controls">
+          {served.batch === FIRST_OUTSIDE_LIBRARY_BATCH ? null : (
+            <span className="outside-library-batch" role="status" aria-live="polite">
+              Batch {served.batch}
+            </span>
+          )}
+          <button
+            type="button"
+            className="outside-library-next"
+            onClick={() => void handleAdvance()}
+            disabled={advancePending}
+          >
+            {NEXT_BATCH_LABEL}
+          </button>
+          <div className="outside-library-credit">
+            <TmdbAttribution />
+          </div>
         </div>
       </div>
       {notice === null ? null : (
