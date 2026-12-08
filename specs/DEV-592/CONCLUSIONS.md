@@ -65,3 +65,14 @@ Q6 ruling: Approved — block on all verified Critical and High findings and on 
 - Basis: DEV-592 ticket Acceptance — Chromium receipts at six windowed sizes plus 1920x1080 fullscreen on a real library movie (owner ruling 4), seek spanning at least 90% of player width, 200% boost about doubling analyser level, Off after reload/movie change, seek-hover screenshot, double-click/single-click and keyboard-only receipts, named unit tests, and web gates lint, typecheck, tests, check:vocabulary.
 - Basis: recon-DEV-592 lines 14-21 — no implementation, tests, or gates were run in Phase A recon, so all of the above remains Build/review evidence still to earn, and no open §2.3 ruling was identified in the ticket scope.
 - Basis: DEV-592 ticket Owner ruling 6 and `specs/PRODUCT.md` §3 — the layout is the owner's fixed design and must not be narrowed, so an acceptance-criterion violation blocks irrespective of its severity label.
+
+## Sentry F2 — Gain through 300% and clipping (plan challenge)
+
+### Keel
+[from Keel] DEV-592 plan challenge, Sentry F2. Q2 and FR-014 preserve multiplicative gain through 300%, and SC-003 requires around 2x at 200%. Recommendation: keep existing gain behavior through the requested settings and record that loud source peaks can clip, with compression or limiter work routed to follow-up because it would change gain behavior and the agreed measurement contract. Keep all seven choices and require a matched post-gain measurement of unclipped samples.
+
+### Patron
+Sentry F2 ruling: Approved — keep pure multiplicative gain at all seven choices through 300%, record that loud source peaks can clip as accepted behaviour, add no compression or limiter in DEV-592, and verify gain with a matched post-gain measurement restricted to unclipped samples under otherwise comparable conditions.
+- Basis: Q2 ruling above and `spec.md` FR-014 — boost multiplies on top of existing volume and mute, with gain at unity at Off; no dynamics processing is in that contract.
+- Basis: `spec.md` FR-010 and SC-003 — the seven choices Off (100%), 125%, 150%, 175%, 200%, 250%, 300% are retained, and 200% must approximately double the measured analyser level against Off on the same real movie under comparable conditions; a limiter/compressor would break that linear measurement at exactly the levels being proven, so clipped samples are excluded from the measurement rather than the gain curve being changed.
+- Basis: DEV-592 ticket scope — no compression/limiter is named; adding one would change gain behaviour and the agreed measurement contract, so it is out of scope for this ticket and a follow-up if ever pursued: noted, no ticket.
