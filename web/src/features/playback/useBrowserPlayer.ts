@@ -233,7 +233,7 @@ export function useBrowserPlayer({
   const movieIdRef = useRef(movieId);
   const boostSelectionRef = useRef(boost);
   const activationEpochRef = useRef(0);
-  const startingEpochRef = useRef<number | null>(null);
+  const startingRef = useRef<{ epoch: number; generation: number; percent: number } | null>(null);
   const continuityRef = useRef<ContinuitySnapshot | null>(null);
   const pendingContinuityRef = useRef<ContinuitySnapshot | null>(null);
   const pendingSeekRef = useRef<{ time: number; generation: number } | null>(null);
@@ -528,8 +528,14 @@ export function useBrowserPlayer({
           current.movieId === recordedIn ? { ...current, ...patch } : current,
         );
       };
+      const settleIfCurrent = (patch: Partial<BoostSelection>) => {
+        const current = boostSelectionRef.current;
+        if (current.movieId !== recordedIn || current.percent !== value) return;
+        settle(patch);
+      };
       const standDown = () => {
-        if (epoch === activationEpochRef.current) settle({ active: false, pending: false });
+        if (epoch === activationEpochRef.current)
+          settleIfCurrent({ active: false, pending: false });
       };
 
       if (value === BOOST_MIN_PERCENT) {
@@ -555,9 +561,16 @@ export function useBrowserPlayer({
         return;
       }
 
-      if (startingEpochRef.current === epoch) return;
-      startingEpochRef.current = epoch;
       const generation = generationRef.current;
+      const inFlight = startingRef.current;
+      if (
+        inFlight &&
+        inFlight.epoch === epoch &&
+        inFlight.generation === generation &&
+        inFlight.percent === value
+      )
+        return;
+      startingRef.current = { epoch, generation, percent: value };
 
       void (async () => {
         let graph: AudioGraph | null = null;
@@ -629,9 +642,16 @@ export function useBrowserPlayer({
             }
           }
           await closeGraph(graph);
-          settle({ active: false, pending: false });
+          settleIfCurrent({ active: false, pending: false });
         } finally {
-          if (startingEpochRef.current === epoch) startingEpochRef.current = null;
+          const finished = startingRef.current;
+          if (
+            finished &&
+            finished.epoch === epoch &&
+            finished.generation === generation &&
+            finished.percent === value
+          )
+            startingRef.current = null;
         }
       })();
     },
