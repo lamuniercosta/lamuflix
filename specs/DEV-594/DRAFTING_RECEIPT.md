@@ -52,9 +52,22 @@ Needs decision: none. Needs recon: none. The Q1 owner-evidence hold, all PENDING
 - No new file name is invented for the sanitized fixture inputs: none exist yet, so nothing is staged. `spec.md` records where they are staged when they arrive.
 - The seat that runs the live receipt is left to the Conductor; no seat name is invented.
 
+## Round 3 — brief "Quill edits before analysis" (applied 2026-12-08)
+
+Applied the four numbered items of `specs/DEV-594/brief.md` under **Quill edits before analysis**. No other change was made.
+
+1. **`spec.md`** — the Q1 hold and every pending evidence entry are replaced by the recorded owner probe of 2026-12-08: the five verified mappings and their positive-control sources, case-insensitive request codes, the uppercase `subtitles[].language` code with display-only `lang`, confirmed `BR_PT` availability, the unknown-code behaviour requiring one verified code per request, the 47 catalog rows marked `UNVERIFIED — sits out` with provider support undetermined and no code entered, the received-probe and Q3 fixture record in place of the all-catalog evidence requirement and the stale evidence-request item, and `no verified SubDL mapping` wording in the user path, SMOKE-002, US3, edge cases, FR-003/005/021, SC-002/003 and the key entities. FR-022 records the contingency as resolved by the verified `BR_PT` code; the positive adapter, route-to-sidecar and live-receipt acceptance examples stand.
+2. **`plan.md`** — status, summary, scale/scope, evidence staging, verification approach and the Phase 0/1 note cite the completed probe and the five-entry mapping, with the 47 unverified entries sitting out; the early exit is required before any outbound work; the three staged sources are linked and Gate 1 stays pending the spec workflow.
+3. **`tasks.md`** — Phase 0 and T000 are rewritten as Quill tasks recording the received evidence, the 47 sit-outs and the three scrub-checked inputs, and T000 is checked off; T001 and T002 stay open. T005 names the staged files and T021 carries them into the fakes. T006 is pinned to `BR_PT`, `EN` and `KO`; T009 and T014 to `subtitles[].language`; T012 and T013 to the five verified pairs and one code per search. T017, T018, T020, the adapter checkpoints, the delivery sequence and the notes carry the Q2 no-verified-mapping condition, and `de` is the unverified catalog language used for the zero-call and settlement tests.
+4. **Q3 fixture staging** — `sd_imdb_lang_BR_PT.json`, `sd_imdb_nolang.json` and `sd_parasite_lang_ko.json` were copied unmodified from `F:/Dev/lamuflix-player-rework/evidence-2026-12-08/subdl/` to `specs/DEV-594/fixtures/subdl/` under their original filenames. Each copy parses as JSON, carries no credentials (download URLs hold `api_key=<redacted>`) and is SHA-256 identical to its source; the hashes and the owner `EVIDENCE.md` provenance are cited in `spec.md`. The executable test fakes and WireMock rules remain post-Gate-1 Build work.
+
+Needs decision: none for the four items. The two items below are outside the brief's named edit list and are recorded rather than acted on.
+
 ## needs decision
 
-- none
+- Round 3: `specs/DEV-594/research.md`, `specs/DEV-594/data-model.md`, `specs/DEV-594/quickstart.md` and `specs/DEV-594/checklists/requirements.md` still carry pending-evidence and evidence-hold wording. The brief names only `spec.md`, `plan.md`, `tasks.md`, this receipt and the fixture staging, so they were not edited. Keel to rule whether they are updated in this round or in the analyze fix round.
+- Round 3: the private mirrors `C:\Users\lamun\AppData\Local\LamuFlix\artifacts\LamuFlix\DEV-594\plan.md` and `...\tasks.md` are stale after this round. They sit outside the worktree and the ask's named write set, so they were not updated and the round-2 hashes below no longer hold.
+
 
 ## needs recon
 
@@ -77,8 +90,9 @@ Needs decision: none. Needs recon: none. The Q1 owner-evidence hold, all PENDING
 - `specs/DEV-594/plan.md` (+ private mirror)
 - `specs/DEV-594/tasks.md` (+ private mirror)
 - `specs/DEV-594/DRAFTING_RECEIPT.md`
+- Round 3 additions: `specs/DEV-594/fixtures/subdl/sd_imdb_lang_BR_PT.json`, `specs/DEV-594/fixtures/subdl/sd_imdb_nolang.json`, `specs/DEV-594/fixtures/subdl/sd_parasite_lang_ko.json`
 
-## Final matching hashes (worktree = private)
+## Final matching hashes (worktree = private, as of round 2)
 
 - plan.md: `2806868785A8E7D3AFF200C41DBF015D3B5012713346049CAF2C276B3EF51B38`
 - tasks.md: `F88D67016100E4035F875729FA7E505EF8660DD5932C0B38267F416DF0EE2345`

@@ -19,11 +19,11 @@ Repository-root relative paths, matching `plan.md`: `src/LamuFlix.Core/`, `src/L
 
 ---
 
-## Phase 0: Pre-Gate-1 hold (not Build)
+## Phase 0: Pre-Gate-1 spec workflow (not Build)
 
-**Purpose**: the Q1 evidence hold. None of these are production or test edits, and none of them is a Quill task.
+**Purpose**: record the received live evidence and stage the fixture inputs, then close the spec workflow. None of these are production or test edits.
 
-- [ ] T000 Owner supplies the scrubbed live SubDL v2 evidence through the Conductor: one search with `languages` and one without for a home-library movie, the accepted code for every app-supported language or a confirmed no-code verdict for that language, request case sensitivity, the response language field and its values, whether a Brazilian Portuguese code exists, and sanitized response bodies. Keel records the entries in `spec.md` and stages the sanitized fixture inputs under `specs/DEV-594/`. **Checkpoint**: each field carries its own recorded evidence — (a) the code-or-confirmed-no-code verdict is recorded separately for every catalog language, and (b) request case sensitivity, the actual response language field and its values, Brazilian Portuguese availability, and both scrubbed fixture inputs (with `languages` and without) each carry their own recorded entry; no field is satisfied by another field's evidence. If the evidence shows no Brazilian Portuguese code, the spec returns to Patron before completion with all acceptance text preserved (FR-022).
+- [x] T000 Quill records the received live SubDL v2 evidence in `spec.md` and stages the three scrub-checked fixture inputs: the five verified mappings (`pt-BR → BR_PT`, `pt → PT`, `en → EN`, `es → ES`, `ko → KO`), the uppercase `subtitles[].language` response code with display-only `lang`, case-insensitive request codes, the unknown-code behaviour requiring one verified code per request, confirmed `BR_PT` availability, the 47 catalog entries sitting out with no verified SubDL mapping under the Patron Q2 disposition, and the staged inputs `specs/DEV-594/fixtures/subdl/sd_imdb_lang_BR_PT.json`, `specs/DEV-594/fixtures/subdl/sd_imdb_nolang.json` and `specs/DEV-594/fixtures/subdl/sd_parasite_lang_ko.json` with provenance to the owner `EVIDENCE.md`. **Checkpoint**: each recorded field carries its own evidence — (a) the mapping and the 47 sit-outs are recorded per catalog language, and (b) request case insensitivity, the response language field and its uppercase values, Brazilian Portuguese availability and the scrubbed fixture inputs each carry their own recorded entry; no field is satisfied by another field's evidence. The verified `BR_PT` code resolves the FR-022 contingency, so the positive `pt-BR` acceptance examples stand.
 - [ ] T001 Keel runs the read-only `/speckit-analyze` to a clean result and the size-M plan challenge closes. **Checkpoint**: analysis clean, plan challenge closed.
 - [ ] T002 Owner merges the specs-only Spec Kit PR (Gate 1). **Checkpoint**: Gate 1 approved; Build unlocks. No production or test edit happens before this.
 
@@ -44,8 +44,8 @@ Repository-root relative paths, matching `plan.md`: `src/LamuFlix.Core/`, `src/L
 **Purpose**: work that must exist before the story slices, and that cannot be recovered later.
 
 - [ ] T004 Preserve the pre-fix baseline for the live comparison on current main before the fix is deployed: record the `pt-BR` group's counts by real language for the qualifying home-cluster movie, with credentials scrubbed, and store the record where the live receipt can cite it. No source edit.
-- [ ] T005 Confirm the sanitized fixture inputs staged under `specs/DEV-594/` before Gate 1 are the inputs the fakes will be built from, and record which recorded response field and value shape they carry. If any input is missing, stop: the mapping and the fakes are evidence-backed and no inferred body may be written (FR-021).
-- [ ] T021 [US4] Replace the three SubDL fake bodies `tests/fakes/subdl/bodies/subtitles-search-imdb.json`, `subtitles-search-sdid.json` and `subtitles-search-tmdb.json` with the sanitized recorded shape, and wire the minimal matching rules so a request carrying a mapped `languages` value returns only that language and a request without one returns a mixed-language body (pt-BR, Korean and English). The omission of `languages` selects the mixed body at the HTTP boundary. This runs immediately after the input verification of T005 and before every adapter test that relies on the mixed response (depends on T005).
+- [ ] T005 Confirm the three sanitized fixture inputs staged under `specs/DEV-594/fixtures/subdl/` before Gate 1 are the inputs the fakes will be built from — `sd_imdb_lang_BR_PT.json` (filtered About Time, `language` `BR_PT`), `sd_imdb_nolang.json` (unfiltered mixed About Time, including `BR_PT` and `EN`) and `sd_parasite_lang_ko.json` (Korean positive control, `language` `KO`) — and record the response field and value shape they carry: the uppercase code in `subtitles[].language`, with `lang` display-only. If any input is missing, stop: the mapping and the fakes are evidence-backed and no inferred body may be written (FR-021).
+- [ ] T021 [US4] Replace the three SubDL fake bodies `tests/fakes/subdl/bodies/subtitles-search-imdb.json`, `subtitles-search-sdid.json` and `subtitles-search-tmdb.json` with the sanitized recorded shape from the staged inputs `specs/DEV-594/fixtures/subdl/sd_imdb_lang_BR_PT.json`, `specs/DEV-594/fixtures/subdl/sd_imdb_nolang.json` and `specs/DEV-594/fixtures/subdl/sd_parasite_lang_ko.json`, and wire the minimal matching rules so a request carrying a mapped `languages` value returns only that language and a request without one returns a mixed-language body (pt-BR, Korean and English). The omission of `languages` selects the mixed body at the HTTP boundary. This runs immediately after the input verification of T005 and before every adapter test that relies on the mixed response (depends on T005).
 
 **Checkpoint**: the live baseline is preserved, the fixture inputs are confirmed and the recorded fixture and matching setup is in place; story work may begin.
 
@@ -53,30 +53,30 @@ Repository-root relative paths, matching `plan.md`: `src/LamuFlix.Core/`, `src/L
 
 ## Phase 3: Adapter slice — filtered SubDL search, mapped results and the zero-request guard (User Stories 1, 2 and 3, Priority: P1) 🎯 MVP
 
-**Goal**: every outbound SubDL subtitle search carries the mapped `languages` value, SubDL never searches unfiltered, results are mapped to app codes with blank / unknown / other-language results dropped and no `en` default, and a language with a confirmed no-code verdict settles as `ok` / `language_not_offered` with no candidates, unknown quota and zero outbound requests of any kind. This slice completes the zero-request guard and its proof before the provider-neutral handler slice (brief, Test strategy and Q3).
+**Goal**: every outbound SubDL subtitle search carries the mapped `languages` value, SubDL never searches unfiltered, results are mapped to app codes from `subtitles[].language` with blank / unknown / other-language results dropped and no `en` default, and a language with no verified SubDL mapping settles as `ok` / `language_not_offered` with no candidates, quota `Unknown` and zero outbound requests of any kind. This slice completes the zero-request guard and its proof before the provider-neutral handler slice (brief, Test strategy and Q3).
 
-**Independent Test**: search through the SubDL provider against the WireMock fake and assert the outbound `languages` value, the request count, the converted candidates and the zero-request settlement for a confirmed no-code language; then rank a mixed pt-BR / Korean / English provider response for a `pt-BR` search and read the kept candidates.
+**Independent Test**: search through the SubDL provider against the WireMock fake and assert the outbound `languages` value, the request count, the converted candidates and the zero-request settlement for a language with no verified SubDL mapping such as `de`; then rank a mixed pt-BR / Korean / English provider response for a `pt-BR` search and read the kept candidates.
 
 ### Tests for the adapter slice (User Stories 1, 2 and 3) ⚠️
 
 > Write these tests FIRST and ensure they FAIL before the implementation tasks below. They share `tests/LamuFlix.IntegrationTests/SubDlSubtitleProviderTests.cs`, so they run in order and are not parallel.
 
-- [ ] T006 [US2] Add WireMock request-verification tests in `tests/LamuFlix.IntegrationTests/SubDlSubtitleProviderTests.cs` asserting that the outbound subtitle search carries `languages` with the exact mapped code for `pt-BR`, `en` and `ko` (values taken from the recorded evidence), and that a test fails when the parameter is omitted — proven by request verification and by the mixed body selected at the HTTP boundary. The missing-filter regression must fail on request verification even when the adapter or the handler removes wrong-language rows (depends on T021).
+- [ ] T006 [US2] Add WireMock request-verification tests in `tests/LamuFlix.IntegrationTests/SubDlSubtitleProviderTests.cs` asserting that the outbound subtitle search carries `languages` with the exact mapped code for `pt-BR`, `en` and `ko` — `BR_PT`, `EN` and `KO` — and that a test fails when the parameter is omitted — proven by request verification and by the mixed body selected at the HTTP boundary. The missing-filter regression must fail on request verification even when the adapter or the handler removes wrong-language rows (depends on T021).
 - [ ] T007 [US2] Add bounded request-count tests in `tests/LamuFlix.IntegrationTests/SubDlSubtitleProviderTests.cs` for the existing search branches (imdb id, tmdb id, title-and-year with the prerequisite movie lookup), asserting the SubDL search request count per movie and language is unchanged, the existing identity lookup and the total request budget are preserved, and one subtitle search applies to a searched language with a verified mapping (depends on T021).
 - [ ] T008 [US2] Add transport tests in `tests/LamuFlix.IntegrationTests/SubDlSubtitleProviderTests.cs` asserting the API key is sent in the `X-API-Key` header and never appears in a request URI, that the endpoint is HTTPS on an allowlisted host, and that a search does not follow a redirect.
-- [ ] T009 [US1] Add result-conversion tests in `tests/LamuFlix.IntegrationTests/SubDlSubtitleProviderTests.cs` asserting each result's language is mapped to the app code from the recorded response field, that blank, unknown and other-language results are dropped even when a `languages` filter was sent, with no `en` default, and that the correct result survives on each path (depends on T021).
-- [ ] T017 [US3] Add a WireMock test in `tests/LamuFlix.IntegrationTests/SubDlSubtitleProviderTests.cs` asserting zero outbound SubDL requests of any kind — no subtitle search and no prerequisite movie lookup — for a language with a confirmed no-code verdict, with no candidates returned.
-- [ ] T018 [US3] Add a test in `tests/LamuFlix.IntegrationTests/SubDlSubtitleProviderTests.cs` asserting the settled outcome for that search is state `ok` with reason `language_not_offered` and quota unknown, that it is not a failure and not `off`, and that it is carried by the existing provider state and reason mechanism with no new UI rendering or copy.
+- [ ] T009 [US1] Add result-conversion tests in `tests/LamuFlix.IntegrationTests/SubDlSubtitleProviderTests.cs` asserting each result's language is mapped to the app code from the recorded response field `subtitles[].language` (the uppercase code, never the display-only `lang`), that blank, unknown and other-language results are dropped even when a `languages` filter was sent, with no `en` default, and that the correct result survives on each path (depends on T021).
+- [ ] T017 [US3] Add a WireMock test in `tests/LamuFlix.IntegrationTests/SubDlSubtitleProviderTests.cs` asserting zero outbound SubDL requests of any kind — no subtitle search and no prerequisite movie lookup — for a language with no verified SubDL mapping, using an actual unverified catalog language such as `de`, with no candidates returned.
+- [ ] T018 [US3] Add a test in `tests/LamuFlix.IntegrationTests/SubDlSubtitleProviderTests.cs` asserting the settled outcome for that `de` search is state `ok` with reason `language_not_offered`, no candidates and quota `Unknown`, that it is not a failure and not `off`, and that it is carried by the existing provider state and reason mechanism with no new UI rendering or copy.
 
 ### Implementation for the adapter slice (User Stories 1, 2 and 3)
 
-- [ ] T012 [US2] Add the single two-way SubDL language mapping beside the adapter in `src/LamuFlix.Infrastructure/Adapters/SubDlSubtitleProvider.cs`, anchored to `SupportedSubtitleLanguages` as the canonical authority, with every entry taken from the recorded evidence and no provider-specific value added to the app catalog (depends on T005, T006).
-- [ ] T013 [US2] Send the mapped `languages` value on every outbound SubDL subtitle search in `src/LamuFlix.Infrastructure/Adapters/SubDlSubtitleProvider.cs`, keeping the existing query construction, identity resolution, per-language request budget and DEV-554 transport rules (depends on T012).
-- [ ] T014 [US1] Map each result's language from the recorded response field to an app canonical code in `src/LamuFlix.Infrastructure/Adapters/SubDlSubtitleProvider.cs`, drop blank, unknown and non-searched-language results, and remove the `en` default in `ToCandidate` (depends on T012, T009).
+- [ ] T012 [US2] Add the single two-way SubDL language mapping beside the adapter in `src/LamuFlix.Infrastructure/Adapters/SubDlSubtitleProvider.cs`, anchored to `SupportedSubtitleLanguages` as the canonical authority, holding exactly the five verified pairs (`pt-BR ↔ BR_PT`, `pt ↔ PT`, `en ↔ EN`, `es ↔ ES`, `ko ↔ KO`) and no other entry, with no provider-specific value added to the app catalog (depends on T005, T006).
+- [ ] T013 [US2] Send exactly one mapped `languages` value on every outbound SubDL subtitle search in `src/LamuFlix.Infrastructure/Adapters/SubDlSubtitleProvider.cs`, keeping the existing query construction, identity resolution, per-language request budget and DEV-554 transport rules, and never sending an unverified code (depends on T012).
+- [ ] T014 [US1] Map each result's language from the recorded response field `subtitles[].language` to an app canonical code in `src/LamuFlix.Infrastructure/Adapters/SubDlSubtitleProvider.cs`, never reading the display-only `lang` field, drop blank, unknown and non-searched-language results, and remove the `en` default in `ToCandidate` (depends on T012, T009).
 - [ ] T019 [US3] Declare the `language_not_offered` reason through the existing closed reason mechanism in `src/LamuFlix.Core/Ports/SubtitleCandidate.cs`, surfaced as the snake-case name by the existing outcome-name helper, with no route, DTO field set or status change (depends on T018).
-- [ ] T020 [US3] Add the no-request early exit in `src/LamuFlix.Infrastructure/Adapters/SubDlSubtitleProvider.cs` before any outbound work, including the prerequisite movie lookup, returning no candidates with the not-offered settlement (depends on T012, T019, T017).
+- [ ] T020 [US3] Add the no-request early exit in `src/LamuFlix.Infrastructure/Adapters/SubDlSubtitleProvider.cs` for a language with no verified SubDL mapping, before any outbound work including the prerequisite movie lookup, returning no candidates with the not-offered settlement (depends on T012, T019, T017).
 
-**Checkpoint**: the adapter slice is complete — SubDL searches are filtered, results are mapped and filtered, and a language with a confirmed no-code verdict costs zero requests and settles as not offered. A language whose code is still pending evidence is not treated as a no-code language. The pre-existing suites stay green.
+**Checkpoint**: the adapter slice is complete — SubDL searches are filtered, results are mapped and filtered, and a language with no verified SubDL mapping costs zero requests and settles as not offered. The 47 unverified catalog entries sit out under that settlement with their provider support undetermined, and only the five verified codes are ever sent. The pre-existing suites stay green.
 
 ---
 
@@ -166,7 +166,7 @@ Repository-root relative paths, matching `plan.md`: `src/LamuFlix.Core/`, `src/L
 
 ### Phase Dependencies
 
-- **Phase 0**: blocks everything. Gate 1 completes at the T002 owner merge after the evidence lands; no production or test edit before it.
+- **Phase 0**: blocks everything. T000 records the received evidence and stages the three scrub-checked inputs; Gate 1 completes at the T002 owner merge after the clean analysis and plan challenge; no production or test edit before it.
 - **Phase 1**: depends on Phase 0; read-only pickup verification.
 - **Phase 2**: depends on Phase 1; the live baseline (T004) must be preserved before the fix is deployed, the fixture inputs (T005) must be confirmed, and the recorded fixture and matching setup (T021) runs immediately after T005 and before every adapter test that relies on the mixed response.
 - **Phase 3**: depends on Phase 2 — the adapter slice: filtered search, mapped results and the zero-request guard with its proof (T006–T009, T017–T020, T012–T014).
@@ -206,7 +206,7 @@ Repository-root relative paths, matching `plan.md`: `src/LamuFlix.Core/`, `src/L
 
 ### MVP First (User Stories 1, 2 and 3)
 
-1. Complete Phase 0 (evidence, analysis, Gate 1).
+1. Complete Phase 0 (evidence recorded and staged, analysis, Gate 1).
 2. Complete Phase 1 and Phase 2, including the fixture and matching setup (T021).
 3. Complete Phase 3 — filtered searches, mapped results, and the zero-request guard with its proof.
 4. Complete Phase 4 — exact ranking and candidate-owned binding.
@@ -214,7 +214,7 @@ Repository-root relative paths, matching `plan.md`: `src/LamuFlix.Core/`, `src/L
 
 ### Incremental Delivery
 
-1. Phase 3 → SubDL searches are filtered and a confirmed no-code language costs zero requests and settles as not offered.
+1. Phase 3 → SubDL searches are filtered and a language with no verified SubDL mapping costs zero requests and settles as not offered.
 2. Phase 4 → the language groups stop showing wrong-language rows and the binding carries the candidate's own language.
 3. Phase 5 → the route-to-sidecar path is proven end to end against the mixed fake.
 4. Phase 6 → the live before/after receipt.
@@ -223,9 +223,9 @@ Repository-root relative paths, matching `plan.md`: `src/LamuFlix.Core/`, `src/L
 
 ### Notes
 
-- The mapping table, request case sensitivity, the response language field and its values, Brazilian Portuguese availability and the sanitized bodies come from the recorded evidence only. A confirmed no-code verdict is an explicit recorded outcome; pending evidence is never proof that a language is unsupported, and no inferred absence ships.
-- If the evidence shows no Brazilian Portuguese code, the zero-request rule applies to `pt-BR` and the spec returns to Patron before completion; the positive `pt-BR` acceptance examples are preserved as written until that decision.
-- The executable fakes and WireMock matching rules are applied only after Gate 1; the sanitized inputs are staged under `specs/DEV-594/` before it.
+- The mapping table, the case-insensitive request codes, the uppercase `subtitles[].language` response field and its values, the display-only `lang` field, Brazilian Portuguese availability and the sanitized bodies come from the recorded live evidence only. Exactly one verified code is sent per request, because an unknown code is silently ignored and returns mixed languages. The 47 catalog entries with no verified SubDL mapping sit out with `ok` / `language_not_offered`, no candidates, quota `Unknown` and zero outbound calls; their provider support is undetermined, never provider-unsupported, and a code is added for them only on live evidence.
+- The verified `BR_PT` code resolves the Brazilian Portuguese contingency, so the zero-request rule does not apply to `pt-BR` and the positive `pt-BR` acceptance examples stand as written (FR-022).
+- The executable fakes and WireMock matching rules are applied only after Gate 1; the three sanitized inputs are staged under `specs/DEV-594/fixtures/subdl/` before it.
 - The OpenSubtitles provider, the sidecar store, the download command handler and `SubDlSubtitleProvider.Log.cs` are regression-only or untouched surfaces; any edit returns to Patron.
 - Downloads stay viewer-selected and never automatic; the SubDL request count per movie and language does not increase.
 - Standing gate semantics apply throughout: `SKIPPED (scope-empty)` is non-blocking only where the gate truly has no applicable diff, `Could not run` blocks, and no threshold is lowered to make a gate pass.
