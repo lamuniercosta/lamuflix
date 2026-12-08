@@ -164,3 +164,21 @@ The owner needs to supply the evidence or authorize the probe so the results and
 4. **Phase sequencing and verification** (Ledger M1/M2/M3/L6). Preserve the pre-change red observations and publish only green phase commits. Pair T005 and other red assertions with their fixes, keep the route-before-web dependency, add Cog's refactor and tagged properties before T019, and keep mutation in T019. Update plan, tasks and any affected drafting-receipt mapping.
 5. **Apply the two Patron rulings** (Sentry F2/F7). After Keel records the decisions in the brief and conclusions, update the spec, plan and tasks for legacy partial outcomes and conflicting duplicate metadata, including T012/T013/T014 and T007 coverage. Keel rechecks the revised artifacts and closes these dispositions before recording the frozen SHA.
 
+---
+
+## Phase 2 step 6 — Patron ruling F2: legacy partial-result compatibility
+
+> [from Patron] Approved: uphold Q4 on both caller paths, inside the existing route, DTO and status contract with no public contract change.
+> - Basis: `recon-DEV-595` lines 158–160 and 212–213 with Q4 require retained language-valid rows plus the classified provider outcome when a later step fails; Q5 and `specs/PRODUCT.md` section 5 item 4 forbid an unruled route, DTO or status change, so the non-streaming single-registration path returns rows the same way.
+> - Zero rows: preserve the legacy exception with its attached outcome for the selected failure, and preserve caller cancellation and pre-settled behaviour; quota or rate-limit, then timeout, then generic failure precedence from Q4 still selects the outcome.
+> - Coverage: T012/T013 and T014 prove the legacy and streamed paths, cancellation, and the existing zero-rows error contract per FR-010/015–021; Gate 1 stays pending until Keel rechecks.
+
+---
+
+## Phase 2 step 6 — Patron ruling F7: duplicate release metadata
+
+> [from Patron] Approved as taste ruling: keep the first language-valid row in stage order (exact before broad) for a shared provider and file ID, then retain an explicit true `hashMatch` marker from either row.
+> - Basis: `recon-DEV-595` lines 152–155 and 162–165 as corrected by Q2/Q3, with FR-008/009 settling dedupe identity and the true marker and FR-011 using release name only to break ties.
+> - The chosen row's release name and score inputs stay together, so a conflicting duplicate cannot silently rewrite display or score; the `MatchesMovieHash` score fallback from F3 is unchanged.
+> - Recorded as `[assumed]` in `ASSUMPTIONS.md`; Quill maps this into FR-008 and T007, and Keel rechecks before freeze.
+
