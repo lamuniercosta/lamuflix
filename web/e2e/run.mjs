@@ -29,6 +29,11 @@ import {
   SUBTITLE_PROVIDER_FIXTURE,
 } from './fixtures.mjs';
 import { loadDev471Fixture, stageDev471Fixture } from './fixtures/dev471/prepare.mjs';
+import {
+  STACK_START_ATTEMPTS,
+  STACK_START_RETRY_DELAY_MS,
+  isTransientStartupFailure,
+} from './startupRetry.mjs';
 
 const execFileAsync = promisify(execFile);
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
@@ -1327,25 +1332,41 @@ async function teardown() {
   });
 }
 
+async function startStack() {
+  const args = [
+    'up',
+    '-d',
+    '--wait',
+    '--wait-timeout',
+    String(Math.ceil(WAIT_BUDGET_MS / 1000)),
+    'postgres',
+    'rabbitmq',
+    'api',
+    'web',
+    'omdb-stub',
+  ];
+  let lastError;
+  for (let attempt = 1; attempt <= STACK_START_ATTEMPTS; attempt++) {
+    try {
+      await compose(args, { timeout: STACK_START_TIMEOUT_MS });
+      return;
+    } catch (error) {
+      lastError = error;
+      if (attempt >= STACK_START_ATTEMPTS || !isTransientStartupFailure(error.message)) {
+        throw error;
+      }
+      log(`stack startup attempt ${attempt} hit a transient registry error; retrying`);
+      await sleep(STACK_START_RETRY_DELAY_MS);
+    }
+  }
+  throw lastError;
+}
+
 async function main() {
   try {
     prepare();
     await assertPortFree();
-    await compose(
-      [
-        'up',
-        '-d',
-        '--wait',
-        '--wait-timeout',
-        String(Math.ceil(WAIT_BUDGET_MS / 1000)),
-        'postgres',
-        'rabbitmq',
-        'api',
-        'web',
-        'omdb-stub',
-      ],
-      { timeout: STACK_START_TIMEOUT_MS },
-    );
+    await startStack();
     await waitForStub();
     await assertNoUnexpectedProviderRequests();
     await seedMovies();
