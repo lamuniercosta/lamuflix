@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-08
 
-**Status**: Draft
+**Status**: gate1: provisional
 
 **Input**: Ticket DEV-595 (size M, `ui: none`); grill-closed `brief.md` (Q1–Q7); `CONCLUSIONS.md`; Maestri notes `DEV-595` and `recon-DEV-595`; `specs/PRODUCT.md`; owner evidence `F:/Dev/lamuflix-player-rework/evidence-2026-12-08/EVIDENCE.md`. Quill invents no decision beyond the brief.
 
