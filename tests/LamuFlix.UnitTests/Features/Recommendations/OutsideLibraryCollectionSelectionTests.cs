@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using FsCheck.Xunit;
 using LamuFlix.Core.Domain;
 using LamuFlix.Core.Features.Recommendations;
 using LamuFlix.Core.Options;
@@ -731,6 +732,68 @@ public sealed class OutsideLibraryCollectionSelectionTests
             .ShouldBe(first.Cards.Select(card => card.TmdbId));
         secondPassResolutions.ShouldBe(5);
     }
+
+    [Property(MaxTest = 100)]
+    [Trait("Category", "Property")]
+    public bool Select_ServedBatch_RespectsCapUniquenessAndMembership(
+        int[] candidateSeeds,
+        int[] collectionSeeds,
+        int requestedSeed)
+    {
+        // arrange
+        var ids = candidateSeeds
+            .Select(value => (int)(Math.Abs((long)value) % 500) + 1000)
+            .Distinct()
+            .Take(30)
+            .ToArray();
+        Dictionary<int, CandidateImdbEvidence> evidence = ids
+            .Select((id, index) => (id, index))
+            .ToDictionary(
+                item => item.id,
+                item => Complete(CollectionFor(item.index, collectionSeeds)));
+        var requestedBatch = (int)(Math.Abs((long)requestedSeed) % 4) + 1;
+
+        // act
+        var selection = OutsideLibraryCollectionSelection.Select(
+            Snapshot(Contributions(ids)),
+            Options(),
+            new OutsideLibraryEvidenceLookup(evidence, Now),
+            requestedBatch);
+
+        // assert
+        return selection.ServedBatch >= 1
+            && selection.Cards.Count <= OutsideLibraryCollectionSelection.MaxAdmitted
+            && selection.Cards.Select(card => card.TmdbId).Distinct().Count() == selection.Cards.Count
+            && selection.Cards.All(card => evidence.ContainsKey(card.TmdbId))
+            && AdmittedCollectionsAreUnique(selection.Cards, evidence);
+    }
+
+    private static int? CollectionFor(int index, int[] collectionSeeds)
+    {
+        if (collectionSeeds.Length == 0 || Math.Abs((long)collectionSeeds[index % collectionSeeds.Length]) % 3 == 0)
+        {
+            return null;
+        }
+
+        return (int)(Math.Abs((long)collectionSeeds[index % collectionSeeds.Length]) % 5) + 700;
+    }
+
+    private static bool AdmittedCollectionsAreUnique(
+        IReadOnlyList<OutsideLibraryRecommendation> cards,
+        IReadOnlyDictionary<int, CandidateImdbEvidence> evidence) =>
+        cards
+            .Select(card => evidence[card.TmdbId].CollectionId)
+            .Where(collectionId => collectionId is { } id && id > 0)
+            .Distinct()
+            .Count()
+        == cards.Count(card => evidence[card.TmdbId].CollectionId is { } id && id > 0);
+
+    private static IEnumerable<OutsideLibraryRecommendationContribution> Contributions(int[] tmdbIds) =>
+        tmdbIds.SelectMany((tmdbId, index) => (OutsideLibraryRecommendationContribution[])
+        [
+            Contribution(index * 2 + 1, tmdbId, liked: true),
+            Contribution(index * 2 + 2, tmdbId, liked: true),
+        ]);
 
     private static OutsideLibraryPartitionEvidence PartitionEvidence(
         int[] tmdbIds,
