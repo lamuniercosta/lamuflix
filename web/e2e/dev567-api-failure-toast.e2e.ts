@@ -118,19 +118,22 @@ test.describe('DEV-567 API failure toasts', () => {
 
     const panel = player.getByRole('region', { name: `Subtitle settings for ${title}` });
     await expect(panel).toBeVisible({ timeout: context.waitBudgetMs });
-    const subtitleTab = player.getByRole('region', { name: 'Subtitle search' });
-    const focusTarget = panel.getByRole('tab', { name: 'Subtitles' });
-    await focusTarget.focus();
-    await expect(focusTarget).toBeFocused();
 
     const failedResponsePromise = page.waitForResponse(
       (response) => searchRoute.test(response.url()) && response.status() === 503,
       { timeout: context.waitBudgetMs },
     );
+    // DEV-593 FR-014: opening the popup, not the tab, now starts the one search.
+    await player.getByRole('button', { name: 'Find more subtitles' }).click();
+    const dialog = player.getByRole('dialog', { name: /^Find subtitles/ });
+    await expect(dialog).toBeVisible({ timeout: context.waitBudgetMs });
+    const focusTarget = dialog;
+    await expect(focusTarget).toBeFocused();
+
     failureGate.resolve();
     const failedResponse = await failedResponsePromise;
 
-    const inlineStatus = subtitleTab.getByRole('status').filter({ hasText: INLINE_FAILURE_COPY });
+    const inlineStatus = dialog.getByText(INLINE_FAILURE_COPY);
     await expect(inlineStatus).toContainText(INLINE_FAILURE_COPY, {
       timeout: context.waitBudgetMs,
     });
@@ -146,7 +149,7 @@ test.describe('DEV-567 API failure toasts', () => {
     expect(await toast.textContent(), 'the toast never renders raw detail text').not.toContain(
       LEAK_SENTINEL,
     );
-    await expect(focusTarget, 'the toast never moves focus from the subtitles tab').toBeFocused();
+    await expect(focusTarget, 'the toast never moves focus out of the popup').toBeFocused();
 
     await toast.hover();
     const box = await toast.boundingBox();
@@ -191,7 +194,7 @@ test.describe('DEV-567 API failure toasts', () => {
       inlineStatus: await inlineStatus.textContent(),
       toastBox: box,
       widths,
-      focusKeptOnSubtitlesTab: await focusTarget.evaluate(
+      focusKeptInFindSubtitlesDialog: await focusTarget.evaluate(
         (element) => element === document.activeElement,
       ),
     });

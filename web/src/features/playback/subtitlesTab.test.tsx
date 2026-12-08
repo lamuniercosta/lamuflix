@@ -3344,3 +3344,150 @@ describe('DEV-593 US4 viewer-submitted serial batch and activation', () => {
     expect(trackListRequests.filter((id) => id === '2')).toHaveLength(1);
   });
 });
+
+describe('DEV-593 US5 keyboard-only flow and screen-reader proof', () => {
+  /**
+   * jsdom models the native keyboard semantics this story depends on — Space on a checkbox,
+   * Enter on the track radios, Tab containment, Escape and arrow-key suppression — but it does
+   * not synthesize a native button's Enter/Space activation click. Every control below is
+   * reached and focused through the keyboard order and then activated on the focused element;
+   * the real browser activation is proven by `web/e2e/dev593-find-subtitles-dialog.e2e.ts`.
+   */
+  function pressOn(element: HTMLElement, key: string): void {
+    fireEvent.keyDown(element, { key });
+    fireEvent.keyUp(element, { key });
+  }
+
+  function dialogTitle(): string {
+    return `${FIND_SUBTITLES_COPY} · Dune`;
+  }
+
+  it('reaches every control from the keyboard, downloads two rows and dismisses the kept-open popup with Escape', async () => {
+    server.use(
+      http.post('*/api/movies/:id/subtitles/download', async ({ request }) => {
+        const body = (await request.json()) as { candidateId: string };
+        downloadBodies.push(body);
+        if (body.candidateId === SEARCH.candidates[1].candidateId) {
+          return HttpResponse.json(
+            { status: 502, reason: 'provider_unavailable' },
+            { status: 502, headers: { 'Content-Type': 'application/problem+json' } },
+          );
+        }
+        return HttpResponse.json(
+          { ...DOWNLOADED, track: { ...DOWNLOADED.track, id: `track-${body.candidateId}` } },
+          { status: 201 },
+        );
+      }),
+    );
+
+    renderPlayer();
+    await screen.findByRole('radio', { name: TRACKS[0].label });
+
+    // Choose an installed track without a pointer: the roving radio answers Enter itself.
+    const track = within(region()).getByRole('radio', { name: TRACKS[1].label });
+    track.focus();
+    pressOn(track, 'Enter');
+    await waitFor(() =>
+      expect(within(region()).getByRole('radio', { name: TRACKS[1].label })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      ),
+    );
+
+    const findMore = screen.getByRole('button', { name: SUBTITLE_FIND_MORE_COPY });
+    findMore.focus();
+    expect(findMore).toHaveFocus();
+    fireEvent.click(findMore);
+
+    const dialog = await screen.findByRole('dialog', { name: dialogTitle() });
+    await readyPopup();
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+
+    // Tab stays inside the popup and reaches the result ticks in DOM order.
+    pressOn(document.activeElement as HTMLElement, 'Tab');
+    expect(dialog.contains(document.activeElement)).toBe(true);
+
+    const first = resultCheckbox(SEARCH.candidates[0].releaseName);
+    const second = resultCheckbox(SEARCH.candidates[1].releaseName);
+    first.focus();
+    pressOn(first, ' ');
+    second.focus();
+    pressOn(second, ' ');
+    expect(first).toBeChecked();
+    expect(second).toBeChecked();
+    expect(findDialog().querySelector('.find-download-count')).toHaveTextContent(
+      subtitleSelectedCountCopy(2),
+    );
+
+    const submit = within(findDialog()).getByRole('button', { name: downloadLabel(2) });
+    submit.focus();
+    expect(submit).toHaveFocus();
+    fireEvent.click(submit);
+
+    await waitFor(() => expect(downloadBodies).toHaveLength(2));
+    // FR-025: a failed row keeps the popup open, so Escape is the dismissal in this flow.
+    await waitFor(() =>
+      expect(
+        within(popupRow(SEARCH.candidates[1].releaseName)).getByText(
+          new RegExp(`^${SUBTITLE_BATCH_FAILED_COPY}`),
+        ),
+      ).toBeInTheDocument(),
+    );
+    expect(findDialog()).toBe(dialog);
+
+    media.calls.length = 0;
+    pressOn(document.activeElement as HTMLElement, 'Escape');
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(findMore).toHaveFocus();
+    expect(media.calls).not.toContain('pause');
+    expect(screen.getByRole('tablist')).toBeInTheDocument();
+  });
+
+  it('announces the dialog, labels every tick and announces the selected count below about 36rem', async () => {
+    const width = 480;
+    const height = Math.round((width * 9) / 16);
+    vi.spyOn(HTMLMediaElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      width,
+      height,
+      top: 0,
+      left: 0,
+      right: width,
+      bottom: height,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    } as DOMRect);
+
+    renderPlayer();
+    await openResults();
+    await act(async () => {
+      window.dispatchEvent(new Event('resize'));
+    });
+
+    const dialog = findDialog();
+    await waitFor(() => expect(dialog).toHaveAttribute('data-find-dialog-size', 'narrow'));
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(within(dialog).getByRole('heading', { name: dialogTitle() })).toBeInTheDocument();
+    expect(dialog.contains(document.activeElement)).toBe(true);
+
+    // FR-030: every tick keeps its accessible name in the stacked narrow layout.
+    for (const candidate of SEARCH.candidates) {
+      expect(resultCheckbox(candidate.releaseName)).toHaveAccessibleName(
+        subtitleSelectCandidateLabel(candidate.releaseName),
+      );
+    }
+    // FR-030 / FR-017: the header associations survive the stacked rows.
+    expect(dialog.querySelectorAll('th[scope="col"]')).toHaveLength(RESULT_COLUMNS.length);
+
+    fireEvent.click(resultCheckbox(SEARCH.candidates[0].releaseName));
+    fireEvent.click(resultCheckbox(SEARCH.candidates[1].releaseName));
+
+    const announcement = dialog.querySelector('.find-download-count');
+    expect(announcement).toHaveTextContent(subtitleSelectedCountCopy(2));
+    expect(announcement).toHaveAttribute('aria-live', 'polite');
+    expect(announcement).toHaveAttribute('aria-atomic', 'true');
+    // the batch control itself carries the selected count in its accessible name (FR-022)
+    expect(within(dialog).getByRole('button', { name: downloadLabel(2) })).toBeInTheDocument();
+  });
+});

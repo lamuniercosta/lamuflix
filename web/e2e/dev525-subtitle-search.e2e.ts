@@ -38,8 +38,6 @@ const evidenceDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 const evidenceFile = path.join(evidenceDir, 'dev525-subtitle-search.json');
 const records: Record<string, unknown>[] = [];
 
-const SEARCH_READY_COPY = 'Ready';
-
 function loadContext(): E2EContext {
   const file = process.env.E2E_CONTEXT_FILE;
   if (!file) {
@@ -96,8 +94,13 @@ function subtitleSettingsPanel(page: Page, title: string) {
   return playerRegion(page).getByRole('region', { name: `Subtitle settings for ${title}` });
 }
 
-function subtitleSearchTab(page: Page) {
-  return playerRegion(page).getByRole('region', { name: 'Subtitle search' });
+/** DEV-593: the popup, not the tab, now owns search and results. */
+function findSubtitlesDialog(page: Page) {
+  return playerRegion(page).getByRole('dialog', { name: /^Find subtitles/ });
+}
+
+function findMoreButton(page: Page) {
+  return playerRegion(page).getByRole('button', { name: 'Find more subtitles' });
 }
 
 function trackGroup(page: Page, title: string) {
@@ -174,11 +177,15 @@ test.describe('DEV-525 remote subtitle search and apply', () => {
     const movieId = await openPlayer(page, request, title);
     await startPlayback(page);
 
+    await ccTrigger(page).click();
+    await expect(subtitleSettingsPanel(page, title)).toBeVisible({ timeout: context.waitBudgetMs });
+    // DEV-593 FR-014: opening the popup starts the one dialog-scoped search.
     const searchResponse = page.waitForResponse((response) => isSearchRequest(response.url()), {
       timeout: context.waitBudgetMs,
     });
-    await ccTrigger(page).click();
-    await expect(subtitleSettingsPanel(page, title)).toBeVisible({ timeout: context.waitBudgetMs });
+    await findMoreButton(page).click();
+    const dialog = findSubtitlesDialog(page);
+    await expect(dialog).toBeVisible({ timeout: context.waitBudgetMs });
     const search = await searchResponse;
     const contentType = search.headers()['content-type'] ?? '';
     record({
@@ -200,20 +207,23 @@ test.describe('DEV-525 remote subtitle search and apply', () => {
       'text/event-stream',
     );
 
-    const tab = subtitleSearchTab(page);
     await expect(
-      tab.getByRole('status').filter({ hasText: SEARCH_READY_COPY }),
-      'the subtitles tab reports a ready search',
-    ).toHaveText(SEARCH_READY_COPY, { timeout: context.waitBudgetMs });
-    await expect(
-      tab.getByRole('listitem').filter({ hasText: fixture.release }),
-      'the returned candidate is offered in the subtitles tab',
-    ).toBeVisible({ timeout: context.waitBudgetMs });
+      dialog.locator('[data-group-status]').first(),
+      'the popup reports its language group settled',
+    ).toHaveAttribute('data-group-status', 'ready', { timeout: context.waitBudgetMs });
+    const candidate = dialog.getByRole('checkbox', {
+      name: `Select subtitle ${fixture.release}`,
+    });
+    await expect(candidate, 'the returned candidate is offered in the popup').toBeVisible({
+      timeout: context.waitBudgetMs,
+    });
 
     const downloadResponse = page.waitForResponse((response) => isDownloadRequest(response.url()), {
       timeout: context.waitBudgetMs,
     });
-    await tab.getByRole('button', { name: `Get subtitle ${fixture.release}` }).click();
+    // FR-022: the one-row batch replaced the removed per-row Get control.
+    await candidate.evaluate((element: HTMLInputElement) => element.click());
+    await dialog.getByRole('button', { name: 'Download and play' }).click();
     const download = await downloadResponse;
     const downloadBody = (await download.json()) as SubtitleDownloadResponse;
     record({
