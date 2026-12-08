@@ -78,25 +78,20 @@ export const DOWNLOAD_COUNT_PREFIX = 'Download';
 export const BATCH_PROGRESS_UNIT = 'downloaded';
 
 /** FR-023: the reason copy a failed row carries, with no provider detail leaked. */
+const DOWNLOAD_REASON_COPY: Record<string, string> = {
+  read_only_library: SUBTITLE_READ_ONLY_COPY,
+  provider_timeout: SUBTITLE_PROVIDER_TIMEOUT_COPY,
+  invalid_request: SUBTITLE_INVALID_REQUEST_COPY,
+  search_rate_limited: SUBTITLE_SEARCH_RATE_LIMITED_COPY,
+};
+
 function downloadReasonCopy(problem: SubtitleProblem): string {
-  switch (problem.reason) {
-    case 'stale_candidate':
-      return SUBTITLE_STALE_CANDIDATE_COPY;
-    case 'download_quota_exhausted': {
-      const localReset = formatResetTime(problem.quota?.resetAtUtc ?? null);
-      return localReset ? subtitleQuotaReachedResetCopy(localReset) : SUBTITLE_QUOTA_REACHED_COPY;
-    }
-    case 'read_only_library':
-      return SUBTITLE_READ_ONLY_COPY;
-    case 'provider_timeout':
-      return SUBTITLE_PROVIDER_TIMEOUT_COPY;
-    case 'invalid_request':
-      return SUBTITLE_INVALID_REQUEST_COPY;
-    case 'search_rate_limited':
-      return SUBTITLE_SEARCH_RATE_LIMITED_COPY;
-    default:
-      return SUBTITLE_PROVIDER_FAILURE_COPY;
+  if (problem.reason === 'stale_candidate') return SUBTITLE_STALE_CANDIDATE_COPY;
+  if (problem.reason === 'download_quota_exhausted') {
+    const localReset = formatResetTime(problem.quota?.resetAtUtc ?? null);
+    return localReset ? subtitleQuotaReachedResetCopy(localReset) : SUBTITLE_QUOTA_REACHED_COPY;
   }
+  return (problem.reason && DOWNLOAD_REASON_COPY[problem.reason]) || SUBTITLE_PROVIDER_FAILURE_COPY;
 }
 
 /** FR-023: waiting, done, failed with its reason, or an expiry stating itself. */
@@ -156,21 +151,17 @@ function findSubtitlesTitle(title: string, year?: number | string | null): strin
     : `${FIND_SUBTITLES_COPY} · ${title} (${releaseYear})`;
 }
 
+const SEARCH_PROBLEM_COPY: Record<string, string> = {
+  search_rate_limited: SUBTITLE_SEARCH_RATE_LIMITED_COPY,
+  provider_timeout: SUBTITLE_PROVIDER_TIMEOUT_COPY,
+  invalid_request: SUBTITLE_INVALID_REQUEST_COPY,
+  provider_unavailable: SUBTITLE_PROVIDER_FAILURE_COPY,
+  provider_not_configured: SUBTITLE_PROVIDER_FAILURE_COPY,
+  read_only_library: SUBTITLE_PROVIDER_FAILURE_COPY,
+};
+
 function searchProblemCopy(problem: SubtitleProblem): string {
-  switch (problem.reason) {
-    case 'search_rate_limited':
-      return SUBTITLE_SEARCH_RATE_LIMITED_COPY;
-    case 'provider_timeout':
-      return SUBTITLE_PROVIDER_TIMEOUT_COPY;
-    case 'invalid_request':
-      return SUBTITLE_INVALID_REQUEST_COPY;
-    case 'provider_unavailable':
-    case 'provider_not_configured':
-    case 'read_only_library':
-      return SUBTITLE_PROVIDER_FAILURE_COPY;
-    default:
-      return SUBTITLE_SEARCH_FAILURE_COPY;
-  }
+  return (problem.reason && SEARCH_PROBLEM_COPY[problem.reason]) || SUBTITLE_SEARCH_FAILURE_COPY;
 }
 
 function readOnlyCopy(availability: { reason: string } | null): string {
@@ -243,6 +234,32 @@ function sameTrack(candidate: SubtitleCandidate, tracks: readonly SubtitleTrack[
       track.provider === candidate.providerId &&
       track.language === candidate.language,
   );
+}
+
+/** FR-025: a row this batch downloaded now lives on the movie, so it is untickable. */
+function resolveRowReason(
+  candidate: SubtitleCandidate,
+  tracks: readonly SubtitleTrack[],
+  quotaByProvider: ReadonlyMap<string, SubtitleQuota | null>,
+  readOnly: boolean,
+  batchRow: SubtitleBatchRow | undefined,
+): string | null {
+  if (readOnly) return null;
+  if (batchRow?.status === 'done') return ON_THIS_MOVIE_COPY;
+  return rowReason(candidate, tracks, quotaByProvider.get(candidate.providerId) ?? null);
+}
+
+/** FR-022: the metered spend of the current selection, counted per provider. */
+function countSelectedSpend(
+  candidates: readonly SubtitleCandidate[],
+  selectedCandidateIds: readonly string[],
+): Map<string, number> {
+  const spend = new Map<string, number>();
+  for (const candidate of candidates) {
+    if (!selectedCandidateIds.includes(candidate.candidateId)) continue;
+    spend.set(candidate.providerId, (spend.get(candidate.providerId) ?? 0) + 1);
+  }
+  return spend;
 }
 
 /** FR-019: the reason a row cannot be ticked, or null when it can be. */
@@ -408,12 +425,13 @@ function SearchGroup({
           <tbody>
             {group.candidates.map((candidate) => {
               const batchRow = batchRows.get(candidate.candidateId);
-              // FR-025: a row this batch downloaded now lives on the movie, so it is untickable.
-              const reason = readOnly
-                ? null
-                : batchRow?.status === 'done'
-                  ? ON_THIS_MOVIE_COPY
-                  : rowReason(candidate, tracks, quotaByProvider.get(candidate.providerId) ?? null);
+              const reason = resolveRowReason(
+                candidate,
+                tracks,
+                quotaByProvider,
+                readOnly,
+                batchRow,
+              );
               return (
                 <ResultRow
                   key={candidate.candidateId}
@@ -538,12 +556,10 @@ export default function FindSubtitlesDialog({
   const selectedCount = acquisition.selectedCandidateIds.length;
   const doneCount = (batch?.rows ?? []).filter((row) => row.status === 'done').length;
   const batchTotal = batch?.rows.length ?? 0;
-  /** FR-022: the metered spend of the current selection, counted per provider. */
-  const selectedSpend = new Map<string, number>();
-  for (const candidate of acquisition.candidates) {
-    if (!acquisition.selectedCandidateIds.includes(candidate.candidateId)) continue;
-    selectedSpend.set(candidate.providerId, (selectedSpend.get(candidate.providerId) ?? 0) + 1);
-  }
+  const selectedSpend = countSelectedSpend(
+    acquisition.candidates,
+    acquisition.selectedCandidateIds,
+  );
   const showDownloadBar = selectedCount > 0 || batch !== null;
 
   return (
