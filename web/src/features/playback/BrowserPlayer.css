@@ -16,6 +16,7 @@
   background: #000;
   container-name: player;
   container-type: inline-size;
+  --browser-player-surfaces-bottom: 7rem;
 }
 
 .browser-player-chrome {
@@ -113,12 +114,12 @@
 .browser-player-menu {
   position: absolute;
   right: var(--lamu-space-2);
-  bottom: 5rem;
+  bottom: var(--browser-player-surfaces-bottom);
   z-index: 3;
   display: grid;
   min-width: 12rem;
   max-width: calc(100% - var(--lamu-space-6));
-  max-height: min(16rem, calc(100% - var(--lamu-space-6)));
+  max-height: min(16rem, calc(100% - var(--browser-player-surfaces-bottom) - var(--lamu-space-3)));
   overflow-y: auto;
   padding: var(--lamu-space-1) 0;
   border: 1px solid var(--color-rule);
@@ -261,13 +262,13 @@
 .subtitle-panel {
   position: absolute;
   right: var(--lamu-space-3);
-  bottom: 5rem;
+  bottom: var(--browser-player-surfaces-bottom);
   pointer-events: auto;
   z-index: 2;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   width: min(18rem, calc(100% - var(--lamu-space-6)));
-  max-height: min(18rem, calc(100% - var(--lamu-space-6)));
+  max-height: min(18rem, calc(100% - var(--browser-player-surfaces-bottom) - var(--lamu-space-3)));
   padding: var(--lamu-space-2);
   overflow: hidden;
   border: 1px solid var(--color-rule);
