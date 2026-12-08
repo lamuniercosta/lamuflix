@@ -13,13 +13,17 @@ import type { ComponentProps } from 'react';
 import BrowserPlayer from './BrowserPlayer';
 import { playerRegionLabel } from './playerCopy';
 import {
+  CLOSE_SUBTITLES_PANEL_LABEL,
   SUBTITLES_LABEL,
+  SUBTITLES_OFF_COPY,
+  SUBTITLES_OPTIONS_LABEL,
   SUBTITLE_ADD_LANGUAGE_LABEL,
   SUBTITLE_BATCH_DONE_COPY,
   SUBTITLE_BATCH_EXPIRED_COPY,
   SUBTITLE_BATCH_FAILED_COPY,
   SUBTITLE_BATCH_WAITING_COPY,
   SUBTITLE_CHOOSE_LANGUAGE_COPY,
+  SUBTITLE_DELAY_LABEL,
   SUBTITLE_GETTING_COPY,
   SUBTITLE_GET_COPY,
   SUBTITLE_HASH_MATCH_LABEL,
@@ -41,11 +45,14 @@ import {
   subtitleDownloadSelectedLabel,
   subtitleGetLabel,
   subtitleGroupHeading,
+  subtitlePanelLabel,
   subtitleRetryLanguageLabel,
+  subtitleSelectLabel,
   subtitleSelectCandidateLabel,
   subtitleSelectedCountCopy,
   subtitleSelectedSpendCopy,
 } from './subtitleCopy';
+import { SUBTITLE_FIND_MORE_COPY, SUBTITLE_NO_TRACKS_COPY } from './SubtitlesTab';
 import { server } from '../../test/server';
 import { installMediaStubs, type MediaStubHandle } from '../../test/mediaElement';
 import type { components } from '../../api/types';
@@ -2239,7 +2246,8 @@ describe('must keep working (DEV-593 phase 2 regression pin)', () => {
 
   it('switches between installed tracks while the video keeps playing', async () => {
     renderPlayer();
-    await screen.findByText(SUBTITLE_READY_COPY);
+    // DEV-593 US1: the installed list is the settle gate; acquisition no longer loads here.
+    await screen.findByRole('radio', { name: TRACKS[0].label });
 
     fireEvent.click(within(region()).getByRole('radio', { name: TRACKS[0].label }));
     await waitFor(() =>
@@ -2306,5 +2314,215 @@ describe('must keep working (DEV-593 phase 2 regression pin)', () => {
     expect(await screen.findByText(SUBTITLE_READ_ONLY_COPY)).toBeInTheDocument();
     getButtons().forEach((button) => expect(button).toBeDisabled());
     expect(media.calls).not.toContain('pause');
+  });
+});
+
+describe('DEV-593 US1 installed-only side panel (tab content)', () => {
+  const GROUPED_TRACKS: SubtitleTrackDto[] = [
+    {
+      id: 'tok-pt-1',
+      label: 'Duna (2021)-pt-BR',
+      language: 'pt-BR',
+      isDefault: true,
+      provider: 'BSPlayer',
+      releaseName: 'Dune.2021.1080p.BluRay.x264-GROUP',
+    },
+    {
+      id: 'tok-pt-2',
+      label: 'Duna (2021)-pt-BR(1)',
+      language: 'pt-BR',
+      isDefault: false,
+      provider: 'OpenSubtitles',
+      releaseName: 'Dune.2021.WEB-DL.H264-OTHER',
+    },
+    {
+      id: 'tok-en-1',
+      label: 'Dune (2021)-en',
+      language: 'en',
+      isDefault: false,
+      provider: 'BSPlayer',
+      releaseName: 'Dune.2021.2160p.UHD.BluRay.x265-TERMINAL',
+    },
+  ];
+
+  function tracks(): SubtitleTrackDto[] {
+    return GROUPED_TRACKS;
+  }
+
+  async function openPanel(): Promise<HTMLElement> {
+    return screen.findByRole('region', { name: subtitlePanelLabel('Dune') });
+  }
+
+  function installedGroup(surface: HTMLElement): HTMLElement {
+    return within(surface).getByRole('radiogroup', { name: subtitleSelectLabel('Dune') });
+  }
+
+  function findMore(surface: HTMLElement): HTMLElement {
+    return within(surface).getByRole('button', { name: SUBTITLE_FIND_MORE_COPY });
+  }
+
+  it('keeps both tabs and the close button with the Options tab unchanged', async () => {
+    renderPlayer();
+    const surface = await openPanel();
+
+    expect(
+      within(surface)
+        .getAllByRole('tab')
+        .map((tab) => tab.textContent),
+    ).toEqual([SUBTITLES_LABEL, SUBTITLES_OPTIONS_LABEL]);
+    expect(
+      within(surface).getByRole('button', { name: CLOSE_SUBTITLES_PANEL_LABEL }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(within(surface).getByRole('tab', { name: SUBTITLES_OPTIONS_LABEL }));
+    expect(within(surface).getByText(SUBTITLE_DELAY_LABEL)).toBeInTheDocument();
+  });
+
+  it('lists Off then the installed tracks in DEV-553 grouping and order', async () => {
+    server.use(
+      http.get('*/api/movies/:id/subtitles', () => HttpResponse.json(tracks(), { status: 200 })),
+    );
+    renderPlayer();
+    const surface = await openPanel();
+    const group = await waitFor(() => installedGroup(surface));
+
+    expect(
+      within(group)
+        .getAllByRole('radio')
+        .map((radio) => radio.getAttribute('aria-label')),
+    ).toEqual([
+      SUBTITLES_OFF_COPY,
+      'Dune.2021.1080p.BluRay.x264-GROUP · BSPlayer',
+      'Dune.2021.WEB-DL.H264-OTHER · OpenSubtitles',
+      'Dune.2021.2160p.UHD.BluRay.x265-TERMINAL · BSPlayer',
+    ]);
+    expect(within(group).getByRole('radio', { name: SUBTITLES_OFF_COPY })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    expect(
+      within(surface)
+        .getAllByRole('heading')
+        .map((heading) => heading.textContent),
+    ).toEqual(['Portuguese (BR)', 'English']);
+  });
+
+  it('keeps the selected track checked when the tab is left and reopened', async () => {
+    server.use(
+      http.get('*/api/movies/:id/subtitles', () => HttpResponse.json(tracks(), { status: 200 })),
+    );
+    renderPlayer();
+    const surface = await openPanel();
+    const group = await waitFor(() => installedGroup(surface));
+    const label = 'Dune.2021.WEB-DL.H264-OTHER · OpenSubtitles';
+
+    fireEvent.click(within(group).getByRole('radio', { name: label }));
+    fireEvent.click(within(surface).getByRole('tab', { name: SUBTITLES_OPTIONS_LABEL }));
+    fireEvent.click(within(surface).getByRole('tab', { name: SUBTITLES_LABEL }));
+
+    const reopened = await waitFor(() => installedGroup(surface));
+    expect(reopened.querySelector('[aria-checked="true"]')?.getAttribute('aria-label')).toBe(label);
+    expect(within(reopened).getByRole('radio', { name: SUBTITLES_OFF_COPY })).toHaveAttribute(
+      'aria-checked',
+      'false',
+    );
+  });
+
+  it('uses the full language name the dialog uses on every heading', async () => {
+    server.use(
+      http.get('*/api/movies/:id/subtitles', () => HttpResponse.json(tracks(), { status: 200 })),
+    );
+    renderPlayer();
+    const surface = await openPanel();
+
+    const headings = await waitFor(() =>
+      within(surface)
+        .getAllByRole('heading')
+        .map((heading) => heading.textContent),
+    );
+    expect(headings).toEqual(['Portuguese (BR)', 'English']);
+    expect(headings).not.toContain('pt-BR');
+  });
+
+  it('renders the full wrapping release name and provider label', async () => {
+    server.use(
+      http.get('*/api/movies/:id/subtitles', () => HttpResponse.json(tracks(), { status: 200 })),
+    );
+    renderPlayer();
+    const surface = await openPanel();
+    const group = await waitFor(() => installedGroup(surface));
+
+    for (const track of GROUPED_TRACKS) {
+      const option = within(group).getByRole('radio', {
+        name: `${track.releaseName} · ${track.provider}`,
+      });
+      const label = option.querySelector('.subtitle-selector-option-label');
+      expect(label).not.toBeNull();
+      expect(label?.textContent).toBe(`${track.releaseName} · ${track.provider}`);
+      expect(option).not.toHaveAttribute('title');
+      expect(label?.textContent).not.toContain('…');
+    }
+  });
+
+  it('offers Find more subtitles below the installed list', async () => {
+    server.use(
+      http.get('*/api/movies/:id/subtitles', () => HttpResponse.json(tracks(), { status: 200 })),
+    );
+    renderPlayer();
+    const surface = await openPanel();
+    const group = await waitFor(() => installedGroup(surface));
+    const button = findMore(surface);
+
+    expect(group.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(button).toHaveTextContent('Find more subtitles');
+  });
+
+  it('says the movie has no subtitles yet and still offers Find more with no tracks', async () => {
+    server.use(
+      http.get('*/api/movies/:id/subtitles', () => HttpResponse.json([], { status: 200 })),
+    );
+    renderPlayer();
+    const surface = await openPanel();
+
+    expect(await within(surface).findByText(SUBTITLE_NO_TRACKS_COPY)).toBeInTheDocument();
+    expect(SUBTITLE_NO_TRACKS_COPY).toMatch(/has no subtitles yet/i);
+    expect(within(surface).queryByRole('radiogroup')).toBeNull();
+    expect(findMore(surface)).toBeInTheDocument();
+  });
+
+  it('shows no acquisition controls, provider summaries, quota or search results', async () => {
+    server.use(
+      http.get('*/api/movies/:id/subtitles', () => HttpResponse.json(tracks(), { status: 200 })),
+    );
+    renderPlayer();
+    const surface = await openPanel();
+    await waitFor(() => installedGroup(surface));
+
+    expect(within(surface).queryByRole('combobox')).toBeNull();
+    expect(within(surface).queryByLabelText(SUBTITLE_LANGUAGE_LABEL)).toBeNull();
+    expect(within(surface).queryByRole('button', { name: SUBTITLE_ADD_LANGUAGE_LABEL })).toBeNull();
+    expect(
+      within(surface).queryByRole('list', { name: SUBTITLE_PROVIDER_SUMMARY_LABEL }),
+    ).toBeNull();
+    expect(within(surface).queryAllByRole('button', { name: /^Get subtitle / })).toHaveLength(0);
+    expect(within(surface).queryByRole('button', { name: /^Download selected/ })).toBeNull();
+    expect(surface.textContent ?? '').not.toMatch(/Quota:/);
+    expect(surface.textContent ?? '').not.toMatch(/\bselected\b/);
+    expect(surface.textContent ?? '').not.toMatch(/Searching|No subtitles found/);
+  });
+
+  it('starts no subtitle search when the CC panel opens', async () => {
+    let searches = 0;
+    server.use(
+      http.get('*/api/movies/:id/subtitles/search', () => {
+        searches += 1;
+        return HttpResponse.json(SEARCH, { status: 200 });
+      }),
+    );
+    renderPlayer();
+    const surface = await openPanel();
+    await waitFor(() => installedGroup(surface));
+
+    expect(searches).toBe(0);
   });
 });

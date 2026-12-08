@@ -181,6 +181,8 @@ function enterFullscreen(element: HTMLElement | null): void {
 }
 
 const DEFAULT_SURFACE_WIDTH_PX = 640;
+/** ~36rem at the 16px root font size: below this the CC panel fills the player width. */
+const NARROW_PLAYER_WIDTH_PX = 36 * 16;
 const TRACK_ELEMENT_SELECTOR = 'track[data-track-id]';
 
 function readLocalStorage(): SubtitleStorage | null {
@@ -879,6 +881,7 @@ export default function BrowserPlayer({
                 activeTab={ccTab}
                 movieId={Number(movieId)}
                 playback={subtitles}
+                narrowPlayer={surfaceWidthPx < NARROW_PLAYER_WIDTH_PX}
                 onTabChange={selectTab}
                 onClose={() => closeSurfaceAndRestore('cc')}
                 options={{

@@ -17,6 +17,8 @@ export interface SubtitlePanelProps {
   activeTab: SubtitlePanelTab;
   movieId: number;
   playback: SubtitlePlayback;
+  /** True when the player is narrower than ~36rem, which makes the panel fill its width. */
+  narrowPlayer?: boolean;
   onTabChange: (tab: SubtitlePanelTab) => void;
   onClose: () => void;
   options: SubtitleOptionsProps;
@@ -30,6 +32,7 @@ export default function SubtitlePanel({
   activeTab,
   movieId,
   playback,
+  narrowPlayer = false,
   onTabChange,
   onClose,
   options,
@@ -76,7 +79,13 @@ export default function SubtitlePanel({
   return (
     <div
       id={panelId}
-      className="subtitle-panel"
+      className={
+        narrowPlayer
+          ? 'subtitle-panel subtitle-panel-docked subtitle-panel-full'
+          : 'subtitle-panel subtitle-panel-docked'
+      }
+      data-panel-layout="docked"
+      data-panel-width={narrowPlayer ? 'full' : 'right'}
       role="region"
       aria-label={subtitlePanelLabel(title)}
       {...{ noautohide: '' }}
