@@ -12,6 +12,31 @@ Basis:
 - Wisp follow-up (recon-DEV-594 lines 106-108) confirms no scrubbed live probe evidence exists in the worktree or notes and none is available to seats, while lines 100 and 30 confirm docs and fixtures do not establish live v2 behaviour; therefore the mapping table, pt-BR availability, case sensitivity, response-field values and replacement fakes stay explicitly pending in spec.md and must not be settled from docs, the current en fixtures, or inference.
 - Completion path before Gate 1: the owner supplies scrubbed with-and-without-languages response bodies through Bernstein; Keel records the codes, field and sanitized bodies in spec.md, replaces the fakes per lines 56-58, and only then may speckit-analyze run clean and Patron mark gate1: provisional. A draft spec PR may carry this as an evidence-request checklist item, not as a section 2.3 owner-decision checkbox, because supplying evidence changes no ticket scope, acceptance or constitution term; Gate 1 stays closed until the evidence lands regardless of the draft.
 
+### Q1 closure — owner live probe, 2026-12-08
+
+The owner supplied the live SubDL v2 filtered and unfiltered responses. This closes Q1's missing-probe question. Source: `F:/Dev/lamuflix-player-rework/evidence-2026-12-08/EVIDENCE.md` (DEV-594 section) and the sanitized files in its `subdl/` directory.
+
+| Canonical app language | Verified SubDL request code | Response `language` | Positive control (saved body) |
+| --- | --- | --- | --- |
+| `pt-BR` | `BR_PT` | `BR_PT` | About Time, 3 rows in `sd_imdb_lang_BR_PT.json` |
+| `pt` | `PT` | `PT` | Parasite, 4 rows in `sd_parasite_lang_pt.json` |
+| `en` | `EN` | `EN` | About Time, 10 rows on page 1 in `sd_imdb_lang_en.json` |
+| `es` | `ES` | `ES` | About Time, 2 rows in `sd_imdb_lang_es.json` |
+| `ko` | `KO` | `KO` | Parasite, 1 row in `sd_parasite_lang_ko.json` |
+
+- Decode the uppercase code from `subtitles[].language`. The separate `lang` field is display text with inconsistent spelling and casing, for example `Brazillian Portuguese` and `brazillian-portuguese`.
+- Requests accepted case variants for the five verified mappings. The Brazilian Portuguese aliases `pt-BR` and `pt_BR` resolve to `BR_PT`. The European Portuguese aliases `pt-PT` and `PT_PT` resolve to `PT`. About Time yielded empty results for `pt` and `ko`, and the Parasite positives confirm those codes work.
+- Unrecognized filters `KR`, `xx` and `ZZ` returned HTTP 200 with `status: true` and mixed languages for Parasite. The `en,BR_PT` probe returned only English on page 1 and leaves multi-code behavior unresolved. Send one verified code per request and retain the adapter rejection and provider-neutral exact-language guard.
+- The About Time fixture source pair is `sd_imdb_lang_BR_PT.json` (filtered) and `sd_imdb_nolang.json` (unfiltered and mixed). `sd_parasite_lang_ko.json` supplies a real Korean row for the mixed fake. Stage sanitized inputs under `specs/DEV-594/` before Gate 1 per Q3. The owner probe establishes request and response behavior. The current-main versus delivery-build receipt still belongs to delivery.
+
+**Needs decision (Patron, Q2).** Only these five of 52 `SupportedSubtitleLanguages` entries have verified request codes. For the other 47, the current ruling requires code-or-no-code evidence before Gate 1. Either obtain that evidence or explicitly authorize the unverified entries to sit out with `ok` / `language_not_offered`, no candidates, quota `Unknown` and zero outbound SubDL calls. A sit-out would express the adapter's verified coverage. Provider support for those entries is undetermined. Pending Patron's disposition and Q3 fixture staging, spec completion and Gate 1 stay closed. The verified `BR_PT` code satisfies the Brazilian Portuguese contingency and preserves the positive `pt-BR` acceptance examples.
+
+**Patron Q2 disposition (2026-12-08).** [from Patron] DEV-594 Q2-47 ruling: AUTHORIZED — unverified entries sit out with `ok` / `language_not_offered`, no candidates, quota `Unknown`, zero outbound SubDL calls; code-or-no-code evidence for the 47 is NOT required before spec freeze or Gate 1. This supersedes the Q2 caveat below insofar as it limited that settlement to confirmed no-code verdicts: Keel rewrites `confirmed no-code verdict` in `spec.md` (FR-003, SC-003 and cognates) as `no verified SubDL mapping`, covering both unverified and confirmed-no-code entries.
+Basis:
+- Ticket Phase A required verified codes for at least `pt-BR`, `pt`, `en`, `es`, `ko` (Q1 basis above, recon lines 49-54); that set is now live-verified, so demanding 47 further probes expands the ticket's evidence delivery — and a per-title empty result cannot prove no-code anyway (About Time returned empty for working `pt`/`ko` codes). No `blocked: structural` arises from declining to expand it.
+- Guessing the other codes is unsafe: unrecognized filters returned HTTP 200 `status: true` with mixed languages (Q1 closure), so only live-verified codes may ever be sent, one per request; unverified support stays recorded as undetermined, never as provider-unsupported, and a code is added later only on live evidence, never by inference.
+- Q3 fixture staging: stage only the already-sanitized inputs named in the Q1 closure (About Time `sd_imdb_lang_BR_PT.json` + `sd_imdb_nolang.json` pair, `sd_parasite_lang_ko.json`) under `specs/DEV-594/`, scrub-checked with no keys or credentials and provenance to the owner `EVIDENCE.md`; executable test fakes are applied only after Gate 1 in Build, and the live before/after delivery receipt remains owed.
+
 ---
 
 ## Q2. SubDL provider state for an unsupported language

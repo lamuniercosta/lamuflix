@@ -4,11 +4,11 @@ Size M · ui:none · `feature/594-spec` · intake base `187f0bea`
 
 ## Drafting and Gate 1
 
-Quill may draft the spec, plan and tasks from this brief and `recon-DEV-594`. The live SubDL v2 evidence holds spec completion, clean analysis and Gate 1. Any draft spec PR may carry an evidence-request checklist item. The evidence request is a dependency under the existing ticket.
+The owner supplied the scrubbed live SubDL v2 filtered and unfiltered probes on 2026-12-08. Q1's missing-probe question is closed in `CONCLUSIONS.md`. The verified mappings are `pt-BR → BR_PT`, `pt → PT`, `en → EN`, `es → ES` and `ko → KO`. Send one verified code per request and decode the uppercase `subtitles[].language` code. Unknown request codes can silently return mixed results, so retain both exact-language guards. The Brazilian Portuguese code is confirmed and the positive `pt-BR` acceptance examples stand.
 
-Bernstein receives scrubbed live filtered and unfiltered searches for a home-library movie from the owner. Record under `specs/DEV-594/` the accepted code or confirmed absence for every app-supported language (including `pt-BR`, `pt`, `en`, `es`, `ko`), request case sensitivity, the actual response field and values, Brazilian Portuguese availability, and sanitized real response bodies for fixture replacement. Keep those entries explicitly pending until evidence arrives. Stage the sanitized fixture inputs here before Gate 1. Build applies them to executable fakes after Gate 1.
+**Q2 ruled (Patron, 2026-12-08).** The other 47 catalog entries sit out unverified: `ok` / `language_not_offered`, no candidates, quota `Unknown`, zero outbound SubDL calls; no code-or-no-code evidence is required for them before spec freeze or Gate 1, and their provider support is recorded as undetermined, never unsupported. Spec wording is `no verified SubDL mapping` (see `CONCLUSIONS.md` Q2 disposition).
 
-If the evidence confirms no Brazilian Portuguese code, apply the ticket's zero-request rule and return to Patron before completing the spec. Any proposed rewrite of the positive pt-BR adapter, integration or live acceptance examples requires an owner structural decision. Preserve all acceptance text pending that decision.
+Stage only the sanitized inputs named in `CONCLUSIONS.md` (About Time filtered/unfiltered pair, Parasite Korean row) under `specs/DEV-594/` before Gate 1, scrub-checked with provenance to the owner evidence. Build applies them to executable fakes after Gate 1. The live before/after delivery receipt remains required.
 
 ## Frozen scope
 
@@ -31,7 +31,7 @@ The existing architecture, project boundaries, dependency set, schema, routes, D
 
 ## Test strategy and task order
 
-1. **Before spec completion** — Resolve and record the live evidence and vetted fixture inputs. Complete Spec Kit analysis and the size-M plan challenge before Gate 1. Preserve the pre-fix baseline on current main for the live delivery comparison before deploying the fix.
+1. **Before spec completion** — Record the verified live evidence, resolve the remaining catalog entries under Q2, and stage the vetted fixture inputs. Complete Spec Kit analysis and the size-M plan challenge before Gate 1. Preserve the pre-fix baseline on current main for the live delivery comparison before deploying the fix.
 2. **Adapter and fixture proof** — Set up WireMock request matching and sanitized filtered and mixed bodies. Assert exact mapped values for the acceptance languages once verified, bounded request counts on existing search branches, and zero calls for a confirmed unmapped language including any lookup. Verify the header-only key and existing transport rules. Exercise correct decoding and response rejection for blank, unknown and wrong languages even when a filter was sent. Include a check that would fail if the adapter omitted `languages`, using request verification as well as the mixed body.
 3. **Provider-neutral handler proof** — Exercise a mixed pt-BR/Korean/English provider response, an OpenSubtitles mismatch, blank and unknown codes, case normalization, exact `pt` versus `pt-BR` in both directions, and the retained candidate's language in the result and download binding. Preserve valid results, grouping, provider state and quota presentation.
 4. **Route and download proof** — Through the existing search route with the mixed-capable SubDL fake, assert that the pt-BR group contains only Brazilian Portuguese rows. Select a returned result and assert that the normal download writes `-pt-BR.srt` with the matching subtitle bytes. Cover viewer selection, write guards, track labels, download record and nonblocking network/quota behavior through existing regression coverage or focused additions where required.
@@ -39,7 +39,7 @@ The existing architecture, project boundaries, dependency set, schema, routes, D
 
 ## Gate expectations and closing bar
 
-- Phase 2 requires the live evidence, completed spec, clean read-only `/speckit-analyze`, plan challenge closure, and Gate 1 approval for Build. The evidence-only hold has no current structural owner decision.
+- Phase 2 requires the live evidence, completed spec, clean read-only `/speckit-analyze`, plan challenge closure, and Gate 1 approval for Build. The remaining catalog coverage awaits Patron's disposition.
 - Use the applicable size-M .NET pipeline on the delivery diff. Run the three changed-scope static gates, the property suite for the exact-language invariant, mutation for eligible changed production C#, vulnerable-package scan, format verification and full tests. The ticket's size-S .NET gate line supplies a minimum met by the governing size-M suite. Keep script dispositions exact, including `SKIPPED (scope-empty)`, `SKIP`, N/A and `Could not run` where applicable.
 - Require the adapter, handler and route-to-download regressions, the scrubbed live before/after receipt, and green hosted checks for the delivery head. Sentry, Ledger and Compass must all report. A verified in-scope finding through Low with a concrete failure or contract breach blocks clearance.
 - Cap the loop at two review rounds and two fix commits per round. Review the feature diff in round one and each subsequent fix diff against the prior frozen findings. Return above-bar survivors at cap to Patron for PR disposition and withhold clearance until closed.
