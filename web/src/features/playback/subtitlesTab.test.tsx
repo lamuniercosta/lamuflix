@@ -2174,3 +2174,137 @@ describe('subtitle selection accessibility', () => {
     expect(announcement).toHaveTextContent(subtitleSelectedCountCopy(2));
   });
 });
+
+describe('must keep working (DEV-593 phase 2 regression pin)', () => {
+  // Already pinned by existing cases in this suite, kept green and intentionally not duplicated:
+  // - groups by language across providers -> 'fills two preferred language groups from two providers before the slower provider settles'
+  // - one download after another through the existing route -> 'posts three checked ids once in visual order and reloads tracks once'
+  // - a failed row never stops the later rows -> 'marks failed and expired rows but still downloads later rows and reloads once'
+  // - the expired-candidate row -> 'recovers an expired row with an explicit re-search and a fresh candidate in a later batch'
+  // - the quota count where known -> 'shows known search quota per provider and keeps unknown explicit'
+  // - the failed provider named -> 'names failed providers with safe reasons beside successful language outcomes'
+
+  it('publishes all three downloaded tracks after one serial batch', async () => {
+    const published: SubtitleTrackDto[] = SEARCH.candidates.map((candidate) => ({
+      id: `published-${candidate.candidateId}`,
+      label: `Published ${candidate.releaseName}`,
+      language: candidate.language,
+      isDefault: false,
+      provider: null,
+      releaseName: null,
+    }));
+    let listCalls = 0;
+    server.use(
+      http.get('*/api/movies/:id/subtitles', () => {
+        listCalls += 1;
+        return HttpResponse.json(listCalls === 1 ? TRACKS : [...published, ...TRACKS], {
+          status: 200,
+        });
+      }),
+      http.post('*/api/movies/:id/subtitles/download', async ({ request }) => {
+        const body = (await request.json()) as { candidateId: string };
+        downloadBodies.push(body);
+        const track = published.find((entry) => entry.id === `published-${body.candidateId}`);
+        if (!track) throw new Error(`no published track for ${body.candidateId}`);
+        return HttpResponse.json({ ...DOWNLOADED, track }, { status: 201 });
+      }),
+    );
+
+    renderPlayer();
+    await screen.findByText(SUBTITLE_READY_COPY);
+
+    for (const candidate of SEARCH.candidates) {
+      fireEvent.click(
+        within(region()).getByRole('checkbox', {
+          name: subtitleSelectCandidateLabel(candidate.releaseName),
+        }),
+      );
+    }
+    fireEvent.click(screen.getByRole('button', { name: subtitleDownloadSelectedLabel(3) }));
+
+    await waitFor(() => expect(downloadBodies).toHaveLength(3));
+    await waitFor(() => {
+      for (const track of published) {
+        expect(within(region()).getByRole('radio', { name: track.label })).toBeInTheDocument();
+      }
+    });
+    const checked = within(region())
+      .getAllByRole('radio')
+      .filter((radio) => radio.getAttribute('aria-checked') === 'true');
+    expect(checked.map((radio) => radio.getAttribute('aria-label'))).toEqual([published[0].label]);
+    expect(within(region()).getByRole('radio', { name: TRACKS[0].label })).toBeInTheDocument();
+    expect(listCalls).toBe(2);
+    expect(media.calls).not.toContain('pause');
+  });
+
+  it('switches between installed tracks while the video keeps playing', async () => {
+    renderPlayer();
+    await screen.findByText(SUBTITLE_READY_COPY);
+
+    fireEvent.click(within(region()).getByRole('radio', { name: TRACKS[0].label }));
+    await waitFor(() =>
+      expect(within(region()).getByRole('radio', { name: TRACKS[0].label })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      ),
+    );
+
+    media.calls.length = 0;
+    fireEvent.click(within(region()).getByRole('radio', { name: TRACKS[1].label }));
+
+    await waitFor(() =>
+      expect(within(region()).getByRole('radio', { name: TRACKS[1].label })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      ),
+    );
+    const checked = within(region())
+      .getAllByRole('radio')
+      .filter((radio) => radio.getAttribute('aria-checked') === 'true');
+    expect(checked.map((radio) => radio.getAttribute('aria-label'))).toEqual([TRACKS[1].label]);
+    expect(media.calls).not.toContain('pause');
+  });
+
+  it('keeps the video playing when a download hits the quota', async () => {
+    serveDownloadProblem(429, {
+      status: 429,
+      reason: 'download_quota_exhausted',
+      quota: { remainingDownloads: 0, resetAtUtc: '2026-03-04T14:32:00+00:00' },
+    });
+    renderPlayer();
+    await screen.findByText(SUBTITLE_READY_COPY);
+
+    fireEvent.click(getButtons()[0]);
+
+    expect(await screen.findByText(/Download quota reached\. Resets at .+\./)).toBeInTheDocument();
+    expect(within(region()).getByRole('radio', { name: TRACKS[0].label })).toBeInTheDocument();
+    expect(media.calls).not.toContain('pause');
+  });
+
+  it('keeps the video playing when the provider times out', async () => {
+    serveSearchProblem(504, { status: 504, reason: 'provider_timeout' });
+    renderPlayer();
+
+    expect(await screen.findByText('The subtitle provider timed out.')).toBeInTheDocument();
+    expect(within(region()).getByRole('radio', { name: TRACKS[0].label })).toBeInTheDocument();
+    expect(media.calls).not.toContain('pause');
+  });
+
+  it('keeps the video playing under the read-only library message', async () => {
+    server.use(
+      http.get('*/api/movies/:id/subtitles/search', ({ request }) => {
+        const language = new URL(request.url).searchParams.get('language') ?? '';
+        const readOnly = {
+          ...SEARCH,
+          downloadAvailability: { enabled: false, reason: 'read_only_library' },
+        };
+        return streamResponse([settledFrame(readOnly, language), completedFrame()]);
+      }),
+    );
+    renderPlayer();
+
+    expect(await screen.findByText(SUBTITLE_READ_ONLY_COPY)).toBeInTheDocument();
+    getButtons().forEach((button) => expect(button).toBeDisabled());
+    expect(media.calls).not.toContain('pause');
+  });
+});
