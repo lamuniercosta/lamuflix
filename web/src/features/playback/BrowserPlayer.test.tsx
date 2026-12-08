@@ -44,6 +44,11 @@ import {
   subtitlePanelLabel,
 } from './subtitleCopy';
 import { SUBTITLE_DELAY_KEY_PREFIX, SUBTITLE_STYLE_KEY } from './subtitlePreferences';
+import {
+  FIND_SUBTITLES_CLOSE_LABEL,
+  FIND_SUBTITLES_COPY,
+  SUBTITLE_FIND_MORE_COPY,
+} from './SubtitlesTab';
 
 const STREAM = '/api/movies/1/stream';
 const UNVERIFIED_MATCHING_STREAM = '/api/movies/1/stream?via=unverified';
@@ -4012,5 +4017,232 @@ describe('DEV-593 US1 docked side panel geometry', () => {
 
     await waitFor(() => expect(surface).toHaveAttribute('data-panel-width', 'full'));
     expect(surface.className).toContain('subtitle-panel-full');
+  });
+});
+
+describe('DEV-593 US2 find subtitles popup shell (Group A)', () => {
+  const YEAR = 2021;
+  const DIALOG_TITLE = `${FIND_SUBTITLES_COPY} · Dune (2021)`;
+
+  function frame(title = 'Dune'): HTMLElement {
+    const element = region(title).querySelector('.browser-player-frame');
+    if (!element) throw new Error('expected the player frame');
+    return element as HTMLElement;
+  }
+
+  function findMoreButton(): HTMLButtonElement {
+    return screen.getByRole('button', { name: SUBTITLE_FIND_MORE_COPY }) as HTMLButtonElement;
+  }
+
+  async function openFind(): Promise<HTMLElement> {
+    fireEvent.click(ccTrigger());
+    const surface = await openPanel();
+    await within(surface).findByRole('button', { name: SUBTITLE_FIND_MORE_COPY });
+    fireEvent.click(findMoreButton());
+    return screen.findByRole('dialog', { name: DIALOG_TITLE });
+  }
+
+  function playerState(): { paused: boolean; time: number } {
+    return { paused: video().paused, time: video().currentTime };
+  }
+
+  it('renders the popup inside the player boundary with the FR-010 title', async () => {
+    renderPlayer({ year: YEAR });
+    const dialog = await openFind();
+
+    expect(frame().contains(dialog)).toBe(true);
+    expect(dialog.closest('media-controller')).not.toBeNull();
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(dialog.className).toContain('find-subtitles-dialog');
+    expect(within(dialog).getByRole('heading', { name: DIALOG_TITLE })).toBeInTheDocument();
+    // The CC panel stays open and rendered behind the popup.
+    expect(ccTrigger()).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('tablist')).toBeInTheDocument();
+  });
+
+  it('moves focus inside the popup and keeps Tab contained there', async () => {
+    renderPlayer({ year: YEAR });
+    const dialog = await openFind();
+
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+
+    const close = within(dialog).getByRole('button', { name: FIND_SUBTITLES_CLOSE_LABEL });
+    close.focus();
+    fireEvent.keyDown(close, { key: 'Tab' });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+
+    fireEvent.keyDown(document.activeElement ?? close, { key: 'Tab', shiftKey: true });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+  });
+
+  it('dismisses from the close button, returns focus to Find more subtitles and leaves playback alone', async () => {
+    renderPlayer({ year: YEAR });
+    await settlePlayback();
+    const dialog = await openFind();
+    video().currentTime = 42;
+    const before = playerState();
+    media.calls.length = 0;
+
+    fireEvent.click(within(dialog).getByRole('button', { name: FIND_SUBTITLES_CLOSE_LABEL }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(findMoreButton()).toHaveFocus();
+    expect(media.calls).toEqual([]);
+    expect(playerState()).toEqual(before);
+    expect(ccTrigger()).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('tablist')).toBeInTheDocument();
+  });
+
+  it('dismisses on Escape without requesting a fullscreen exit and returns focus to Find more subtitles', async () => {
+    const exitFullscreen = vi.fn().mockResolvedValue(undefined);
+    const descriptor = Object.getOwnPropertyDescriptor(document, 'fullscreenElement');
+    Object.defineProperty(document, 'fullscreenElement', {
+      configurable: true,
+      get: () => region(),
+    });
+    Object.defineProperty(document, 'exitFullscreen', {
+      configurable: true,
+      value: exitFullscreen,
+    });
+
+    renderPlayer({ year: YEAR });
+    await settlePlayback();
+    const dialog = await openFind();
+    video().currentTime = 12;
+    const before = playerState();
+    media.calls.length = 0;
+
+    fireEvent.keyDown(document.activeElement ?? dialog, { key: 'Escape' });
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(exitFullscreen).not.toHaveBeenCalled();
+    expect(findMoreButton()).toHaveFocus();
+    expect(media.calls).toEqual([]);
+    expect(playerState()).toEqual(before);
+    expect(screen.getByRole('tablist')).toBeInTheDocument();
+
+    if (descriptor) {
+      Object.defineProperty(document, 'fullscreenElement', descriptor);
+    }
+    Reflect.deleteProperty(document, 'exitFullscreen');
+  });
+
+  it('dismisses on an outside pointer and consumes that pointer before the player handling', async () => {
+    renderPlayer({ year: YEAR });
+    await settlePlayback();
+    const dialog = await openFind();
+    video().currentTime = 7;
+    const before = playerState();
+    media.calls.length = 0;
+    const backdrop = dialog.parentElement;
+    if (!backdrop) throw new Error('expected the popup backdrop');
+
+    const notConsumed = fireEvent.pointerDown(backdrop);
+
+    expect(notConsumed).toBe(false);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(findMoreButton()).toHaveFocus();
+    expect(media.calls).toEqual([]);
+    expect(playerState()).toEqual(before);
+    // The dismissing pointer never reached the document-level panel dismissal.
+    expect(ccTrigger()).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('tablist')).toBeInTheDocument();
+  });
+
+  it('dismisses once through the common path when fullscreen ends with the popup open', async () => {
+    let current: Element | null = null;
+    Object.defineProperty(document, 'fullscreenElement', {
+      configurable: true,
+      get: () => current,
+    });
+
+    renderPlayer({ year: YEAR });
+    await settlePlayback();
+    await openFind();
+    video().currentTime = 33;
+    const before = playerState();
+    media.calls.length = 0;
+    const focusSpy = vi.spyOn(findMoreButton(), 'focus');
+
+    current = region();
+    document.dispatchEvent(new Event('fullscreenchange'));
+    current = null;
+    document.dispatchEvent(new Event('fullscreenchange'));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(focusSpy).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('tablist')).toBeInTheDocument();
+    expect(ccTrigger()).toHaveAttribute('aria-expanded', 'true');
+    expect(media.calls).toEqual([]);
+    expect(playerState()).toEqual(before);
+
+    Reflect.deleteProperty(document, 'fullscreenElement');
+  });
+
+  it('carries the ~90 percent / ~64rem / ~85 percent sizing hook', async () => {
+    renderPlayer({ year: YEAR });
+    const dialog = await openFind();
+
+    expect(dialog).toHaveAttribute('data-find-dialog-size', 'standard');
+    expect(dialog).toHaveAttribute('data-find-dialog-layout', 'in-player');
+  });
+
+  it('carries the narrow-player fill hook below about 36rem', async () => {
+    const width = 480;
+    const height = Math.round((width * 9) / 16);
+    vi.spyOn(HTMLMediaElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      width,
+      height,
+      top: 0,
+      left: 0,
+      right: width,
+      bottom: height,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    } as DOMRect);
+
+    renderPlayer({ year: YEAR });
+    const dialog = await openFind();
+    await act(async () => {
+      window.dispatchEvent(new Event('resize'));
+    });
+
+    await waitFor(() => expect(dialog).toHaveAttribute('data-find-dialog-size', 'narrow'));
+  });
+});
+
+describe('DEV-593 US2 popup hotkey arbitration (Group B)', () => {
+  const DIALOG_TITLE = `${FIND_SUBTITLES_COPY} · Dune (2021)`;
+
+  async function openFind(): Promise<HTMLElement> {
+    fireEvent.click(ccTrigger());
+    const surface = await openPanel();
+    await within(surface).findByRole('button', { name: SUBTITLE_FIND_MORE_COPY });
+    fireEvent.click(screen.getByRole('button', { name: SUBTITLE_FIND_MORE_COPY }));
+    return screen.findByRole('dialog', { name: DIALOG_TITLE });
+  }
+
+  it('keeps Space on a shell control from pausing and arrow keys from seeking', async () => {
+    renderPlayer({ year: 2021 });
+    await settlePlayback();
+    media.setSeekable(video(), [[0, 100]]);
+    await openFind();
+    const shellClose = screen.getByRole('button', { name: CLOSE_SUBTITLES_PANEL_LABEL });
+    media.calls.length = 0;
+    shellClose.focus();
+
+    fireEvent.keyDown(shellClose, { key: ' ' });
+    fireEvent.keyUp(shellClose, { key: ' ' });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(media.calls).toEqual([]);
+    expect(video().paused).toBe(false);
+
+    fireEvent.keyDown(shellClose, { key: 'ArrowRight' });
+    expect(video().currentTime).toBe(0);
+    fireEvent.keyDown(shellClose, { key: 'ArrowLeft' });
+    expect(video().currentTime).toBe(0);
+    expect(screen.getByRole('dialog', { name: DIALOG_TITLE })).toBeInTheDocument();
   });
 });

@@ -52,7 +52,11 @@ import {
   subtitleSelectedCountCopy,
   subtitleSelectedSpendCopy,
 } from './subtitleCopy';
-import { SUBTITLE_FIND_MORE_COPY, SUBTITLE_NO_TRACKS_COPY } from './SubtitlesTab';
+import {
+  FIND_SUBTITLES_COPY,
+  SUBTITLE_FIND_MORE_COPY,
+  SUBTITLE_NO_TRACKS_COPY,
+} from './SubtitlesTab';
 import { server } from '../../test/server';
 import { installMediaStubs, type MediaStubHandle } from '../../test/mediaElement';
 import type { components } from '../../api/types';
@@ -2524,5 +2528,54 @@ describe('DEV-593 US1 installed-only side panel (tab content)', () => {
     await waitFor(() => installedGroup(surface));
 
     expect(searches).toBe(0);
+  });
+});
+
+describe('DEV-593 US2 find subtitles popup from the tab (Group A)', () => {
+  const DIALOG_TITLE = `${FIND_SUBTITLES_COPY} · Dune (2021)`;
+
+  function frame(): HTMLElement {
+    const element = region().querySelector('.browser-player-frame');
+    if (!element) throw new Error('expected the player frame');
+    return element as HTMLElement;
+  }
+
+  function findMore(): HTMLButtonElement {
+    return screen.getByRole('button', { name: SUBTITLE_FIND_MORE_COPY }) as HTMLButtonElement;
+  }
+
+  it('opens the in-player popup from Find more subtitles and leaves the CC panel open', async () => {
+    server.use(
+      http.get('*/api/movies/:id/subtitles', () => HttpResponse.json([], { status: 200 })),
+    );
+    renderPlayer({ year: 2021 });
+    await screen.findByText(SUBTITLE_NO_TRACKS_COPY);
+
+    fireEvent.click(findMore());
+
+    const dialog = await screen.findByRole('dialog', { name: DIALOG_TITLE });
+    expect(frame().contains(dialog)).toBe(true);
+    expect(screen.getByRole('tablist')).toBeInTheDocument();
+    expect(
+      within(region()).getByRole('region', { name: subtitlePanelLabel('Dune') }),
+    ).toBeVisible();
+  });
+
+  it('closes with Escape, returns focus to Find more subtitles and starts no search', async () => {
+    server.use(
+      http.get('*/api/movies/:id/subtitles', () => HttpResponse.json([], { status: 200 })),
+    );
+    renderPlayer({ year: 2021 });
+    await screen.findByText(SUBTITLE_NO_TRACKS_COPY);
+    fireEvent.click(findMore());
+    const dialog = await screen.findByRole('dialog', { name: DIALOG_TITLE });
+
+    fireEvent.keyDown(document.activeElement ?? dialog, { key: 'Escape' });
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(findMore()).toHaveFocus();
+    expect(media.calls.filter((call) => call === 'pause')).toHaveLength(0);
+    expect(searchQueries).toEqual([]);
+    expect(screen.getByRole('tablist')).toBeInTheDocument();
   });
 });
