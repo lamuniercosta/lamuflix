@@ -169,3 +169,13 @@ Read-only comparison of the brief, spec, plan and tasks with the pickup evidence
 - The existing `subtitlesTab.test.tsx` and `BrowserPlayer.test.tsx` suites are present. Under `web/e2e/`, `dev525-subtitle-search.e2e.ts`, `dev552-subtitle-batch.e2e.ts` and `dev567-api-failure-toast.e2e.ts` drive the current in-tab `Subtitle search` region. Their locator and test patterns support the T019 rebinding and the separate new e2e spec. Runner configuration, API shape, generated artifacts, database, dependencies, `Features:LocalPlay` and backend tests are outside the approved edit scope. Source: `recon-DEV-593:14–23,35–43`.
 
 T002+ is ready to begin.
+
+---
+
+## Supplemental Q3 ruling — FR-010 release year wiring (MovieDetailsView.tsx)
+
+DEV-593 Q3 SUPPLEMENTAL ACCEPT (option 1): The Q3 envelope is amended to add exactly one wiring line in `web/src/features/movie-details/MovieDetailsView.tsx` — pass the release year already in scope to the existing `BrowserPlayer` call (e.g. `year={metadata?.releaseYear ?? null}` at the `BrowserPlayer` JSX, currently lines 394–400). No other edit to that file is authorized; any further change there returns to Patron.
+
+- Basis: `spec.md:216` FR-010 MUST render `Find subtitles — <title> (<year>)`; keeping the envelope strict and omitting the year (option 2) would breach FR-010, so it is rejected.
+- Basis: This is the deliberate §2.3 item 6 ruling for one tracked file outside the Q3 envelope (`CONCLUSIONS.md:39`, `brief.md:29`); verified at HEAD `7d81631c` that `BrowserPlayer` already accepts/forwards optional `year` in-envelope (`BrowserPlayer.tsx:81,674`) and `metadata.releaseYear` is in scope in `MovieDetailsView.tsx:157,61`.
+- Basis: No new dependency, API shape, schema, `Features:LocalPlay`, secret, or `Process.Start` change follows. No owner checkbox and no blocked structural.
