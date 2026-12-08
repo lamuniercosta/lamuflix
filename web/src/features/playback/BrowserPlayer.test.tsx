@@ -1812,6 +1812,7 @@ interface FakeSourceNode extends FakeAudioNode {
 interface FakeAudioContext {
   state: string;
   closed: boolean;
+  closeCalls: number;
   resumeCalls: number;
   destination: FakeAudioNode;
   gains: FakeGainNode[];
@@ -1876,6 +1877,7 @@ function installAudioStubs(): BoostAudioHarness {
   class AudioContextDouble {
     state = 'suspended';
     closed = false;
+    closeCalls = 0;
     resumeCalls = 0;
     destination = new FakeNode();
     gains: FakeGainNode[] = [];
@@ -1926,6 +1928,7 @@ function installAudioStubs(): BoostAudioHarness {
 
     close(): Promise<void> {
       this.closed = true;
+      this.closeCalls += 1;
       this.state = 'closed';
       return Promise.resolve();
     }
@@ -2397,350 +2400,484 @@ describe('BrowserPlayer Phase 2 volume boost', () => {
 
 const BOOST_STORAGE_KEY = 'lamuflix:volume-boost:v1';
 
-function rememberBoost(percent: number | string): void {
-  window.localStorage.setItem(BOOST_STORAGE_KEY, String(percent));
+type HookControls = ReturnType<typeof useBrowserPlayer>;
+
+interface HookCapture {
+  controls: HookControls | null;
 }
 
-describe('BrowserPlayer Phase 3 remembered volume boost', () => {
-  it('restores a valid remembered boost with native playback and a pending indication', async () => {
+interface HookLifetimePlayerProps {
+  element: HTMLVideoElement;
+  streamUrl?: string;
+  movieId?: number | string;
+  publish: (controls: HookControls) => void;
+}
+
+function HookLifetimePlayer({
+  element,
+  streamUrl = STREAM,
+  movieId = 1,
+  publish,
+}: HookLifetimePlayerProps) {
+  const controls = useBrowserPlayer({ streamUrl, movieId });
+  const videoRef = controls.videoRef;
+  const startedRef = useRef(false);
+  useLayoutEffect(() => {
+    videoRef.current = element;
+    if (!startedRef.current) {
+      startedRef.current = true;
+      controls.retry();
+    }
+    publish(controls);
+  });
+  return null;
+}
+
+const hookElements: HTMLVideoElement[] = [];
+
+function hookElement(): HTMLVideoElement {
+  const element = document.createElement('video');
+  document.body.append(element);
+  hookElements.push(element);
+  return element;
+}
+
+function hookControls(capture: HookCapture): HookControls {
+  if (!capture.controls) throw new Error('expected the hook harness to publish controls');
+  return capture.controls;
+}
+
+function renderHookPlayer(
+  element: HTMLVideoElement,
+  overrides: { streamUrl?: string; movieId?: number | string } = {},
+): { capture: HookCapture; view: ReturnType<typeof render> } {
+  const capture: HookCapture = { controls: null };
+  const publish = (controls: HookControls) => {
+    capture.controls = controls;
+  };
+  const view = render(<HookLifetimePlayer element={element} publish={publish} {...overrides} />);
+  return { capture, view };
+}
+
+function hookSourceLoads(source = STREAM): number {
+  return media.calls.filter((call) => call === `src:${source}`).length;
+}
+
+async function waitForHookSourceLoads(count: number, source = STREAM): Promise<void> {
+  await waitFor(() => expect(hookSourceLoads(source)).toBeGreaterThanOrEqual(count));
+}
+
+afterEach(() => {
+  for (const element of hookElements.splice(0)) element.remove();
+});
+
+describe('BrowserPlayer volume boost without persistence', () => {
+  it('reads and writes no boost value and removes only the legacy key by exact key on load', async () => {
     audio = installAudioStubs();
-    rememberBoost(150);
+    window.localStorage.setItem(BOOST_STORAGE_KEY, '150');
+    const getItem = vi.spyOn(window.localStorage, 'getItem');
+    const setItem = vi.spyOn(window.localStorage, 'setItem');
+    const removeItem = vi.spyOn(window.localStorage, 'removeItem');
 
-    renderPlayer();
-    await settlePlayback();
+    const { capture } = renderHookPlayer(hookElement());
+    await waitFor(() => expect(removeItem).toHaveBeenCalled());
 
-    expect(boostSlider()).toHaveValue('150');
-    expect(within(region()).getByText('150%')).toBeInTheDocument();
-    expect(within(region()).getByText(/150%.*activate/i)).toBeInTheDocument();
+    expect(getItem.mock.calls.map(([key]) => key)).not.toContain(BOOST_STORAGE_KEY);
+    expect(setItem.mock.calls.map(([key]) => key)).not.toContain(BOOST_STORAGE_KEY);
+    expect(removeItem.mock.calls.map(([key]) => key)).toStrictEqual([BOOST_STORAGE_KEY]);
+
+    await act(async () => {
+      hookControls(capture).setBoost(175);
+    });
+
+    expect(getItem.mock.calls.map(([key]) => key)).not.toContain(BOOST_STORAGE_KEY);
+    expect(setItem.mock.calls.map(([key]) => key)).not.toContain(BOOST_STORAGE_KEY);
+    expect(window.localStorage.getItem(BOOST_STORAGE_KEY)).toBeNull();
+  });
+
+  it('keeps unrelated storage, including subtitle preferences, through the load', async () => {
+    audio = installAudioStubs();
+    const subtitleDelayKey = `${SUBTITLE_DELAY_KEY_PREFIX}1:f8a2c1`;
+    window.localStorage.setItem(BOOST_STORAGE_KEY, '175');
+    window.localStorage.setItem(SUBTITLE_STYLE_KEY, '{"edge":"outline"}');
+    window.localStorage.setItem(subtitleDelayKey, '100');
+    window.localStorage.setItem('unrelated-preference', 'kept');
+
+    renderHookPlayer(hookElement());
+    await waitFor(() => expect(window.localStorage.getItem(BOOST_STORAGE_KEY)).toBeNull());
+
+    expect(window.localStorage.getItem(SUBTITLE_STYLE_KEY)).toBe('{"edge":"outline"}');
+    expect(window.localStorage.getItem(subtitleDelayKey)).toBe('100');
+    expect(window.localStorage.getItem('unrelated-preference')).toBe('kept');
+  });
+
+  it('starts at Off with unity gain on a page load that saw a saved value', async () => {
+    audio = installAudioStubs();
+    window.localStorage.setItem(BOOST_STORAGE_KEY, '150');
+
+    const { capture } = renderHookPlayer(hookElement());
+    await waitForHookSourceLoads(1);
+
+    expect(hookControls(capture).boostPercent).toBe(BOOST_MIN_PERCENT);
     expect(audio.contexts).toHaveLength(0);
     expect(audio.sources).toHaveLength(0);
-    expect(media.calls).toContain(`src:${STREAM}`);
-    expect(media.calls).toContain('play');
   });
 
-  it('applies the remembered boost on explicit pointer activation without changing the value', async () => {
+  it('resets to Off with unity gain on a movie change that keeps the element', async () => {
     audio = installAudioStubs();
-    rememberBoost(150);
-
-    renderPlayer();
-    fireEvent.click(boostSlider());
-
-    await waitFor(() => expect(audio.contexts[0].gains[0].gain.value).toBe(1.5));
-    expect(audio.sources).toHaveLength(1);
-    expect(within(region()).queryByText(/saved.*activate/i)).toBeNull();
-  });
-
-  it('applies the remembered boost on explicit keyboard activation of the range', async () => {
-    audio = installAudioStubs();
-    rememberBoost(170);
-
-    renderPlayer();
-    const slider = boostSlider();
-    slider.focus();
-    expect(audio.contexts).toHaveLength(0);
-
-    fireEvent.keyDown(slider, { key: 'Enter' });
-
-    await waitFor(() => expect(audio.contexts[0].gains[0].gain.value).toBe(1.7));
-    expect(audio.sources).toHaveLength(1);
-  });
-
-  it('applies the new value instead of the remembered one when the gesture adjusts boost', async () => {
-    audio = installAudioStubs();
-    rememberBoost(150);
-
-    renderPlayer();
-    fireEvent.change(boostSlider(), { target: { value: '220' } });
-
-    await waitFor(() => expect(audio.contexts[0].gains[0].gain.value).toBe(2.2));
-    expect(boostSlider()).toHaveValue('220');
-    expect(within(region()).queryByText(/saved.*activate/i)).toBeNull();
-    expect(window.localStorage.getItem(BOOST_STORAGE_KEY)).toBe('220');
-  });
-
-  it('applies unity when the reset gesture clears a remembered boost', async () => {
-    audio = installAudioStubs();
-    rememberBoost(250);
-
-    renderPlayer();
-    fireEvent.click(resetBoostButton());
-
-    await waitFor(() => expect(audio.contexts[0].gains[0].gain.value).toBe(1));
-    expect(audio.contexts[0].compressors[0].ratio.value).toBe(1);
-    expect(boostSlider()).toHaveValue('100');
-    expect(within(region()).queryByText(/saved.*activate/i)).toBeNull();
-    expect(window.localStorage.getItem(BOOST_STORAGE_KEY)).toBe('100');
-  });
-
-  it.each([
-    ['missing storage', null],
-    ['malformed text', 'two hundred'],
-    ['a serialized object', '{"percent":250}'],
-    ['a fractional percentage', '150.5'],
-    ['NaN', 'NaN'],
-    ['Infinity', 'Infinity'],
-    ['a value below range', '99'],
-    ['a value above range', '301'],
-    ['a negative value', '-150'],
-  ])('defaults %s to 100 percent with native playback', async (_label, raw) => {
-    audio = installAudioStubs();
-    if (raw !== null) window.localStorage.setItem(BOOST_STORAGE_KEY, raw);
-
-    renderPlayer();
-    await settlePlayback();
-
-    expect(boostSlider()).toHaveValue('100');
-    expect(within(region()).queryByText(/saved.*activate/i)).toBeNull();
-    expect(audio.contexts).toHaveLength(0);
-    expect(audio.sources).toHaveLength(0);
-    expect(media.calls).toContain('play');
-  });
-
-  it('restores a persisted adjustment as pending after a remount', async () => {
-    audio = installAudioStubs();
-    const first = renderPlayer();
-    fireEvent.change(boostSlider(), { target: { value: '180' } });
-    await waitFor(() => expect(audio.contexts[0].gains[0].gain.value).toBe(1.8));
-    const oldElement = video();
-
-    first.unmount();
-    renderPlayer();
-
-    expect(video()).not.toBe(oldElement);
-    expect(boostSlider()).toHaveValue('180');
-    expect(within(region()).getByText(/180%.*activate/i)).toBeInTheDocument();
-    expect(audio.contexts).toHaveLength(1);
-    expect(audio.sources.every((source) => source.element !== video())).toBe(true);
-  });
-
-  it('stores adjusted boost in one namespaced browser-local key', async () => {
-    audio = installAudioStubs();
-    renderPlayer();
-
-    fireEvent.change(boostSlider(), { target: { value: '175' } });
+    const element = hookElement();
+    const { capture, view } = renderHookPlayer(element);
+    await waitForHookSourceLoads(1);
+    await act(async () => {
+      hookControls(capture).setBoost(175);
+    });
     await waitFor(() => expect(audio.contexts[0].gains[0].gain.value).toBe(1.75));
+    const context = audio.contexts[0];
 
-    expect(window.localStorage.getItem(BOOST_STORAGE_KEY)).toBe('175');
-    expect(Object.keys(window.localStorage).filter((key) => key.startsWith('lamuflix:'))).toEqual([
-      BOOST_STORAGE_KEY,
-    ]);
+    view.rerender(
+      <HookLifetimePlayer
+        element={element}
+        publish={(next) => {
+          capture.controls = next;
+        }}
+        streamUrl="/api/movies/2/stream"
+        movieId={2}
+      />,
+    );
+    await waitForHookSourceLoads(1, '/api/movies/2/stream');
 
-    fireEvent.click(resetBoostButton());
-    expect(window.localStorage.getItem(BOOST_STORAGE_KEY)).toBe('100');
+    expect(hookControls(capture).boostPercent).toBe(BOOST_MIN_PERCENT);
+    expect(audio.contexts).toHaveLength(1);
+    expect(audio.sources).toHaveLength(1);
+    expect(context.closed).toBe(false);
+    expect(context.gains[0].gain.value).toBe(1);
   });
 
-  it('keeps playback and in-session adjustment usable when storage reads throw', async () => {
+  it('leaves playback usable when boost storage throws at every step', async () => {
     audio = installAudioStubs();
     vi.spyOn(window.localStorage, 'getItem').mockImplementation(() => {
       throw new Error('storage read denied');
     });
-
-    renderPlayer();
-    expect(boostSlider()).toHaveValue('100');
-    fireEvent.change(boostSlider(), { target: { value: '190' } });
-
-    await waitFor(() => expect(audio.contexts[0].gains[0].gain.value).toBe(1.9));
-    expect(media.calls).toContain(`src:${STREAM}`);
-    expect(media.calls).toContain('play');
-  });
-
-  it('keeps playback and in-session adjustment usable when storage writes throw', async () => {
-    audio = installAudioStubs();
     vi.spyOn(window.localStorage, 'setItem').mockImplementation(() => {
       throw new Error('storage write denied');
     });
+    vi.spyOn(window.localStorage, 'removeItem').mockImplementation(() => {
+      throw new Error('storage delete denied');
+    });
 
-    renderPlayer();
-    fireEvent.change(boostSlider(), { target: { value: '210' } });
+    const { capture } = renderHookPlayer(hookElement());
+    await waitForHookSourceLoads(1);
+    await act(async () => {
+      hookControls(capture).setBoost(150);
+    });
 
-    await waitFor(() => expect(audio.contexts[0].gains[0].gain.value).toBe(2.1));
-    expect(boostSlider()).toHaveValue('210');
-    expect(within(region()).getByText('210%')).toBeInTheDocument();
-    expect(media.calls).toContain('play');
-  });
-
-  it('keeps a remembered boost unapplied and hidden when delivery is unverified', async () => {
-    audio = installAudioStubs();
-    rememberBoost(150);
-
-    renderPlayer({ streamUrl: UNVERIFIED_MATCHING_STREAM });
-    await settlePlayback(UNVERIFIED_MATCHING_STREAM);
-
-    expect(screen.queryByRole('slider', { name: VOLUME_BOOST_LABEL })).toBeNull();
-    expect(within(region()).queryByText(/saved.*activate/i)).toBeNull();
-    expect(audio.contexts).toHaveLength(0);
-    expect(audio.sources).toHaveLength(0);
-    expect(media.calls).toContain(`src:${UNVERIFIED_MATCHING_STREAM}`);
-    expect(media.calls).toContain('play');
+    await waitFor(() => expect(audio.sources).toHaveLength(1));
+    expect(audio.contexts[0].gains[0].gain.value).toBe(1.5);
+    expect(hookControls(capture).status).not.toBe('error');
+    expect(hookSourceLoads()).toBeGreaterThanOrEqual(1);
   });
 });
 
-describe('BrowserPlayer Phase 4 persistence and eligibility interaction', () => {
-  it.each([
-    ['a matching URL with unverified delivery', UNVERIFIED_MATCHING_STREAM],
-    ['a cross-origin URL with the library path', 'https://other.example/api/movies/1/stream'],
-  ])(
-    'keeps a remembered above-unity setting native through %s and back to eligible',
-    async (_label, ineligibleStream) => {
-      audio = installAudioStubs();
-      rememberBoost(220);
-      const { rerender } = renderPlayer();
-
-      expect(boostSlider()).toHaveValue('220');
-      expect(within(region()).getByText(/220%.*activate/i)).toBeInTheDocument();
-      expect(audio.contexts).toHaveLength(0);
-      expect(audio.sources).toHaveLength(0);
-
-      await act(async () => {
-        rerender(<BrowserPlayer title="Dune" movieId={1} streamUrl={ineligibleStream} />);
-      });
-      await settlePlayback(ineligibleStream);
-
-      expect(screen.queryByRole('slider', { name: VOLUME_BOOST_LABEL })).toBeNull();
-      expect(within(region()).queryByText(/saved.*activate/i)).toBeNull();
-      expect(media.calls).toContain(`src:${ineligibleStream}`);
-      expect(audio.contexts).toHaveLength(0);
-      expect(audio.sources).toHaveLength(0);
-
-      await act(async () => {
-        rerender(<BrowserPlayer title="Dune" movieId={1} streamUrl={STREAM} />);
-      });
-      await settlePlayback();
-
-      expect(boostSlider()).toHaveValue('220');
-      expect(within(region()).getByText(/220%.*activate/i)).toBeInTheDocument();
-      expect(audio.contexts).toHaveLength(0);
-      expect(audio.sources).toHaveLength(0);
-
-      fireEvent.click(boostSlider());
-      await waitFor(() => expect(audio.contexts[0].gains[0].gain.value).toBe(2.2));
-      expect(audio.sources).toHaveLength(1);
-      expect(within(region()).queryByText(/saved.*activate/i)).toBeNull();
-    },
-  );
-
-  it('keeps a remembered setting pending and native after a rejected resume on the same element', async () => {
+describe('BrowserPlayer hook boost lifecycle', () => {
+  it('acquires no audio resources when Off is chosen', async () => {
     audio = installAudioStubs();
-    const pending = audio.deferResume();
-    rememberBoost(155);
-    renderPlayer();
-    await settlePlayback();
-    const element = video();
+    const element = hookElement();
+    const { capture } = renderHookPlayer(element);
+    await waitForHookSourceLoads(1);
 
-    fireEvent.click(boostSlider());
     await act(async () => {
-      pending.reject(new Error('resume denied'));
+      hookControls(capture).setBoost(BOOST_MIN_PERCENT);
     });
 
+    expect(audio.contexts).toHaveLength(0);
     expect(audio.sources).toHaveLength(0);
-    expect(audio.contexts[0].closed).toBe(true);
-    expect(video()).toBe(element);
     expect(element.isConnected).toBe(true);
-    expect(media.calls).toContain(`src:${STREAM}`);
-    expect(boostSlider()).toHaveValue('155');
-    expect(within(region()).getByText(/155%.*activate/i)).toBeInTheDocument();
+    expect(hookSourceLoads()).toBeGreaterThanOrEqual(1);
   });
 
-  it('keeps a remembered setting pending when a stale completion attaches to neither element', async () => {
+  it('resets an active boost to unity when Off is chosen without acquiring more resources', async () => {
     audio = installAudioStubs();
-    const pending = audio.deferResume();
-    rememberBoost(175);
-    const { rerender } = renderPlayer();
+    const { capture } = renderHookPlayer(hookElement());
+    await waitForHookSourceLoads(1);
+    await act(async () => {
+      hookControls(capture).setBoost(150);
+    });
+    await waitFor(() => expect(audio.sources).toHaveLength(1));
+    const context = audio.contexts[0];
 
-    fireEvent.click(boostSlider());
-    rerender(<BrowserPlayer title="Heat" movieId={2} streamUrl="/api/movies/2/stream" />);
+    await act(async () => {
+      hookControls(capture).setBoost(BOOST_MIN_PERCENT);
+    });
+
+    expect(context.gains[0].gain.value).toBe(1);
+    expect(audio.contexts).toHaveLength(1);
+    expect(audio.sources).toHaveLength(1);
+    expect(audio.sources[0].connections).toStrictEqual([context.gains[0]]);
+  });
+
+  it('acquires the graph only for an eligible above-Off selection and reuses it', async () => {
+    audio = installAudioStubs();
+    const element = hookElement();
+    const { capture } = renderHookPlayer(element);
+    await waitForHookSourceLoads(1);
+    expect(audio.contexts).toHaveLength(0);
+
+    await act(async () => {
+      hookControls(capture).setBoost(125);
+    });
+    await waitFor(() => expect(audio.sources).toHaveLength(1));
+
+    expect(audio.contexts).toHaveLength(1);
+    expect(audio.sources[0].element).toBe(element);
+    expect(audio.contexts[0].gains[0].gain.value).toBe(1.25);
+
+    await act(async () => {
+      hookControls(capture).setBoost(200);
+    });
+
+    expect(audio.contexts).toHaveLength(1);
+    expect(audio.sources).toHaveLength(1);
+    expect(audio.contexts[0].gains[0].gain.value).toBe(2);
+  });
+
+  it('refuses an ineligible selection at the hook entry point', async () => {
+    audio = installAudioStubs();
+    const element = hookElement();
+    const ineligible = 'https://other.example/api/movies/1/stream';
+    const { capture } = renderHookPlayer(element, { streamUrl: ineligible });
+    await waitForHookSourceLoads(1, ineligible);
+
+    await act(async () => {
+      hookControls(capture).setBoost(175);
+    });
+
+    expect(audio.contexts).toHaveLength(0);
+    expect(audio.sources).toHaveLength(0);
+    expect(element.isConnected).toBe(true);
+    expect(hookControls(capture).status).not.toBe('error');
+  });
+
+  it('cancels a pending activation when the media element ownership changes', async () => {
+    audio = installAudioStubs();
+    const first = hookElement();
+    const { capture, view } = renderHookPlayer(first);
+    await waitForHookSourceLoads(1);
+    const pending = audio.deferResume();
+
+    await act(async () => {
+      hookControls(capture).setBoost(200);
+    });
+
+    const second = hookElement();
+    view.rerender(
+      <HookLifetimePlayer
+        element={second}
+        publish={(next) => {
+          capture.controls = next;
+        }}
+      />,
+    );
     await act(async () => {
       pending.resolve();
     });
 
     expect(audio.sources).toHaveLength(0);
     expect(audio.contexts[0].closed).toBe(true);
-    const heatVideo = video(region('Heat'));
-    expect(audio.sources.every((source) => source.element !== heatVideo)).toBe(true);
-    expect(boostSlider(region('Heat'))).toHaveValue('175');
-    expect(within(region('Heat')).getByText(/175%.*activate/i)).toBeInTheDocument();
-    expect(audio.contexts).toHaveLength(1);
   });
 
-  it('keeps a remembered setting pending after uncertain ownership recovers on a fresh element', async () => {
+  it('cancels a pending activation when the source changes and ignores the late completion', async () => {
     audio = installAudioStubs();
-    audio.failSource();
-    rememberBoost(165);
-    renderPlayer();
-    await settlePlayback();
-    const oldElement = video();
-    const continuity: PlaybackContinuity = {
-      time: 37,
-      paused: true,
-      volume: 0.55,
-      muted: true,
-      rate: 1.25,
-    };
-    setPlaybackContinuity(oldElement, continuity);
-    act(() => {
-      oldElement.pause();
-    });
-    media.calls.length = 0;
+    const element = hookElement();
+    const { capture } = renderHookPlayer(element);
+    await waitForHookSourceLoads(1);
+    const pending = audio.deferResume();
 
-    fireEvent.click(boostSlider());
-    await waitForFreshElement(oldElement);
-    const freshElement = video();
+    await act(async () => {
+      hookControls(capture).setBoost(175);
+    });
+    await act(async () => {
+      hookControls(capture).retry();
+    });
+    await waitForHookSourceLoads(2);
+    await act(async () => {
+      pending.resolve();
+    });
 
     expect(audio.sources).toHaveLength(0);
     expect(audio.contexts[0].closed).toBe(true);
-    expect(media.calls).not.toContain('play');
-    expect(freshElement.currentTime).toBe(0);
-    media.setSeekable(freshElement, [[0, 120]]);
-    fireEvent(freshElement, new Event('loadedmetadata'));
-    expectPlaybackContinuity(freshElement, continuity);
-    expect(boostSlider()).toHaveValue('165');
-    expect(within(region()).getByText(/165%.*activate/i)).toBeInTheDocument();
+
+    await act(async () => {
+      hookControls(capture).setBoost(200);
+    });
+    await waitFor(() => expect(audio.sources).toHaveLength(1));
+
+    expect(audio.sources[0].element).toBe(element);
+    expect(audio.contexts[1].gains[0].gain.value).toBe(2);
   });
 
-  it('restores pending activation after a bound ineligible transition with same-media continuity', async () => {
+  it('ignores a late completion from a superseded selection', async () => {
     audio = installAudioStubs();
-    rememberBoost(190);
-    const { rerender } = renderPlayer();
-    fireEvent.click(boostSlider());
-    await waitFor(() => expect(audio.sources).toHaveLength(1));
-    const oldElement = video();
-    const continuity: PlaybackContinuity = {
-      time: 64,
-      paused: true,
-      volume: 0.5,
-      muted: true,
-      rate: 1.5,
-    };
-    setPlaybackContinuity(oldElement, continuity);
-    act(() => {
-      oldElement.pause();
+    const { capture } = renderHookPlayer(hookElement());
+    await waitForHookSourceLoads(1);
+    const pending = audio.deferResume();
+
+    await act(async () => {
+      hookControls(capture).setBoost(200);
+    });
+    await act(async () => {
+      hookControls(capture).setBoost(BOOST_MIN_PERCENT);
+    });
+    await act(async () => {
+      pending.resolve();
     });
 
-    rerender(<BrowserPlayer title="Dune" movieId={1} streamUrl={UNVERIFIED_MATCHING_STREAM} />);
-    await waitForFreshElement(oldElement);
-    const freshElement = video();
-
-    expect(screen.queryByRole('slider', { name: VOLUME_BOOST_LABEL })).toBeNull();
-    expect(audio.sources).toHaveLength(1);
+    expect(hookControls(capture).boostPercent).toBe(BOOST_MIN_PERCENT);
+    expect(audio.sources).toHaveLength(0);
     expect(audio.contexts[0].closed).toBe(true);
-    expect(audio.sources.every((source) => source.element !== freshElement)).toBe(true);
-    expect(freshElement.currentTime).toBe(0);
-    media.setSeekable(freshElement, [[0, 120]]);
-    fireEvent(freshElement, new Event('loadedmetadata'));
-    expectPlaybackContinuity(freshElement, continuity);
+  });
 
-    rerender(<BrowserPlayer title="Dune" movieId={1} streamUrl={STREAM} />);
+  it('keeps the active gain and graph across an eligible same-movie source change on the same element', async () => {
+    audio = installAudioStubs();
+    const element = hookElement();
+    const { capture } = renderHookPlayer(element);
+    await waitForHookSourceLoads(1);
+    await act(async () => {
+      hookControls(capture).setBoost(200);
+    });
+    await waitFor(() => expect(audio.contexts[0].gains[0].gain.value).toBe(2));
+    const context = audio.contexts[0];
 
-    expect(boostSlider()).toHaveValue('190');
-    expect(within(region()).getByText(/190%.*activate/i)).toBeInTheDocument();
+    await act(async () => {
+      hookControls(capture).retry();
+    });
+    await waitForHookSourceLoads(2);
+
     expect(audio.contexts).toHaveLength(1);
     expect(audio.sources).toHaveLength(1);
+    expect(context.closed).toBe(false);
+    expect(context.gains[0].gain.value).toBe(2);
+  });
 
-    fireEvent.click(boostSlider());
+  it('keeps exactly one playable binding across a temporary detach and remount of the retained element', async () => {
+    audio = installAudioStubs();
+    const element = hookElement();
+    const first = renderHookPlayer(element);
+    await waitForHookSourceLoads(1);
+    await act(async () => {
+      hookControls(first.capture).setBoost(200);
+    });
+    await waitFor(() => expect(audio.sources).toHaveLength(1));
+    const context = audio.contexts[0];
+
+    first.view.unmount();
+    expect(element.isConnected).toBe(true);
+
+    const second = renderHookPlayer(element);
+    await act(async () => {});
+
+    expect(audio.contexts).toHaveLength(1);
+    expect(audio.sources).toHaveLength(1);
+    expect(audio.sources[0].element).toBe(element);
+    expect(audio.sources[0].connections).toStrictEqual([context.gains[0]]);
+    expect(context.closed).toBe(false);
+    expect(context.gains[0].gain.value).toBe(2);
+
+    await act(async () => {
+      hookControls(second.capture).setBoost(250);
+    });
+    await waitFor(() => expect(context.gains[0].gain.value).toBe(2.5));
+
+    expect(audio.contexts).toHaveLength(1);
+    expect(audio.sources).toHaveLength(1);
+  });
+
+  it('disconnects the owned nodes and closes the owned context exactly once on final retirement', async () => {
+    audio = installAudioStubs();
+    const element = hookElement();
+    const { capture, view } = renderHookPlayer(element);
+    await waitForHookSourceLoads(1);
+    await act(async () => {
+      hookControls(capture).setBoost(200);
+    });
+    await waitFor(() => expect(audio.sources).toHaveLength(1));
+    const context = audio.contexts[0];
+    const source = audio.sources[0];
+    const gain = context.gains[0];
+
+    element.remove();
+    view.unmount();
+
+    await waitFor(() => expect(context.closed).toBe(true));
+    expect(context.closeCalls).toBe(1);
+    expect(source.connections).toHaveLength(0);
+    expect(gain.connections).toHaveLength(0);
+  });
+
+  it('activates on a fresh element for its own selection', async () => {
+    audio = installAudioStubs();
+    const firstElement = hookElement();
+    const first = renderHookPlayer(firstElement);
+    await waitForHookSourceLoads(1);
+    await act(async () => {
+      hookControls(first.capture).setBoost(200);
+    });
+    await waitFor(() => expect(audio.sources).toHaveLength(1));
+
+    const secondElement = hookElement();
+    const second = renderHookPlayer(secondElement);
+    await act(async () => {});
+    expect(audio.contexts).toHaveLength(1);
+
+    await act(async () => {
+      hookControls(second.capture).setBoost(150);
+    });
     await waitFor(() => expect(audio.sources).toHaveLength(2));
-    expect(audio.sources[1].element).toBe(video());
-    expect(audio.contexts[1].gains[0].gain.value).toBe(1.9);
-    expect(within(region()).queryByText(/saved.*activate/i)).toBeNull();
+
+    expect(audio.sources[1].element).toBe(secondElement);
+    expect(audio.contexts[1].gains[0].gain.value).toBe(1.5);
+  });
+
+  it('multiplies gain on top of base volume and mute silences at any boost', async () => {
+    audio = installAudioStubs();
+    const element = hookElement();
+    element.volume = 0.35;
+    const { capture } = renderHookPlayer(element);
+    await waitForHookSourceLoads(1);
+
+    await act(async () => {
+      hookControls(capture).setBoost(300);
+    });
+    await waitFor(() => expect(audio.contexts[0].gains[0].gain.value).toBe(3));
+
+    expect(element.volume).toBe(0.35);
+    expect(element.muted).toBe(false);
+
+    await act(async () => {
+      hookControls(capture).toggleMute();
+    });
+
+    expect(element.muted).toBe(true);
+    expect(audio.contexts[0].gains[0].gain.value).toBe(3);
+    expect(audio.sources).toHaveLength(1);
+  });
+
+  it('leaves native playback usable after a failed activation', async () => {
+    audio = installAudioStubs();
+    audio.failSource();
+    const element = hookElement();
+    const { capture } = renderHookPlayer(element);
+    await waitForHookSourceLoads(1);
+
+    await act(async () => {
+      hookControls(capture).setBoost(200);
+    });
+
+    await waitFor(() => expect(audio.contexts[0].closed).toBe(true));
+
+    expect(audio.sources).toHaveLength(0);
+    expect(element.isConnected).toBe(true);
+    expect(hookSourceLoads()).toBeGreaterThanOrEqual(1);
+    expect(hookControls(capture).status).not.toBe('error');
   });
 });
 
