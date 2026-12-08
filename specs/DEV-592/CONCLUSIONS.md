@@ -32,3 +32,14 @@ Q3 ruling: Approved — defer only the video-surface pointer single-click briefl
 - Basis: DEV-592 ticket Scope — a single click still plays/pauses, double-clicking the video toggles fullscreen and must leave play/pause state as it was (not toggle twice), and double-clicks on the control bar, menus, or CC panel do nothing extra.
 - Basis: DEV-592 ticket Must keep working / Acceptance — hotkeys (Space/K and others) keep their scope, double-click enters/leaves fullscreen with playback state unchanged afterwards, a single click still toggles play, and unit tests cover double-click versus single click.
 - Basis: recon-DEV-592 line 16 — no existing double-click or seek-hover implementation or test evidence exists in the scoped player files, so the arbiter is new ticket-required behaviour, not a change to an established mechanism.
+
+## Q4 — Menu and controls keyboard ownership
+
+### Keel
+[from Keel] DEV-592 Q4. How should the menu and controls divide keyboard ownership? I recommend preserving the existing CC panel behavior and media-chrome hotkeys, using a settings parent with checked speed and boost submenus, retaining focus within the active surface on navigation, returning focus to the relevant trigger on Escape, and consuming slider/menu arrow input before global seek. Verify that the controls remain operable after auto-hide and in fullscreen, and use media-chrome preview time without a new dependency. The cost is explicit tests for the focus and interaction paths. Do you agree?
+
+### Patron
+Q4 ruling: Approved — preserve existing CC panel behaviour and media-chrome hotkeys, use a settings parent with checked Playback speed and Volume boost submenus, retain focus in the active surface, return focus to the relevant trigger on Escape, consume slider/menu arrows before global seek, verify operability after auto-hide and in fullscreen, and use media-chrome preview time with no new dependency; explicit focus/interaction tests are required.
+- Basis: DEV-592 ticket Scope — gear opens settings with Playback speed and Volume boost items showing current values and checked submenus (boost Off/125/150/175/200/250/300%), menus and CC panel work in fullscreen, close on Escape/outside click, are keyboard-only usable, and open above the bar inside the player.
+- Basis: DEV-592 ticket Must keep working / Acceptance — hotkeys Space/K, M, arrows ±10s, F, Escape, G/H, an open menu or focused slider takes the arrows otherwise they seek, seek hover uses media-chrome preview time, keyboard-only receipt covers gear/speed/boost/Escape and volume arrows, and Dependencies: None.
+- Basis: recon-DEV-592 lines 9-10 and 15 — `BrowserPlayer.tsx:562-584` already holds the CC trigger and playback-speed settings to extend, and `BrowserPlayer.test.tsx:368-419,740+` already covers control-bar composition and the gear speed menu, so this extends existing ownership rather than adding a layer.
