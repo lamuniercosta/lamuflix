@@ -2219,6 +2219,43 @@ describe('BrowserPlayer Options integration', () => {
   });
 });
 
+describe('BrowserPlayer caption visibility while the controls auto-hide (DEV-593 must keep)', () => {
+  let cues: CueTrackStub;
+
+  beforeEach(() => {
+    cues = installCueTracks();
+    server.use(
+      http.get('*/api/movies/:id/subtitles', () =>
+        HttpResponse.json([{ id: 'f8a2c1', label: 'English', language: 'en', isDefault: true }], {
+          status: 200,
+        }),
+      ),
+    );
+  });
+
+  afterEach(() => {
+    cues.restore();
+  });
+
+  it('keeps the live captions on screen when the control bar auto-hides', async () => {
+    renderPlayer();
+    await selectTrack('English');
+
+    await act(async () => {
+      video().currentTime = 1.5;
+      video().dispatchEvent(new Event('timeupdate'));
+    });
+
+    const chrome = region().querySelector('media-controller');
+    const overlay = liveOverlay();
+    expect(liveCaptionTexts()).toEqual(['First line']);
+    expect(overlay).not.toBeNull();
+    expect(chrome?.contains(overlay as HTMLElement)).toBe(true);
+    expect((overlay as HTMLElement).hasAttribute('noautohide')).toBe(true);
+    expect(controlBar().hasAttribute('noautohide')).toBe(false);
+  });
+});
+
 describe('BrowserPlayer subtitle delay hotkeys', () => {
   it('moves the delay later and earlier with H and G while playing', async () => {
     renderPlayer();
