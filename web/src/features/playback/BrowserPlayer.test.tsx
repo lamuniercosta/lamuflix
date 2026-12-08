@@ -2475,9 +2475,9 @@ describe('BrowserPlayer volume boost without persistence', () => {
   it('reads and writes no boost value and removes only the legacy key by exact key on load', async () => {
     audio = installAudioStubs();
     window.localStorage.setItem(BOOST_STORAGE_KEY, '150');
-    const getItem = vi.spyOn(window.localStorage, 'getItem');
-    const setItem = vi.spyOn(window.localStorage, 'setItem');
-    const removeItem = vi.spyOn(window.localStorage, 'removeItem');
+    const getItem = vi.spyOn(Storage.prototype, 'getItem');
+    const setItem = vi.spyOn(Storage.prototype, 'setItem');
+    const removeItem = vi.spyOn(Storage.prototype, 'removeItem');
 
     const { capture } = renderHookPlayer(hookElement());
     await waitFor(() => expect(removeItem).toHaveBeenCalled());
@@ -2555,13 +2555,13 @@ describe('BrowserPlayer volume boost without persistence', () => {
 
   it('leaves playback usable when boost storage throws at every step', async () => {
     audio = installAudioStubs();
-    vi.spyOn(window.localStorage, 'getItem').mockImplementation(() => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new Error('storage read denied');
     });
-    vi.spyOn(window.localStorage, 'setItem').mockImplementation(() => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new Error('storage write denied');
     });
-    vi.spyOn(window.localStorage, 'removeItem').mockImplementation(() => {
+    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
       throw new Error('storage delete denied');
     });
 

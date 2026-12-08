@@ -54,7 +54,6 @@ interface ContinuitySnapshot {
 interface AudioGraph {
   context: AudioContext;
   gain: GainNode;
-  compressor: DynamicsCompressorNode;
 }
 
 interface BoostBinding extends AudioGraph {
@@ -63,12 +62,20 @@ interface BoostBinding extends AudioGraph {
   generation: number;
 }
 
+interface BoostSelection {
+  movieId: number | string | undefined;
+  percent: number;
+  active: boolean;
+  pending: boolean;
+}
+
 export interface BrowserPlayerControls {
   status: PlayerStatus;
   videoRef: RefObject<HTMLVideoElement | null>;
   elementKey: number;
   boostSupported: boolean;
   boostPercent: number;
+  boostOptions: readonly number[];
   boostActive: boolean;
   boostPending: boolean;
   setBoost: (percent: number) => void;
@@ -81,7 +88,7 @@ export interface BrowserPlayerControls {
 }
 
 const BOOST_STORAGE_KEY = 'lamuflix:volume-boost:v1';
-const BOOST_INTEGER_PATTERN = /^\d+$/;
+export const BOOST_PERCENT_OPTIONS = [100, 125, 150, 175, 200, 250, 300] as const;
 const DIRECT_STREAM_PATH = /^\/api\/movies\/(\d+)\/stream\/?$/;
 const BOOST_BINDING = Symbol.for('lamuflix.playback.boostBinding');
 
@@ -106,33 +113,19 @@ function clampBoost(value: number): number {
   return Math.min(BOOST_MAX_PERCENT, Math.max(BOOST_MIN_PERCENT, Math.round(value)));
 }
 
+function minimumSelection(movieId: number | string | undefined): BoostSelection {
+  return { movieId, percent: BOOST_MIN_PERCENT, active: false, pending: false };
+}
+
+function effectiveBoost(
+  selection: BoostSelection,
+  movieId: number | string | undefined,
+): BoostSelection {
+  return selection.movieId === movieId ? selection : minimumSelection(movieId);
+}
+
 function hasWebAudio(): boolean {
   return typeof window !== 'undefined' && typeof window.AudioContext === 'function';
-}
-
-function readRememberedBoost(): number {
-  if (typeof window === 'undefined') return BOOST_MIN_PERCENT;
-  try {
-    const raw = window.localStorage.getItem(BOOST_STORAGE_KEY);
-    if (raw === null) return BOOST_MIN_PERCENT;
-    const trimmed = raw.trim();
-    if (!BOOST_INTEGER_PATTERN.test(trimmed)) return BOOST_MIN_PERCENT;
-    const parsed = Number(trimmed);
-    if (!Number.isSafeInteger(parsed) || parsed < BOOST_MIN_PERCENT || parsed > BOOST_MAX_PERCENT)
-      return BOOST_MIN_PERCENT;
-    return parsed;
-  } catch {
-    return BOOST_MIN_PERCENT;
-  }
-}
-
-function writeRememberedBoost(percent: number): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(BOOST_STORAGE_KEY, String(percent));
-  } catch {
-    // A storage failure never interrupts playback or the in-session adjustment.
-  }
 }
 
 function matchesDeliveryPath(streamUrl: string, movieId: number | string | undefined): boolean {
@@ -168,13 +161,7 @@ function writeBinding(element: HTMLVideoElement, binding: BoostBinding | null): 
 }
 
 function applyBoost(graph: AudioGraph, percent: number): void {
-  const limiting = percent > BOOST_MIN_PERCENT;
   graph.gain.gain.value = percent / 100;
-  graph.compressor.threshold.value = 0;
-  graph.compressor.knee.value = 0;
-  graph.compressor.ratio.value = limiting ? 12 : 1;
-  graph.compressor.attack.value = 0.003;
-  graph.compressor.release.value = 0.25;
 }
 
 async function closeGraph(graph: AudioGraph | null): Promise<void> {
@@ -184,6 +171,22 @@ async function closeGraph(graph: AudioGraph | null): Promise<void> {
   } catch {
     // A failed close never changes native playback or element ownership.
   }
+}
+
+function releaseBinding(binding: BoostBinding | null): void {
+  if (!binding) return;
+  if (readBinding(binding.element) === binding) writeBinding(binding.element, null);
+  try {
+    binding.source.disconnect();
+  } catch {
+    // A refused disconnect never changes native playback or element ownership.
+  }
+  try {
+    binding.gain.disconnect();
+  } catch {
+    // A refused disconnect never changes native playback or element ownership.
+  }
+  void closeGraph(binding);
 }
 
 function captureContinuity(element: HTMLVideoElement): PlaybackContinuity {
@@ -220,9 +223,7 @@ export function useBrowserPlayer({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [status, setStatus] = useState<PlayerStatus>('loading');
   const [attempt, setAttempt] = useState(0);
-  const [boostPercent, setBoostPercent] = useState(readRememberedBoost);
-  const [boostActive, setBoostActive] = useState(false);
-  const [boostPending, setBoostPending] = useState(() => boostPercent > BOOST_MIN_PERCENT);
+  const [boost, setBoostSelection] = useState<BoostSelection>(() => minimumSelection(movieId));
   const [elementKey, setElementKey] = useState(0);
   const generationRef = useRef(0);
   const elementKeyRef = useRef(0);
@@ -230,8 +231,9 @@ export function useBrowserPlayer({
   const diagnosticRef = useRef(onDiagnostic);
   const streamUrlRef = useRef(streamUrl);
   const movieIdRef = useRef(movieId);
-  const boostPercentRef = useRef(boostPercent);
-  const activationStartingRef = useRef(false);
+  const boostSelectionRef = useRef(boost);
+  const activationEpochRef = useRef(0);
+  const startingEpochRef = useRef<number | null>(null);
   const continuityRef = useRef<ContinuitySnapshot | null>(null);
   const pendingContinuityRef = useRef<ContinuitySnapshot | null>(null);
   const pendingSeekRef = useRef<{ time: number; generation: number } | null>(null);
@@ -248,6 +250,25 @@ export function useBrowserPlayer({
 
   const eligible = useMemo(() => matchesDeliveryPath(streamUrl, movieId), [streamUrl, movieId]);
   const boostSupported = eligible && hasWebAudio();
+  const activeBoost = effectiveBoost(boost, movieId);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.removeItem(BOOST_STORAGE_KEY);
+    } catch {
+      // A denied storage delete leaves the legacy key in place and playback unaffected.
+    }
+  }, []);
+
+  useLayoutEffect(() => {
+    activationEpochRef.current += 1;
+    boostSelectionRef.current = minimumSelection(movieId);
+    const binding = readBinding(videoRef.current);
+    if (!binding || binding.context.state === 'closed') return;
+    ownedBindingRef.current = binding;
+    applyBoost(binding, BOOST_MIN_PERCENT);
+  }, [movieId]);
 
   useEffect(() => {
     diagnosticRef.current = onDiagnostic;
@@ -336,11 +357,9 @@ export function useBrowserPlayer({
       ownedBindingRef.current = binding;
       return;
     }
-    if (readBinding(element) === binding) writeBinding(element, null);
     if (ownedBindingRef.current === binding) ownedBindingRef.current = null;
-    void closeGraph(binding);
-    setBoostActive(false);
-    setBoostPending(boostPercentRef.current > BOOST_MIN_PERCENT);
+    releaseBinding(binding);
+    boostSelectionRef.current = minimumSelection(movieIdRef.current);
     recoverElement(element);
   }, [eligible, recoverElement, streamUrl, elementKey]);
 
@@ -489,28 +508,56 @@ export function useBrowserPlayer({
     };
   }, [streamUrl, attempt, elementKey, requestPlay, movieId, fail]);
 
-  const activateBoost = useCallback(
-    (requested?: number) => {
-      const value = clampBoost(requested ?? boostPercentRef.current);
-      if (!hasWebAudio() || !matchesDeliveryPath(streamUrlRef.current, movieIdRef.current)) return;
+  const applySelection = useCallback(
+    (requested: number) => {
+      const value = clampBoost(requested);
+      const eligibleNow =
+        hasWebAudio() && matchesDeliveryPath(streamUrlRef.current, movieIdRef.current);
+      if (value !== BOOST_MIN_PERCENT && !eligibleNow) return;
+      const recordedIn = movieIdRef.current;
+      const epoch = activationEpochRef.current;
       const element = videoRef.current;
-      if (!element) return;
-      const generation = generationRef.current;
       const existing = readBinding(element);
-      setBoostPending(value > BOOST_MIN_PERCENT);
-      if (existing && existing.context.state !== 'closed') {
-        existing.generation = generation;
-        ownedBindingRef.current = existing;
-        applyBoost(existing, value);
-        if (existing.context.state === 'suspended') {
-          void existing.context.resume().catch(() => {});
-        }
-        setBoostActive(true);
-        setBoostPending(false);
+      const bound = existing && existing.context.state !== 'closed' ? existing : null;
+      const publish = (next: BoostSelection) => {
+        boostSelectionRef.current = next;
+        setBoostSelection(next);
+      };
+      const settle = (patch: Partial<BoostSelection>) => {
+        setBoostSelection((current) =>
+          current.movieId === recordedIn ? { ...current, ...patch } : current,
+        );
+      };
+      const standDown = () => {
+        if (epoch === activationEpochRef.current) settle({ active: false, pending: false });
+      };
+
+      if (value === BOOST_MIN_PERCENT) {
+        activationEpochRef.current += 1;
+        publish({ movieId: recordedIn, percent: value, active: bound !== null, pending: false });
+        if (!bound) return;
+        ownedBindingRef.current = bound;
+        applyBoost(bound, BOOST_MIN_PERCENT);
         return;
       }
-      if (activationStartingRef.current) return;
-      activationStartingRef.current = true;
+
+      publish({ movieId: recordedIn, percent: value, active: bound !== null, pending: !bound });
+
+      if (!element) return;
+
+      if (bound) {
+        bound.generation = generationRef.current;
+        ownedBindingRef.current = bound;
+        applyBoost(bound, value);
+        if (bound.context.state === 'suspended') {
+          void bound.context.resume().catch(() => {});
+        }
+        return;
+      }
+
+      if (startingEpochRef.current === epoch) return;
+      startingEpochRef.current = epoch;
+      const generation = generationRef.current;
 
       void (async () => {
         let graph: AudioGraph | null = null;
@@ -518,23 +565,22 @@ export function useBrowserPlayer({
         try {
           const context = new AudioContext();
           const gain = context.createGain();
-          const compressor = context.createDynamicsCompressor();
-          graph = { context, gain, compressor };
-          gain.connect(compressor);
-          compressor.connect(context.destination);
+          graph = { context, gain };
+          gain.connect(context.destination);
           const resumed = context.resume();
           if (resumed && typeof resumed.then === 'function') await resumed;
           if (context.state !== 'running') throw new Error('audio context did not resume');
 
           const current = videoRef.current;
-          const stillEligible = matchesDeliveryPath(streamUrlRef.current, movieIdRef.current);
-          if (
-            current !== element ||
-            !element.isConnected ||
-            generation !== generationRef.current ||
-            !stillEligible
-          ) {
+          const stillCurrent =
+            epoch === activationEpochRef.current &&
+            generation === generationRef.current &&
+            current === element &&
+            element.isConnected &&
+            matchesDeliveryPath(streamUrlRef.current, movieIdRef.current);
+          if (!stillCurrent) {
             await closeGraph(graph);
+            standDown();
             return;
           }
 
@@ -542,6 +588,7 @@ export function useBrowserPlayer({
             createdSource = context.createMediaElementSource(element);
           } catch {
             await closeGraph(graph);
+            standDown();
             recoverElement(element);
             return;
           }
@@ -554,6 +601,7 @@ export function useBrowserPlayer({
               // Disconnect failure does not affect the native fallback.
             }
             await closeGraph(graph);
+            standDown();
             recoverElement(element);
             return;
           }
@@ -561,16 +609,17 @@ export function useBrowserPlayer({
           const binding: BoostBinding = {
             context,
             gain,
-            compressor,
             source: createdSource,
             element,
             generation: generationRef.current,
           };
           writeBinding(element, binding);
           ownedBindingRef.current = binding;
-          applyBoost(binding, clampBoost(boostPercentRef.current));
-          setBoostActive(true);
-          setBoostPending(false);
+          applyBoost(
+            binding,
+            effectiveBoost(boostSelectionRef.current, movieIdRef.current).percent,
+          );
+          settle({ active: true, pending: false });
         } catch {
           if (createdSource) {
             try {
@@ -580,8 +629,9 @@ export function useBrowserPlayer({
             }
           }
           await closeGraph(graph);
+          settle({ active: false, pending: false });
         } finally {
-          activationStartingRef.current = false;
+          if (startingEpochRef.current === epoch) startingEpochRef.current = null;
         }
       })();
     },
@@ -590,30 +640,23 @@ export function useBrowserPlayer({
 
   const setBoost = useCallback(
     (percent: number) => {
-      const next = clampBoost(percent);
-      boostPercentRef.current = next;
-      setBoostPercent(next);
-      writeRememberedBoost(next);
-      activateBoost(next);
+      applySelection(percent);
     },
-    [activateBoost],
+    [applySelection],
   );
 
   const resetBoost = useCallback(() => {
-    boostPercentRef.current = BOOST_MIN_PERCENT;
-    setBoostPercent(BOOST_MIN_PERCENT);
-    writeRememberedBoost(BOOST_MIN_PERCENT);
-    activateBoost(BOOST_MIN_PERCENT);
-  }, [activateBoost]);
+    applySelection(BOOST_MIN_PERCENT);
+  }, [applySelection]);
 
   useEffect(
     () => () => {
       const owned = ownedBindingRef.current;
       ownedBindingRef.current = null;
+      activationEpochRef.current += 1;
       if (!owned) return;
       if (owned.element.isConnected) return;
-      if (readBinding(owned.element) === owned) writeBinding(owned.element, null);
-      void closeGraph(owned);
+      releaseBinding(owned);
     },
     [],
   );
@@ -672,9 +715,10 @@ export function useBrowserPlayer({
     videoRef,
     elementKey,
     boostSupported,
-    boostPercent,
-    boostActive,
-    boostPending,
+    boostPercent: activeBoost.percent,
+    boostOptions: BOOST_PERCENT_OPTIONS,
+    boostActive: activeBoost.active,
+    boostPending: activeBoost.pending,
     setBoost,
     resetBoost,
     retry,
