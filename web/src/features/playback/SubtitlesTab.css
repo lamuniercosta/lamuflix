@@ -65,7 +65,7 @@
 
 .find-subtitles-dialog {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
   width: 90%;
   max-width: 64rem;
   max-height: 85%;
@@ -123,6 +123,227 @@
   min-width: 0;
   min-height: 0;
   padding-top: var(--lamu-space-2);
+}
+
+/*
+ * DEV-593 FR-015/FR-020: the add-language control and the add button sit in the header area.
+ * DEV-593 FR-021/SC-004: quota and provider summaries live only in the footer and Details.
+ */
+.find-subtitles-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lamu-space-2);
+  padding: var(--lamu-space-2) 0;
+}
+
+.find-subtitles-language-label {
+  color: var(--color-ink);
+  font-size: 0.8125rem;
+}
+
+.subtitles-tab-select {
+  min-height: 2.5rem;
+  padding: 0 var(--lamu-space-2);
+  border: 1px solid var(--color-boundary);
+  border-radius: var(--lamu-radius-control);
+  background: var(--color-panel);
+  color: var(--color-ink);
+  font: inherit;
+}
+
+.find-subtitles-group-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--lamu-space-2);
+}
+
+.find-group-progress {
+  color: var(--color-dim);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+
+/*
+ * DEV-593 FR-016/FR-017/SC-003: five separate columns per row; the Release cell shrinks and
+ * wraps its full value (overflow-wrap: anywhere, min-width: 0) and never truncates with an
+ * ellipsis. Per-cell scrollWidth <= clientWidth is proven by the Chromium receipts.
+ */
+.find-subtitles-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: auto;
+}
+
+.find-subtitles-table th {
+  padding: var(--lamu-space-1) var(--lamu-space-2);
+  border-bottom: 1px solid var(--color-rule);
+  color: var(--color-ink);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-align: start;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.find-subtitles-table td {
+  padding: var(--lamu-space-2);
+  border-bottom: 1px solid var(--color-rule);
+  vertical-align: top;
+  font-size: 0.875rem;
+}
+
+.find-subtitles-table .find-col-tick {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.find-subtitles-table .find-col-match,
+.find-subtitles-table .find-col-downloads {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.find-subtitles-table .find-col-release {
+  min-width: 0;
+  width: 100%;
+}
+
+.subtitles-tab-candidate {
+  cursor: pointer;
+}
+
+.subtitles-tab-candidate[data-row-reason] {
+  cursor: default;
+}
+
+.subtitles-tab-candidate-select {
+  width: 1.25rem;
+  height: 1.25rem;
+  accent-color: var(--color-accent);
+}
+
+.subtitles-tab-release,
+.subtitles-tab-provider,
+.find-row-reason,
+.find-exact-file {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  text-align: start;
+}
+
+.subtitles-tab-release {
+  cursor: inherit;
+}
+
+.subtitles-tab-provider {
+  font-size: 0.8125rem;
+}
+
+.find-row-reason {
+  color: var(--color-dim);
+  font-size: 0.75rem;
+}
+
+.find-exact-file {
+  font-size: 0.75rem;
+}
+
+.subtitles-tab-metric {
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * DEV-593 FR-018: below ~36rem rows stack while keeping their table and header associations;
+ * the DOM stays a table, so the column headers and accessible checkbox names are unchanged.
+ */
+.find-subtitles-results-narrow .find-subtitles-table thead {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.find-subtitles-results-narrow .subtitles-tab-candidate {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--lamu-space-2);
+  padding: var(--lamu-space-2) 0;
+  border-bottom: 1px solid var(--color-rule);
+}
+
+.find-subtitles-results-narrow .subtitles-tab-candidate td {
+  border-bottom: 0;
+  padding: 0;
+}
+
+.find-subtitles-results-narrow .find-col-tick {
+  grid-row: 1 / span 2;
+  padding-top: var(--lamu-space-1);
+}
+
+.find-subtitles-results-narrow .find-col-match,
+.find-subtitles-results-narrow .find-col-downloads,
+.find-subtitles-results-narrow .find-col-provider {
+  display: inline-block;
+  margin-inline-end: var(--lamu-space-2);
+  font-size: 0.8125rem;
+}
+
+.find-subtitles-footer {
+  display: grid;
+  gap: var(--lamu-space-2);
+  padding-top: var(--lamu-space-2);
+  border-top: 1px solid var(--color-rule);
+}
+
+.find-subtitles-provider-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--lamu-space-2);
+}
+
+.find-subtitles-footer .subtitles-tab-status {
+  min-height: 0;
+  font-size: 0.8125rem;
+}
+
+.subtitles-tab-providers {
+  display: grid;
+  gap: var(--lamu-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.subtitles-tab-provider-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lamu-space-2);
+  align-items: baseline;
+  font-size: 0.8125rem;
+}
+
+.subtitles-tab-provider-name {
+  font-weight: 600;
+}
+
+.subtitles-tab-quota {
+  font-variant-numeric: tabular-nums;
+}
+
+.find-subtitles-toolbar :focus-visible,
+.subtitles-tab-candidate-select:focus-visible,
+.find-subtitles-footer :focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
 }
 
 @media (prefers-reduced-motion: reduce) {

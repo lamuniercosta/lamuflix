@@ -26,9 +26,7 @@ import {
   SUBTITLE_DELAY_LABEL,
   SUBTITLE_GETTING_COPY,
   SUBTITLE_GET_COPY,
-  SUBTITLE_HASH_MATCH_LABEL,
   SUBTITLE_LANGUAGE_LABEL,
-  SUBTITLE_LOCAL_TRACKS_LABEL,
   SUBTITLE_NO_RESULTS_COPY,
   SUBTITLE_PROVIDER_FAILURE_COPY,
   SUBTITLE_PROVIDER_SUMMARY_LABEL,
@@ -36,8 +34,6 @@ import {
   SUBTITLE_QUOTA_UNAVAILABLE_COPY,
   SUBTITLE_READY_COPY,
   SUBTITLE_READ_ONLY_COPY,
-  SUBTITLE_RETRY_SEARCH_LABEL,
-  SUBTITLE_SEARCHING_COPY,
   SUBTITLE_SEARCH_FAILURE_COPY,
   SUBTITLE_SEARCH_INCOMPLETE_COPY,
   SUBTITLE_SEARCH_RATE_LIMITED_COPY,
@@ -57,6 +53,14 @@ import {
   SUBTITLE_FIND_MORE_COPY,
   SUBTITLE_NO_TRACKS_COPY,
 } from './SubtitlesTab';
+import {
+  DETAILS_LABEL,
+  EXACT_FILE_COPY,
+  ON_THIS_MOVIE_COPY,
+  OUT_OF_QUOTA_COPY,
+} from './FindSubtitlesDialog';
+
+const RESULT_COLUMNS = ['Tick', 'Release', 'Match', 'Downloads', 'Provider'];
 import { server } from '../../test/server';
 import { installMediaStubs, type MediaStubHandle } from '../../test/mediaElement';
 import type { components } from '../../api/types';
@@ -185,12 +189,48 @@ function renderPlayer(props: Partial<ComponentProps<typeof BrowserPlayer>> = {})
   return view;
 }
 
+/** DEV-593 FR-009: the acquisition surfaces live in the Find subtitles popup. */
+function openFindDialog(): void {
+  fireEvent.click(within(region()).getByRole('button', { name: SUBTITLE_FIND_MORE_COPY }));
+}
+
+function findDialog(): HTMLElement {
+  return screen.getByRole('dialog', { name: /^Find subtitles/ }) as HTMLElement;
+}
+
+/** Settles every open language group, replacing the removed tab-level status line. */
+async function readyPopup(): Promise<void> {
+  await waitFor(() => {
+    const groups = Array.from(findDialog().querySelectorAll('[data-group-status]'));
+    expect(groups.length).toBeGreaterThan(0);
+    expect(groups.every((group) => group.getAttribute('data-group-status') !== 'searching')).toBe(
+      true,
+    );
+  });
+}
+
+function openDetails(): void {
+  fireEvent.click(within(findDialog()).getByRole('button', { name: DETAILS_LABEL }));
+}
+
+function resultCheckbox(releaseName: string): HTMLInputElement {
+  return within(findDialog()).getByRole('checkbox', {
+    name: subtitleSelectCandidateLabel(releaseName),
+  }) as HTMLInputElement;
+}
+
+function groupFor(code: string): HTMLElement {
+  const group = findDialog().querySelector<HTMLElement>(`[data-language="${code}"]`);
+  if (!group) throw new Error(`No language group for ${code}`);
+  return group;
+}
+
 function region(title = 'Dune'): HTMLElement {
   return screen.getByRole('region', { name: playerRegionLabel(title) });
 }
 
 function languageSelect(): HTMLSelectElement {
-  return screen.getByLabelText(SUBTITLE_LANGUAGE_LABEL) as HTMLSelectElement;
+  return within(findDialog()).getByLabelText(SUBTITLE_LANGUAGE_LABEL) as HTMLSelectElement;
 }
 
 function serveCatalog(body: SubtitleLanguagesResponse = CATALOG) {
@@ -337,16 +377,11 @@ function getButtons(): HTMLElement[] {
 }
 
 function retryGroup(code: string): HTMLElement {
-  return within(region()).getByRole('button', { name: subtitleRetryLanguageLabel(code) });
+  return within(findDialog()).getByRole('button', { name: subtitleRetryLanguageLabel(code) });
 }
 
 function languageGroup(code: string): HTMLElement {
-  const option = CATALOG.languages.find((language) => language.code === code);
-  const heading = within(region())
-    .getAllByRole('heading')
-    .find((candidate) => (candidate.textContent ?? '').startsWith(option?.englishName ?? code));
-  if (!heading) throw new Error(`No language group for ${code}`);
-  return heading.closest('.subtitles-tab-group') as HTMLElement;
+  return groupFor(code);
 }
 
 beforeEach(() => {
@@ -390,6 +425,7 @@ afterEach(() => {
 describe('subtitle language search', () => {
   it('defaults to the first preferred language from the catalog and searches it', async () => {
     renderPlayer();
+    openFindDialog();
 
     await waitFor(() => expect(languageSelect().value).toBe('pt-BR'));
     expect(Array.from(languageSelect().options).map((option) => option.textContent)).toEqual([
@@ -397,40 +433,48 @@ describe('subtitle language search', () => {
       'English — English',
     ]);
     await waitFor(() => expect(searchQueries).toEqual(['pt-BR']));
-    expect(catalogRequests).toBe(1);
+    // Two catalog reads: the popup search catalog and the panel language-name lookup.
+    expect(catalogRequests).toBe(2);
   });
 
   it('prompts for a language and does not search when the catalog default is null', async () => {
     serveCatalog(EMPTY_DEFAULT_CATALOG);
     renderPlayer();
+    openFindDialog();
 
     await waitFor(() => expect(languageSelect().value).toBe(''));
     expect(languageSelect().options[0].textContent).toBe(SUBTITLE_CHOOSE_LANGUAGE_COPY);
     expect(searchQueries).toEqual([]);
-    expect(screen.queryByText(SUBTITLE_SEARCHING_COPY)).toBeNull();
+    expect(findDialog().querySelector('[data-group-status]')).toBeNull();
   });
 
   it('adds a language search without replacing preferred results and renders server order as-is', async () => {
     renderPlayer();
-    await screen.findByText(SUBTITLE_READY_COPY);
+    openFindDialog();
+    await readyPopup();
 
     fireEvent.change(languageSelect(), { target: { value: 'en' } });
-    fireEvent.click(screen.getByRole('button', { name: SUBTITLE_ADD_LANGUAGE_LABEL }));
+    fireEvent.click(
+      within(findDialog()).getByRole('button', { name: SUBTITLE_ADD_LANGUAGE_LABEL }),
+    );
 
     await waitFor(() => expect(searchQueries).toEqual(['pt-BR', 'en']));
-    await screen.findByText(`${SEARCH.candidates[0].releaseName}-en`);
-    const names = within(region())
-      .getAllByTitle(/^Dune\.2021/)
-      .map((row) => row.textContent);
+    await within(findDialog()).findByText(`${SEARCH.candidates[0].releaseName}-en`);
+    const names = within(findDialog())
+      .getAllByRole('checkbox')
+      .map((box) => box.getAttribute('aria-label'));
     expect(names).toEqual([
-      ...SEARCH.candidates.map((candidate) => candidate.releaseName),
-      ...SEARCH.candidates.map((candidate) => `${candidate.releaseName}-en`),
+      ...SEARCH.candidates.map((candidate) => subtitleSelectCandidateLabel(candidate.releaseName)),
+      ...SEARCH.candidates.map((candidate) =>
+        subtitleSelectCandidateLabel(`${candidate.releaseName}-en`),
+      ),
     ]);
   });
 
   it('discards a superseded retry response from an earlier attempt', async () => {
     serveSearchProblem(504, { status: 504, reason: 'provider_timeout' });
     renderPlayer();
+    openFindDialog();
     expect(await screen.findByText('The subtitle provider timed out.')).toBeInTheDocument();
 
     let attempts = 0;
@@ -479,9 +523,10 @@ describe('subtitle language search', () => {
     expect(screen.queryByText('Dune.2021.EN-STALE')).toBeNull();
   });
 
-  it('dims retained results and disables Get while a deferred language search is pending', async () => {
+  it('keeps retained results visible while a deferred language search is pending', async () => {
     renderPlayer();
-    await screen.findByText(SUBTITLE_READY_COPY);
+    openFindDialog();
+    await readyPopup();
 
     server.use(
       http.get('*/api/movies/:id/subtitles/search', async ({ request }) => {
@@ -503,54 +548,40 @@ describe('subtitle language search', () => {
     );
 
     fireEvent.change(languageSelect(), { target: { value: 'en' } });
-    fireEvent.click(screen.getByRole('button', { name: SUBTITLE_ADD_LANGUAGE_LABEL }));
-
-    await screen.findByText(`${SEARCH.candidates[0].releaseName}-en`);
-    await waitFor(() => expect(screen.getByText(SUBTITLE_SEARCHING_COPY)).toBeInTheDocument());
-    const candidates = within(languageGroup('en'))
-      .getByTitle(`${SEARCH.candidates[0].releaseName}-en`)
-      .closest('ul');
-    expect(candidates?.className).toMatch(/subtitles-tab-candidates-searching/);
-    const pending = within(languageGroup('en')).getAllByRole('button', { name: /^Get subtitle / });
-    expect(pending.length).toBeGreaterThan(0);
-    pending.forEach((button) => expect(button).toBeDisabled());
-
-    fireEvent.click(pending[0]);
-    await act(async () => {
-      await sleep(10);
-    });
-    expect(downloadBodies).toEqual([]);
-
-    await waitFor(() =>
-      expect(
-        within(languageGroup('en'))
-          .getAllByRole('button', { name: /^Get subtitle / })
-          .every((button) => !button.matches(':disabled')),
-      ).toBe(true),
+    fireEvent.click(
+      within(findDialog()).getByRole('button', { name: SUBTITLE_ADD_LANGUAGE_LABEL }),
     );
+
+    await within(findDialog()).findByText(`${SEARCH.candidates[0].releaseName}-en`);
+    await waitFor(() => expect(groupFor('en').getAttribute('data-group-status')).toBe('searching'));
+    // The settled language keeps its rows while the added group is still answering.
+    expect(resultCheckbox(SEARCH.candidates[0].releaseName)).toBeEnabled();
+    // FR-018: there is no per-row Get button to disable at all.
+    expect(within(findDialog()).queryByRole('button', { name: /^Get subtitle / })).toBeNull();
+
+    await readyPopup();
+    expect(groupFor('en').getAttribute('data-group-status')).toBe('ready');
   });
 
-  it('keeps local tracks and Off above the remote results in every state', async () => {
+  it('keeps Off and the installed tracks in the panel while the popup lists remote results', async () => {
     renderPlayer();
-    await screen.findByText(SUBTITLE_READY_COPY);
+    await screen.findByRole('radio', { name: TRACKS[0].label });
+    openFindDialog();
+    await readyPopup();
 
-    const container = within(region());
-    const heading = container.getByText(SUBTITLE_LOCAL_TRACKS_LABEL);
-    const offOption = container.getByRole('radio', { name: 'Off' });
-    const firstResult = container.getByTitle(SEARCH.candidates[0].releaseName);
-    expect(
-      heading.compareDocumentPosition(offOption) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      offOption.compareDocumentPosition(firstResult) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    expect(within(region()).getByRole('radio', { name: 'Off' })).toBeInTheDocument();
+    expect(within(region()).getByRole('radio', { name: TRACKS[0].label })).toBeInTheDocument();
+    expect(within(findDialog()).queryByRole('radio')).toBeNull();
+    expect(resultCheckbox(SEARCH.candidates[0].releaseName)).toBeInTheDocument();
   });
 
   it('renders the quota line with a local reset time and unavailable when unknown', async () => {
     renderPlayer();
-    await screen.findByText(SUBTITLE_READY_COPY);
+    openFindDialog();
+    await readyPopup();
+    openDetails();
 
-    expect(within(region()).getByText(/Quota: 98 downloads left/)).toBeInTheDocument();
+    expect(within(findDialog()).getByText(/Quota: 98 downloads left/)).toBeInTheDocument();
 
     const unknownQuota = {
       ...SEARCH,
@@ -566,10 +597,16 @@ describe('subtitle language search', () => {
       }),
     );
     fireEvent.change(languageSelect(), { target: { value: 'en' } });
-    fireEvent.click(screen.getByRole('button', { name: SUBTITLE_ADD_LANGUAGE_LABEL }));
+    fireEvent.click(
+      within(findDialog()).getByRole('button', { name: SUBTITLE_ADD_LANGUAGE_LABEL }),
+    );
 
-    expect(await screen.findByText(SUBTITLE_QUOTA_UNAVAILABLE_COPY)).toBeInTheDocument();
-    expect(screen.queryByText(/Quota: 0/)).toBeNull();
+    await waitFor(() =>
+      expect(
+        within(findDialog()).getAllByText(SUBTITLE_QUOTA_UNAVAILABLE_COPY).length,
+      ).toBeGreaterThan(0),
+    );
+    expect(within(findDialog()).queryByText(/Quota: 0/)).toBeNull();
   });
 });
 
@@ -627,12 +664,15 @@ describe('subtitle download states', () => {
       }),
     );
     renderPlayer();
+    openFindDialog();
 
-    await screen.findByText(SUBTITLE_READ_ONLY_COPY);
-    expect(within(region()).getByText(SEARCH.candidates[0].releaseName)).toBeInTheDocument();
-    getButtons().forEach((button) => expect(button).toBeDisabled());
+    await within(findDialog()).findByText(SUBTITLE_READ_ONLY_COPY);
+    expect(within(findDialog()).getByText(SEARCH.candidates[0].releaseName)).toBeInTheDocument();
+    within(findDialog())
+      .getAllByRole('checkbox')
+      .forEach((box) => expect(box).toBeDisabled());
 
-    fireEvent.click(getButtons()[0]);
+    fireEvent.click(within(findDialog()).getByText(SEARCH.candidates[0].releaseName));
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 30));
     });
@@ -657,10 +697,13 @@ describe('subtitle download states', () => {
   it('maps a search 429 to search rate-limit copy and never to download quota copy', async () => {
     serveSearchProblem(429, { status: 429, reason: 'search_rate_limited' });
     renderPlayer();
+    openFindDialog();
 
-    expect(await screen.findByText(SUBTITLE_SEARCH_RATE_LIMITED_COPY)).toBeInTheDocument();
-    expect(screen.queryByText(SUBTITLE_QUOTA_REACHED_COPY)).toBeNull();
-    expect(screen.queryByText(/Download quota reached/)).toBeNull();
+    expect(
+      await within(findDialog()).findByText(SUBTITLE_SEARCH_RATE_LIMITED_COPY),
+    ).toBeInTheDocument();
+    expect(within(findDialog()).queryByText(SUBTITLE_QUOTA_REACHED_COPY)).toBeNull();
+    expect(within(findDialog()).queryByText(/Download quota reached/)).toBeNull();
     expect(within(region()).getByRole('radio', { name: 'Off' })).toBeInTheDocument();
   });
 
@@ -682,6 +725,7 @@ describe('subtitle download states', () => {
   it('offers a manual Retry after a provider timeout without an automatic retry', async () => {
     serveSearchProblem(504, { status: 504, reason: 'provider_timeout' });
     renderPlayer();
+    openFindDialog();
 
     expect(await screen.findByText('The subtitle provider timed out.')).toBeInTheDocument();
     const attemptsAfterFailure = searchQueries.length;
@@ -691,10 +735,11 @@ describe('subtitle download states', () => {
     expect(searchQueries.length).toBe(attemptsAfterFailure);
 
     serveSearch();
-    fireEvent.click(within(region()).getByRole('button', { name: SUBTITLE_RETRY_SEARCH_LABEL }));
+    fireEvent.click(retryGroup('pt-BR'));
 
     await waitFor(() => expect(searchQueries.length).toBe(attemptsAfterFailure + 1));
-    expect(await screen.findByText(SUBTITLE_READY_COPY)).toBeInTheDocument();
+    await readyPopup();
+    expect(within(findDialog()).getByText(SEARCH.candidates[0].releaseName)).toBeInTheDocument();
     expect(media.calls).not.toContain('pause');
   });
 
@@ -723,11 +768,13 @@ describe('subtitle download states', () => {
   it('shows no-results copy while keeping Off and local tracks usable', async () => {
     serveSearch({ ...SEARCH, candidates: [] });
     renderPlayer();
+    await screen.findByRole('radio', { name: TRACKS[0].label });
+    openFindDialog();
 
-    await screen.findByText(SUBTITLE_NO_RESULTS_COPY);
+    expect(await within(findDialog()).findByText(SUBTITLE_NO_RESULTS_COPY)).toBeInTheDocument();
     expect(within(region()).getByRole('radio', { name: 'Off' })).toBeInTheDocument();
     expect(within(region()).getByRole('radio', { name: TRACKS[0].label })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Get subtitle / })).toBeNull();
+    expect(within(findDialog()).queryByRole('button', { name: /^Get subtitle / })).toBeNull();
   });
 
   it('adds a changed-language download to local tracks without replacing newer results', async () => {
@@ -1007,11 +1054,13 @@ describe('API failure reporting for raw subtitle calls', () => {
     );
 
     renderWithToasts();
+    openFindDialog();
 
     await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
     expectOneToast('Catalog unavailable', '500', 'catalog offline', 'trace-catalog');
     expect(document.body.textContent).not.toContain('hidden catalog path');
     await waitFor(() => expect(languageSelect().value).toBe(''));
+    expect(languageSelect()).toBeDisabled();
     expect(searchQueries).toEqual([]);
   });
 
@@ -1019,6 +1068,7 @@ describe('API failure reporting for raw subtitle calls', () => {
     server.use(http.get('*/api/subtitles/languages', () => HttpResponse.error()));
 
     renderWithToasts();
+    openFindDialog();
 
     await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
     expectNetworkToast();
@@ -1041,10 +1091,13 @@ describe('API failure reporting for raw subtitle calls', () => {
       );
 
       renderWithToasts();
+      openFindDialog();
 
       await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
       expectOneToast('Request failed', '502', undefined, 'Unavailable');
-      expect(await screen.findByText(SUBTITLE_SEARCH_FAILURE_COPY)).toBeInTheDocument();
+      expect(
+        await within(findDialog()).findByText(SUBTITLE_SEARCH_FAILURE_COPY),
+      ).toBeInTheDocument();
       expect(document.body.textContent).not.toContain('Bad gateway');
     },
   );
@@ -1059,16 +1112,21 @@ describe('API failure reporting for raw subtitle calls', () => {
     });
 
     renderWithToasts();
+    openFindDialog();
 
-    expect(await screen.findByText(SUBTITLE_SEARCH_RATE_LIMITED_COPY)).toBeInTheDocument();
+    expect(
+      await within(findDialog()).findByText(SUBTITLE_SEARCH_RATE_LIMITED_COPY),
+    ).toBeInTheDocument();
     expectOneToast('Too many requests', '429', 'search_rate_limited', 'trace-429');
     expect(document.body.textContent).not.toContain('hidden search path');
 
-    fireEvent.click(within(region()).getByRole('button', { name: SUBTITLE_RETRY_SEARCH_LABEL }));
+    fireEvent.click(retryGroup('pt-BR'));
 
     await waitFor(() => expect(publish).toHaveBeenCalledTimes(2));
     expect(shownToasts()).toHaveLength(2);
-    expect(await screen.findByText(SUBTITLE_SEARCH_RATE_LIMITED_COPY)).toBeInTheDocument();
+    expect(
+      await within(findDialog()).findByText(SUBTITLE_SEARCH_RATE_LIMITED_COPY),
+    ).toBeInTheDocument();
   });
 
   it('reports each download 429 once per execution and keeps the inline quota state', async () => {
@@ -1134,10 +1192,11 @@ describe('API failure reporting for raw subtitle calls', () => {
     server.use(http.get('*/api/movies/:id/subtitles/search', () => HttpResponse.error()));
 
     renderWithToasts();
+    openFindDialog();
 
     await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
     expectNetworkToast();
-    expect(await screen.findByText(SUBTITLE_SEARCH_FAILURE_COPY)).toBeInTheDocument();
+    expect(await within(findDialog()).findByText(SUBTITLE_SEARCH_FAILURE_COPY)).toBeInTheDocument();
     expect(document.body.textContent).not.toContain('Failed to fetch');
   });
 
@@ -1197,6 +1256,7 @@ describe('API failure reporting for raw subtitle calls', () => {
     );
 
     renderWithToasts();
+    openFindDialog();
     expect(await screen.findByText('Dune.2021.INITIAL-PARTIAL')).toBeInTheDocument();
 
     fireEvent.click(retryGroup('pt-BR'));
@@ -1230,6 +1290,7 @@ describe('API failure reporting for raw subtitle calls', () => {
     );
 
     const view = renderWithToasts();
+    openFindDialog();
     await waitFor(() => expect(searchQueries).toEqual(['pt-BR']));
 
     view.unmount();
@@ -1319,6 +1380,7 @@ describe('progressive grouped subtitle search', () => {
     );
 
     renderPlayer();
+    openFindDialog();
     await waitFor(() => expect(searchQueries.slice().sort()).toEqual(['en', 'pt-BR']));
     expect(await screen.findByText('pt-BR-A')).toBeInTheDocument();
     expect(await screen.findByText('en-A')).toBeInTheDocument();
@@ -1327,6 +1389,7 @@ describe('progressive grouped subtitle search', () => {
     expect(
       within(languageGroup('pt-BR')).getByText(subtitleGroupHeading(CATALOG.languages[0], 1)),
     ).toBeInTheDocument();
+    expect(within(languageGroup('pt-BR')).getByText('1 provider answered')).toBeInTheDocument();
     expect(within(languageGroup('pt-BR')).getByText('Provider-A')).toBeInTheDocument();
     expect(searchAcceptHeaders).toHaveLength(2);
     searchAcceptHeaders.forEach((header) => expect(header).toContain('text/event-stream'));
@@ -1346,9 +1409,9 @@ describe('progressive grouped subtitle search', () => {
     ).toBeInTheDocument();
     expect(
       within(languageGroup('pt-BR'))
-        .getAllByTitle(/^pt-BR-/)
-        .map((row) => row.textContent),
-    ).toEqual(['pt-BR-B', 'pt-BR-A']);
+        .getAllByRole('checkbox')
+        .map((box) => box.getAttribute('aria-label')),
+    ).toEqual([subtitleSelectCandidateLabel('pt-BR-B'), subtitleSelectCandidateLabel('pt-BR-A')]);
   });
 
   it('runs exactly one default-language search when preferences are empty', async () => {
@@ -1358,19 +1421,25 @@ describe('progressive grouped subtitle search', () => {
       preferredLanguageCodes: [],
     });
     renderPlayer();
+    openFindDialog();
 
     await waitFor(() => expect(searchQueries).toEqual(['pt-BR']));
     expect(languageSelect().value).toBe('pt-BR');
-    expect(screen.getByRole('button', { name: SUBTITLE_ADD_LANGUAGE_LABEL })).toBeEnabled();
+    expect(
+      within(findDialog()).getByRole('button', { name: SUBTITLE_ADD_LANGUAGE_LABEL }),
+    ).toBeEnabled();
   });
 
   it('runs no automatic search when preferences are empty and default language is null', async () => {
     serveCatalog(EMPTY_DEFAULT_CATALOG);
     renderPlayer();
+    openFindDialog();
 
     await waitFor(() => expect(languageSelect().value).toBe(''));
     expect(searchQueries).toEqual([]);
-    expect(screen.getByRole('button', { name: SUBTITLE_ADD_LANGUAGE_LABEL })).toBeDisabled();
+    expect(
+      within(findDialog()).getByRole('button', { name: SUBTITLE_ADD_LANGUAGE_LABEL }),
+    ).toBeDisabled();
   });
 
   it('places added languages after preferred groups in add order', async () => {
@@ -1384,17 +1453,23 @@ describe('progressive grouped subtitle search', () => {
     };
     serveCatalog(catalog);
     renderPlayer();
+    openFindDialog();
     await waitFor(() => expect(searchQueries).toEqual(['en']));
 
     fireEvent.change(languageSelect(), { target: { value: 'pt-BR' } });
-    fireEvent.click(screen.getByRole('button', { name: SUBTITLE_ADD_LANGUAGE_LABEL }));
+    fireEvent.click(
+      within(findDialog()).getByRole('button', { name: SUBTITLE_ADD_LANGUAGE_LABEL }),
+    );
     await waitFor(() => expect(searchQueries).toContain('pt-BR'));
     fireEvent.change(languageSelect(), { target: { value: 'fr' } });
-    fireEvent.click(screen.getByRole('button', { name: SUBTITLE_ADD_LANGUAGE_LABEL }));
+    fireEvent.click(
+      within(findDialog()).getByRole('button', { name: SUBTITLE_ADD_LANGUAGE_LABEL }),
+    );
     await waitFor(() => expect(searchQueries).toContain('fr'));
-    const headings = within(region())
+    await readyPopup();
+    const headings = within(findDialog())
       .getAllByRole('heading')
-      .filter((heading) => /\(\d+\)$/.test(heading.textContent ?? ''))
+      .filter((heading) => / \(\d+\)$/.test(heading.textContent ?? ''))
       .map((heading) => heading.textContent);
     expect(headings).toEqual([
       subtitleGroupHeading(catalog.languages[1], 3),
@@ -1427,6 +1502,7 @@ describe('progressive grouped subtitle search', () => {
     );
 
     renderPlayer();
+    openFindDialog();
     expect(await screen.findByText('Dune.2021.PARTIAL-1')).toBeInTheDocument();
     expect(await screen.findByText(SUBTITLE_SEARCH_INCOMPLETE_COPY)).toBeInTheDocument();
     await act(async () => {
@@ -1434,7 +1510,7 @@ describe('progressive grouped subtitle search', () => {
     });
     expect(searchQueries).toHaveLength(1);
 
-    fireEvent.click(within(region()).getByRole('button', { name: SUBTITLE_RETRY_SEARCH_LABEL }));
+    fireEvent.click(retryGroup('pt-BR'));
     expect(await screen.findByText('Dune.2021.FRESH')).toBeInTheDocument();
     expect(screen.getByText('Dune.2021.PARTIAL-1')).toBeInTheDocument();
     expect(screen.queryByText(SUBTITLE_SEARCH_INCOMPLETE_COPY)).toBeNull();
@@ -1457,9 +1533,11 @@ describe('progressive grouped subtitle search', () => {
     );
 
     const view = renderPlayer();
+    openFindDialog();
     await waitFor(() => expect(searchQueries).toEqual(['1']));
     view.unmount();
     renderPlayer({ movieId: 2 });
+    openFindDialog();
     await screen.findByText('Dune.2021.MEDIA-2');
     await act(async () => {
       await sleep(250);
@@ -1475,11 +1553,14 @@ describe('progressive grouped subtitle search', () => {
       traceId: 'trace-409',
     });
     renderPlayer();
+    openFindDialog();
 
-    expect(await screen.findByText(SUBTITLE_PROVIDER_FAILURE_COPY)).toBeInTheDocument();
+    expect(
+      await within(findDialog()).findByText(SUBTITLE_PROVIDER_FAILURE_COPY),
+    ).toBeInTheDocument();
     expect(searchAcceptHeaders).toHaveLength(1);
     expect(searchAcceptHeaders[0]).toContain('text/event-stream');
-    expect(screen.queryByRole('button', { name: /^Get subtitle / })).toBeNull();
+    expect(within(findDialog()).queryByRole('button', { name: /^Get subtitle / })).toBeNull();
   });
 
   it('parses split chunks, ignores unknown events and consumes both named payloads', async () => {
@@ -1498,12 +1579,14 @@ describe('progressive grouped subtitle search', () => {
     );
 
     renderPlayer();
+    openFindDialog();
     expect(await screen.findByText('Dune.2021.CHUNKED')).toBeInTheDocument();
-    expect(await screen.findByText(SUBTITLE_READY_COPY)).toBeInTheDocument();
+    await readyPopup();
+    expect(groupFor('pt-BR').getAttribute('data-group-status')).toBe('ready');
     expect(screen.queryByText(/ignored/)).toBeNull();
   });
 
-  it('shows first-event read-only candidates with reason, disabled Get and zero POSTs', async () => {
+  it('shows first-event read-only candidates with reason, disabled ticks and zero POSTs', async () => {
     server.use(
       http.get('*/api/movies/:id/subtitles/search', () =>
         streamResponse([
@@ -1521,16 +1604,25 @@ describe('progressive grouped subtitle search', () => {
     );
 
     renderPlayer();
-    const row = await screen.findByText('Dune.2021.HASH');
-    expect(row.closest('li')).toHaveTextContent(PROVIDER_A.providerId);
-    expect(row.closest('li')).toHaveTextContent(SUBTITLE_HASH_MATCH_LABEL);
+    openFindDialog();
+    const row = await within(findDialog()).findByText('Dune.2021.HASH');
+    expect(row.closest('tr')).toHaveTextContent(PROVIDER_A.providerId);
+    expect(row.closest('tr')).toHaveTextContent(EXACT_FILE_COPY);
+    // FR-019: one read-only reason line above the table, results still shown.
     expect(
-      await screen.findByText(`${SUBTITLE_READ_ONLY_COPY} (library is read only)`),
+      await within(findDialog()).findByText(`${SUBTITLE_READ_ONLY_COPY} (library is read only)`),
     ).toBeInTheDocument();
-    expect(await screen.findByText(SUBTITLE_SEARCH_INCOMPLETE_COPY)).toBeInTheDocument();
-    getButtons().forEach((button) => expect(button).toBeDisabled());
+    expect(
+      within(findDialog()).getAllByText(`${SUBTITLE_READ_ONLY_COPY} (library is read only)`),
+    ).toHaveLength(1);
+    expect(
+      await within(findDialog()).findByText(SUBTITLE_SEARCH_INCOMPLETE_COPY),
+    ).toBeInTheDocument();
+    within(findDialog())
+      .getAllByRole('checkbox')
+      .forEach((box) => expect(box).toBeDisabled());
 
-    fireEvent.click(getButtons()[0]);
+    fireEvent.click(row);
     await act(async () => {
       await sleep(30);
     });
@@ -1591,10 +1683,19 @@ describe('provider summaries and quota from search', () => {
     );
 
     renderPlayer();
+    openFindDialog();
     await waitFor(() => expect(searchQueries.slice().sort()).toEqual(['en', 'pt-BR']));
-    const list = await within(region()).findByRole('list', {
-      name: SUBTITLE_PROVIDER_SUMMARY_LABEL,
-    });
+    await readyPopup();
+    const dialog = within(findDialog());
+    await waitFor(() =>
+      expect(
+        dialog.getByText(
+          '2 providers answered · Provider-A not answering · Provider-B not answering',
+        ),
+      ).toBeInTheDocument(),
+    );
+    openDetails();
+    const list = dialog.getByRole('list', { name: SUBTITLE_PROVIDER_SUMMARY_LABEL });
     expect(within(list).getByText('Provider-A')).toBeInTheDocument();
     expect(within(list).getByText('English: available')).toBeInTheDocument();
     expect(within(list).getByText('Portuguese (BR): timed out')).toBeInTheDocument();
@@ -1621,7 +1722,10 @@ describe('provider summaries and quota from search', () => {
     );
 
     renderPlayer();
-    const list = await within(region()).findByRole('list', {
+    openFindDialog();
+    await readyPopup();
+    openDetails();
+    const list = within(findDialog()).getByRole('list', {
       name: SUBTITLE_PROVIDER_SUMMARY_LABEL,
     });
     await waitFor(() =>
@@ -1656,8 +1760,13 @@ describe('provider summaries and quota from search', () => {
     );
 
     renderPlayer();
+    openFindDialog();
     await waitFor(() => expect(searchQueries.slice().sort()).toEqual(['en', 'pt-BR']));
-    const list = await within(region()).findByRole('list', {
+    await waitFor(() =>
+      expect(within(findDialog()).getByText(/1 provider answered/)).toBeInTheDocument(),
+    );
+    openDetails();
+    const list = within(findDialog()).getByRole('list', {
       name: SUBTITLE_PROVIDER_SUMMARY_LABEL,
     });
     await waitFor(() =>
@@ -2140,17 +2249,21 @@ describe('subtitle batch download', () => {
 describe('subtitle selection accessibility', () => {
   it('labels every candidate checkbox with its release name', async () => {
     renderPlayer();
-    await screen.findByText(SUBTITLE_READY_COPY);
+    openFindDialog();
+    await readyPopup();
     fireEvent.change(languageSelect(), { target: { value: 'en' } });
-    fireEvent.click(screen.getByRole('button', { name: SUBTITLE_ADD_LANGUAGE_LABEL }));
-    await screen.findByText(`${SEARCH.candidates[0].releaseName}-en`);
+    fireEvent.click(
+      within(findDialog()).getByRole('button', { name: SUBTITLE_ADD_LANGUAGE_LABEL }),
+    );
+    await within(findDialog()).findByText(`${SEARCH.candidates[0].releaseName}-en`);
 
-    expect(within(region()).getAllByRole('checkbox')).toHaveLength(SEARCH.candidates.length * 2);
+    await readyPopup();
+    expect(within(findDialog()).getAllByRole('checkbox')).toHaveLength(
+      SEARCH.candidates.length * 2,
+    );
     for (const candidate of SEARCH.candidates) {
       for (const releaseName of [candidate.releaseName, `${candidate.releaseName}-en`]) {
-        const checkbox = within(region()).getByRole('checkbox', {
-          name: subtitleSelectCandidateLabel(releaseName),
-        });
+        const checkbox = resultCheckbox(releaseName);
         expect(checkbox).toBeEnabled();
         expect(checkbox).not.toBeChecked();
       }
@@ -2296,8 +2409,12 @@ describe('must keep working (DEV-593 phase 2 regression pin)', () => {
   it('keeps the video playing when the provider times out', async () => {
     serveSearchProblem(504, { status: 504, reason: 'provider_timeout' });
     renderPlayer();
+    await screen.findByRole('radio', { name: TRACKS[0].label });
+    openFindDialog();
 
-    expect(await screen.findByText('The subtitle provider timed out.')).toBeInTheDocument();
+    expect(
+      await within(findDialog()).findByText('The subtitle provider timed out.'),
+    ).toBeInTheDocument();
     expect(within(region()).getByRole('radio', { name: TRACKS[0].label })).toBeInTheDocument();
     expect(media.calls).not.toContain('pause');
   });
@@ -2314,9 +2431,12 @@ describe('must keep working (DEV-593 phase 2 regression pin)', () => {
       }),
     );
     renderPlayer();
+    openFindDialog();
 
-    expect(await screen.findByText(SUBTITLE_READ_ONLY_COPY)).toBeInTheDocument();
-    getButtons().forEach((button) => expect(button).toBeDisabled());
+    expect(await within(findDialog()).findByText(SUBTITLE_READ_ONLY_COPY)).toBeInTheDocument();
+    within(findDialog())
+      .getAllByRole('checkbox')
+      .forEach((box) => expect(box).toBeDisabled());
     expect(media.calls).not.toContain('pause');
   });
 });
@@ -2570,12 +2690,376 @@ describe('DEV-593 US2 find subtitles popup from the tab (Group A)', () => {
     fireEvent.click(findMore());
     const dialog = await screen.findByRole('dialog', { name: DIALOG_TITLE });
 
+    // DEV-593 US3 FR-014: opening the popup now starts the one dialog-scoped search.
+    await waitFor(() => expect(searchQueries).toEqual(['pt-BR']));
+
     fireEvent.keyDown(document.activeElement ?? dialog, { key: 'Escape' });
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(findMore()).toHaveFocus();
     expect(media.calls.filter((call) => call === 'pause')).toHaveLength(0);
-    expect(searchQueries).toEqual([]);
+    // FR-008: the panel itself starts no search, and dismissal starts none either.
+    expect(searchQueries).toEqual(['pt-BR']);
     expect(screen.getByRole('tablist')).toBeInTheDocument();
+  });
+});
+
+describe('DEV-593 US3 find subtitles search, groups and provider line', () => {
+  const LONG_RELEASE = 'Dune.2021.2160p.UHD.BluRay.REMUX.HDR.HEVC.TrueHD.7.1.Atmos-FRAME';
+
+  function serveCandidates(
+    candidates: SubtitleSearchResponse['candidates'],
+    extra: Partial<SubtitleSearchResponse> = {},
+  ) {
+    server.use(
+      http.get('*/api/movies/:id/subtitles/search', ({ request }) => {
+        const language = new URL(request.url).searchParams.get('language') ?? '';
+        return streamResponse([
+          settledFrame({ ...SEARCH, ...extra, candidates }, language),
+          completedFrame(),
+        ]);
+      }),
+    );
+  }
+
+  it('renders the five result columns with the full release name, exact file mark, compact downloads and provider', async () => {
+    serveCandidates([
+      {
+        ...SEARCH.candidates[0],
+        candidateId: 'hash-1',
+        releaseName: LONG_RELEASE,
+        matchPercent: 98,
+        downloadCount: 1204,
+        hashMatch: true,
+      },
+    ]);
+    renderPlayer();
+    openFindDialog();
+    await readyPopup();
+
+    expect(
+      within(findDialog())
+        .getAllByRole('columnheader')
+        .map((header) => header.textContent),
+    ).toEqual(RESULT_COLUMNS);
+
+    const row = resultCheckbox(LONG_RELEASE).closest('tr') as HTMLElement;
+    expect(within(row).getByText(LONG_RELEASE)).toHaveClass('subtitles-tab-release');
+    expect(row).toHaveTextContent('98%');
+    expect(row).toHaveTextContent(EXACT_FILE_COPY);
+    expect(row).toHaveTextContent('1.2k');
+    expect(row).toHaveTextContent('OpenSubtitles');
+    expect(row).not.toHaveTextContent('Hash match');
+  });
+
+  it('ranks match percent then download count inside a group', async () => {
+    serveCandidates([
+      {
+        ...SEARCH.candidates[0],
+        candidateId: 'low',
+        releaseName: 'Dune.2021.LOW',
+        matchPercent: 41,
+        downloadCount: 900,
+      },
+      {
+        ...SEARCH.candidates[0],
+        candidateId: 'tie-low',
+        releaseName: 'Dune.2021.TIE-LOW',
+        matchPercent: 80,
+        downloadCount: 10,
+      },
+      {
+        ...SEARCH.candidates[0],
+        candidateId: 'tie-high',
+        releaseName: 'Dune.2021.TIE-HIGH',
+        matchPercent: 80,
+        downloadCount: 50,
+      },
+    ]);
+    renderPlayer();
+    openFindDialog();
+    await readyPopup();
+
+    expect(
+      within(findDialog())
+        .getAllByRole('checkbox')
+        .map((box) => box.getAttribute('aria-label')),
+    ).toEqual([
+      subtitleSelectCandidateLabel('Dune.2021.TIE-HIGH'),
+      subtitleSelectCandidateLabel('Dune.2021.TIE-LOW'),
+      subtitleSelectCandidateLabel('Dune.2021.LOW'),
+    ]);
+  });
+
+  it('toggles a row exactly once per action from the row body, the checkbox and its label', async () => {
+    renderPlayer();
+    openFindDialog();
+    await readyPopup();
+    const release = SEARCH.candidates[0].releaseName;
+    const row = resultCheckbox(release).closest('tr') as HTMLElement;
+
+    fireEvent.click(row);
+    expect(resultCheckbox(release)).toBeChecked();
+    fireEvent.click(row);
+    expect(resultCheckbox(release)).not.toBeChecked();
+
+    fireEvent.click(within(row).getByText(release));
+    expect(resultCheckbox(release)).toBeChecked();
+    fireEvent.click(within(row).getByText(release));
+    expect(resultCheckbox(release)).not.toBeChecked();
+
+    fireEvent.click(resultCheckbox(release));
+    expect(resultCheckbox(release)).toBeChecked();
+    fireEvent.click(resultCheckbox(release));
+    expect(resultCheckbox(release)).not.toBeChecked();
+
+    // FR-018: no per-row Get button exists.
+    expect(within(findDialog()).queryByRole('button', { name: /^Get subtitle / })).toBeNull();
+  });
+
+  it('keeps a result this movie already has visible and untickable with On this movie', async () => {
+    const release = SEARCH.candidates[0].releaseName;
+    const installed: SubtitleTrackDto = {
+      id: 'tok-installed',
+      label: 'Dune (2021)-pt-BR',
+      language: 'pt-BR',
+      isDefault: false,
+      provider: 'OpenSubtitles',
+      releaseName: release,
+    };
+    serveTracks([...TRACKS, installed]);
+    serveCandidates([{ ...SEARCH.candidates[0], releaseName: release }]);
+    renderPlayer();
+    openFindDialog();
+    await readyPopup();
+
+    const checkbox = resultCheckbox(release);
+    expect(checkbox).toBeDisabled();
+    expect(checkbox.closest('tr')).toHaveTextContent(ON_THIS_MOVIE_COPY);
+    fireEvent.click(checkbox.closest('tr') as HTMLElement);
+    expect(resultCheckbox(release)).not.toBeChecked();
+  });
+
+  it('keeps an out-of-quota result visible with the reset time and untickable', async () => {
+    const emptyQuota = { remainingDownloads: 0, resetAtUtc: '2026-03-04T14:32:00+00:00' };
+    serveCandidates([SEARCH.candidates[0]], {
+      quota: emptyQuota,
+      providers: [{ ...SEARCH.providers[0], quota: emptyQuota }],
+    });
+    renderPlayer();
+    openFindDialog();
+    await readyPopup();
+
+    const release = SEARCH.candidates[0].releaseName;
+    const checkbox = resultCheckbox(release);
+    expect(checkbox).toBeDisabled();
+    expect(checkbox.closest('tr')).toHaveTextContent(OUT_OF_QUOTA_COPY);
+    expect(checkbox.closest('tr')).toHaveTextContent(/Out of quota\. Resets at \d{2}:\d{2}\./);
+  });
+
+  it('names the failed provider in the footer line and lists state, reason and downloads left in Details', async () => {
+    const ok: SubtitleProviderOutcome = {
+      providerId: 'Provider-A',
+      state: 'ok',
+      reason: 'ok',
+      quota: { remainingDownloads: 9, resetAtUtc: null },
+    };
+    const failed: SubtitleProviderOutcome = {
+      providerId: 'Provider-B',
+      state: 'failed',
+      reason: 'provider_unavailable',
+      quota: null,
+    };
+    server.use(
+      http.get('*/api/movies/:id/subtitles/search', ({ request }) => {
+        const language = new URL(request.url).searchParams.get('language') ?? '';
+        return streamResponse([
+          settledFrame(SEARCH, language, ok),
+          settledFrame(SEARCH, language, failed),
+          completedFrame(2),
+        ]);
+      }),
+    );
+    renderPlayer();
+    openFindDialog();
+    await readyPopup();
+    const dialog = within(findDialog());
+
+    await waitFor(() =>
+      expect(
+        dialog.getByText('2 providers answered · Provider-B not answering'),
+      ).toBeInTheDocument(),
+    );
+    expect(dialog.queryByRole('list', { name: SUBTITLE_PROVIDER_SUMMARY_LABEL })).toBeNull();
+
+    openDetails();
+    const list = dialog.getByRole('list', { name: SUBTITLE_PROVIDER_SUMMARY_LABEL });
+    expect(within(list).getByText('Provider-A')).toBeInTheDocument();
+    expect(within(list).getByText('answered')).toBeInTheDocument();
+    expect(within(list).getByText(/Quota: 9 downloads left/)).toBeInTheDocument();
+    expect(within(list).getByText('Provider-B')).toBeInTheDocument();
+    expect(within(list).getByText('failed: provider_unavailable')).toBeInTheDocument();
+    expect(within(list).getByText(SUBTITLE_QUOTA_UNAVAILABLE_COPY)).toBeInTheDocument();
+  });
+
+  it('keeps every quota and provider summary out of the panel and below the first result group', async () => {
+    renderPlayer();
+    openFindDialog();
+    await readyPopup();
+
+    const dialog = findDialog();
+    const results = dialog.querySelector('.find-subtitles-results') as HTMLElement;
+    expect(results.textContent).not.toMatch(/Quota:|answered|Subtitles providers/);
+    const panel = document.querySelector('.subtitle-panel') as HTMLElement;
+    expect(panel.textContent).not.toMatch(/Quota:|answered|Subtitles providers/);
+
+    openDetails();
+    const footer = dialog.querySelector('.find-subtitles-footer') as HTMLElement;
+    expect(footer.textContent).toMatch(/answered/);
+    expect(footer.textContent).toMatch(/Quota:/);
+    expect(
+      within(footer).getByRole('list', { name: SUBTITLE_PROVIDER_SUMMARY_LABEL }),
+    ).toBeInTheDocument();
+    const firstGroup = dialog.querySelector('[data-group-status]') as HTMLElement;
+    expect(
+      firstGroup.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it('renders provider and release text as literal text and never as markup', async () => {
+    const markup = '<img src=x onerror="alert(1)">';
+    serveCandidates([{ ...SEARCH.candidates[0], releaseName: markup, providerId: markup }]);
+    renderPlayer();
+    openFindDialog();
+    await readyPopup();
+
+    expect(within(findDialog()).getAllByText(markup).length).toBeGreaterThan(0);
+    expect(findDialog().querySelector('img')).toBeNull();
+    expect(findDialog().textContent).toContain(markup);
+  });
+
+  it('uses the same language names in the tab headings as the popup group headings', async () => {
+    renderPlayer();
+    await screen.findByText(CATALOG.languages[0].englishName);
+    openFindDialog();
+    await readyPopup();
+
+    expect(within(region()).getByText(CATALOG.languages[0].englishName)).toBeInTheDocument();
+    expect(
+      within(groupFor('pt-BR')).getByText(
+        subtitleGroupHeading(CATALOG.languages[0], SEARCH.candidates.length),
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('says a language has no results and offers Retry in the heading of a failed language', async () => {
+    serveCatalog({ ...CATALOG, preferredLanguageCodes: ['pt-BR', 'en'] });
+    server.use(
+      http.get('*/api/movies/:id/subtitles/search', ({ request }) => {
+        const language = new URL(request.url).searchParams.get('language') ?? '';
+        if (language === 'en') {
+          return HttpResponse.json(
+            { status: 504, reason: 'provider_timeout' },
+            { status: 504, headers: { 'Content-Type': 'application/problem+json' } },
+          );
+        }
+        return streamResponse([
+          settledFrame({ ...SEARCH, candidates: [] }, language),
+          completedFrame(),
+        ]);
+      }),
+    );
+    renderPlayer();
+    openFindDialog();
+
+    expect(await within(findDialog()).findByText(SUBTITLE_NO_RESULTS_COPY)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        within(groupFor('en')).getByRole('button', {
+          name: subtitleRetryLanguageLabel('en'),
+        }),
+      ).toBeInTheDocument(),
+    );
+    expect(
+      within(groupFor('en')).getByText('The subtitle provider timed out.'),
+    ).toBeInTheDocument();
+  });
+
+  it('ignores a late provider answer from a dismissed popup for the same movie', async () => {
+    let calls = 0;
+    let releaseLate!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseLate = resolve;
+    });
+    server.use(
+      http.get('*/api/movies/:id/subtitles/search', ({ request }) => {
+        calls += 1;
+        const attempt = calls;
+        const language = new URL(request.url).searchParams.get('language') ?? '';
+        const frame = settledFrame(SEARCH, language, undefined, [
+          {
+            ...SEARCH.candidates[0],
+            candidateId: `attempt-${attempt}`,
+            releaseName: attempt === 1 ? 'Dune.2021.LATE' : 'Dune.2021.FRESH',
+          },
+        ]);
+        if (attempt > 1) return streamResponse([frame, completedFrame()]);
+        const encoder = new TextEncoder();
+        const body = new ReadableStream<Uint8Array>({
+          async start(controller) {
+            await gate;
+            controller.enqueue(encoder.encode(frame));
+            controller.close();
+          },
+        });
+        return new HttpResponse(body, { status: 200, headers: SSE_HEADERS });
+      }),
+    );
+
+    renderPlayer();
+    openFindDialog();
+    await waitFor(() => expect(calls).toBe(1));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    openFindDialog();
+    expect(await screen.findByText('Dune.2021.FRESH')).toBeInTheDocument();
+    await act(async () => {
+      releaseLate();
+      await sleep(120);
+    });
+
+    expect(screen.getByText('Dune.2021.FRESH')).toBeInTheDocument();
+    expect(screen.queryByText('Dune.2021.LATE')).toBeNull();
+  });
+
+  it('stacks rows below about 36rem while keeping header associations and checkbox names', async () => {
+    const width = 480;
+    const height = Math.round((width * 9) / 16);
+    vi.spyOn(HTMLMediaElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      width,
+      height,
+      top: 0,
+      left: 0,
+      right: width,
+      bottom: height,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    } as DOMRect);
+
+    renderPlayer();
+    openFindDialog();
+    await readyPopup();
+    await act(async () => {
+      window.dispatchEvent(new Event('resize'));
+    });
+
+    await waitFor(() => expect(findDialog()).toHaveAttribute('data-find-dialog-size', 'narrow'));
+    expect(findDialog().querySelector('.find-subtitles-results')).toHaveClass(
+      'find-subtitles-results-narrow',
+    );
+    expect(findDialog().querySelectorAll('th[scope="col"]')).toHaveLength(RESULT_COLUMNS.length);
+    expect(resultCheckbox(SEARCH.candidates[0].releaseName)).toBeEnabled();
   });
 });
