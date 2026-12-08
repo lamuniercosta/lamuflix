@@ -215,6 +215,98 @@ function readCompletedEvent(data: string): SearchCompletedEvent | null {
     : null;
 }
 
+function collectSelectedCandidateIds(
+  sessions: readonly SearchSession[],
+  selected: ReadonlySet<string>,
+): string[] {
+  return sessions
+    .flatMap((session) => rankCandidates(session.candidates))
+    .map((candidate) => candidate.candidateId)
+    .filter(
+      (candidateId, index, all) => selected.has(candidateId) && all.indexOf(candidateId) === index,
+    );
+}
+
+function isDownloadBlocked(
+  sessions: readonly SearchSession[],
+  selected: ReadonlySet<string>,
+): boolean {
+  return sessions.some(
+    (session) =>
+      session.availability?.enabled === false &&
+      session.candidates.some((candidate) => selected.has(candidate.candidateId)),
+  );
+}
+
+function buildBatchRows(
+  sessions: readonly SearchSession[],
+  ids: readonly string[],
+  selected: ReadonlySet<string>,
+): SubtitleBatchRow[] {
+  const details = new Map<string, SubtitleBatchRow>();
+  for (const session of sessions) {
+    for (const candidate of session.candidates) {
+      if (!selected.has(candidate.candidateId)) continue;
+      details.set(candidate.candidateId, {
+        candidateId: candidate.candidateId,
+        releaseName: candidate.releaseName,
+        language: session.language,
+        providerId: candidate.providerId,
+        status: 'waiting',
+        problem: null,
+      });
+    }
+  }
+  return ids.map(
+    (candidateId) =>
+      details.get(candidateId) ?? {
+        candidateId,
+        releaseName: candidateId,
+        language: '',
+        providerId: '',
+        status: 'waiting' as const,
+        problem: null,
+      },
+  );
+}
+
+function summarizeProviders(
+  sessions: readonly SearchSession[],
+  providerQuotas: Readonly<Record<string, SubtitleQuota | null>>,
+): readonly SubtitleProviderSummary[] {
+  const byProvider = new Map<string, Map<string, SubtitleProviderLanguageOutcome>>();
+  for (const session of sessions) {
+    for (const provider of session.providers) {
+      let byLanguage = byProvider.get(provider.providerId);
+      if (!byLanguage) {
+        byLanguage = new Map<string, SubtitleProviderLanguageOutcome>();
+        byProvider.set(provider.providerId, byLanguage);
+      }
+      byLanguage.set(session.language, {
+        language: session.language,
+        state: provider.state,
+        reason: provider.reason,
+      });
+    }
+  }
+  return Array.from(byProvider, ([providerId, byLanguage]) => ({
+    providerId,
+    outcomes: Array.from(byLanguage.values()),
+    quota: providerQuotas[providerId] ?? null,
+  }));
+}
+
+function findReadyCandidateSession(
+  sessions: readonly SearchSession[],
+  candidateId: string,
+): SearchSession | null {
+  const session = sessions.find((candidate) =>
+    candidate.candidates.some((item) => item.candidateId === candidateId),
+  );
+  if (!session || (session.status !== 'ready' && session.status !== 'incomplete')) return null;
+  return session.availability?.enabled === false ? null : session;
+}
+
 function applySettled(session: SearchSession, event: ProviderSettledEvent): SearchSession {
   const knownIds = new Set(session.candidates.map((candidate) => candidate.candidateId));
   const newcomers = event.candidates.filter(
@@ -228,6 +320,144 @@ function applySettled(session: SearchSession, event: ProviderSettledEvent): Sear
     availability: session.availability ?? event.downloadAvailability,
     quota: event.provider.quota ?? session.quota,
   };
+}
+
+type SearchSessionUpdate = (change: (current: SearchSession) => SearchSession) => void;
+
+interface SearchStreamObservers {
+  isCurrent: () => boolean;
+  aborted: () => boolean;
+  update: SearchSessionUpdate;
+  mayObserveSearchQuota: (providerId: string, startedAt: number) => boolean;
+  observeSearchQuota: (providerId: string, quota: SubtitleQuota | null) => void;
+}
+
+function handleProviderSettled(
+  data: string,
+  startedAt: number,
+  observers: SearchStreamObservers,
+): void {
+  const event = readSettledEvent(data);
+  if (!event) return;
+  observers.update((current) => applySettled(current, event));
+  if (observers.mayObserveSearchQuota(event.provider.providerId, startedAt)) {
+    observers.observeSearchQuota(event.provider.providerId, event.provider.quota);
+  }
+}
+
+function handleSearchFrame(
+  frame: string,
+  startedAt: number,
+  observers: SearchStreamObservers,
+): void {
+  const parsed = parseFrame(frame);
+  if (!parsed) return;
+  if (parsed.event === 'providerSettled') {
+    handleProviderSettled(parsed.data, startedAt, observers);
+  } else if (parsed.event === 'searchCompleted' && readCompletedEvent(parsed.data)) {
+    observers.update((current) => ({ ...current, status: 'ready' }));
+  }
+}
+
+async function drainSearchStream(
+  body: ReadableStream<Uint8Array>,
+  onFrame: (frame: string) => void,
+): Promise<void> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+    let boundary = buffer.indexOf('\n\n');
+    while (boundary >= 0) {
+      onFrame(buffer.slice(0, boundary));
+      buffer = buffer.slice(boundary + 2);
+      boundary = buffer.indexOf('\n\n');
+    }
+  }
+  buffer += decoder.decode();
+  if (buffer.trim()) onFrame(buffer);
+}
+
+async function consumeSearchStream(
+  body: ReadableStream<Uint8Array>,
+  startedAt: number,
+  observers: SearchStreamObservers,
+): Promise<void> {
+  try {
+    await drainSearchStream(body, (frame) => handleSearchFrame(frame, startedAt, observers));
+  } catch (error) {
+    if (observers.isCurrent() && !observers.aborted()) {
+      reportApiFailure(markApiTransportFailure(error));
+      observers.update((current) => ({ ...current, status: 'incomplete' }));
+    }
+    return;
+  }
+  observers.update((current) =>
+    current.status === 'searching' ? { ...current, status: 'incomplete' } : current,
+  );
+}
+
+async function finishHttpSearchError(
+  response: Response,
+  observers: SearchStreamObservers,
+): Promise<void> {
+  const raw = await response.text();
+  if (!observers.isCurrent()) return;
+  let body: unknown = raw;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    // Non-JSON error bodies keep the generic HTTP failure copy.
+  }
+  reportApiFailure({ response, error: body });
+  observers.update((current) => ({
+    ...current,
+    status: 'error',
+    problem: readSubtitleProblem(body),
+  }));
+}
+
+function applyJsonSearchBody(
+  body: SearchResponse,
+  startedAt: number,
+  observers: SearchStreamObservers,
+): void {
+  body.providers?.forEach((provider) => {
+    if (observers.mayObserveSearchQuota(provider.providerId, startedAt)) {
+      observers.observeSearchQuota(provider.providerId, provider.quota);
+    }
+  });
+  const provider = body.providers?.[0] ?? null;
+  observers.update((current) => ({
+    ...current,
+    status: 'ready',
+    candidates: body.candidates ?? current.candidates,
+    providers: body.providers ?? EMPTY_PROVIDERS,
+    availability: body.downloadAvailability ?? current.availability,
+    quota: provider?.quota ?? body.quota ?? current.quota,
+  }));
+}
+
+async function dispatchSearchResponse(
+  response: Response,
+  startedAt: number,
+  observers: SearchStreamObservers,
+): Promise<void> {
+  if (!response.ok) {
+    await finishHttpSearchError(response, observers);
+    return;
+  }
+  const contentType = response.headers.get('content-type') ?? '';
+  if (response.body && contentType.includes('text/event-stream')) {
+    await consumeSearchStream(response.body, startedAt, observers);
+    return;
+  }
+  const body = (await response.json()) as SearchResponse;
+  if (!observers.isCurrent()) return;
+  applyJsonSearchBody(body, startedAt, observers);
 }
 
 export function useSubtitleAcquisition(
@@ -251,6 +481,8 @@ export function useSubtitleAcquisition(
   const catalogGeneration = useRef(0);
   /** DEV-593 FR-014: one identity per dialog opening; dismissal and navigation invalidate it. */
   const openGeneration = useRef(0);
+  /** The generation already seeded with automatic sessions; re-runs for it reseed nothing. */
+  const seededOpenGeneration = useRef(-1);
   const activeSearches = useRef(new Map<string, ActiveSearch>());
   const downloadGeneration = useRef(0);
   const observationSequence = useRef(0);
@@ -329,7 +561,6 @@ export function useSubtitleAcquisition(
 
   useEffect(() => {
     if (!active || catalog.status !== 'ready') return;
-    openGeneration.current += 1;
     const automatic =
       catalog.preferredLanguageCodes.length > 0
         ? catalog.preferredLanguageCodes
@@ -337,14 +568,16 @@ export function useSubtitleAcquisition(
           ? [catalog.defaultLanguage]
           : [];
     if (automatic.length === 0) return;
-    setSessions((current) =>
-      current.length > 0
-        ? current
-        : automatic.map((language) =>
-            createSession(language, false, 0, ++observationSequence.current),
-          ),
-    );
+    // FR-014: one opening seeds one search. Dismissals and movie changes advance the
+    // generation, so a re-run for an already-seeded opening (for example a catalog identity
+    // change with the dialog open) must neither reseed nor orphan the in-flight search, or a
+    // later trigger starts it a second time.
+    if (seededOpenGeneration.current === openGeneration.current) return;
+    seededOpenGeneration.current = openGeneration.current;
     setChosenLanguage((current) => current ?? automatic[0] ?? null);
+    setSessions(
+      automatic.map((language) => createSession(language, false, 0, ++observationSequence.current)),
+    );
   }, [active, catalog]);
 
   /**
@@ -391,51 +624,10 @@ export function useSubtitleAcquisition(
 
   const downloadSelected = useCallback(() => {
     if (activeBatchGeneration.current !== null) return;
-    const ids = sessions
-      .flatMap((session) => rankCandidates(session.candidates))
-      .map((candidate) => candidate.candidateId)
-      .filter(
-        (candidateId, index, all) =>
-          selectedCandidates.current.has(candidateId) && all.indexOf(candidateId) === index,
-      );
-    if (ids.length === 0) return;
-    if (
-      sessions.some(
-        (session) =>
-          session.availability?.enabled === false &&
-          session.candidates.some((candidate) =>
-            selectedCandidates.current.has(candidate.candidateId),
-          ),
-      )
-    ) {
-      return;
-    }
-
-    const details = new Map<string, SubtitleBatchRow>();
-    for (const session of sessions) {
-      for (const candidate of session.candidates) {
-        if (!selectedCandidates.current.has(candidate.candidateId)) continue;
-        details.set(candidate.candidateId, {
-          candidateId: candidate.candidateId,
-          releaseName: candidate.releaseName,
-          language: session.language,
-          providerId: candidate.providerId,
-          status: 'waiting',
-          problem: null,
-        });
-      }
-    }
-    const rows = ids.map(
-      (candidateId) =>
-        details.get(candidateId) ?? {
-          candidateId,
-          releaseName: candidateId,
-          language: '',
-          providerId: '',
-          status: 'waiting' as const,
-          problem: null,
-        },
-    );
+    const selected = selectedCandidates.current;
+    const ids = collectSelectedCandidateIds(sessions, selected);
+    if (ids.length === 0 || isDownloadBlocked(sessions, selected)) return;
+    const rows = buildBatchRows(sessions, ids, selected);
 
     const generation = catalogGeneration.current;
     activeBatchGeneration.current = generation;
@@ -530,51 +722,12 @@ export function useSubtitleAcquisition(
       };
 
       const url = `/api/movies/${encodeURIComponent(String(numericId))}/subtitles/search?language=${encodeURIComponent(session.language)}`;
-
-      const consumeStream = async (body: ReadableStream<Uint8Array>) => {
-        const reader = body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = '';
-        const handleFrame = (frame: string) => {
-          const parsed = parseFrame(frame);
-          if (!parsed) return;
-          if (parsed.event === 'providerSettled') {
-            const event = readSettledEvent(parsed.data);
-            if (event) {
-              update((current) => applySettled(current, event));
-              if (mayObserveSearchQuota(event.provider.providerId, session.startedAt)) {
-                observeSearchQuota(event.provider.providerId, event.provider.quota);
-              }
-            }
-          } else if (parsed.event === 'searchCompleted') {
-            const event = readCompletedEvent(parsed.data);
-            if (event) update((current) => ({ ...current, status: 'ready' }));
-          }
-        };
-        try {
-          for (;;) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
-            let boundary = buffer.indexOf('\n\n');
-            while (boundary >= 0) {
-              handleFrame(buffer.slice(0, boundary));
-              buffer = buffer.slice(boundary + 2);
-              boundary = buffer.indexOf('\n\n');
-            }
-          }
-          buffer += decoder.decode();
-          if (buffer.trim()) handleFrame(buffer);
-        } catch (error) {
-          if (isCurrent() && !controller.signal.aborted) {
-            reportApiFailure(markApiTransportFailure(error));
-            update((current) => ({ ...current, status: 'incomplete' }));
-          }
-          return;
-        }
-        update((current) =>
-          current.status === 'searching' ? { ...current, status: 'incomplete' } : current,
-        );
+      const observers: SearchStreamObservers = {
+        isCurrent,
+        aborted: () => controller.signal.aborted,
+        update,
+        mayObserveSearchQuota,
+        observeSearchQuota,
       };
 
       void (async () => {
@@ -584,44 +737,7 @@ export function useSubtitleAcquisition(
             signal: controller.signal,
           });
           if (!isCurrent()) return;
-          if (!response.ok) {
-            const raw = await response.text();
-            if (!isCurrent()) return;
-            let body: unknown = raw;
-            try {
-              body = JSON.parse(raw);
-            } catch {
-              // Non-JSON error bodies keep the generic HTTP failure copy.
-            }
-            reportApiFailure({ response, error: body });
-            update((current) => ({
-              ...current,
-              status: 'error',
-              problem: readSubtitleProblem(body),
-            }));
-            return;
-          }
-          const contentType = response.headers.get('content-type') ?? '';
-          if (response.body && contentType.includes('text/event-stream')) {
-            await consumeStream(response.body);
-            return;
-          }
-          const body = (await response.json()) as SearchResponse;
-          if (!isCurrent()) return;
-          body.providers?.forEach((provider) => {
-            if (mayObserveSearchQuota(provider.providerId, session.startedAt)) {
-              observeSearchQuota(provider.providerId, provider.quota);
-            }
-          });
-          const provider = body.providers?.[0] ?? null;
-          update((current) => ({
-            ...current,
-            status: 'ready',
-            candidates: body.candidates ?? current.candidates,
-            providers: body.providers ?? EMPTY_PROVIDERS,
-            availability: body.downloadAvailability ?? current.availability,
-            quota: provider?.quota ?? body.quota ?? current.quota,
-          }));
+          await dispatchSearchResponse(response, session.startedAt, observers);
         } catch (error) {
           if (!isCurrent()) return;
           reportApiFailure(markApiTransportFailure(error));
@@ -672,28 +788,10 @@ export function useSubtitleAcquisition(
     [sessions],
   );
 
-  const providerSummaries = useMemo<readonly SubtitleProviderSummary[]>(() => {
-    const byProvider = new Map<string, Map<string, SubtitleProviderLanguageOutcome>>();
-    for (const session of sessions) {
-      for (const provider of session.providers) {
-        let byLanguage = byProvider.get(provider.providerId);
-        if (!byLanguage) {
-          byLanguage = new Map<string, SubtitleProviderLanguageOutcome>();
-          byProvider.set(provider.providerId, byLanguage);
-        }
-        byLanguage.set(session.language, {
-          language: session.language,
-          state: provider.state,
-          reason: provider.reason,
-        });
-      }
-    }
-    return Array.from(byProvider, ([providerId, byLanguage]) => ({
-      providerId,
-      outcomes: Array.from(byLanguage.values()),
-      quota: providerQuotas[providerId] ?? null,
-    }));
-  }, [providerQuotas, sessions]);
+  const providerSummaries = useMemo<readonly SubtitleProviderSummary[]>(
+    () => summarizeProviders(sessions, providerQuotas),
+    [providerQuotas, sessions],
+  );
 
   const candidates = useMemo(
     () => searchGroups.flatMap((group) => group.candidates),
@@ -762,11 +860,8 @@ export function useSubtitleAcquisition(
   const getCandidate = useCallback(
     (candidateId: string) => {
       if (downloadingCandidateId !== null) return;
-      const session = sessions.find((candidate) =>
-        candidate.candidates.some((item) => item.candidateId === candidateId),
-      );
-      if (!session || (session.status !== 'ready' && session.status !== 'incomplete')) return;
-      if (session.availability?.enabled === false) return;
+      const session = findReadyCandidateSession(sessions, candidateId);
+      if (!session) return;
       const downloadLanguage = session.language;
       const providerId =
         session.candidates.find((item) => item.candidateId === candidateId)?.providerId ?? '';
