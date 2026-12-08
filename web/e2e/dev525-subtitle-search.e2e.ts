@@ -211,9 +211,11 @@ test.describe('DEV-525 remote subtitle search and apply', () => {
       dialog.locator('[data-group-status]').first(),
       'the popup reports its language group settled',
     ).toHaveAttribute('data-group-status', 'ready', { timeout: context.waitBudgetMs });
-    const candidate = dialog.getByRole('checkbox', {
-      name: `Select subtitle ${fixture.release}`,
-    });
+    // Two settlements can publish the same release in a row, so the witness keeps to the first
+    // offered row; the applied track is asserted by id below.
+    const candidate = dialog
+      .getByRole('checkbox', { name: `Select subtitle ${fixture.release}` })
+      .first();
     await expect(candidate, 'the returned candidate is offered in the popup').toBeVisible({
       timeout: context.waitBudgetMs,
     });
