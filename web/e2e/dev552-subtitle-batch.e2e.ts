@@ -130,8 +130,12 @@ test.describe('DEV-552 grouped subtitle picker batch', () => {
   }) => {
     test.setTimeout(e2e.waitBudgetMs);
     const fixture = e2e.subtitleProvider;
-    const extra = fixture.additionalCandidates[0];
-    expect(extra, 'the e2e fixture provides a second batch candidate').toBeDefined();
+    // DEV-593 FR-019 marks the already-installed primary candidate as "On this movie", so the
+    // batch ticks the two additional candidates instead of that primary row.
+    const first = fixture.additionalCandidates[0];
+    const second = fixture.additionalCandidates[1];
+    expect(first, 'the e2e fixture provides a second batch candidate').toBeDefined();
+    expect(second, 'the e2e fixture provides a third batch candidate').toBeDefined();
     const title = fixture.movieTitle;
     const movieId = await openPlayer(page, request, title);
 
@@ -156,16 +160,16 @@ test.describe('DEV-552 grouped subtitle picker batch', () => {
     const tracksBefore = await readTrackIds(page, title);
 
     const firstCheckbox = dialog.getByRole('checkbox', {
-      name: `Select subtitle ${fixture.release}`,
+      name: `Select subtitle ${first.release}`,
     });
     const secondCheckbox = dialog.getByRole('checkbox', {
-      name: `Select subtitle ${extra.release}`,
+      name: `Select subtitle ${second.release}`,
     });
     await expect(firstCheckbox).toBeVisible({ timeout: e2e.waitBudgetMs });
     await expect(secondCheckbox).toBeVisible({ timeout: e2e.waitBudgetMs });
     await expect(
       dialog.getByRole('heading', { level: 3 }).filter({ hasText: /English/i }),
-    ).toContainText('(2)');
+    ).toContainText('(3)');
 
     // The player panel keeps the native checkbox outside its visual clipping area.
     await firstCheckbox.evaluate((element: HTMLInputElement) => element.click());
@@ -174,7 +178,7 @@ test.describe('DEV-552 grouped subtitle picker batch', () => {
     await expect(secondCheckbox).toBeChecked();
     const batchButton = dialog.getByRole('button', { name: 'Download 2' });
     await expect(batchButton).toBeEnabled();
-    await expect(dialog.getByText('2 selected')).toBeVisible();
+    await expect(dialog.getByText('2 selected', { exact: true })).toBeVisible();
 
     const downloads: Response[] = [];
     page.on('response', (response) => {
@@ -198,7 +202,7 @@ test.describe('DEV-552 grouped subtitle picker batch', () => {
     // FR-024: every row succeeded, so the popup closes on its own once the batch settles.
     await expect(dialog).toBeHidden({ timeout: e2e.waitBudgetMs });
 
-    const expectedLabels = [fixture.release, extra.release];
+    const expectedLabels = [first.release, second.release];
     const publishedLabels = downloadBodies.map((body) => body.track.label);
     await expect
       .poll(

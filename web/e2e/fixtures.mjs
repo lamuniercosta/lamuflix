@@ -272,6 +272,8 @@ export const SUBTITLE_PROVIDER_FIXTURE = {
   cueText: 'Fixture subtitle applied from the provider stub.',
   srt: `1\n${SRT_CUE_WINDOW}\nFixture subtitle applied from the provider stub.\n`,
   // DEV-552 SMOKE-001 needs two selectable candidates in one batch on one movie.
+  // DEV-593 FR-019 disables the installed primary candidate in the DEV-552 stack, so the batch
+  // fixture carries three Movie candidates: the primary plus two tickable additional ones.
   additionalCandidates: [
     {
       fileId: 910527,
@@ -279,6 +281,13 @@ export const SUBTITLE_PROVIDER_FIXTURE = {
       downloadCount: 927,
       cueText: 'Second subtitle applied from the provider stub.',
       srt: `1\n${SRT_CUE_WINDOW}\nSecond subtitle applied from the provider stub.\n`,
+    },
+    {
+      fileId: 910529,
+      release: 'Big Buck Bunny 2008 480p DEV552-BATCH-THIRD',
+      downloadCount: 641,
+      cueText: 'Third subtitle applied from the provider stub.',
+      srt: `1\n${SRT_CUE_WINDOW}\nThird subtitle applied from the provider stub.\n`,
     },
   ],
 };
