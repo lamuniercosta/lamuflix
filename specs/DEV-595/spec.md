@@ -24,7 +24,7 @@ None. The owner has already changed the ticket text (the file-stem step is dropp
 
 - **Where**: the subtitle search results the player shows for a movie — the Find subtitles results surface once DEV-593 has landed, or its DEV-593 successor after the Q6 pickup verification; before that, the existing playback acquisition results.
 - **What the user sees or does**: inside each language group, subtitles that the provider matched against the exact video file are listed first, above the broader results for the same movie. Everything else about a row is unchanged: same columns, same labels, same match percent and download count, same provider names. There is no new badge, mark, label or column, and no new control.
-- **What it needs to show up**: default Compose stack with at least one enabled subtitle provider, a library movie whose file has a usable video hash, and an OpenSubtitles configuration for the exact stage. Without a hash or without a provider that offers hash search, the user sees today's ordering.
+- **What it needs to show up**: default Compose stack with at least one enabled subtitle provider, a library movie whose file has a usable video hash, and an OpenSubtitles configuration for the exact stage. Without a hash or without a provider that offers hash search, no hash request is issued, but skipping that request does not drop explicit markers: a row carrying an explicit true hash-match flag from the broad stage still ranks first in its language group, and the current tie-breaks apply within each partition.
 
 ### Smoke Test *(mandatory when something is visible)*
 
