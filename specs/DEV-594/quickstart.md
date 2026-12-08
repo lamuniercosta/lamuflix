@@ -44,9 +44,9 @@ Gate result semantics are the standing ones: exit 0 passes; exit 1 fails; exit 2
 
 On the home cluster, for one qualifying library movie, with credentials scrubbed:
 
-1. Before the fix is deployed, on current main, run the `pt-BR` search, record the group's counts by real language, and capture the scrubbed upstream SubDL response paired with the actual route run. Preserve this baseline.
-2. On the fixed delivery build, run the same search for the same movie and record the group's counts by real language.
-3. Correlate route-visible SubDL rows to the paired upstream rows through the stable provider identifier or another verified one-to-one link, and count both runs by `subtitles[].language` through the same canonical decoder.
+1. Before the fix is deployed, on current main, run the `pt-BR` search, record the group's counts by real language, and capture the scrubbed upstream SubDL response paired with that actual before-fix route run. Preserve this baseline pair.
+2. On the fixed delivery build, run the same search for the same movie, record the group's counts by real language, and capture the scrubbed upstream SubDL response paired with that actual after-fix route run.
+3. Correlate each route run against its own paired upstream response through the stable provider identifier or another verified one-to-one link, and count both runs by `subtitles[].language` through the same canonical decoder.
 4. Confirm every SubDL row in the `pt-BR` group after the fix is Brazilian Portuguese.
 5. Report unresolved raw codes and uncorrelated rows explicitly, so that they cannot count as proven Brazilian Portuguese.
 6. Cite the SubDL codes and response field values recorded in `spec.md`.

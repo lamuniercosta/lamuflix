@@ -101,6 +101,17 @@ These values described the round-2 state and are retained as history only. They 
 
 Mirror sync and hash verification for the current head are deferred: the private artifact copies sit outside this worktree and outside the named write set.
 
+## Fix round 6 — Keel independent read-only analysis at 868a2053 (applied 2026-12-08)
+
+Applied the four numbered repairs to the Quill artifacts only. `brief.md` and `CONCLUSIONS.md` were not edited; no production, test or fixture file was touched. T001 and Gate 1 (T002) stay open.
+
+1. **Early settlement scope and pinned shapes** — `spec.md` FR-003a, SC-003, US3 scenarios 4–5, SMOKE-002 and the Key Entities provider-outcome entry; `data-model.md` carrier, mapped-empty settlement, a new mapped-nonempty preserved entry and the state-transition table; `plan.md` Summary and Verification 1–2; `tasks.md` T018, T040, T041 and the notes. The early settlement now applies only to the current SubDL registration when it has no candidates and carries the matching explicit outcome entry. Mapped-empty is pinned to state `ok`, the existing reason `ok` and quota `Unknown`; unmapped stays state `ok`, reason `language_not_offered` and quota `Unknown`. The existing nonempty success path keeps its explicit `ok` entry, candidate list and quota, and T041 explicitly must not discard normal successful mapped rows. Existing failure and other-provider fallback behaviour is unchanged. T040 and T018 gained the mapped-nonempty positive case.
+2. **Route-level HTTP-log assertions** — `tasks.md` T042, `spec.md` US3 scenarios 4–5 and SMOKE-002, and `plan.md` Verification 4 now require an exact HTTP-log assertion: exactly one SubDL subtitle search carrying the expected mapped code for the mapped-empty multi-identifier case, and exactly zero SubDL HTTP calls of any kind for the unmapped case, with the specific provider-line reason asserted for each (`ok` versus `language_not_offered`). The prerequisite movie lookup is exercised separately on the branch whose input kind needs it, and the mapped-empty case is never used as proof of zero calls.
+3. **T034 contradiction resolved** — `tasks.md` T034 and `plan.md` Verification 3 now keep the property on catalog-based keep/drop and the ranked canonical code only; the resolved binding and sidecar proof stay in the focused handler tests (T011) and the route and download tests (T022–T023). The earlier assertion of the bound language inside the property is removed.
+4. **Per-run paired live receipt** — `spec.md` FR-018, SC-009 and US5 scenario 4, `plan.md` Verification 5, `tasks.md` T004 and T025, and `quickstart.md` live-receipt steps now require a scrubbed upstream response paired with each actual route run: T004 captures the main pair before deployment, T025 captures the fixed-build pair during the after run, each route run is correlated against its own response, and both runs are counted through the same canonical decoder.
+
+Needs decision: none. Needs recon: none.
+
 ## Fix round 5 — plan challenge repair round (applied 2026-12-08)
 
 Applied the five numbered items of the **Quill edit list** in `specs/DEV-594/CONCLUSIONS.md`, in light of the approved Patron Q3 plan-challenge ruling (items 1–4) and the plan challenge decisions in `specs/DEV-594/brief.md`. `brief.md` and `CONCLUSIONS.md` were not edited. No production, test or fixture file was edited; the staged inputs were re-verified (SHA-256 identical to the recorded values, no credential-shaped fields, `api_key=<redacted>` only).
