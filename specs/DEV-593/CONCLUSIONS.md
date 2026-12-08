@@ -122,3 +122,35 @@ Reviewed `feature/593-spec` at `187f0beadd129bd1a326795272eebfa099495a9c` agains
 ## Supplemental Q3 ruling — Ledger M2 e2e rebinding
 
 DEV-593 Q3 SUPPLEMENTAL ACCEPT: Targeted selector and navigation rebinding is authorized in exactly `web/e2e/dev525-subtitle-search.e2e.ts`, `web/e2e/dev552-subtitle-batch.e2e.ts`, and `web/e2e/dev567-api-failure-toast.e2e.ts` so each drives Find more subtitles into the Find subtitles dialog instead of the removed in-tab Subtitle search region, preserving every existing regression assertion; the separate `web/e2e/dev593-find-subtitles-dialog.e2e.ts` is added under the existing Q3 approval for the ticket-required e2e. Basis: (1) `recon-DEV-593` lines 164-175 names the complete affected set and supporting paths/lines — the three e2e specs above plus `subtitlesTab.test.tsx`, already authorized under Q3. (2) This is the deliberate §2.3 item 6 ruling for tracked test files outside the original Q3 envelope; it preserves ticket behaviour, with Must keep working at ticket lines 91-104 and the e2e acceptance at lines 136-140 requiring DEV-552/DEV-553 regressions and the two-provider dialog flow to keep passing. (3) Q5 preservation and the green full suite require the rebinding with no assertion dropped, and no production file, dependency, API shape, schema, or LocalPlay change follows. No owner checkbox and no blocked structural.
+
+### Fix closure and Spec Kit read-back
+
+- Fix round 1 updated the spec, plan, tasks, subtitle UI checklist, Palette design and ADR 0058. Fix round 2 made the native fullscreen interaction start with a real Escape press in the plan, tasks and quickstart and added the Structure Decision citation. The ADR records the exact trigger. The browser interaction receipt is additional to all fifteen layout screenshots. The page-keydown and windowed partial-failure Escape witnesses remain distinct.
+- Ledger M2 is resolved in FR-032, the plan envelope and T001/T019/T020 under the supplemental Q3 ruling. Patron recorded the ruling in `5f19d296b30b5b081035c1e5f7570c41449e97f1`. The three existing e2e specs keep their assertions and get targeted entry-point rebinding. The new deterministic two-provider e2e stands separately.
+- Read-only `/speckit-analyze` completed after the final fixes. `check-prerequisites.ps1 -Json -RequireTasks -IncludeTasks` resolved the feature and private paths with `PYTHONUTF8=1`. There are 33 FRs, 10 SCs and 21 ordered tasks, with full requirement coverage, no unmapped tasks, no open ambiguity or duplication findings, and no constitution conflicts. The browser evidence remains assigned downstream of integration. The tracked diff and pending files are confined to the planning package and ADR.
+- Canonical and private `plan.md` match at SHA-256 `AF68E36DD5EA0BCDDD17703CEA458EBB6E7C725E1B0ABE2B702903CBAAF0AE33`. Canonical and private `tasks.md` match at `B496E3F5242FBEDA8823C2430BB9619600CC55475C40C25FBEF4A24AA5C1A080`.
+
+| Coverage | Task or evidence |
+| --- | --- |
+| FR-001–008 | T004–T006 |
+| FR-009–013 | T007–T009 and Chromium downstream |
+| FR-014–021 | T010–T013 |
+| FR-022–027 | T014–T016 |
+| FR-028–029 | T002–T003, T013 and T016 |
+| FR-030 | T010, T018 and Chromium downstream |
+| FR-031–033 | T000, T001, T011, T017 and T019 |
+| SC-001–005, SC-007 | Chromium downstream receipts and layout measurements |
+| SC-006, SC-008 | T018 and T019 |
+| SC-009–010 | T002–T003, T013, T016, T020 and downstream web gates |
+
+**PLAN FROZEN.** All 20 findings dispositioned and above-bar fixes verified in the planning package. Fifteen accepted, one accepted in part, four noted with no ticket. Ready for Patron `gate1: provisional`. Owner Gate 1 remains pending at T000.
+
+---
+
+## Phase 2 step 7 — gate1: provisional (Patron)
+
+DEV-593 gate1: provisional — recorded 2026-12-08.
+
+- Basis: `/speckit-analyze` clean after plan-challenge fixes (33 FRs, 10 SCs, 21 tasks, full coverage, no constitution conflicts) and all 20 plan-challenge findings dispositioned (15 accepted, 1 accepted in part, 4 noted, no ticket) with above-bar fixes verified in the frozen package, per the Fix closure and Spec Kit read-back above.
+- Basis: `specs/DEV-593/checklists/requirements.md` User-Visible Outcome items are ticked, and `spec.md` names no owner question — no ticket contradiction and no constitution departure in Q1–Q6 or the supplemental Q3 ruling, so no `blocked: structural` escalation applies.
+- Effect: `spec.md` Status line is `gate1: provisional`; owner Gate 1 remains pending at T000 until the user merges the DEV-593 spec PR. Rigger may open the DEV-593: spec PR and set YouTrack State to Gate 1.
