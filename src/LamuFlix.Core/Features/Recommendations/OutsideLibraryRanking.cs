@@ -185,29 +185,59 @@ public static class OutsideLibraryRanking
         OutsideLibraryRecommendationContribution contribution,
         RecommendationOptions options)
     {
+        if (!TryBuildContribution(contribution, options, library, seen, out var built))
+        {
+            return;
+        }
+
+        eligible.Add(built);
+    }
+
+    private static bool TryBuildContribution(
+        OutsideLibraryRecommendationContribution contribution,
+        RecommendationOptions options,
+        IReadOnlyList<OutsideLibraryMovieIdentity> library,
+        HashSet<(bool IsMarked, int SourceId, int TmdbId)> seen,
+        out OutsideLibraryEligibleContribution built)
+    {
         var marked = contribution.MarkedSeed;
         var weight = ContributionWeight(contribution, marked, library, options);
         if (weight is null || string.IsNullOrWhiteSpace(contribution.CandidateTitle))
         {
-            return;
+            built = null!;
+            return false;
         }
 
+        var title = contribution.CandidateTitle;
+        return TryDedupe(contribution, marked, weight.Value, title, seen, out built);
+    }
+
+    private static bool TryDedupe(
+        OutsideLibraryRecommendationContribution contribution,
+        OutsideLibraryMarkedSeed? marked,
+        long weight,
+        string candidateTitle,
+        HashSet<(bool IsMarked, int SourceId, int TmdbId)> seen,
+        out OutsideLibraryEligibleContribution built)
+    {
         var isMarked = marked is not null;
         var sourceId = marked?.MarkedTmdbId ?? contribution.SourceMovieId.Value;
         if (!seen.Add((isMarked, sourceId, contribution.TmdbId)))
         {
-            return;
+            built = null!;
+            return false;
         }
 
-        eligible.Add(new OutsideLibraryEligibleContribution(
+        built = new OutsideLibraryEligibleContribution(
             sourceId,
             isMarked,
             marked?.Title ?? contribution.SeedTitle,
-            weight.Value,
+            weight,
             contribution.TmdbId,
-            contribution.CandidateTitle,
+            candidateTitle,
             contribution.CandidateReleaseYear,
-            contribution.CandidatePosterPath));
+            contribution.CandidatePosterPath);
+        return true;
     }
 
     private static long? ContributionWeight(

@@ -29,58 +29,19 @@ public static class OutsideLibraryCollectionSelection
         var retained = new List<PendingAdmission>();
         using var candidates = OutsideLibraryRanking.Ranked(snapshot, options).GetEnumerator();
 
-        while (candidates.MoveNext())
-        {
-            var candidate = candidates.Current;
-            var resolved = Resolve(evidence, candidate.TmdbId);
-            if (!IsAdmitted(resolved))
-            {
-                continue;
-            }
-
-            var collectionId = CollectionOf(resolved);
-            if (IsRepresented(batches, 0, collectionId))
-            {
-                retained.Add(new PendingAdmission(candidate.Card, collectionId));
-                continue;
-            }
-
-            Place(batches, candidate.Card, collectionId);
-            if (IsFull(batches, 0))
-            {
-                break;
-            }
-        }
+        FillFirstBatch(candidates, evidence, batches, retained);
 
         if (IsSaturated(batches, requestedBatch))
         {
             return Serve(batches, requestedBatch);
         }
 
-        foreach (var pending in retained)
+        if (PlaceRetained(batches, retained, requestedBatch))
         {
-            Place(batches, pending.Card, pending.CollectionId);
-            if (IsSaturated(batches, requestedBatch))
-            {
-                return Serve(batches, requestedBatch);
-            }
+            return Serve(batches, requestedBatch);
         }
 
-        while (candidates.MoveNext())
-        {
-            var candidate = candidates.Current;
-            var resolved = Resolve(evidence, candidate.TmdbId);
-            if (!IsAdmitted(resolved))
-            {
-                continue;
-            }
-
-            Place(batches, candidate.Card, CollectionOf(resolved));
-            if (IsSaturated(batches, requestedBatch))
-            {
-                return Serve(batches, requestedBatch);
-            }
-        }
+        PlaceSuffix(candidates, evidence, batches, requestedBatch);
 
         return Serve(batches, requestedBatch);
     }
@@ -102,31 +63,7 @@ public static class OutsideLibraryCollectionSelection
         var retained = new List<PendingAdmission>();
         using var candidates = OutsideLibraryRanking.Ranked(snapshot, options).GetEnumerator();
 
-        while (candidates.MoveNext())
-        {
-            ct.ThrowIfCancellationRequested();
-            var candidate = candidates.Current;
-            var resolved = evidence.Peek(candidate.TmdbId) ?? await evidence.ResolveAsync(candidate.TmdbId, ct);
-            var verdict = OutsideLibraryEligibility.Evaluate(resolved);
-            recordVerdict?.Invoke(verdict);
-            if (verdict != OutsideLibraryVerdict.Admit)
-            {
-                continue;
-            }
-
-            var collectionId = CollectionOf(resolved);
-            if (IsRepresented(batches, 0, collectionId))
-            {
-                retained.Add(new PendingAdmission(candidate.Card, collectionId));
-                continue;
-            }
-
-            Place(batches, candidate.Card, collectionId);
-            if (IsFull(batches, 0))
-            {
-                break;
-            }
-        }
+        await FillFirstBatchAsync(candidates, evidence, batches, retained, ct, recordVerdict);
 
         if (IsSaturated(batches, requestedBatch))
         {
@@ -184,6 +121,128 @@ public static class OutsideLibraryCollectionSelection
         CancellationToken ct,
         Action<OutsideLibraryVerdict>? recordVerdict = null) =>
         (await SelectAsync(snapshot, options, evidence, 1, ct, recordVerdict)).Cards;
+
+    private static void FillFirstBatch(
+        IEnumerator<OutsideLibraryRankedCandidate> candidates,
+        OutsideLibraryEvidenceLookup evidence,
+        List<BatchAdmission> batches,
+        List<PendingAdmission> retained)
+    {
+        while (candidates.MoveNext())
+        {
+            var candidate = candidates.Current;
+            if (!TryStageFirst(candidate, evidence, batches, retained))
+            {
+                break;
+            }
+        }
+    }
+
+    private static bool TryStageFirst(
+        OutsideLibraryRankedCandidate candidate,
+        OutsideLibraryEvidenceLookup evidence,
+        List<BatchAdmission> batches,
+        List<PendingAdmission> retained)
+    {
+        var resolved = Resolve(evidence, candidate.TmdbId);
+        if (!IsAdmitted(resolved))
+        {
+            return true;
+        }
+
+        var collectionId = CollectionOf(resolved);
+        if (IsRepresented(batches, 0, collectionId))
+        {
+            retained.Add(new PendingAdmission(candidate.Card, collectionId));
+            return true;
+        }
+
+        Place(batches, candidate.Card, collectionId);
+        return !IsFull(batches, 0);
+    }
+
+    private static async Task FillFirstBatchAsync(
+        IEnumerator<OutsideLibraryRankedCandidate> candidates,
+        OutsideLibraryEvidenceLookup evidence,
+        List<BatchAdmission> batches,
+        List<PendingAdmission> retained,
+        CancellationToken ct,
+        Action<OutsideLibraryVerdict>? recordVerdict)
+    {
+        while (candidates.MoveNext())
+        {
+            ct.ThrowIfCancellationRequested();
+            var candidate = candidates.Current;
+            var resolved = evidence.Peek(candidate.TmdbId) ?? await evidence.ResolveAsync(candidate.TmdbId, ct);
+            recordVerdict?.Invoke(OutsideLibraryEligibility.Evaluate(resolved));
+            if (!TryStageFirstResolved(candidate, resolved, batches, retained))
+            {
+                break;
+            }
+        }
+    }
+
+    private static bool TryStageFirstResolved(
+        OutsideLibraryRankedCandidate candidate,
+        CandidateImdbEvidence? resolved,
+        List<BatchAdmission> batches,
+        List<PendingAdmission> retained)
+    {
+        if (OutsideLibraryEligibility.Evaluate(resolved) != OutsideLibraryVerdict.Admit)
+        {
+            return true;
+        }
+
+        var collectionId = CollectionOf(resolved);
+        if (IsRepresented(batches, 0, collectionId))
+        {
+            retained.Add(new PendingAdmission(candidate.Card, collectionId));
+            return true;
+        }
+
+        Place(batches, candidate.Card, collectionId);
+        return !IsFull(batches, 0);
+    }
+
+    private static void PlaceSuffix(
+        IEnumerator<OutsideLibraryRankedCandidate> candidates,
+        OutsideLibraryEvidenceLookup evidence,
+        List<BatchAdmission> batches,
+        int requestedBatch)
+    {
+        while (candidates.MoveNext())
+        {
+            var candidate = candidates.Current;
+            var resolved = Resolve(evidence, candidate.TmdbId);
+            if (!IsAdmitted(resolved))
+            {
+                continue;
+            }
+
+            Place(batches, candidate.Card, CollectionOf(resolved));
+            if (IsSaturated(batches, requestedBatch))
+            {
+                return;
+            }
+        }
+    }
+
+    private static bool PlaceRetained(
+        List<BatchAdmission> batches,
+        IReadOnlyList<PendingAdmission> retained,
+        int requestedBatch)
+    {
+        foreach (var pending in retained)
+        {
+            Place(batches, pending.Card, pending.CollectionId);
+            if (IsSaturated(batches, requestedBatch))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private static bool PlaceRetained(
         List<BatchAdmission> batches,
