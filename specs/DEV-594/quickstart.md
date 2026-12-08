@@ -10,7 +10,7 @@ Backend-only feature (`ui:none`). No new dependency, no contract change, no sche
 - Subtitle acquisition configured for the running app: a usable SubDL key under `Subtitles:SubDl` for SubDL rows; OpenSubtitles unchanged. Effectively-disabled or invalid SubDL makes zero outbound calls and is not an error (constitution Principle VII).
 - At least one library movie, for the smoke scenarios.
 - For the live receipt: a home-cluster library movie for which SubDL has Brazilian Portuguese results, with credentials scrubbed.
-- **Evidence**: the live SubDL v2 probe is received and recorded in `spec.md` (the five verified codes, case-insensitive request codes, the uppercase `subtitles[].language` response field with display-only `lang`, confirmed `BR_PT` availability, and the three staged sanitized bodies under `specs/DEV-594/fixtures/subdl/`). No inferred mapping is built. Gate 1 stays pending the spec workflow: a clean `/speckit-analyze`, the size-M plan challenge, and the owner merge of the specs-only PR.
+- **Evidence**: the live SubDL v2 probe is received and recorded in `spec.md` (the five verified codes, case-insensitive request codes, the uppercase `subtitles[].language` response field with display-only `lang`, confirmed `BR_PT` availability, and the three staged sanitized bodies under `specs/DEV-594/fixtures/subdl/`, with the About Time and Parasite captures kept separate). No inferred mapping is built. Gate 1 stays pending Keel's independent reread of the repaired head and the owner merge of the specs-only PR.
 
 ## Run the app
 
@@ -37,18 +37,20 @@ Gate result semantics are the standing ones: exit 0 passes; exit 1 fails; exit 2
 ## Smoke scenarios (user terms)
 
 - **SMOKE-001**: movie with SubDL and OpenSubtitles results → search `Portuguese (BR)` → the `pt-BR` group shows only Brazilian Portuguese rows, and the other groups still show their own rows.
-- **SMOKE-002**: search a language with no verified SubDL mapping — `de` (German), which has no verified mapping and sits out under the Patron Q2 disposition → SubDL makes zero outbound calls of any kind, including the prerequisite movie lookup, and the provider line shows SubDL settled as not offered (state `ok`, reason `language_not_offered`, no candidates, quota `Unknown`) with no SubDL rows, while the other providers' rows are unaffected.
+- **SMOKE-002**: search a language with no verified SubDL mapping — `de` (German), which has no verified mapping and sits out under the Patron Q2 disposition → SubDL makes zero outbound HTTP calls of any kind, including the prerequisite movie lookup, and the provider line shows SubDL settled as not offered (state `ok`, reason `language_not_offered`, no candidates, quota `Unknown`) with no SubDL rows, while a working sibling provider's rows for that language are listed and no later SubDL attempt is made even when the search carried several identifiers. The same shape appears for a mapped language whose first SubDL response holds no row in that language: SubDL's terminal result shows on the provider line, no SubDL row appears, the sibling provider's matching row is listed, and SubDL is not asked again for another identifier.
 - **SMOKE-003**: select a `Portuguese (BR)` row and download it → the new track appears as a `Portuguese (BR)` track, the download record names it, and the sidecar written is `-pt-BR.srt` holding that row's bytes.
 
 ## Live before/after receipt (separate from the automated tests)
 
 On the home cluster, for one qualifying library movie, with credentials scrubbed:
 
-1. On current main, run the `pt-BR` search and record the group's counts by real language. Preserve this baseline before the fix is deployed.
-2. On the fixed delivery build, run the same search and record the group's counts by real language.
-3. Confirm every SubDL row in the `pt-BR` group after the fix is Brazilian Portuguese.
-4. Cite the SubDL codes and response field values recorded in `spec.md`.
+1. Before the fix is deployed, on current main, run the `pt-BR` search, record the group's counts by real language, and capture the scrubbed upstream SubDL response paired with the actual route run. Preserve this baseline.
+2. On the fixed delivery build, run the same search for the same movie and record the group's counts by real language.
+3. Correlate route-visible SubDL rows to the paired upstream rows through the stable provider identifier or another verified one-to-one link, and count both runs by `subtitles[].language` through the same canonical decoder.
+4. Confirm every SubDL row in the `pt-BR` group after the fix is Brazilian Portuguese.
+5. Report unresolved raw codes and uncorrelated rows explicitly, so that they cannot count as proven Brazilian Portuguese.
+6. Cite the SubDL codes and response field values recorded in `spec.md`.
 
 ## Downstream checkpoints (not part of this draft)
 
-Gate-only verification, review, rebase and rebased-head gates are sequenced by the Conductor on the owning seats. This draft claims no gate result and no merge readiness. Gate 1 stays closed until the clean `/speckit-analyze`, the size-M plan challenge and the owner merge of the specs-only PR complete. The scrubbed live before/after delivery receipt remains owed and is not claimed by this draft.
+Gate-only verification, review, rebase and rebased-head gates are sequenced by the Conductor on the owning seats. This draft claims no gate result and no merge readiness. Gate 1 stays closed until Keel's independent reread of the repaired head and the owner merge of the specs-only PR complete. The scrubbed live before/after delivery receipt remains owed and is not claimed by this draft.
