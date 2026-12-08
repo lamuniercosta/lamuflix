@@ -425,6 +425,76 @@ public sealed class OutsideLibraryCollectionSelectionTests
         filteredScore.ShouldBe(4);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void Select_NonPositiveBatch_ThrowsArgumentOutOfRange(int requestedBatch)
+    {
+        // act
+        var failure = Should.Throw<ArgumentOutOfRangeException>(() =>
+            OutsideLibraryCollectionSelection.Select(
+                Snapshot(Contributions(201, 2)),
+                Options(),
+                new OutsideLibraryEvidenceLookup(new Dictionary<int, CandidateImdbEvidence>(), Now),
+                requestedBatch));
+
+        // assert
+        failure.ParamName.ShouldBe("requestedBatch");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task SelectAsync_NonPositiveBatch_ThrowsArgumentOutOfRange(int requestedBatch)
+    {
+        // act
+        var failure = await Should.ThrowAsync<ArgumentOutOfRangeException>(() =>
+            OutsideLibraryCollectionSelection.SelectAsync(
+                Snapshot(Contributions(201, 2)),
+                Options(),
+                new OutsideLibraryEvidenceLookup(new Dictionary<int, CandidateImdbEvidence>(), Now),
+                requestedBatch,
+                TestContext.Current.CancellationToken));
+
+        // assert
+        failure.ParamName.ShouldBe("requestedBatch");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void SelectRanked_NonPositiveBatch_ThrowsArgumentOutOfRange(int requestedBatch)
+    {
+        // act
+        var failure = Should.Throw<ArgumentOutOfRangeException>(() =>
+            OutsideLibraryCollectionSelection.SelectRanked(
+                Snapshot(Contributions(201, 2)),
+                Options(),
+                requestedBatch));
+
+        // assert
+        failure.ParamName.ShouldBe("requestedBatch");
+    }
+
+    [Fact]
+    public void Select_AllRejected_ReturnsEmptyFirstBatch()
+    {
+        // arrange
+        var evidence = Enumerable.Range(400, 5).ToDictionary(id => id, _ => Failure());
+        var lookup = new OutsideLibraryEvidenceLookup(evidence, Now);
+
+        // act
+        var selection = OutsideLibraryCollectionSelection.Select(
+            Snapshot(Contributions(400, 5)),
+            Options(),
+            lookup,
+            2);
+
+        // assert
+        selection.ServedBatch.ShouldBe(1);
+        selection.Cards.ShouldBeEmpty();
+    }
+
     [Fact]
     public void Admit_NullSnapshot_ThrowsArgumentNullException()
     {

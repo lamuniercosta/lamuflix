@@ -185,7 +185,8 @@ public static class OutsideLibraryRanking
         OutsideLibraryRecommendationContribution contribution,
         RecommendationOptions options)
     {
-        if (!TryBuildContribution(contribution, options, library, seen, out var built))
+        var built = TryBuildContribution(contribution, options, library, seen);
+        if (built is null)
         {
             return;
         }
@@ -193,42 +194,37 @@ public static class OutsideLibraryRanking
         eligible.Add(built);
     }
 
-    private static bool TryBuildContribution(
+    private static OutsideLibraryEligibleContribution? TryBuildContribution(
         OutsideLibraryRecommendationContribution contribution,
         RecommendationOptions options,
         IReadOnlyList<OutsideLibraryMovieIdentity> library,
-        HashSet<(bool IsMarked, int SourceId, int TmdbId)> seen,
-        out OutsideLibraryEligibleContribution built)
+        HashSet<(bool IsMarked, int SourceId, int TmdbId)> seen)
     {
         var marked = contribution.MarkedSeed;
         var weight = ContributionWeight(contribution, marked, library, options);
         if (weight is null || string.IsNullOrWhiteSpace(contribution.CandidateTitle))
         {
-            built = null!;
-            return false;
+            return null;
         }
 
-        var title = contribution.CandidateTitle;
-        return TryDedupe(contribution, marked, weight.Value, title, seen, out built);
+        return TryDedupe(contribution, marked, weight.Value, contribution.CandidateTitle, seen);
     }
 
-    private static bool TryDedupe(
+    private static OutsideLibraryEligibleContribution? TryDedupe(
         OutsideLibraryRecommendationContribution contribution,
         OutsideLibraryMarkedSeed? marked,
         long weight,
         string candidateTitle,
-        HashSet<(bool IsMarked, int SourceId, int TmdbId)> seen,
-        out OutsideLibraryEligibleContribution built)
+        HashSet<(bool IsMarked, int SourceId, int TmdbId)> seen)
     {
         var isMarked = marked is not null;
         var sourceId = marked?.MarkedTmdbId ?? contribution.SourceMovieId.Value;
         if (!seen.Add((isMarked, sourceId, contribution.TmdbId)))
         {
-            built = null!;
-            return false;
+            return null;
         }
 
-        built = new OutsideLibraryEligibleContribution(
+        return new OutsideLibraryEligibleContribution(
             sourceId,
             isMarked,
             marked?.Title ?? contribution.SeedTitle,
@@ -237,7 +233,6 @@ public static class OutsideLibraryRanking
             candidateTitle,
             contribution.CandidateReleaseYear,
             contribution.CandidatePosterPath);
-        return true;
     }
 
     private static long? ContributionWeight(
