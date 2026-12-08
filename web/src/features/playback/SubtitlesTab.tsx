@@ -1,10 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type Ref } from 'react';
 import { client } from '../../api/client';
 import { subtitleSelectLabel } from './subtitleCopy';
 import SubtitleSelector from './SubtitleSelector';
 import type { SubtitlePlayback, SubtitleTrack } from './useSubtitlePlayback';
 import './SubtitlesTab.css';
 
+/** Shared with the Find subtitles dialog (DEV-593 FR-010 title lead). */
+export const FIND_SUBTITLES_COPY = 'Find subtitles';
+/** Closed dismissal copy for the dialog; the ticket fixes no wording for this label. */
+export const FIND_SUBTITLES_CLOSE_LABEL = 'Close find subtitles';
 /** Shared with the Find subtitles dialog (DEV-593 FR-006, brief Q5 copy decision). */
 export const SUBTITLE_FIND_MORE_COPY = 'Find more subtitles';
 /** Shared with the Find subtitles dialog (DEV-593 brief Q5 no-tracks copy decision). */
@@ -14,6 +18,10 @@ export interface SubtitlesTabProps {
   title: string;
   movieId: number;
   playback: SubtitlePlayback;
+  /** FR-009: opens the Find subtitles popup. */
+  onFindMore?: () => void;
+  /** FR-011: the dismiss path returns focus here. */
+  findMoreRef?: Ref<HTMLButtonElement>;
 }
 
 /**
@@ -77,7 +85,13 @@ function withLanguageHeadings(
   }));
 }
 
-export default function SubtitlesTab({ title, movieId, playback }: SubtitlesTabProps) {
+export default function SubtitlesTab({
+  title,
+  movieId,
+  playback,
+  onFindMore,
+  findMoreRef,
+}: SubtitlesTabProps) {
   const languageNames = useLanguageNames(movieId);
   const tracks = withLanguageHeadings(playback.tracks, languageNames);
   const noTracks = playback.listStatus === 'ready' && tracks.length === 0;
@@ -101,7 +115,12 @@ export default function SubtitlesTab({ title, movieId, playback }: SubtitlesTabP
           />
         )}
       </div>
-      <button type="button" className="lamu-action-quiet subtitles-tab-find-more">
+      <button
+        ref={findMoreRef}
+        type="button"
+        className="lamu-action-quiet subtitles-tab-find-more"
+        onClick={onFindMore}
+      >
         {SUBTITLE_FIND_MORE_COPY}
       </button>
     </section>

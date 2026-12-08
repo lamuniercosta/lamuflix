@@ -1,4 +1,4 @@
-import { useId, useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useId, useRef, type KeyboardEvent as ReactKeyboardEvent, type Ref } from 'react';
 import {
   CLOSE_SUBTITLES_PANEL_LABEL,
   SUBTITLES_LABEL,
@@ -21,6 +21,10 @@ export interface SubtitlePanelProps {
   narrowPlayer?: boolean;
   onTabChange: (tab: SubtitlePanelTab) => void;
   onClose: () => void;
+  /** FR-009: opens the Find subtitles popup from the installed-track list. */
+  onFindMore?: () => void;
+  /** FR-011: the popup dismiss path returns focus to Find more subtitles. */
+  findMoreRef?: Ref<HTMLButtonElement>;
   options: SubtitleOptionsProps;
 }
 
@@ -35,6 +39,8 @@ export default function SubtitlePanel({
   narrowPlayer = false,
   onTabChange,
   onClose,
+  onFindMore,
+  findMoreRef,
   options,
 }: SubtitlePanelProps) {
   const baseId = useId();
@@ -131,7 +137,13 @@ export default function SubtitlePanel({
         aria-labelledby={tabId('subtitles')}
         hidden={activeTab !== 'subtitles'}
       >
-        <SubtitlesTab title={title} movieId={movieId} playback={playback} />
+        <SubtitlesTab
+          title={title}
+          movieId={movieId}
+          playback={playback}
+          onFindMore={onFindMore}
+          findMoreRef={findMoreRef}
+        />
       </div>
       <div
         className="subtitle-panel-body"

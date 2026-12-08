@@ -47,8 +47,87 @@
   justify-self: start;
 }
 
+/*
+ * DEV-593 FR-009/FR-030: the Find subtitles popup renders inside the player boundary so it shows
+ * in fullscreen. It is ~90% of the player width up to ~64rem and up to ~85% of its height, and it
+ * fills a narrow player. Geometry is proven by the Chromium receipts; jsdom only sees the
+ * data-find-dialog-size hook. Styled from existing theme tokens, no new token.
+ */
+.find-subtitles-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  padding: var(--lamu-space-4);
+  background: rgb(18 14 20 / 0.7);
+}
+
+.find-subtitles-dialog {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  width: 90%;
+  max-width: 64rem;
+  max-height: 85%;
+  overflow: auto;
+  padding: var(--lamu-space-3);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--lamu-radius-control);
+  background: var(--color-panel);
+  color: var(--color-ink);
+  /* media-controller sets line-height: 0 on its host; keep the dialog readable. */
+  line-height: normal;
+}
+
+.find-subtitles-dialog[data-find-dialog-size='narrow'] {
+  width: 100%;
+  max-width: none;
+  max-height: 100%;
+}
+
+.find-subtitles-dialog:focus-visible,
+.find-subtitles-close:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.find-subtitles-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--lamu-space-2);
+  border-bottom: 1px solid var(--color-rule);
+}
+
+.find-subtitles-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.find-subtitles-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.5rem;
+  min-height: 2.5rem;
+  border: 1px solid var(--color-boundary);
+  border-radius: var(--lamu-radius-control);
+  background: transparent;
+  color: var(--color-ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.find-subtitles-results {
+  min-width: 0;
+  min-height: 0;
+  padding-top: var(--lamu-space-2);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .subtitles-tab * {
+  .subtitles-tab *,
+  .find-subtitles-dialog * {
     animation: none !important;
     transition: none !important;
   }

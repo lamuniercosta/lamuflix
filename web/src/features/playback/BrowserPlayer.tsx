@@ -38,6 +38,7 @@ import {
 } from './playerCopy';
 import { SUBTITLES_LABEL, SUBTITLES_TRIGGER_COPY } from './subtitleCopy';
 import CaptionOverlay from './CaptionOverlay';
+import FindSubtitlesDialog from './FindSubtitlesDialog';
 import SubtitlePanel, { type SubtitlePanelTab } from './SubtitlePanel';
 import { applySubtitleTrackModes, watchSubtitleTrackModes } from './subtitleTrackModes';
 import type { SubtitleDelayDirection } from './subtitleTiming';
@@ -91,6 +92,8 @@ export interface BrowserPlayerProps {
   title: string;
   movieId: number | string;
   streamUrl: string;
+  /** Movie release year for the FR-010 Find subtitles title, from the player movie context. */
+  year?: number | string | null;
   localPlayEnabled?: boolean;
   onOpenLocal?: () => void;
   onDiagnostic?: (diagnostic: MediaDiagnostic) => void;
@@ -208,6 +211,7 @@ export default function BrowserPlayer({
   title,
   movieId,
   streamUrl,
+  year,
   localPlayEnabled = false,
   onOpenLocal,
   onDiagnostic,
@@ -233,9 +237,18 @@ export default function BrowserPlayer({
   const menuRef = useRef<HTMLDivElement | null>(null);
   const muteButtonRef = useRef<HTMLElement | null>(null);
   const volumeRangeRef = useRef<HTMLElement | null>(null);
+  const findMoreRef = useRef<HTMLButtonElement | null>(null);
   const panelId = useId();
   const menuId = useId();
   const [ccSurface, setCcSurface] = useState<CcSurface>(() => freshSurface(movieId));
+  const [findDialog, setFindDialog] = useState<{ movieId: number | string; open: boolean }>(() => ({
+    movieId,
+    open: false,
+  }));
+  /** Movie-scoped like the CC surface: navigating to another movie never inherits the popup. */
+  const findOpen = findDialog.movieId === movieId && findDialog.open;
+  /** Synchronous mirror of `findOpen` so the two dismissal paths cannot both run. */
+  const findOpenRef = useRef(false);
   const surface = ccSurface.movieId === movieId ? ccSurface : freshSurface(movieId);
   const ccOpen = surface.open;
   const ccTab = surface.tab;
@@ -285,7 +298,8 @@ export default function BrowserPlayer({
   useEffect(() => {
     ccOpenRef.current = ccOpen;
     menuOpenRef.current = settingsOpen;
-  }, [ccOpen, settingsOpen]);
+    findOpenRef.current = findOpen;
+  }, [ccOpen, settingsOpen, findOpen]);
 
   const cancelPendingClick = useCallback(() => {
     if (pendingClickRef.current === null) return;
@@ -366,6 +380,27 @@ export default function BrowserPlayer({
     mediaElement.addEventListener('ratechange', sync);
     return () => mediaElement.removeEventListener('ratechange', sync);
   }, [mediaElement]);
+
+  /** FR-009: Find more subtitles opens the in-player popup over the still-playing video. */
+  const openFindDialog = useCallback(() => {
+    findOpenRef.current = true;
+    setFindDialog({ movieId, open: true });
+  }, [movieId]);
+
+  /**
+   * FR-011: the one common dismiss path. Every dismissal control runs it, it leaves playback
+   * state and position untouched, keeps the CC panel open, and returns focus to
+   * **Find more subtitles**. The ref guard makes the dismissal and the focus return happen once
+   * even when a page Escape and a `fullscreenchange` exit race.
+   */
+  const dismissFindDialog = useCallback(() => {
+    if (!findOpenRef.current) return;
+    findOpenRef.current = false;
+    setFindDialog({ movieId, open: false });
+    const trigger = findMoreRef.current;
+    if (trigger?.isConnected) trigger.focus();
+    else regionRef.current?.focus();
+  }, [movieId]);
 
   const restoreTriggerFocus = useCallback((opened: 'cc' | 'menu') => {
     const trigger = opened === 'cc' ? ccTriggerRef.current : gearTriggerRef.current;
@@ -543,6 +578,8 @@ export default function BrowserPlayer({
       isContainedInAny(node, [ccTriggerRef.current, gearTriggerRef.current]);
 
     const onPointerDown = (event: Event) => {
+      // While the popup is open the backdrop owns the pointer handling (FR-011).
+      if (findOpenRef.current) return;
       const cc = ccOpenRef.current;
       const menu = menuOpenRef.current;
       if (!cc && !menu) return;
@@ -559,6 +596,12 @@ export default function BrowserPlayer({
       const exited = wasFullscreen === null ? !fullscreen : wasFullscreen && !fullscreen;
       wasFullscreen = fullscreen;
       if (!exited) return;
+      // FR-011: leaving native fullscreen with the popup open re-enters the same dismiss path
+      // once and keeps the CC panel open and rendered; playback is untouched.
+      if (findOpenRef.current) {
+        dismissFindDialog();
+        return;
+      }
       const cc = ccOpenRef.current;
       const menu = menuOpenRef.current;
       if (!cc && !menu) return;
@@ -572,7 +615,7 @@ export default function BrowserPlayer({
       document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('fullscreenchange', onFullscreenChange);
     };
-  }, [cancelPendingClick, closeSurface, closeSurfaceAndRestore, panelId]);
+  }, [cancelPendingClick, closeSurface, closeSurfaceAndRestore, dismissFindDialog, panelId]);
 
   const handleEscapeKey = useCallback(
     (event: ReactKeyboardEvent<HTMLElement>): boolean => {
@@ -696,6 +739,9 @@ export default function BrowserPlayer({
   const handleKeyDown = useCallback(
     (event: ReactKeyboardEvent<HTMLElement>) => {
       if (event.defaultPrevented) return;
+      // FR-013: while the popup is open the player hotkeys are off, so Space and the arrow keys
+      // never reach the pause or seek handlers from a shell control outside the dialog either.
+      if (findOpenRef.current) return;
       if (!isPlayerOwned(event.target, regionRef.current)) return;
       if (isExcludedTarget(event.target)) return;
       if (handleEscapeKey(event)) return;
@@ -884,6 +930,8 @@ export default function BrowserPlayer({
                 narrowPlayer={surfaceWidthPx < NARROW_PLAYER_WIDTH_PX}
                 onTabChange={selectTab}
                 onClose={() => closeSurfaceAndRestore('cc')}
+                onFindMore={openFindDialog}
+                findMoreRef={findMoreRef}
                 options={{
                   delayMs: options.delayMs,
                   timingEnabled,
@@ -901,6 +949,14 @@ export default function BrowserPlayer({
               style={options.style}
               surfaceWidthPx={surfaceWidthPx}
             />
+            {findOpen ? (
+              <FindSubtitlesDialog
+                title={title}
+                year={year}
+                narrowPlayer={surfaceWidthPx < NARROW_PLAYER_WIDTH_PX}
+                onDismiss={dismissFindDialog}
+              />
+            ) : null}
           </div>
         </MediaController>
       </div>
