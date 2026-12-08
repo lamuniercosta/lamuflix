@@ -14,6 +14,7 @@ interface E2EContext {
 }
 
 type OutsideLibraryCard = components['schemas']['OutsideLibraryRecommendation'];
+type OutsideLibraryResponse = components['schemas']['OutsideLibraryRecommendationsResponseDto'];
 
 function loadContext(): E2EContext {
   const file = process.env.E2E_CONTEXT_FILE;
@@ -44,7 +45,7 @@ async function markSeedsWatched(request: APIRequestContext): Promise<void> {
 async function discoveryCards(): Promise<OutsideLibraryCard[]> {
   const response = await fetch(`${context.baseURL}/api/recommendations/not-in-library`);
   expect(response.status).toBe(200);
-  return (await response.json()) as OutsideLibraryCard[];
+  return ((await response.json()) as OutsideLibraryResponse).cards;
 }
 
 test.describe('DEV-561 outside-library discovery', () => {
@@ -113,8 +114,12 @@ test.describe('DEV-561 outside-library discovery', () => {
     page,
   }) => {
     test.setTimeout(context.waitBudgetMs * 2);
-    await page.route('**/api/recommendations/not-in-library', (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+    await page.route(/\/api\/recommendations\/not-in-library(?:\?|$)/, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ batch: 1, cards: [] }),
+      }),
     );
 
     await page.goto(new URL('/for-you', context.baseURL).href);

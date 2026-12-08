@@ -14,6 +14,7 @@ interface E2EContext {
 }
 
 type OutsideLibraryCard = components['schemas']['OutsideLibraryRecommendation'];
+type OutsideLibraryResponse = components['schemas']['OutsideLibraryRecommendationsResponseDto'];
 
 function loadContext(): E2EContext {
   const file = process.env.E2E_CONTEXT_FILE;
@@ -49,7 +50,7 @@ async function markSeedsWatched(request: APIRequestContext): Promise<void> {
 async function discoveryCards(): Promise<OutsideLibraryCard[]> {
   const response = await fetch(`${context.baseURL}/api/recommendations/not-in-library`);
   expect(response.status).toBe(200);
-  return (await response.json()) as OutsideLibraryCard[];
+  return ((await response.json()) as OutsideLibraryResponse).cards;
 }
 
 async function visibleTitles(page: Page): Promise<string[]> {
@@ -71,8 +72,35 @@ async function openForYouWithDiscovery(
   page: Page,
   handler: (route: Route) => Promise<void> | void,
 ): Promise<void> {
-  await page.route('**/api/recommendations/not-in-library', handler);
+  await page.route(/\/api\/recommendations\/not-in-library(?:\?|$)/, handler);
   await page.goto(new URL('/for-you', context.baseURL).href, { waitUntil: 'domcontentloaded' });
+}
+
+const firstBatchTitles = ['Batch One First Pick', 'Batch One Second Pick'];
+const secondBatchTitles = ['Batch Two First Pick', 'Batch Two Second Pick'];
+const thirdBatchTitles = ['Batch Three Final Pick'];
+const navigationBatches = new Map<number, string[]>([
+  [1, firstBatchTitles],
+  [2, secondBatchTitles],
+  [3, thirdBatchTitles],
+]);
+
+function navigationCard(batch: number, index: number, title: string): OutsideLibraryCard {
+  return {
+    tmdbId: 946100 + batch * 10 + index,
+    title,
+    releaseYear: 2000 + batch,
+    posterPath: null,
+    reason: `Navigation fixture for batch ${batch}`,
+  };
+}
+
+function navigationResponse(batch: number): OutsideLibraryResponse {
+  const served = navigationBatches.has(batch) ? batch : 1;
+  const cards = (navigationBatches.get(served) ?? []).map((title, index) =>
+    navigationCard(served, index, title),
+  );
+  return { batch: served, cards };
 }
 
 test.describe('DEV-571 outside-library discovery parity', () => {
@@ -148,13 +176,21 @@ test.describe('DEV-571 outside-library discovery parity', () => {
         label: 'loading',
         handler: async (route) => {
           await new Promise((resolve) => setTimeout(resolve, 1500));
-          await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({ batch: 1, cards: [] }),
+          });
         },
       },
       {
         label: 'empty',
         handler: (route) =>
-          route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+          route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({ batch: 1, cards: [] }),
+          }),
       },
       {
         label: 'error',
@@ -182,5 +218,53 @@ test.describe('DEV-571 outside-library discovery parity', () => {
         await scenarioPage.close();
       }
     }
+  });
+
+  test('SMOKE-001 (DEV-590) Show different picks shows distinct titles, wraps and advances to batch 2 again', async ({
+    page,
+  }) => {
+    test.setTimeout(context.waitBudgetMs * 3);
+    const requested: number[] = [];
+    await page.route(/\/api\/recommendations\/not-in-library(?:\?|$)/, (route) => {
+      const rawBatch = new URL(route.request().url()).searchParams.get('batch');
+      const batch = rawBatch === null ? 1 : Number(rawBatch);
+      requested.push(batch);
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(navigationResponse(batch)),
+      });
+    });
+
+    await page.goto(new URL('/for-you', context.baseURL).href, {
+      waitUntil: 'domcontentloaded',
+    });
+    const section = page.getByRole('region', { name: sectionName });
+    await expect(section).toBeVisible({ timeout: context.waitBudgetMs });
+    const next = section.getByRole('button', { name: 'Show different picks' });
+    const indicator = section.getByText(/^Batch \d+$/);
+    const titles = () =>
+      section.getByRole('listitem').getByRole('heading', { level: 3 }).allTextContents();
+
+    await expect.poll(titles).toEqual(firstBatchTitles);
+    await expect(indicator).toHaveCount(0);
+
+    for (const [batch, expected] of [
+      [2, secondBatchTitles],
+      [3, thirdBatchTitles],
+    ] as const) {
+      await next.click();
+      await expect.poll(titles).toEqual(expected);
+      await expect(section.getByText(`Batch ${String(batch)}`, { exact: true })).toBeVisible();
+    }
+
+    await next.click();
+    await expect.poll(titles).toEqual(firstBatchTitles);
+    await expect(indicator).toHaveCount(0);
+
+    await next.click();
+    await expect.poll(titles).toEqual(secondBatchTitles);
+    await expect(section.getByText('Batch 2', { exact: true })).toBeVisible();
+    expect(requested).toEqual([1, 2, 3, 4, 2]);
   });
 });
