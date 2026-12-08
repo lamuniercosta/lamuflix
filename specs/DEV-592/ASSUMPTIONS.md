@@ -1,3 +1,4 @@
 # DEV-592 assumptions
 
 - [assumed] A brief delay is acceptable for a pointer single-click on the video so a recognized double-click can cancel it. Keyboard and control activation remain immediate. Patron approved this interaction trade-off in Q3 of `CONCLUSIONS.md`. The grill sets no fixed delay in milliseconds.
+- [assumed] Arbitration duration for the video-surface single click is 250 ms (`CLICK_ARBITRATION_MS` in `web/src/features/playback/BrowserPlayer.tsx`). A pointer single click on the video is deferred by that one duration so a recognized double-click cancels it; keyboard and control activation stay immediate. The value is the browser's typical double-click window at default settings, so a real double-click is still recognized by Chromium before the deferred toggle fires. Chromium evidence for this duration is captured with the SMOKE-003 receipt at T019.
