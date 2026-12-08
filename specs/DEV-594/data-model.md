@@ -2,7 +2,7 @@
 
 **Date**: 2026-12-08 | **Branch**: `feature/594-spec`
 
-No database entity, table, migration or persistence change is in scope (FR-020). The entities below are the in-memory and request/response shapes the feature reasons about; every evidence-dependent value is pending.
+No database entity, table, migration or persistence change is in scope (FR-020). The entities below are the in-memory and request/response shapes the feature reasons about; every evidence-dependent value is recorded in the Evidence record of `spec.md` and the Q1 closure of `CONCLUSIONS.md`.
 
 ## App subtitle language (existing, read-only authority)
 
@@ -18,17 +18,19 @@ No database entity, table, migration or persistence change is in scope (FR-020).
 - **Rules**:
   - Exactly one mapping exists; it lives beside `SubDlSubtitleProvider` (D1).
   - An app language maps to at most one SubDL code.
-  - An app language with no SubDL code is **not offered**: zero outbound requests and the `ok` / `language_not_offered` settlement (D3).
-  - The contents are evidence-backed and currently **PENDING** (D7). A pending entry is not an unmapped entry.
-- **Validation**: every key and every value is an app canonical code / a recorded SubDL code respectively; no value is inferred from documentation or from the current fixtures.
+  - An app language with no verified SubDL mapping is **not offered**: zero outbound requests, including the prerequisite movie lookup, no candidates, quota `Unknown`, and the `ok` / `language_not_offered` settlement (D3).
+  - The contents are evidence-backed: exactly the five verified pairs `pt-BR ↔ BR_PT`, `pt ↔ PT`, `en ↔ EN`, `es ↔ ES`, `ko ↔ KO` and no other entry (D7). The other 47 catalog entries carry no code and sit out under the Patron Q2 disposition (2026-12-08); their provider support is undetermined, never provider-unsupported.
+  - Exactly one verified code is sent per request, because an unrecognized code (`KR`, `xx`, `ZZ`) returns HTTP 200 with `status: true` and mixed languages; multi-code behaviour is unresolved and no unverified code is ever sent.
+- **Validation**: every key and every value is an app canonical code / a recorded SubDL code respectively; no value is inferred from documentation or from the current fixtures, and a code is added for a currently unverified language only on live evidence.
 
 ## SubDL result language value (response side)
 
 - **What it is**: the value the recorded response field carries for one SubDL result.
 - **Rules**:
-  - The field name and value shape are **PENDING** evidence. The adapter currently reads `lang` into `SubtitleEntry.Language` (`SubDlSubtitleProvider.cs:453–461`); whether that remains the field is settled by the evidence, not by this document.
+  - The recorded field is `subtitles[].language`, and its values are uppercase SubDL codes (`EN`, `BR_PT`, `PT`, `ES`, `KO` among others such as `AR`, `FA`, `IT`, `JA`, `ML`, `SQ`, `TA` and `TH`). The separate `subtitles[].lang` field is display text with inconsistent spelling and casing (for example `Brazillian Portuguese` and `brazillian-portuguese`) and is never used for matching. The adapter currently reads `lang` into `SubtitleEntry.Language` (`SubDlSubtitleProvider.cs:453–461`); the recorded evidence settles the field as `subtitles[].language`.
   - The value is mapped to an app canonical code through the same two-way mapping.
   - Blank, unknown and non-searched-language values are dropped; the `en` default is removed (D4).
+  - An empty result list means "no subtitles in that language", never "code unsupported" (About Time returned empty for the working `pt` and `ko` codes).
 
 ## Subtitle candidate (existing)
 
@@ -55,11 +57,12 @@ No database entity, table, migration or persistence change is in scope (FR-020).
 
 | Situation | Outbound SubDL requests | Outcome | Candidates |
 |---|---|---|---|
-| Language has a verified SubDL code | unchanged: one subtitle search per language, plus the existing prerequisite lookup where the input kind needs it | as today | only results whose language maps to the searched language |
-| Language has no SubDL code (confirmed by evidence) | zero, including any prerequisite lookup | `ok` / `language_not_offered`, quota unknown | none |
-| Language code still pending evidence | not decided — pending evidence is never treated as unmapped | not decided | not decided |
+| Language has a verified SubDL code (one of the five recorded pairs) | unchanged: one subtitle search per language carrying that one mapped code, plus the existing prerequisite lookup where the input kind needs it | as today | only results whose `subtitles[].language` maps to the searched language |
+| Language has no verified SubDL mapping (a confirmed no-code language, or one of the 47 unverified catalog entries sitting out under the Patron Q2 disposition) | zero, including any prerequisite movie lookup | `ok` / `language_not_offered`, quota `Unknown` | none |
 | Result language blank, unknown or other | — | as today | dropped |
 | SubDL disabled or invalid | zero (existing DEV-554 behaviour) | as today | none |
+
+An unverified entry's provider support is undetermined, never provider-unsupported; a code is added for it only on live evidence, never by inference.
 
 ## Out of scope
 

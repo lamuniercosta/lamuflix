@@ -35,13 +35,15 @@
 - [x] Each visible change has a SMOKE-### check in user terms that can run against the Compose stack
 - [x] What each visible change needs to show up in a plain `docker compose up` is listed (config, data, services)
 
-## Evidence hold (Q1)
+## Evidence record (Q1 closed, Q2-47 ruled)
 
-- [x] The mapping table, request case sensitivity, response language field and values, Brazilian Portuguese availability and sanitized fixture inputs are recorded as explicitly PENDING in `spec.md`, not settled by inference
-- [x] The draft spec PR carries the evidence request as a checklist item, not as a §2.3 owner-decision checkbox
-- [x] FR-022 records the return-to-Patron path if the evidence shows no Brazilian Portuguese code, with all acceptance text preserved until that decision
+- [x] The five verified mappings, the case-insensitive request codes, the uppercase `subtitles[].language` response field with display-only `lang`, the unknown-code behaviour and confirmed `BR_PT` availability are recorded in `spec.md` from the owner live probe, not settled by inference
+- [x] The 47 catalog entries with no verified SubDL mapping are recorded as sitting out under the Patron Q2 disposition, with provider support undetermined and no code entered
+- [x] The three sanitized fixture inputs are staged under `specs/DEV-594/fixtures/subdl/` with provenance and SHA-256 values recorded in `spec.md`
+- [x] FR-022 records the Brazilian Portuguese contingency as resolved by the verified `BR_PT` code, with the positive `pt-BR` acceptance examples standing
 
 ## Notes
 
-- The evidence hold is a pre-Gate-1 dependency, not a specification defect: every item above passes on the drafted text, and Gate 1 stays closed until the pending evidence entries are filled.
+- The evidence-request checklist item is retired: the probe is received and recorded, and no §2.3 owner-decision checkbox remains on the draft spec PR.
+- Gate 1 stays pending the spec workflow: a clean read-only `/speckit-analyze`, the size-M plan challenge, and the owner merge of the specs-only PR. The scrubbed live before/after delivery receipt remains owed to delivery.
 - Items marked incomplete require spec updates before `/speckit-clarify` or `/speckit-plan`.

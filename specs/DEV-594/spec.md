@@ -167,7 +167,7 @@ As the owner, I want a scrubbed live comparison of the same qualifying movie bef
 - **SC-005**: Against the replaced fakes, a request with a mapped `languages` value returns only that language and a request without one returns a mixed-language body, selected at the HTTP boundary by the omission of `languages`; the missing-filter regression fails on request verification even when the adapter or handler would remove wrong-language rows.
 - **SC-006**: Through the existing search route with the mixed-language fake, a known mapped `pt-BR` fake response returns at least one SubDL row in Brazilian Portuguese, the `pt-BR` group contains only Brazilian Portuguese rows, and downloading that returned SubDL row in the same test flow writes `-pt-BR.srt` holding that row's subtitle bytes; an empty or OpenSubtitles-only result set does not satisfy this outcome.
 - **SC-007**: The kept candidate's own canonical language appears in the ranked result and in the download binding, and the sidecar, track label and download record agree with it.
-- **SC-008**: OpenSubtitles results and grouping, the cross-provider language groups, the provider line and quota spend line, the track labels and download record, the no-overwrite and no-delete write guard, viewer-selected downloads, and video playback during quota and timeout messages all behave as they do today.
+- **SC-008**: OpenSubtitles compatibility is preserved as FR-011 states: correctly matching OpenSubtitles rows and its existing grouping, including its existing `languages` request behaviour, are unchanged, while wrong-language rows are deliberately dropped by the provider-neutral guard of FR-008. The cross-provider language groups, the provider line and quota spend line, the track labels and download record, the no-overwrite and no-delete write guard, viewer-selected downloads, and video playback during quota and timeout messages all behave as they do today.
 - **SC-009**: The scrubbed live receipt records the `pt-BR` group's counts by real language on current main and on the fixed build for the same qualifying home-library movie, shows every SubDL row in that group as Brazilian Portuguese after the fix, and cites the codes and field values recorded in this spec.
 - **SC-010**: The applicable size-M .NET pipeline is green on the delivery diff: the three changed-scope static gates, the property suite for the exact-language invariant, mutation for eligible changed production C#, the vulnerable-package scan, format verification and the full test suite, with each script disposition reported exactly as the script reports it.
 
@@ -179,7 +179,7 @@ As the owner, I want a scrubbed live comparison of the same qualifying movie bef
 
 ## Evidence record — live SubDL v2 (RECORDED 2026-12-08)
 
-Status: **recorded**. The owner supplied the scrubbed live SubDL v2 filtered and unfiltered probes on 2026-12-08. Source: `F:/Dev/lamuflix-player-rework/evidence-2026-12-08/EVIDENCE.md` (DEV-594 section) and the sanitized bodies in its `subdl/` directory. The Q1 closure and the Patron Q2 disposition are recorded in `specs/DEV-594/CONCLUSIONS.md`.
+Status: **recorded**. The owner supplied the scrubbed live SubDL v2 filtered and unfiltered probes on 2026-12-08. Source: owner evidence bundle `evidence-2026-12-08` — `EVIDENCE.md` (DEV-594 section) and the sanitized bodies in its `subdl/` directory. The Q1 closure and the Patron Q2 disposition are recorded in `specs/DEV-594/CONCLUSIONS.md`.
 
 ### Verified mappings (five catalog entries)
 
@@ -272,15 +272,15 @@ The `SubDL code` column carries a recorded code only for the five verified entri
 
 ### Sanitized fixture inputs (staged under `specs/DEV-594/fixtures/subdl/`, Q3)
 
-The three inputs are copied unmodified from the owner evidence directory, under their original filenames, and were verified to parse as JSON and to carry no credentials — the download URLs hold `api_key=<redacted>`.
+The three inputs are copied unmodified from the owner evidence bundle `evidence-2026-12-08` (`subdl/` directory), under their original filenames, and were verified to parse as JSON and to carry no credentials — the download URLs hold `api_key=<redacted>`.
 
-| Staged file | Owner source | Recorded content |
+| Staged file | Owner source basename | Recorded content |
 | --- | --- | --- |
-| `specs/DEV-594/fixtures/subdl/sd_imdb_lang_BR_PT.json` | `F:/Dev/lamuflix-player-rework/evidence-2026-12-08/subdl/sd_imdb_lang_BR_PT.json` | About Time (`tt2194499`), filtered `languages=BR_PT`: 3 rows, every `language` is `BR_PT` |
-| `specs/DEV-594/fixtures/subdl/sd_imdb_nolang.json` | `F:/Dev/lamuflix-player-rework/evidence-2026-12-08/subdl/sd_imdb_nolang.json` | About Time (`tt2194499`), unfiltered: 10 mixed rows including `BR_PT` and `EN` |
-| `specs/DEV-594/fixtures/subdl/sd_parasite_lang_ko.json` | `F:/Dev/lamuflix-player-rework/evidence-2026-12-08/subdl/sd_parasite_lang_ko.json` | Parasite (`tt6751668`), filtered `languages=ko`: 1 row, `language` is `KO` |
+| `specs/DEV-594/fixtures/subdl/sd_imdb_lang_BR_PT.json` | `sd_imdb_lang_BR_PT.json` (owner bundle `evidence-2026-12-08`, `subdl/`) | About Time (`tt2194499`), filtered `languages=BR_PT`: 3 rows, every `language` is `BR_PT` |
+| `specs/DEV-594/fixtures/subdl/sd_imdb_nolang.json` | `sd_imdb_nolang.json` (owner bundle `evidence-2026-12-08`, `subdl/`) | About Time (`tt2194499`), unfiltered: 10 mixed rows including `BR_PT` and `EN` |
+| `specs/DEV-594/fixtures/subdl/sd_parasite_lang_ko.json` | `sd_parasite_lang_ko.json` (owner bundle `evidence-2026-12-08`, `subdl/`) | Parasite (`tt6751668`), filtered `languages=ko`: 1 row, `language` is `KO` |
 
-Provenance: the owner `EVIDENCE.md` (DEV-594 section) and its `subdl/` directory, 2026-12-08. SHA-256 of the staged copies, identical to their sources: `sd_imdb_lang_BR_PT.json` `e59e1216c392c4bd1f36b4a8194bfb1ab3aed92fa6303b7eff9cd2a185782b1d`; `sd_imdb_nolang.json` `7b6ff1fdc4bdb8e8e4b9955790ea9d3d3ac76b8bd422ac11c9c12005f8b652ff`; `sd_parasite_lang_ko.json` `4b9574a67569b8ae75a56f87765f29a6d6d26ef83e35807932dd735657b547c1`.
+Provenance: the owner `EVIDENCE.md` (DEV-594 section) of bundle `evidence-2026-12-08` and its `subdl/` directory, 2026-12-08. SHA-256 of the staged copies, identical to their sources: `sd_imdb_lang_BR_PT.json` `e59e1216c392c4bd1f36b4a8194bfb1ab3aed92fa6303b7eff9cd2a185782b1d`; `sd_imdb_nolang.json` `7b6ff1fdc4bdb8e8e4b9955790ea9d3d3ac76b8bd422ac11c9c12005f8b652ff`; `sd_parasite_lang_ko.json` `4b9574a67569b8ae75a56f87765f29a6d6d26ef83e35807932dd735657b547c1`.
 
 Build uses the recorded response shape to supply the mixed Brazilian Portuguese, Korean and English body when `languages` is omitted, and only the mapped language when it is supplied. The executable test fakes and WireMock matching rules are applied only after Gate 1 in Build (Q3).
 
