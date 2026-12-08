@@ -178,6 +178,25 @@ function Invoke-Guard {
 
 New-Item -ItemType Directory -Force -Path $script:Root | Out-Null
 
+Write-Host 'Spec Kit prerequisite branch validation (DEV-579):'
+
+$branchCheckout = New-GitFixtureCheckout 'branch-checkout'
+New-Item -ItemType Directory -Force -Path (Join-Path $branchCheckout '.specify') | Out-Null
+$branchFeatureDir = Join-Path $branchCheckout 'specs/DEV-579'
+New-Item -ItemType Directory -Force -Path $branchFeatureDir | Out-Null
+Write-FixtureText -Path (Join-Path $branchFeatureDir 'plan.md') -Text "# Plan`n"
+Write-FixtureText -Path (Join-Path $branchFeatureDir 'tasks.md') -Text "# Tasks`n"
+
+foreach ($branch in @('feature/DEV-543', 'feature/dev-571', 'bug/DEV-575', 'feature/DEV-564-ci-vocabulary-check')) {
+    $prerequisites = Invoke-ChildScript -Script $script:CheckPrereqScript -Arguments @('-Json', '-RequireTasks', '-IncludeTasks') -Environment @{ SPECIFY_FEATURE = $branch; SPECIFY_FEATURE_DIRECTORY = $branchFeatureDir } -WorkingDirectory $branchCheckout
+    Assert-Case "prerequisites accept $branch" ($prerequisites.ExitCode -eq 0) "exit $($prerequisites.ExitCode): $($prerequisites.Output)"
+}
+
+foreach ($branch in @('main', 'feature/no-ticket')) {
+    $prerequisites = Invoke-ChildScript -Script $script:CheckPrereqScript -Arguments @('-Json', '-RequireTasks', '-IncludeTasks') -Environment @{ SPECIFY_FEATURE = $branch; SPECIFY_FEATURE_DIRECTORY = $branchFeatureDir } -WorkingDirectory $branchCheckout
+    Assert-Case "prerequisites reject $branch" ($prerequisites.ExitCode -ne 0) "exit $($prerequisites.ExitCode): $($prerequisites.Output)"
+}
+
 try {
     Write-Host ''
     Write-Host 'Private root resolution:'
@@ -300,7 +319,7 @@ $paths = Get-ArtifactPathsEnv
     briefIsPrivate = $paths.PRIVATE_BRIEF
     ticket = $paths.TICKET_ID
 }
-'@ -Environment @{ LAMUFLIX_ARTIFACT_ROOT = (Join-Path $script:Root 'public-only-root') }
+'@ -Environment @{ LAMUFLIX_ARTIFACT_ROOT = (Join-Path $script:Root 'public-only-root'); SPECIFY_FEATURE = 'feature/DEV-473'; SPECIFY_FEATURE_DIRECTORY = (Join-Path $script:RepoRoot 'specs/DEV-473') }
     Assert-Case 'public spec is readable without private storage' ($publicProbe.ok -and $publicProbe.value.specReadable) "$($publicProbe.message)"
     Assert-Case 'public conclusions are readable without private storage' ($publicProbe.ok -and $publicProbe.value.conclusionsReadable) "$($publicProbe.message)"
     Assert-Case 'public inspection reports no private storage' ($publicProbe.ok -and (-not $publicProbe.value.privateAvailable)) "$($publicProbe.message)"
