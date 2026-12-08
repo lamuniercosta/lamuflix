@@ -21,3 +21,14 @@ Q2 ruling: Approved — default/reset boost state and gain to unity (Off) on eve
 - Basis: DEV-592 ticket Scope — boost is not saved, every page load and every movie starts at Off, localStorage read/write are removed and the old key deleted on load, no pending state, and only picking above Off creates/resumes the AudioContext (picking Off does not); owner ruling 5 supersedes DEV-569 saved boost and pending indication.
 - Basis: DEV-592 ticket Must keep working / Acceptance — boost multiplies media-chrome volume/mute, AudioContext/media source are created once per element across re-render/remount/hot reload, reload and movie-change receipts show Off, and unit tests cover no storage read/write, old-key removal, and reset on movie change.
 - Basis: recon-DEV-592 lines 11 and 15-17 — `useBrowserPlayer.ts:83,113-135,221-225,517-520,592-606` holds the legacy key/read/write/remembered state to remove, and `BrowserPlayer.test.tsx:2398-2562` legacy storage expectations must be replaced; DEV-503 series ruling 2 (storage failure never breaks playback) makes deletion best-effort.
+
+## Q3 — Single-click versus double-click arbitration
+
+### Keel
+[from Keel] DEV-592 Q3. How should we distinguish a single video click from a double-click? I recommend deferring only the pointer single-click action long enough to cancel it on a recognized double-click, keeping the fullscreen toggle on the actual double-click gesture, and cancelling pending clicks on lifecycle transitions. Scope the arbiter to the video surface and leave keyboard/control activation immediate. The cost is a small delay before a pointer single-click takes effect. The regression must verify zero play/pause calls for a double-click. Do you agree?
+
+### Patron
+Q3 ruling: Approved — defer only the video-surface pointer single-click briefly so a recognized double-click cancels it, toggle fullscreen on the double-click gesture itself, cancel any pending click on lifecycle transitions, and keep keyboard/control activation immediate; the small pointer single-click delay is accepted, and tests must verify zero play/pause calls for a double-click.
+- Basis: DEV-592 ticket Scope — a single click still plays/pauses, double-clicking the video toggles fullscreen and must leave play/pause state as it was (not toggle twice), and double-clicks on the control bar, menus, or CC panel do nothing extra.
+- Basis: DEV-592 ticket Must keep working / Acceptance — hotkeys (Space/K and others) keep their scope, double-click enters/leaves fullscreen with playback state unchanged afterwards, a single click still toggles play, and unit tests cover double-click versus single click.
+- Basis: recon-DEV-592 line 16 — no existing double-click or seek-hover implementation or test evidence exists in the scoped player files, so the arbiter is new ticket-required behaviour, not a change to an established mechanism.
