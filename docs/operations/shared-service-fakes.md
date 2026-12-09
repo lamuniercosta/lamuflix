@@ -30,7 +30,7 @@ docker compose logs service-fakes          # look for fakes-preflight status ok
 docker compose --profile fakes down
 ```
 
-The documented target names only the fake app, the web app and their dependencies; omitting the profile keeps the normal live-configured stack. Subtitle search and download need a writable library mount, so `api-fakes` mounts `${LIBRARY_PATH:-./docker/sample-library}` read-write while the normal `api` service keeps its read-only mount.
+The documented target names only the fake app, the web app and their dependencies; omitting the profile keeps the normal live-configured stack. Subtitle search and download need a writable library mount, so `api-fakes` mounts `./docker/sample-library` read-write while the normal `api` service keeps its read-only mount.
 
 ## Fake mode with AppHost
 
