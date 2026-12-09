@@ -784,9 +784,11 @@ describe('subtitle download states', () => {
     downloadRow(SEARCH.candidates[0].releaseName);
 
     expect(await screen.findByText(new RegExp(SUBTITLE_PROVIDER_FAILURE_COPY))).toBeInTheDocument();
-    expect(await screen.findByRole('radio', { name: TRACKS[0].label })).toHaveAttribute(
-      'aria-checked',
-      'true',
+    await waitFor(() =>
+      expect(within(region()).getByRole('radio', { name: TRACKS[0].label })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      ),
     );
     expect(media.calls).not.toContain('pause');
   });
