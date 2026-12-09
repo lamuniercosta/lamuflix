@@ -1,0 +1,142 @@
+{
+  "description": "Self-contained library for the local Maestri stack. Built by scripts/Get-TestLibrary.ps1; videos are not tracked. Subtitle expectations were probed on 2026-12-09 for English and pt-BR by IMDb id.",
+  "films": [
+    {
+      "folder": "Sintel (2010)",
+      "title": "Sintel",
+      "year": 2010,
+      "imdbId": "tt1727587",
+      "tmdbId": 45745,
+      "license": "CC BY 3.0 (Blender Foundation)",
+      "expectedDurationSeconds": 888.032,
+      "role": "Both subtitle providers, English and pt-BR",
+      "source": {
+        "url": "https://download.blender.org/demo/movies/Sintel.2010.720p.mkv.zip",
+        "zipEntry": "Sintel.2010.720p.mkv"
+      }
+    },
+    {
+      "folder": "Tears of Steel (2012)",
+      "title": "Tears of Steel",
+      "year": 2012,
+      "imdbId": "tt2285752",
+      "tmdbId": 133701,
+      "license": "CC BY 3.0 (Blender Foundation)",
+      "expectedDurationSeconds": 734.167,
+      "role": "OpenSubtitles only; official TOS-en.srt and TOS-PT-BR.srt kept as a timing reference",
+      "source": {
+        "url": "https://download.blender.org/demo/movies/ToS/tears_of_steel_720p.mov"
+      },
+      "referenceFolder": "tears-of-steel",
+      "referenceSubtitles": [
+        "https://download.blender.org/demo/movies/ToS/subtitles/TOS-en.srt",
+        "https://download.blender.org/demo/movies/ToS/subtitles/TOS-PT-BR.srt"
+      ]
+    },
+    {
+      "folder": "Elephants Dream (2006)",
+      "title": "Elephants Dream",
+      "year": 2006,
+      "imdbId": "tt0807840",
+      "tmdbId": 9761,
+      "license": "CC BY 2.5 (Blender Foundation)",
+      "expectedDurationSeconds": 658.32,
+      "role": "Both providers; TMDb says 11 min, OMDb says 9 min",
+      "source": {
+        "url": "https://download.blender.org/ED/elephantsdream-480-h264-st-aac.mov"
+      }
+    },
+    {
+      "folder": "Big Buck Bunny (2008)",
+      "title": "Big Buck Bunny",
+      "year": 2008,
+      "imdbId": "tt1254207",
+      "tmdbId": 10378,
+      "license": "CC BY 3.0 (Blender Foundation)",
+      "expectedDurationSeconds": 634.6,
+      "role": "No dialogue: near-empty subtitle results",
+      "source": {
+        "url": "https://download.blender.org/demo/movies/BBB/bbb_sunflower_1080p_30fps_normal.mp4.zip",
+        "zipEntry": "bbb_sunflower_1080p_30fps_normal.mp4"
+      }
+    },
+    {
+      "folder": "Cosmos Laundromat (2015)",
+      "title": "Cosmos Laundromat: First Cycle",
+      "year": 2015,
+      "imdbId": "tt4957236",
+      "tmdbId": 358332,
+      "license": "CC BY 4.0 (Blender Foundation, via archive.org)",
+      "expectedDurationSeconds": 730.616,
+      "role": "OMDb title lookup misses; folder name drops the subtitle on purpose",
+      "source": {
+        "url": "https://archive.org/download/CosmosLaundromatFirstCycle/Cosmos%20Laundromat%20-%20First%20Cycle%20%281080p%29.ogv"
+      }
+    },
+    {
+      "folder": "A Trip to the Moon (1902)",
+      "title": "A Trip to the Moon",
+      "year": 1902,
+      "imdbId": "tt0000417",
+      "tmdbId": 775,
+      "license": "Public domain (US)",
+      "expectedDurationSeconds": 771.808,
+      "role": "Silent; pt-BR subtitles outnumber English",
+      "source": {
+        "url": "https://archive.org/download/ATripToTheMoonGeorgeMelies/A%20Trip%20to%20the%20Moon-George%20M%C3%A9li%C3%A8s.ogv"
+      }
+    },
+    {
+      "folder": "The Great Train Robbery (1903)",
+      "title": "The Great Train Robbery",
+      "year": 1903,
+      "imdbId": "tt0000439",
+      "tmdbId": 5698,
+      "license": "Public domain (US)",
+      "expectedDurationSeconds": 721.922,
+      "role": "SubDL has subtitles, OpenSubtitles has none",
+      "source": {
+        "url": "https://archive.org/download/TheGreatTrainRobbery_555/TheGreatTrainRobbery_512kb.mp4"
+      }
+    },
+    {
+      "folder": "Steamboat Willie (1928)",
+      "title": "Steamboat Willie",
+      "year": 1928,
+      "imdbId": "tt0019422",
+      "tmdbId": 53565,
+      "license": "Public domain (US, since 2024)",
+      "expectedDurationSeconds": 461.127,
+      "role": "OMDb title lookup misses; TMDb and subtitles exist",
+      "source": {
+        "url": "https://archive.org/download/steamboat-willie_1928/steamboat-willie_1928.mp4"
+      }
+    },
+    {
+      "folder": "One Week (1920)",
+      "title": "One Week",
+      "year": 1920,
+      "imdbId": "tt0011541",
+      "tmdbId": 23282,
+      "license": "Public domain (US)",
+      "expectedDurationSeconds": 1336.8,
+      "role": "pt-BR subtitles only, no English",
+      "source": {
+        "url": "https://archive.org/download/OneWeek512kb/One_Week_512kb.mp4"
+      }
+    },
+    {
+      "folder": "Frankenstein (1910)",
+      "title": "Frankenstein",
+      "year": 1910,
+      "imdbId": "tt0001223",
+      "tmdbId": 2929,
+      "license": "Public domain (US)",
+      "expectedDurationSeconds": 761.15,
+      "role": "Short silent; pt-BR 5, English 2 on OpenSubtitles",
+      "source": {
+        "url": "https://archive.org/download/Frankenstein_1910/Frankenstein_1910_Silent_Movie.mp4"
+      }
+    }
+  ]
+}
