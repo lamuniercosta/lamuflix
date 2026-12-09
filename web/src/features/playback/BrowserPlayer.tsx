@@ -299,6 +299,8 @@ export default function BrowserPlayer({
   const ccOpenRef = useRef(ccOpen);
   const menuOpenRef = useRef(settingsOpen);
   const pendingClickRef = useRef<number | null>(null);
+  // FR-011: last observed native fullscreen state for the shared `fullscreenchange` exit path.
+  const lastFullscreenRef = useRef<boolean | null>(null);
 
   useEffect(() => {
     ccOpenRef.current = ccOpen;
@@ -645,12 +647,12 @@ export default function BrowserPlayer({
       if (menu) closeSurface('menu');
     };
 
-    let wasFullscreen: boolean | null = null;
     const onFullscreenChange = () => {
       cancelPendingClick();
       const fullscreen = document.fullscreenElement !== null;
-      const exited = wasFullscreen === null ? !fullscreen : wasFullscreen && !fullscreen;
-      wasFullscreen = fullscreen;
+      const previous = lastFullscreenRef.current;
+      lastFullscreenRef.current = fullscreen;
+      const exited = previous === null ? !fullscreen : previous && !fullscreen;
       if (!exited) return;
       // FR-011: leaving native fullscreen with the popup open re-enters the same dismiss path
       // once and keeps the CC panel open and rendered; playback is untouched.
