@@ -40,6 +40,21 @@ public sealed class SubDlProviderRegistrationAndCompositionTests : IDisposable
     private const string SelectedNId = "nhIYTuZnXf";
     private const string SelectedReleaseName = "About.Time.2013.1080p.BluRay.x264.YIFY";
     private const string ArchivePath = "/api/v2/subtitles/" + SelectedNId + "/download";
+    private const string SubtitleSearchPath = "/api/v2/subtitles/search";
+    private const string MovieSearchPath = "/api/v2/movies/search";
+    private const string BrazilianPortugueseCode = "pt-BR";
+    private const string BrazilianPortugueseWireCode = "BR_PT";
+    private const string BrazilianPortugueseLabel = "Portuguese (BR)";
+    private const string BrazilianPortugueseSidecar = "About.Time.2013.1080p-pt-BR.srt";
+    private const string ArchiveSrtEntry = "About.Time.2013.1080p.BluRay.x264.YIFY.srt";
+    private const string AboutTimeImdbId = "tt2194499";
+    private const string AboutTimeSdId = "2567";
+    private const string SiblingProviderId = "SiblingSubs";
+    private const string SiblingApiKey = "sentinel-sibling-provider-key";
+    private const string SiblingReleaseName = "About.Time.2013.1080p.es-GROUP";
+    private const string UnmappedSiblingReleaseName = "About.Time.2013.1080p.de-GROUP";
+    private const int IdentifiedId = 22;
+    private const int BrazilianPortugueseRowCount = 3;
 
     private readonly ApiHostFactory factory = new(retainSweeper: false, retainHealthChecks: true);
     private readonly WireMockServer api = LoopbackWireMock.StartHttps();
@@ -285,6 +300,273 @@ public sealed class SubDlProviderRegistrationAndCompositionTests : IDisposable
         Directory.GetFiles(library.Root, "*.srt", SearchOption.AllDirectories).ShouldBeEmpty();
     }
 
+    // T022 + T023: one execution proves the search route group and the download that follows it.
+    [Fact]
+    public async Task RouteToSidecar_BrazilianPortugueseGroupCarriesTheRowsOwnLanguageEndToEnd()
+    {
+        // arrange
+        await using var host = CreateHost();
+        using var client = host.CreateClient();
+
+        // act
+        string searchBody;
+        using (var search = await client.GetAsync(SearchRoute(), TestContext.Current.CancellationToken))
+        {
+            searchBody = await search.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+            search.StatusCode.ShouldBe(HttpStatusCode.OK, searchBody);
+        }
+
+        using var searchDocument = JsonDocument.Parse(searchBody);
+        var candidates = searchDocument.RootElement.GetProperty("candidates").EnumerateArray().ToArray();
+        var selectedCandidateId = candidates
+            .Single(candidate => candidate.GetProperty("releaseName").GetString() == SelectedReleaseName)
+            .GetProperty("candidateId")
+            .GetString()
+            .ShouldNotBeNull();
+
+        using var download = await client.PostAsync(
+            DownloadRoute(),
+            JsonContent.Create(new { candidateId = selectedCandidateId }),
+            TestContext.Current.CancellationToken);
+        var downloadBody = await download.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+
+        // assert - the mapped fake response is the filtered Brazilian Portuguese one
+        var searchRequests = SubDlRequests(SubtitleSearchPath);
+        searchRequests.Length.ShouldBe(1);
+        QueryValues(searchRequests[0].RequestMessage.ShouldNotBeNull().RawQuery, "languages")
+            .ShouldBe([BrazilianPortugueseWireCode]);
+        candidates.Length.ShouldBe(BrazilianPortugueseRowCount);
+
+        // assert - the group holds only Brazilian Portuguese rows, including the returned SubDL row
+        candidates.Select(candidate => candidate.GetProperty("language").GetString())
+            .ShouldBe([BrazilianPortugueseCode, BrazilianPortugueseCode, BrazilianPortugueseCode]);
+        candidates.Select(candidate => candidate.GetProperty("providerId").GetString())
+            .Distinct(StringComparer.Ordinal)
+            .ShouldBe([SubDlSubtitleProvider.ProviderName]);
+        candidates.Select(candidate => candidate.GetProperty("releaseName").GetString())
+            .ShouldContain(SelectedReleaseName);
+
+        // assert - the download files the row under its own language and holds its bytes
+        download.StatusCode.ShouldBe(HttpStatusCode.Created, downloadBody);
+        using var downloadDocument = JsonDocument.Parse(downloadBody);
+        var track = downloadDocument.RootElement.GetProperty("track");
+        track.GetProperty("language").GetString().ShouldBe(BrazilianPortugueseCode);
+        track.GetProperty("label").GetString().ShouldBe(BrazilianPortugueseLabel);
+        downloadDocument.RootElement.GetProperty("quota").GetProperty("remainingDownloads").ValueKind
+            .ShouldBe(JsonValueKind.Null);
+        var published = Path.Combine(library.Root, MovieFolder, "Subs", BrazilianPortugueseSidecar);
+        File.Exists(published).ShouldBeTrue();
+        (await File.ReadAllBytesAsync(published, TestContext.Current.CancellationToken))
+            .ShouldBe(ArchiveSrtBytes());
+
+        // assert - the subtitle surface names that language too
+        using var list = await client.GetAsync(
+            string.Create(CultureInfo.InvariantCulture, $"/api/movies/{KnownId}/subtitles"),
+            TestContext.Current.CancellationToken);
+        var listBody = await list.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        list.StatusCode.ShouldBe(HttpStatusCode.OK, listBody);
+        using var listDocument = JsonDocument.Parse(listBody);
+        var listed = listDocument.RootElement.EnumerateArray()
+            .Single(row => row.GetProperty("language").GetString() == BrazilianPortugueseCode);
+        listed.GetProperty("label").GetString().ShouldBe(BrazilianPortugueseLabel);
+        listed.GetProperty("provider").GetString().ShouldBe(SubDlSubtitleProvider.ProviderName);
+        listed.GetProperty("releaseName").GetString().ShouldBe(SelectedReleaseName);
+    }
+
+    // T042 mapped-empty: a valid mapped filter that yields no row in that language settles at one subtitle search.
+    [Fact]
+    public async Task RouteRequestBudget_MappedEmptySettlesAtOneSubtitleSearchAndKeepsTheSiblingRow()
+    {
+        // arrange
+        var sibling = new SiblingProvider("SiblingSubs", "es", SiblingReleaseName);
+        await using var host = CreateHost(SiblingSettings(), sibling);
+        using var client = host.CreateClient();
+        UseIdentifiedDetails();
+
+        // act
+        using var document = await SearchDocumentAsync(client, IdentifiedId, "es");
+
+        // assert - exactly one SubDL subtitle search, carrying the mapped code, and no other SubDL request
+        var subdlRequests = SubDlRequests(SubtitleSearchPath);
+        subdlRequests.Length.ShouldBe(1);
+        QueryValues(subdlRequests[0].RequestMessage.ShouldNotBeNull().RawQuery, "languages").ShouldBe(["ES"]);
+        QueryValues(subdlRequests[0].RequestMessage.ShouldNotBeNull().RawQuery, "imdb_id")
+            .ShouldBe([AboutTimeImdbId]);
+        api.LogEntries.Count(entry => entry.RequestMessage is not null).ShouldBe(1);
+
+        // assert - the sibling row is returned, no SubDL row is, and the quota stays unknown
+        var candidates = document.RootElement.GetProperty("candidates").EnumerateArray().ToArray();
+        candidates.ShouldHaveSingleItem();
+        candidates[0].GetProperty("providerId").GetString().ShouldBe("SiblingSubs");
+        candidates[0].GetProperty("releaseName").GetString().ShouldBe(SiblingReleaseName);
+        candidates[0].GetProperty("language").GetString().ShouldBe("es");
+        document.RootElement.GetProperty("quota").GetProperty("remainingDownloads").ValueKind
+            .ShouldBe(JsonValueKind.Null);
+        AssertProviderRow(document.RootElement, SubDlSubtitleProvider.ProviderName, "ok", "ok");
+    }
+
+    // T042 unmapped: a language with no verified SubDL mapping costs zero SubDL HTTP calls of any kind.
+    [Fact]
+    public async Task RouteRequestBudget_UnmappedLanguageMakesNoSubDLCallAtAll()
+    {
+        // arrange
+        var sibling = new SiblingProvider("SiblingSubs", "de", UnmappedSiblingReleaseName);
+        await using var host = CreateHost(SiblingSettings(), sibling);
+        using var client = host.CreateClient();
+        UseIdentifiedDetails();
+
+        // act
+        using var document = await SearchDocumentAsync(client, IdentifiedId, "de");
+
+        // assert - no SubDL subtitle search and no prerequisite movie lookup
+        api.LogEntries.ShouldBeEmpty();
+
+        // assert - the sibling row is returned, no SubDL row is, and the quota stays unknown
+        var candidates = document.RootElement.GetProperty("candidates").EnumerateArray().ToArray();
+        candidates.ShouldHaveSingleItem();
+        candidates[0].GetProperty("providerId").GetString().ShouldBe("SiblingSubs");
+        candidates[0].GetProperty("releaseName").GetString().ShouldBe(UnmappedSiblingReleaseName);
+        candidates[0].GetProperty("language").GetString().ShouldBe("de");
+        document.RootElement.GetProperty("quota").GetProperty("remainingDownloads").ValueKind
+            .ShouldBe(JsonValueKind.Null);
+        AssertProviderRow(document.RootElement, SubDlSubtitleProvider.ProviderName, "ok", "language_not_offered");
+    }
+
+    // T042: the prerequisite movie lookup is proven on the input branch that needs it, not folded into mapped-empty.
+    [Fact]
+    public async Task RouteRequestBudget_PrerequisiteMovieLookupRunsOnTheTitleAndYearBranch()
+    {
+        // arrange
+        await using var host = CreateHost();
+        using var client = host.CreateClient();
+
+        // act
+        using var document = await SearchDocumentAsync(client, KnownId, "es");
+
+        // assert - one prerequisite lookup, then exactly one subtitle search carrying the mapped code
+        var requests = api.LogEntries
+            .Select(entry => entry.RequestMessage)
+            .Where(message => message is not null)
+            .ToArray();
+        requests.Length.ShouldBe(2);
+        requests[0].ShouldNotBeNull().Path.ShouldBe(MovieSearchPath);
+        requests[1].ShouldNotBeNull().Path.ShouldBe(SubtitleSearchPath);
+        QueryValues(requests[1].ShouldNotBeNull().RawQuery, "sd_id").ShouldBe([AboutTimeSdId]);
+        QueryValues(requests[1].ShouldNotBeNull().RawQuery, "languages").ShouldBe(["ES"]);
+
+        // assert - the mapped-empty settlement is the same terminal ok
+        document.RootElement.GetProperty("candidates").GetArrayLength().ShouldBe(0);
+        AssertProviderRow(document.RootElement, SubDlSubtitleProvider.ProviderName, "ok", "ok");
+    }
+
+    private WireMock.Logging.ILogEntry[] SubDlRequests(string path) =>
+        [.. api.LogEntries.Where(entry => entry.RequestMessage?.Path == path)];
+
+    private static async Task<JsonDocument> SearchDocumentAsync(HttpClient client, int movieId, string language)
+    {
+        using var response = await client.GetAsync(
+            string.Create(CultureInfo.InvariantCulture, $"/api/movies/{movieId}/subtitles/search?language={language}"),
+            TestContext.Current.CancellationToken);
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, body);
+        return JsonDocument.Parse(body);
+    }
+
+    private static void AssertProviderRow(
+        JsonElement root,
+        string providerId,
+        string state,
+        string reason)
+    {
+        var row = root.GetProperty("providers").EnumerateArray()
+            .Single(candidate => candidate.GetProperty("providerId").GetString() == providerId);
+        row.GetProperty("state").GetString().ShouldBe(state);
+        row.GetProperty("reason").GetString().ShouldBe(reason);
+        row.GetProperty("quota").GetProperty("remainingDownloads").ValueKind.ShouldBe(JsonValueKind.Null);
+    }
+
+    private static string[] QueryValues(string rawQuery, string name) =>
+    [
+        .. rawQuery.TrimStart('?')
+            .Split('&', StringSplitOptions.RemoveEmptyEntries)
+            .Where(pair => pair.StartsWith(string.Concat(name, "="), StringComparison.Ordinal))
+            .Select(pair => pair[(name.Length + 1)..]),
+    ];
+
+    private static byte[] ArchiveSrtBytes()
+    {
+        using var archive = new ZipArchive(
+            new MemoryStream(Convert.FromBase64String(LoopbackWireMock.Body("subdl", "download-archive"))),
+            ZipArchiveMode.Read);
+        using var entry = archive.GetEntry(ArchiveSrtEntry).ShouldNotBeNull().Open();
+        using var buffer = new MemoryStream();
+        entry.CopyTo(buffer);
+        return buffer.ToArray();
+    }
+
+    private static Dictionary<string, string?> SiblingSettings()
+    {
+        var section = $"{SubtitlesOptions.SectionName}:{SiblingProviderId}";
+        return new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            [$"{SubtitlesOptions.SectionName}:{nameof(SubtitlesOptions.ProviderOrder)}:0"] =
+                SubDlSubtitleProvider.ProviderName,
+            [$"{SubtitlesOptions.SectionName}:{nameof(SubtitlesOptions.ProviderOrder)}:1"] = SiblingProviderId,
+            [$"{section}:{nameof(SubtitleProviderOptions.Enabled)}"] = "true",
+            [$"{section}:{nameof(SubtitleProviderOptions.ApiKey)}"] = SiblingApiKey,
+            [$"{section}:{nameof(SubtitleProviderOptions.UserAgent)}"] = "LamuFlix/test",
+            [$"{section}:{nameof(SubtitleProviderOptions.BaseUrl)}"] = "https://api.invalid/",
+            [$"{section}:{nameof(SubtitleProviderOptions.DownloadAllowedHosts)}:0"] = "dl.invalid",
+            [$"{section}:{nameof(SubtitleProviderOptions.DownloadLinkHost)}"] = "dl.invalid",
+            [$"{section}:{nameof(SubtitleProviderOptions.MaxDownloadBytes)}"] = "65536",
+            [$"{section}:{nameof(SubtitleProviderOptions.RequestTimeout)}"] = "00:00:05",
+        };
+    }
+
+    private sealed class SiblingProvider : ISubtitleProvider
+    {
+        private readonly SubtitleCandidate candidate;
+
+        public SiblingProvider(string providerId, string language, string releaseName)
+        {
+            ProviderId = providerId;
+            candidate = new SubtitleCandidate(8801, language, 7, false, releaseName);
+        }
+
+        public string ProviderId { get; }
+
+        public IReadOnlyList<SubtitleSearchInputKind> DeclaredCapabilities => SubtitleSearchCapabilities.All;
+
+        public Task<SubtitleSearchResult> SearchAsync(
+            SubtitleSearch search,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(new SubtitleSearchResult([candidate], SubtitleQuota.Unknown));
+
+        public Task<SubtitleDownload> DownloadAsync(
+            SubtitleCandidate selected,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(new SubtitleDownload([], SubtitleQuota.Unknown));
+    }
+
+    private void UseIdentifiedDetails() =>
+        catalog.GetDetailsAsync(
+                Arg.Is<MovieId>(movieId => movieId.Value == IdentifiedId),
+                Arg.Any<CancellationToken>())
+            .Returns(new MovieDetails(
+                new MovieId(IdentifiedId),
+                "About Time",
+                new LibraryPath(Path.Combine(library.Root, MovieFolder)),
+                new MediaFormat("mkv"),
+                new MovieMetadata(
+                    "About Time",
+                    releaseYear: new ReleaseYear(2013, TimeProvider.System.GetUtcNow()),
+                    imdbId: new ImdbId(AboutTimeImdbId),
+                    tmdbId: 122906),
+                false,
+                false,
+                Review.None,
+                EnrichmentStatus.Enriched));
+
     private static async Task<HealthReportEntry> CheckSubtitleHealthAsync(WebApplicationFactory<Program> host)
     {
         var service = host.Services.GetRequiredService<HealthCheckService>();
@@ -294,7 +576,9 @@ public sealed class SubDlProviderRegistrationAndCompositionTests : IDisposable
         return report.Entries["subtitle-provider"];
     }
 
-    private WebApplicationFactory<Program> CreateHost(Dictionary<string, string?>? overrides = null) =>
+    private WebApplicationFactory<Program> CreateHost(
+        Dictionary<string, string?>? overrides = null,
+        ISubtitleProvider? sibling = null) =>
         factory.WithWebHostBuilder(builder =>
         {
             builder.ConfigureAppConfiguration((_, configuration) =>
@@ -302,6 +586,11 @@ public sealed class SubDlProviderRegistrationAndCompositionTests : IDisposable
             builder.ConfigureTestServices(services =>
             {
                 services.AddSingleton(catalog);
+                if (sibling is not null)
+                {
+                    services.AddSingleton(sibling);
+                }
+
                 services.AddHttpClient(SubDlSubtitleProvider.HttpClientName)
                     .ConfigurePrimaryHttpMessageHandler(static () => new HttpClientHandler
                     {
