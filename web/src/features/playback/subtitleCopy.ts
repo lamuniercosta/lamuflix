@@ -1,3 +1,4 @@
+import { formatCount } from './subtitleAcquisition';
 import type { SubtitleEdgeToken, SubtitleFontToken } from './subtitlePreferences';
 
 export const SUBTITLES_LABEL = 'Subtitles';
@@ -134,8 +135,12 @@ export function subtitleSelectedCountCopy(count: number): string {
   return `${count} selected`;
 }
 
-export function subtitleSelectedSpendCopy(providerId: string, count: number): string {
-  return `${providerId}: ${count} selected`;
+export function subtitleSelectedSpendCopy(
+  providerId: string,
+  count: number,
+  remainingDownloads: number | string | null | undefined,
+): string {
+  return `${providerId}: ${count} selected (${formatCount(remainingDownloads)} downloads left)`;
 }
 
 export function subtitleQuotaReachedResetCopy(localReset: string): string {
