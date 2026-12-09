@@ -63,6 +63,8 @@ services:
     environment:
       Ollama__Endpoint: http://ollama:11434/
       Thumbnails__Enabled: "true"
+      # Compose only ever serves the committed sample library. The real library is reachable through the home cluster only.
+      Library__RootPath: /media/library
       LAMUFLIX_RELEASE: ""
     depends_on:
       postgres:
@@ -76,7 +78,7 @@ services:
       retries: 3
       start_period: 10s
     volumes:
-      - ${LIBRARY_PATH:-./docker/sample-library}:/media/library:ro
+      - ./docker/sample-library:/media/library:ro
       - type: bind
         source: ./docker/api.settings.json
         target: /app/appsettings.Production.json
@@ -114,6 +116,7 @@ services:
         LAMUFLIX_COMMIT: ${LAMUFLIX_COMMIT:-unknown}
     environment:
       LAMUFLIX_RELEASE: ""
+      Library__RootPath: /media/library
       SSL_CERT_FILE: /e2e/tls/cert.pem
     networks:
       default:
@@ -133,7 +136,7 @@ services:
       retries: 3
       start_period: 10s
     volumes:
-      - ${LIBRARY_PATH:-./docker/sample-library}:/media/library
+      - ./docker/sample-library:/media/library
       - type: bind
         source: ./docker/api.settings.fakes.json
         target: /app/appsettings.Production.json
