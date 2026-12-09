@@ -61,6 +61,9 @@
   place-items: center;
   padding: var(--lamu-space-4);
   background: rgb(18 14 20 / 0.7);
+  /* .browser-player-surfaces sets pointer-events: none; without this the whole popup is
+     click-through and the open CC panel below intercepts the Download click. */
+  pointer-events: auto;
 }
 
 .find-subtitles-dialog {
