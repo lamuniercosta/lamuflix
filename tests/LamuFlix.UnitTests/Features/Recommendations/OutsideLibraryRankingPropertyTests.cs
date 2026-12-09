@@ -368,6 +368,36 @@ public sealed class OutsideLibraryRankingPropertyTests
                && UncollectedUseEarliestVacancy(batches);
     }
 
+    [Fact]
+    public void Partition_SameCollectionLaterRank_MovesToNextBatch()
+    {
+        // arrange
+        var now = new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero);
+        var snapshot = Snapshot(BuildPartitionContributions([0], [6, 1, 0, 7]));
+        var rankedIds = OutsideLibraryRanking.Ranked(snapshot, Options())
+            .Select(candidate => candidate.TmdbId)
+            .ToArray();
+        const int deferredId = 900;
+        Dictionary<int, CandidateImdbEvidence> cached = rankedIds
+            .Where(id => id != deferredId)
+            .ToDictionary(id => id, id => CompleteEvidence(CollectionFor(id), now));
+
+        // act
+        var partition = OutsideLibraryPartitionEvidenceBuilder.Partition(
+            snapshot,
+            Options(),
+            1,
+            cached,
+            _ => null,
+            now);
+
+        // assert
+        partition.Batches.Count.ShouldBe(2);
+        partition.Batches[0].Cards.Select(card => card.TmdbId).ShouldBe([901, 907]);
+        partition.Batches[1].Cards.Select(card => card.TmdbId).ShouldBe([906]);
+        partition.Counters.Deferred.ShouldBe(1);
+    }
+
     private static bool CountersAreValid(
         OutsideLibraryEvidenceCounts counters,
         int rankedCount,
@@ -401,13 +431,19 @@ public sealed class OutsideLibraryRankingPropertyTests
     private static bool PlacementInvariantsHold(
         IReadOnlyList<OutsideLibraryBatchPlacement> batches,
         IReadOnlyList<OutsideLibraryRecommendation> admitted,
-        int[] expectedIds) =>
-        admitted.Select(card => card.TmdbId).SequenceEqual(expectedIds)
-        && batches.All(batch => batch.Cards.Count <= OutsideLibraryCollectionSelection.MaxAdmitted)
-        && batches.All(batch => batch.Collections.SetEquals(batch.Cards
-            .Select(card => CollectionFor(card.TmdbId))
-            .Where(collectionId => collectionId.HasValue)
-            .Select(collectionId => collectionId.GetValueOrDefault())));
+        int[] expectedIds)
+    {
+        var rank = expectedIds
+            .Select((id, index) => (id, index))
+            .ToDictionary(item => item.id, item => item.index);
+        return admitted.Select(card => card.TmdbId).Order().SequenceEqual(expectedIds.Order())
+               && batches.All(batch => batch.Cards.Zip(batch.Cards.Skip(1), (first, second) => rank[first.TmdbId] < rank[second.TmdbId]).All(ok => ok))
+               && batches.All(batch => batch.Cards.Count <= OutsideLibraryCollectionSelection.MaxAdmitted)
+               && batches.All(batch => batch.Collections.SetEquals(batch.Cards
+                   .Select(card => CollectionFor(card.TmdbId))
+                   .Where(collectionId => collectionId.HasValue)
+                   .Select(collectionId => collectionId.GetValueOrDefault())));
+    }
 
     private static bool CollectionSpreadIsValid(
         IReadOnlyList<OutsideLibraryRecommendation> admitted,
