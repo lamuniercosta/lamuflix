@@ -122,27 +122,21 @@ public sealed partial class SubDlSubtitleProvider(
     }
 
     private SubtitleSearchResult Succeeded(IReadOnlyList<SubtitleCandidate> candidates) =>
+        Settled(candidates, SubtitleProviderReason.Ok);
+
+    private SubtitleSearchResult NotOffered() =>
+        Settled([], SubtitleProviderReason.LanguageNotOffered);
+
+    private SubtitleSearchResult Settled(
+        IReadOnlyList<SubtitleCandidate> candidates,
+        SubtitleProviderReason reason) =>
         new(candidates, SubtitleQuota.Unknown)
         {
             ProviderId = ProviderId,
             ProviderOutcomes =
             [
                 new SubtitleProviderOutcome(
-                    ProviderName, SubtitleProviderState.Ok, SubtitleProviderReason.Ok, SubtitleQuota.Unknown),
-            ],
-        };
-
-    private SubtitleSearchResult NotOffered() =>
-        new([], SubtitleQuota.Unknown)
-        {
-            ProviderId = ProviderId,
-            ProviderOutcomes =
-            [
-                new SubtitleProviderOutcome(
-                    ProviderName,
-                    SubtitleProviderState.Ok,
-                    SubtitleProviderReason.LanguageNotOffered,
-                    SubtitleQuota.Unknown),
+                    ProviderName, SubtitleProviderState.Ok, reason, SubtitleQuota.Unknown),
             ],
         };
 
