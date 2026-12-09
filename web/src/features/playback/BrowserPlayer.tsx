@@ -647,7 +647,17 @@ export default function BrowserPlayer({
       if (menu) closeSurface('menu');
     };
 
-    const onFullscreenChange = () => {
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+    };
+  }, [closeSurface, panelId]);
+
+  /** FR-011: latest native-fullscreen exit handler, read by the once-only listener below. */
+  const fullscreenChangeRef = useRef<() => void>(() => undefined);
+
+  useEffect(() => {
+    fullscreenChangeRef.current = () => {
       cancelPendingClick();
       const fullscreen = document.fullscreenElement !== null;
       const previous = lastFullscreenRef.current;
@@ -666,14 +676,16 @@ export default function BrowserPlayer({
       if (cc) closeSurfaceAndRestore('cc');
       if (menu) closeSurfaceAndRestore('menu');
     };
+  }, [cancelPendingClick, closeSurfaceAndRestore, dismissFindDialog]);
 
-    document.addEventListener('pointerdown', onPointerDown);
+  useEffect(() => {
+    // Subscribed once. Re-subscribing on every render lost the exit: an earlier fullscreenchange
+    // listener re-rendered the player mid-dispatch, and the DOM skips a listener removed during
+    // dispatch while its replacement only runs from the next event on.
+    const onFullscreenChange = () => fullscreenChangeRef.current();
     document.addEventListener('fullscreenchange', onFullscreenChange);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown);
-      document.removeEventListener('fullscreenchange', onFullscreenChange);
-    };
-  }, [cancelPendingClick, closeSurface, closeSurfaceAndRestore, dismissFindDialog, panelId]);
+    return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
+  }, []);
 
   const handleEscapeKey = useCallback(
     (event: ReactKeyboardEvent<HTMLElement>): boolean => {
