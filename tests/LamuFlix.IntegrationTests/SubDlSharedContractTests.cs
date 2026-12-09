@@ -52,8 +52,8 @@ public sealed class SubDlSharedContractTests : SubtitleProviderContractSuite
 
     protected override IReadOnlyList<SubtitleSearch> DeclaredKindSearches() =>
     [
-        new SubtitleSearch(null, 4_000_000, null, ["en"]) { ImdbId = "tt2194499" },
-        new SubtitleSearch(null, 900, "About Time", ["en"]) { Year = 2013 },
+        new SubtitleSearch(null, 4_000_000, null, ["ko"]) { ImdbId = "tt2194499" },
+        new SubtitleSearch(null, 900, "About Time", ["ko"]) { Year = 2013 },
     ];
 
     protected override SubtitleCandidate Candidate() => new(101, "en", 7, MatchesMovieHash: true)

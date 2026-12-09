@@ -10,6 +10,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
+using LamuFlix.Core.Features.Subtitles;
 using LamuFlix.Core.Options;
 using LamuFlix.Core.Ports;
 using Microsoft.Extensions.Logging;
@@ -55,10 +56,95 @@ public sealed partial class SubDlSubtitleProvider(
     {
         ArgumentNullException.ThrowIfNull(search);
         var options = RequireUsableOptions();
-        var candidates = await SearchCandidatesAsync(search, options, cancellationToken);
-        var result = new SubtitleSearchResult(candidates, SubtitleQuota.Unknown) { ProviderId = ProviderId };
-        return result with { ProviderOutcomes = [result.Outcome] };
+        if (ResolveSearchLanguage(search.PreferredLanguages) is not { } language)
+        {
+            return NotOffered();
+        }
+
+        var candidates = await SearchCandidatesAsync(
+            search, language.Canonical, language.ProviderCode, options, cancellationToken);
+        return Succeeded(candidates);
     }
+
+    // One two-way mapping anchored to the app catalog as the canonical authority (FR-001). Read in both
+    // directions from this single table so no second independent table can drift (FR-021).
+    private static (string Canonical, string Provider)[] LanguageMappings() =>
+    [
+        ("pt-BR", "BR_PT"),
+        ("pt", "PT"),
+        ("en", "EN"),
+        ("es", "ES"),
+        ("ko", "KO"),
+    ];
+
+    private static string? ToProviderCode(string canonical)
+    {
+        foreach (var (appCode, providerCode) in LanguageMappings())
+        {
+            if (string.Equals(appCode, canonical, StringComparison.OrdinalIgnoreCase))
+            {
+                return providerCode;
+            }
+        }
+
+        return null;
+    }
+
+    private static string? ToCanonicalCode(string? providerCode)
+    {
+        if (string.IsNullOrWhiteSpace(providerCode))
+        {
+            return null;
+        }
+
+        var trimmed = providerCode.Trim();
+        foreach (var (appCode, wireCode) in LanguageMappings())
+        {
+            if (string.Equals(wireCode, trimmed, StringComparison.OrdinalIgnoreCase))
+            {
+                return appCode;
+            }
+        }
+
+        return null;
+    }
+
+    private static (string Canonical, string ProviderCode)? ResolveSearchLanguage(
+        IReadOnlyList<string> preferredLanguages)
+    {
+        if (preferredLanguages is not { Count: 1 }
+            || !SupportedSubtitleLanguages.TryResolve(preferredLanguages[0], out var language))
+        {
+            return null;
+        }
+
+        return ToProviderCode(language.Code) is { } providerCode ? (language.Code, providerCode) : null;
+    }
+
+    private SubtitleSearchResult Succeeded(IReadOnlyList<SubtitleCandidate> candidates) =>
+        new(candidates, SubtitleQuota.Unknown)
+        {
+            ProviderId = ProviderId,
+            ProviderOutcomes =
+            [
+                new SubtitleProviderOutcome(
+                    ProviderName, SubtitleProviderState.Ok, SubtitleProviderReason.Ok, SubtitleQuota.Unknown),
+            ],
+        };
+
+    private SubtitleSearchResult NotOffered() =>
+        new([], SubtitleQuota.Unknown)
+        {
+            ProviderId = ProviderId,
+            ProviderOutcomes =
+            [
+                new SubtitleProviderOutcome(
+                    ProviderName,
+                    SubtitleProviderState.Ok,
+                    SubtitleProviderReason.LanguageNotOffered,
+                    SubtitleQuota.Unknown),
+            ],
+        };
 
     public async Task<SubtitleDownload> DownloadAsync(
         SubtitleCandidate candidate,
@@ -136,13 +222,16 @@ public sealed partial class SubDlSubtitleProvider(
 
     private async Task<IReadOnlyList<SubtitleCandidate>> SearchCandidatesAsync(
         SubtitleSearch search,
+        string searchLanguage,
+        string providerCode,
         ArchiveSubtitleProviderOptions options,
         CancellationToken cancellationToken)
     {
         if (!string.IsNullOrWhiteSpace(search.ImdbId))
         {
             return await SearchSubtitlesAsync(
-                Query(("imdb_id", search.ImdbId.Trim()), ("type", MovieType)),
+                Query(("imdb_id", search.ImdbId.Trim()), ("languages", providerCode), ("type", MovieType)),
+                searchLanguage,
                 options,
                 cancellationToken);
         }
@@ -151,8 +240,10 @@ public sealed partial class SubDlSubtitleProvider(
         {
             return await SearchSubtitlesAsync(
                 Query(
+                    ("languages", providerCode),
                     ("tmdb_id", search.TmdbId.Value.ToString(CultureInfo.InvariantCulture)),
                     ("type", MovieType)),
+                searchLanguage,
                 options,
                 cancellationToken);
         }
@@ -172,11 +263,16 @@ public sealed partial class SubDlSubtitleProvider(
             return [];
         }
 
-        return await SearchSubtitlesAsync(Query(("sd_id", sdId)), options, cancellationToken);
+        return await SearchSubtitlesAsync(
+            Query(("languages", providerCode), ("sd_id", sdId)),
+            searchLanguage,
+            options,
+            cancellationToken);
     }
 
     private async Task<IReadOnlyList<SubtitleCandidate>> SearchSubtitlesAsync(
         string query,
+        string searchLanguage,
         ArchiveSubtitleProviderOptions options,
         CancellationToken cancellationToken)
     {
@@ -184,7 +280,7 @@ public sealed partial class SubDlSubtitleProvider(
         using var response = await SendAsync(endpoint, query, options, cancellationToken);
         EnsureAccepted(response);
         var body = await ReadJsonAsync<SubtitleSearchResponse>(response, cancellationToken);
-        return body.Candidates();
+        return body.Candidates(searchLanguage);
     }
 
     private static Uri RequireSearchEndpoint(ArchiveSubtitleProviderOptions options) =>
@@ -404,7 +500,7 @@ public sealed partial class SubDlSubtitleProvider(
         // ReSharper disable once UnusedAutoPropertyAccessor.Local // Assigned by System.Text.Json.
         public SubtitleEntry[]? Subtitles { get; init; }
 
-        public IReadOnlyList<SubtitleCandidate> Candidates()
+        public IReadOnlyList<SubtitleCandidate> Candidates(string searchedCanonicalLanguage)
         {
             var candidates = new List<SubtitleCandidate>();
             foreach (var entry in Subtitles ?? [])
@@ -415,17 +511,23 @@ public sealed partial class SubDlSubtitleProvider(
                     continue;
                 }
 
-                candidates.Add(ToCandidate(entry, nId));
+                if (ToCanonicalCode(entry.Language) is not { } language
+                    || !string.Equals(language, searchedCanonicalLanguage, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                candidates.Add(ToCandidate(entry, nId, language));
             }
 
             return candidates;
         }
 
-        private static SubtitleCandidate ToCandidate(SubtitleEntry entry, string nId)
+        private static SubtitleCandidate ToCandidate(SubtitleEntry entry, string nId, string language)
         {
             return new SubtitleCandidate(
                 StableIdentifier(nId),
-                string.IsNullOrWhiteSpace(entry.Language) ? "en" : entry.Language.Trim(),
+                language,
                 entry.Downloads > 0 ? entry.Downloads.Value : 0,
                 MatchesMovieHash: false,
                 entry.ReleaseName)
@@ -456,7 +558,7 @@ public sealed partial class SubDlSubtitleProvider(
         // ReSharper disable once UnusedAutoPropertyAccessor.Local // Assigned by System.Text.Json.
         public string? NId { get; init; }
 
-        [JsonPropertyName("lang")]
+        [JsonPropertyName("language")]
         // ReSharper disable once UnusedAutoPropertyAccessor.Local // Assigned by System.Text.Json.
         public string? Language { get; init; }
 
