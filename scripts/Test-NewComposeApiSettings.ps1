@@ -26,6 +26,10 @@ $sourceSubDl = Join-Path $root 'source-subdl.env'
 Write-TestText -Path $sourceSubDl -Text "OMDB_API_KEY=omdb-test-value`nTMDB_API_KEY=tmdb-test-value`nSUBDL_API_KEY=subdl-test-value`n"
 $sourceBlankSubDl = Join-Path $root 'source-blank-subdl.env'
 Write-TestText -Path $sourceBlankSubDl -Text "OMDB_API_KEY=omdb-test-value`nSUBDL_API_KEY=   `n"
+$sourceOpenSubs = Join-Path $root 'source-opensubs.env'
+Write-TestText -Path $sourceOpenSubs -Text "OMDB_API_KEY=omdb-test-value`nOPENSUBTITLES_API_KEY=opensubs-source-value`n"
+$sourceBlankOpenSubs = Join-Path $root 'source-blank-opensubs.env'
+Write-TestText -Path $sourceBlankOpenSubs -Text "OMDB_API_KEY=omdb-test-value`nOPENSUBTITLES_API_KEY=   `n"
 $templateSettings = Get-Content -LiteralPath $templatePath -Raw | ConvertFrom-Json
 
 function Invoke-ComposeSettingsCase {
@@ -163,8 +167,48 @@ if ($r12.ExitCode -eq 0) {
     Assert-Case 'blank SubDL key: provider off with an explicit empty key' ((([bool]$sd12.Enabled) -eq $false) -and ([string]$sd12.ApiKey -eq ''))
 }
 
-$combined = $r1.Output + "`n" + $r2.Output + "`n" + $r3.Output + "`n" + $r4.Output + "`n" + $r5.Output + "`n" + $r6.Output + "`n" + $r7.Output + "`n" + $r8.Output + "`n" + $r10.Output + "`n" + $r11.Output + "`n" + $r12.Output
-Assert-Case 'secret values are never printed' (-not ($combined.Contains('omdb-test-value') -or $combined.Contains('tmdb-test-value') -or $combined.Contains('subs-test-value') -or $combined.Contains('fix-pw') -or $combined.Contains('local-rabbit') -or $combined.Contains('subdl-test-value') -or $combined.Contains('stale-subdl')))
+# Case 13: OPENSUBTITLES_API_KEY in the source overrides the existing OpenSubtitles key.
+$settings13 = Join-Path $root 'case-opensubs/api.settings.json'
+$existing13 = Get-Content -LiteralPath $templatePath -Raw | ConvertFrom-Json
+$existing13.Subtitles.OpenSubtitles.ApiKey = 'subs-test-value'
+New-Item -ItemType Directory -Force -Path (Split-Path $settings13) | Out-Null
+[System.IO.File]::WriteAllText($settings13, ($existing13 | ConvertTo-Json -Depth 20), [System.Text.UTF8Encoding]::new($false))
+$r13 = Invoke-ComposeSettingsCase -SettingsPath $settings13 -ExtraArgs @('-SecretSourcePath', $sourceOpenSubs)
+Assert-Case 'OpenSubtitles key: exit 0' ($r13.ExitCode -eq 0) "exit $($r13.ExitCode)"
+if ($r13.ExitCode -eq 0) {
+    $s13 = Get-Content -LiteralPath $settings13 -Raw | ConvertFrom-Json
+    Assert-Case 'OpenSubtitles key: source value replaces the existing key' ([string]$s13.Subtitles.OpenSubtitles.ApiKey -eq 'opensubs-source-value')
+}
+
+# Case 14: a blank OPENSUBTITLES_API_KEY keeps the existing OpenSubtitles key.
+$settings14 = Join-Path $root 'case-blank-opensubs/api.settings.json'
+$existing14 = Get-Content -LiteralPath $templatePath -Raw | ConvertFrom-Json
+$existing14.Subtitles.OpenSubtitles.ApiKey = 'subs-test-value'
+New-Item -ItemType Directory -Force -Path (Split-Path $settings14) | Out-Null
+[System.IO.File]::WriteAllText($settings14, ($existing14 | ConvertTo-Json -Depth 20), [System.Text.UTF8Encoding]::new($false))
+$r14 = Invoke-ComposeSettingsCase -SettingsPath $settings14 -ExtraArgs @('-SecretSourcePath', $sourceBlankOpenSubs)
+Assert-Case 'blank OpenSubtitles key: exit 0' ($r14.ExitCode -eq 0) "exit $($r14.ExitCode)"
+if ($r14.ExitCode -eq 0) {
+    $s14 = Get-Content -LiteralPath $settings14 -Raw | ConvertFrom-Json
+    Assert-Case 'blank OpenSubtitles key: existing key preserved' ([string]$s14.Subtitles.OpenSubtitles.ApiKey -eq 'subs-test-value')
+}
+
+# Case 15: an existing Subtitles section without OpenSubtitles gains the template section with the source key.
+$settings15 = Join-Path $root 'case-opensubs-missing/api.settings.json'
+$existing15 = Get-Content -LiteralPath $templatePath -Raw | ConvertFrom-Json
+$existing15.Subtitles.PSObject.Properties.Remove('OpenSubtitles')
+New-Item -ItemType Directory -Force -Path (Split-Path $settings15) | Out-Null
+[System.IO.File]::WriteAllText($settings15, ($existing15 | ConvertTo-Json -Depth 20), [System.Text.UTF8Encoding]::new($false))
+$r15 = Invoke-ComposeSettingsCase -SettingsPath $settings15 -ExtraArgs @('-SecretSourcePath', $sourceOpenSubs)
+Assert-Case 'OpenSubtitles section missing: exit 0' ($r15.ExitCode -eq 0) "exit $($r15.ExitCode)"
+if ($r15.ExitCode -eq 0) {
+    $s15 = Get-Content -LiteralPath $settings15 -Raw | ConvertFrom-Json
+    Assert-Case 'OpenSubtitles section missing: section added with the source key' (($s15.Subtitles.PSObject.Properties.Name -contains 'OpenSubtitles') -and ([string]$s15.Subtitles.OpenSubtitles.ApiKey -eq 'opensubs-source-value'))
+    Assert-Case 'OpenSubtitles section missing: BaseUrl from the template' ([string]$s15.Subtitles.OpenSubtitles.BaseUrl -eq [string]$templateSettings.Subtitles.OpenSubtitles.BaseUrl)
+}
+
+$combined = $r1.Output + "`n" + $r2.Output + "`n" + $r3.Output + "`n" + $r4.Output + "`n" + $r5.Output + "`n" + $r6.Output + "`n" + $r7.Output + "`n" + $r8.Output + "`n" + $r10.Output + "`n" + $r11.Output + "`n" + $r12.Output + "`n" + $r13.Output + "`n" + $r14.Output + "`n" + $r15.Output
+Assert-Case 'secret values are never printed' (-not ($combined.Contains('omdb-test-value') -or $combined.Contains('tmdb-test-value') -or $combined.Contains('subs-test-value') -or $combined.Contains('fix-pw') -or $combined.Contains('local-rabbit') -or $combined.Contains('subdl-test-value') -or $combined.Contains('stale-subdl') -or $combined.Contains('opensubs-source-value')))
 
 Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
 $failures = Get-CaseFailureCount
