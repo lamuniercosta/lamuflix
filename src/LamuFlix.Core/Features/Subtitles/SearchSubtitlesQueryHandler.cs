@@ -451,15 +451,39 @@ public sealed class SearchSubtitlesQueryHandler(
             await registration.ReserveAsync(cancellationToken);
             last = await SendSearchAsync(registration, input, languageCode, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
-            quota = last.Quota;
             var candidates = Normalize(last.Candidates, registration.ProviderId);
             if (candidates.Count > 0)
             {
                 return SettleSuccess(registration, candidates, last.Quota, SubtitleProviderReason.Ok);
             }
+
+            // A provider that reports a terminal, settlement-grade outcome for this registration is done:
+            // honour it instead of spending a later input on a search it has already answered.
+            if (TerminalOutcome(registration, last) is { } terminal)
+            {
+                return new ProviderSettlement(terminal, [], SubtitleQuota.Unknown);
+            }
+
+            quota = last.Quota;
         }
 
         return SettleSuccess(registration, [], quota, SubtitleProviderReason.Empty);
+    }
+
+    private static SubtitleProviderOutcome? TerminalOutcome(
+        SubtitleProviderRegistration registration,
+        SubtitleSearchResult result)
+    {
+        var terminal = result.ProviderOutcomes.FirstOrDefault(outcome =>
+            outcome.State == SubtitleProviderState.Ok
+            && outcome.Reason is SubtitleProviderReason.Ok or SubtitleProviderReason.LanguageNotOffered);
+        return terminal is null
+            ? null
+            : new SubtitleProviderOutcome(
+                registration.ProviderId,
+                SubtitleProviderState.Ok,
+                terminal.Reason,
+                SubtitleQuota.Unknown);
     }
 
     private static IReadOnlyList<SearchInput> BuildInputs(
@@ -628,6 +652,11 @@ public sealed class SearchSubtitlesQueryHandler(
         {
             foreach (var candidate in settlement.Candidates)
             {
+                if (!IsSearchedLanguage(candidate.Language, languageCode))
+                {
+                    continue;
+                }
+
                 var releaseName = candidate.ReleaseName ?? string.Empty;
                 entries.Add(new RankedCandidate(
                     candidate,
@@ -662,6 +691,13 @@ public sealed class SearchSubtitlesQueryHandler(
             entry.ProviderId,
             entry.Candidate.ExplicitHashMatch == true))];
     }
+
+    // Exact, provider-neutral language equality: the candidate's own reported language is resolved through
+    // the catalog (trimming, case, configured aliases) and must equal the searched canonical language, so
+    // 'pt' and 'pt-BR' never match each other in either direction.
+    private static bool IsSearchedLanguage(string? reportedLanguage, string searchedCanonicalLanguage) =>
+        SupportedSubtitleLanguages.TryResolve(reportedLanguage, out var resolved)
+        && string.Equals(resolved.Code, searchedCanonicalLanguage, StringComparison.Ordinal);
 
     private static int CompareRanked(RankedCandidate first, RankedCandidate second)
     {

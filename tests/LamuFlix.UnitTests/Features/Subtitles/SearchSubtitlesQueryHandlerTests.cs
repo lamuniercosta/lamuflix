@@ -828,6 +828,448 @@ public sealed class SearchSubtitlesQueryHandlerTests
         outcomes[1].State.ShouldBe(SubtitleProviderState.Off);
     }
 
+    [Fact]
+    public async Task HandleAsync_MixedLanguageProviderResponse_KeepsOnlyTheSearchedLanguage()
+    {
+        // arrange
+        Arrange();
+        provider.SearchAsync(Arg.Any<SubtitleSearch>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new SubtitleSearchResult(
+                [
+                    new SubtitleCandidate(101, "pt-BR", 5, false, "Heat.1995.1080p.BR-GROUP"),
+                    new SubtitleCandidate(202, "ko", 900, false, "Heat.1995.1080p.KO-GROUP"),
+                    new SubtitleCandidate(303, "en", 900, false, "Heat.1995.1080p.EN-GROUP"),
+                ],
+                SubtitleQuota.Unknown)));
+        var handler = CreateHandler();
+
+        // act
+        var result = await handler.HandleAsync(
+            new SearchSubtitlesQuery(new MovieId(MovieIdValue), "pt-BR"),
+            CancellationToken.None);
+
+        // assert
+        result.Candidates.Select(candidate => candidate.ReleaseName).ShouldBe(["Heat.1995.1080p.BR-GROUP"]);
+        result.Candidates.ShouldAllBe(candidate => candidate.Language == "pt-BR");
+    }
+
+    [Fact]
+    public async Task HandleAsync_OpenSubtitlesCandidateInAnotherLanguage_IsDropped()
+    {
+        // arrange
+        Arrange();
+        provider.SearchAsync(Arg.Any<SubtitleSearch>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new SubtitleSearchResult(
+                [
+                    new SubtitleCandidate(202, "ko", 900, false, "Heat.1995.1080p.KO-GROUP")
+                    {
+                        ProviderId = "OpenSubtitles",
+                    },
+                ],
+                SubtitleQuota.Unknown)));
+        var handler = CreateHandler();
+
+        // act
+        var result = await handler.HandleAsync(
+            new SearchSubtitlesQuery(new MovieId(MovieIdValue), "pt-BR"),
+            CancellationToken.None);
+
+        // assert
+        result.Candidates.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task HandleAsync_OpenSubtitlesCandidateResolvingToTheSearchedLanguage_KeepsItsGrouping()
+    {
+        // arrange
+        Arrange();
+        provider.SearchAsync(Arg.Any<SubtitleSearch>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new SubtitleSearchResult(
+                [
+                    new SubtitleCandidate(101, "pob", 5, false, "Heat.1995.1080p.BR-A-GROUP")
+                    {
+                        ProviderId = "OpenSubtitles",
+                    },
+                    new SubtitleCandidate(303, " pb ", 6, false, "Heat.1995.1080p.BR-B-GROUP")
+                    {
+                        ProviderId = "OpenSubtitles",
+                    },
+                ],
+                SubtitleQuota.Unknown)));
+        var handler = CreateHandler();
+
+        // act
+        var result = await handler.HandleAsync(
+            new SearchSubtitlesQuery(new MovieId(MovieIdValue), "pt-BR"),
+            CancellationToken.None);
+
+        // assert
+        result.Candidates.Length.ShouldBe(2);
+        result.Candidates.Select(candidate => candidate.ProviderId).ShouldBe(["OpenSubtitles", "OpenSubtitles"]);
+        result.Candidates.ShouldAllBe(candidate => candidate.Language == "pt-BR");
+    }
+
+    [Fact]
+    public async Task HandleAsync_OpenSubtitlesCandidateFailingCatalogResolution_IsDropped()
+    {
+        // arrange
+        Arrange();
+        provider.SearchAsync(Arg.Any<SubtitleSearch>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new SubtitleSearchResult(
+                [
+                    new SubtitleCandidate(101, "Portuguese (BR)", 5, false, "Heat.1995.1080p.BR-GROUP")
+                    {
+                        ProviderId = "OpenSubtitles",
+                    },
+                ],
+                SubtitleQuota.Unknown)));
+        var handler = CreateHandler();
+
+        // act
+        var result = await handler.HandleAsync(
+            new SearchSubtitlesQuery(new MovieId(MovieIdValue), "pt-BR"),
+            CancellationToken.None);
+
+        // assert
+        result.Candidates.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("xx")]
+    [InlineData("tlh")]
+    public async Task HandleAsync_BlankOrUnknownCandidateLanguage_IsDropped(string reportedLanguage)
+    {
+        // arrange
+        Arrange();
+        provider.SearchAsync(Arg.Any<SubtitleSearch>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new SubtitleSearchResult(
+                [new SubtitleCandidate(101, reportedLanguage, 5, false, "Heat.1995.1080p-GROUP")],
+                SubtitleQuota.Unknown)));
+        var handler = CreateHandler();
+
+        // act
+        var result = await handler.HandleAsync(
+            new SearchSubtitlesQuery(new MovieId(MovieIdValue), "pt-BR"),
+            CancellationToken.None);
+
+        // assert
+        result.Candidates.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("PT-BR")]
+    [InlineData("pt-br")]
+    [InlineData(" pt-Br ")]
+    public async Task HandleAsync_CaseDifferingCandidateLanguage_IsKeptThroughCatalogResolution(string reportedLanguage)
+    {
+        // arrange
+        Arrange();
+        provider.SearchAsync(Arg.Any<SubtitleSearch>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new SubtitleSearchResult(
+                [new SubtitleCandidate(101, reportedLanguage, 5, false, "Heat.1995.1080p.BR-GROUP")],
+                SubtitleQuota.Unknown)));
+        var handler = CreateHandler();
+
+        // act
+        var result = await handler.HandleAsync(
+            new SearchSubtitlesQuery(new MovieId(MovieIdValue), "pt-BR"),
+            CancellationToken.None);
+
+        // assert
+        result.Candidates.ShouldHaveSingleItem().Language.ShouldBe("pt-BR");
+    }
+
+    [Theory]
+    [InlineData("pt-BR", "pt")]
+    [InlineData("pt", "pt-BR")]
+    [InlineData("pt", "pob")]
+    public async Task HandleAsync_PortugueseAndBrazilianPortuguese_NeverMatchEachOther(
+        string searchedLanguage,
+        string reportedLanguage)
+    {
+        // arrange
+        Arrange();
+        provider.SearchAsync(Arg.Any<SubtitleSearch>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new SubtitleSearchResult(
+                [new SubtitleCandidate(101, reportedLanguage, 5, false, "Heat.1995.1080p-GROUP")],
+                SubtitleQuota.Unknown)));
+        var handler = CreateHandler();
+
+        // act
+        var result = await handler.HandleAsync(
+            new SearchSubtitlesQuery(new MovieId(MovieIdValue), searchedLanguage),
+            CancellationToken.None);
+
+        // assert
+        result.Candidates.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task HandleAsync_KeptCandidate_RankedResultCarriesItsOwnCanonicalLanguage()
+    {
+        // arrange
+        Arrange();
+        provider.SearchAsync(Arg.Any<SubtitleSearch>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new SubtitleSearchResult(
+                [new SubtitleCandidate(101, "pob", 5, false, "Heat.1995.1080p.BR-GROUP")],
+                SubtitleQuota.Unknown)));
+        var handler = CreateHandler();
+
+        // act
+        var result = await handler.HandleAsync(
+            new SearchSubtitlesQuery(new MovieId(MovieIdValue), "pt-BR"),
+            CancellationToken.None);
+
+        // assert
+        result.Candidates.ShouldHaveSingleItem().Language.ShouldBe("pt-BR");
+    }
+
+    [Fact]
+    public async Task HandleAsync_KeptCandidate_DownloadBindingCarriesItsOwnCanonicalLanguage()
+    {
+        // arrange
+        Arrange();
+        provider.SearchAsync(Arg.Any<SubtitleSearch>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new SubtitleSearchResult(
+                [new SubtitleCandidate(101, "PT-br", 5, false, "Heat.1995.1080p.BR-GROUP")],
+                SubtitleQuota.Unknown)));
+        var binder = new SubtitleCandidateBinder(
+            TimeProvider.System,
+            new Random(20260304),
+            () => TimeSpan.FromMinutes(5),
+            () => 1000);
+        var handler = CreateHandler(binder: binder);
+
+        // act
+        var result = await handler.HandleAsync(
+            new SearchSubtitlesQuery(new MovieId(MovieIdValue), "pt-BR"),
+            CancellationToken.None);
+
+        // assert
+        var ranked = result.Candidates.ShouldHaveSingleItem();
+        binder.TryResolve(ranked.CandidateId, new MovieId(MovieIdValue), out var binding).ShouldBeTrue();
+        binding.Language.ShouldBe("pt-BR");
+        binding.Language.ShouldBe(ranked.Language);
+    }
+
+    [Fact]
+    public async Task HandleAsync_DroppedRows_PreserveValidResultsProviderStateAndQuota()
+    {
+        // arrange
+        Arrange();
+        var quota = new SubtitleQuota(7, new DateTimeOffset(2026, 3, 4, 5, 6, 7, TimeSpan.Zero));
+        provider.SearchAsync(Arg.Any<SubtitleSearch>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new SubtitleSearchResult(
+                [
+                    new SubtitleCandidate(101, "pt-BR", 5, false, "Heat.1995.1080p.BR-GROUP"),
+                    new SubtitleCandidate(202, "ko", 900, false, "Heat.1995.1080p.KO-GROUP"),
+                ],
+                quota)
+            {
+                ProviderId = "OpenSubtitles",
+                ProviderOutcomes =
+                [
+                    new SubtitleProviderOutcome(
+                        "OpenSubtitles", SubtitleProviderState.Ok, SubtitleProviderReason.Ok, quota),
+                ],
+            }));
+        var handler = CreateHandler();
+
+        // act
+        var result = await handler.HandleAsync(
+            new SearchSubtitlesQuery(new MovieId(MovieIdValue), "pt-BR"),
+            CancellationToken.None);
+
+        // assert
+        result.Candidates.ShouldHaveSingleItem().ReleaseName.ShouldBe("Heat.1995.1080p.BR-GROUP");
+        result.Quota.ShouldBe(quota);
+        var outcome = result.ProviderOutcomes.ShouldHaveSingleItem();
+        outcome.State.ShouldBe(SubtitleProviderState.Ok);
+        outcome.Reason.ShouldBe(SubtitleProviderReason.Ok);
+    }
+
+    [Fact]
+    public async Task HandleAsync_TerminalNotOfferedOnTheFirstInput_SettlesWithoutAnyLaterInput()
+    {
+        // arrange
+        Arrange();
+        var searches = RecordSearches(TerminalResult(SubtitleProviderReason.LanguageNotOffered));
+        var handler = CreateHandler();
+
+        // act
+        var result = await handler.HandleAsync(
+            new SearchSubtitlesQuery(new MovieId(MovieIdValue), "de"),
+            CancellationToken.None);
+
+        // assert
+        var search = searches.ShouldHaveSingleItem();
+        search.MovieHash.ShouldNotBeNullOrWhiteSpace();
+        result.Candidates.ShouldBeEmpty();
+        result.Quota.ShouldBe(SubtitleQuota.Unknown);
+        var outcome = result.ProviderOutcomes.ShouldHaveSingleItem();
+        outcome.State.ShouldBe(SubtitleProviderState.Ok);
+        outcome.Reason.ShouldBe(SubtitleProviderReason.LanguageNotOffered);
+        outcome.Quota.ShouldBe(SubtitleQuota.Unknown);
+    }
+
+    [Fact]
+    public async Task HandleAsync_TerminalMappedEmptyOkOnTheFirstInput_SettlesWithTheExistingOkReason()
+    {
+        // arrange
+        Arrange();
+        var searches = RecordSearches(TerminalResult(
+            SubtitleProviderReason.Ok,
+            new SubtitleQuota(5, new DateTimeOffset(2026, 3, 4, 5, 6, 7, TimeSpan.Zero))));
+        var handler = CreateHandler();
+
+        // act
+        var result = await handler.HandleAsync(
+            new SearchSubtitlesQuery(new MovieId(MovieIdValue), "pt-BR"),
+            CancellationToken.None);
+
+        // assert
+        _ = searches.ShouldHaveSingleItem();
+        result.Candidates.ShouldBeEmpty();
+        result.Quota.ShouldBe(SubtitleQuota.Unknown);
+        var outcome = result.ProviderOutcomes.ShouldHaveSingleItem();
+        outcome.State.ShouldBe(SubtitleProviderState.Ok);
+        outcome.Reason.ShouldBe(SubtitleProviderReason.Ok);
+        outcome.Quota.ShouldBe(SubtitleQuota.Unknown);
+    }
+
+    [Fact]
+    public async Task HandleAsync_OrdinaryEmptyWithoutTerminalOutcome_KeepsTheProviderFallback()
+    {
+        // arrange
+        Arrange();
+        var searches = RecordSearches(new SubtitleSearchResult([], SubtitleQuota.Unknown)
+        {
+            ProviderId = "OpenSubtitles",
+            ProviderOutcomes =
+            [
+                new SubtitleProviderOutcome(
+                    "OpenSubtitles", SubtitleProviderState.Ok, SubtitleProviderReason.Empty, SubtitleQuota.Unknown),
+            ],
+        });
+        var handler = CreateHandler();
+
+        // act
+        var result = await handler.HandleAsync(
+            new SearchSubtitlesQuery(new MovieId(MovieIdValue), "en"),
+            CancellationToken.None);
+
+        // assert
+        searches.Count.ShouldBe(2);
+        searches[0].MovieHash.ShouldNotBeNullOrWhiteSpace();
+        searches[1].MovieHash.ShouldBeNull();
+        searches[1].Title.ShouldBe("Heat");
+        result.ProviderOutcomes.ShouldHaveSingleItem().Reason.ShouldBe(SubtitleProviderReason.Empty);
+    }
+
+    [Fact]
+    public async Task HandleAsync_TerminalEntryWithAFailureState_DoesNotEndTheRegistration()
+    {
+        // arrange
+        Arrange();
+        var searches = RecordSearches(new SubtitleSearchResult([], SubtitleQuota.Unknown)
+        {
+            ProviderId = "OpenSubtitles",
+            ProviderOutcomes =
+            [
+                new SubtitleProviderOutcome(
+                    "OpenSubtitles",
+                    SubtitleProviderState.Failed,
+                    SubtitleProviderReason.ProviderUnavailable,
+                    SubtitleQuota.Unknown),
+            ],
+        });
+        var handler = CreateHandler();
+
+        // act
+        var result = await handler.HandleAsync(
+            new SearchSubtitlesQuery(new MovieId(MovieIdValue), "en"),
+            CancellationToken.None);
+
+        // assert
+        searches.Count.ShouldBe(2);
+        result.ProviderOutcomes.ShouldHaveSingleItem().Reason.ShouldBe(SubtitleProviderReason.Empty);
+    }
+
+    [Fact]
+    public async Task HandleAsync_MappedNonemptyExplicitOkEntry_RetainsItsCandidatesAndQuota()
+    {
+        // arrange
+        Arrange();
+        var quota = new SubtitleQuota(11, new DateTimeOffset(2026, 3, 4, 5, 6, 7, TimeSpan.Zero));
+        var searches = RecordSearches(new SubtitleSearchResult(
+            [new SubtitleCandidate(101, "pt-BR", 5, true, "Heat.1995.1080p.BR-GROUP")],
+            quota)
+        {
+            ProviderId = "SubDL",
+            ProviderOutcomes =
+            [
+                new SubtitleProviderOutcome("SubDL", SubtitleProviderState.Ok, SubtitleProviderReason.Ok, quota),
+            ],
+        });
+        var handler = CreateHandler();
+
+        // act
+        var result = await handler.HandleAsync(
+            new SearchSubtitlesQuery(new MovieId(MovieIdValue), "pt-BR"),
+            CancellationToken.None);
+
+        // assert
+        _ = searches.ShouldHaveSingleItem();
+        result.Candidates.ShouldHaveSingleItem().ReleaseName.ShouldBe("Heat.1995.1080p.BR-GROUP");
+        result.Quota.ShouldBe(quota);
+        result.ProviderOutcomes.ShouldHaveSingleItem().Reason.ShouldBe(SubtitleProviderReason.Ok);
+    }
+
+    [Fact]
+    public async Task HandleAsync_TerminalNotOffered_ReachesTheExistingLastObservationPath()
+    {
+        // arrange
+        Arrange();
+        var capabilities = new[] { SubtitleSearchInputKind.MovieHash, SubtitleSearchInputKind.TitleAndYear };
+        provider.ProviderId.Returns("subdl-provider");
+        provider.DeclaredCapabilities.Returns(capabilities);
+        var searches = RecordSearches(TerminalResult(SubtitleProviderReason.LanguageNotOffered));
+        var lookup = new SubtitleProviderLookup(
+            // ReSharper disable once RedundantExplicitArrayCreation // IEnumerable<ISubtitleProvider> requires a typed array
+            new ISubtitleProvider[] { provider },
+            [SubtitleProviderConfiguration.Usable("subdl-provider", capabilities, TimeSpan.Zero)],
+            Array.Empty<string>(),
+            TimeProvider.System,
+            NullLogger<SubtitleProviderLookup>.Instance);
+        var handler = HandlerWithLookup(lookup);
+
+        // act
+        var result = await handler.HandleAsync(
+            new SearchSubtitlesQuery(new MovieId(MovieIdValue), "de"),
+            CancellationToken.None);
+
+        // assert
+        _ = searches.ShouldHaveSingleItem();
+        result.Candidates.ShouldBeEmpty();
+        var observation = lookup.LastObservation("subdl-provider").ShouldNotBeNull();
+        observation.Outcome.State.ShouldBe(SubtitleProviderState.Ok);
+        observation.Outcome.Reason.ShouldBe(SubtitleProviderReason.LanguageNotOffered);
+        observation.Outcome.Quota.ShouldBe(SubtitleQuota.Unknown);
+    }
+
+    private static SubtitleSearchResult TerminalResult(SubtitleProviderReason reason, SubtitleQuota? quota = null) =>
+        new([], SubtitleQuota.Unknown)
+        {
+            ProviderId = "OpenSubtitles",
+            ProviderOutcomes =
+            [
+                new SubtitleProviderOutcome(
+                    "OpenSubtitles", SubtitleProviderState.Ok, reason, quota ?? SubtitleQuota.Unknown),
+            ],
+        };
+
     private SubtitleProviderRegistration UsableRegistration(
         string providerId,
         IReadOnlyList<SubtitleSearchInputKind> capabilities) =>
@@ -923,13 +1365,14 @@ public sealed class SearchSubtitlesQueryHandlerTests
         bool saveEnabled = true,
         string[]? preferredLanguages = null,
         bool providerConfigured = true,
-        SubtitleLinkHostRefusals? refusals = null) =>
+        SubtitleLinkHostRefusals? refusals = null,
+        SubtitleCandidateBinder? binder = null) =>
         new(
             catalog,
             scanner,
             reader,
             provider,
-            new SubtitleCandidateBinder(
+            binder ?? new SubtitleCandidateBinder(
                 TimeProvider.System,
                 new Random(20260304),
                 () => TimeSpan.FromMinutes(5),
