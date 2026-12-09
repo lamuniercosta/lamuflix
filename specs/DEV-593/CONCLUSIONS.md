@@ -203,3 +203,25 @@ The 2 reds in `web/src/features/playback/subtitleSelector.test.tsx` are NOT pre-
 ### Ruling 2 — the property-tests red is a pre-existing DEV-590 flake, waived for DEV-593
 
 The `OutsideLibraryRankingPropertyTests.Partition_MixedCollectionsAndDeferrals_PreserveInvariants` property-tests failure is a pre-existing DEV-590 flake on main (about 1 in 10, e.g. falsifiable after 90 tests, replay `(10801991518706842884,61442809510242809,90)`); DEV-593 changes no `.cs` files. The owner waives it for DEV-593 gates; it is tracked as a separate follow-up ticket. No owner checkbox and no blocked structural.
+
+---
+
+## Owner rulings — Escape root cause, real-Escape receipt, CSS envelope, portal fullscreen rule (Cog, HEAD 5d3dec2d)
+
+Recorded from the `DEV-593` note line 101 (unparked, 2026-12-09, HEAD 5d3dec2d) for the Gauge Phase 5 rerun.
+
+### Ruling 1 — Escape root cause and owner-authorized fix 9b1d812e
+
+The root cause of the 3 Escape blocks is the `fullscreenchange` listener in `BrowserPlayer.tsx` re-subscribing on every render, so it was removed mid-dispatch and never ran; `3050ca87` did not fix it. The owner authorizes fix `9b1d812e`, which subscribes once and calls the handler through a ref, plus a new FR-011 e2e test in `web/e2e/dev593-find-subtitles-dialog.e2e.ts` (exits fullscreen with the popup open, not yet run by a gate). No owner checkbox and no blocked structural.
+
+### Ruling 2 — owner real-Escape receipt for tasks.md:248 and the Q6 Escape bar
+
+The owner ran the `tasks.md:248` check by hand in a real browser on `9b1d812e`: ONE real Escape exited native fullscreen AND dismissed `FindSubtitlesDialog`, the CC panel retained, focus on Find more subtitles, playback uninterrupted. That is the owner's real-Escape receipt for `tasks.md:248` and the Q6 Escape bar: `DEV-593-23-owner-escape-before.png` and `DEV-593-24-owner-escape-after.png` in `C:/Users/lamun/AppData/Local/Temp/screens-DEV-593/`. No seat recaptures it. No owner checkbox and no blocked structural.
+
+### Ruling 3 — extended Q3 envelope for web/src/features/playback/BrowserPlayer.css
+
+The owner extends the Q3 envelope to `web/src/features/playback/BrowserPlayer.css` for two owner-found DEV-592 menu bugs: `86426ae0` (`line-height: normal`, rows collapsed under media-controller) and `5d3dec2d` (menu focus ring clipped by the global focus rule); receipt `DEV-593-25-owner-settings-menu.png`. This is the deliberate §2.3 item 6 ruling for that tracked file outside the original Q3 envelope (`CONCLUSIONS.md:39`); no other file is authorized by this ruling. No owner checkbox and no blocked structural.
+
+### Ruling 4 — Test URLs portal fullscreen rule
+
+Never press a player's fullscreen button inside the Test URLs portal: it puts the whole Maestri window in fullscreen and portal Escape cannot exit it. Fullscreen proof comes from Playwright e2e only. Resume Phase 5 at step 1 (push the 3 local commits), then step 2 gates on the new HEAD, then step 3 signoff. No owner checkbox and no blocked structural.
