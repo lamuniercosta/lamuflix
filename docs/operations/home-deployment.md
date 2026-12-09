@@ -38,10 +38,10 @@ pwsh -NoProfile -File scripts/home/New-HomeCluster.ps1 -WhatIf
 pwsh -NoProfile -File scripts/home/New-HomeCluster.ps1
 pwsh -NoProfile -File scripts/home/Get-HomeStatus.ps1
 pwsh -NoProfile -File scripts/home/Restore-HomeCatalog.ps1 -DumpPath <path-to-dump> -WhatIf
-pwsh -NoProfile -File scripts/home/Remove-HomeCluster.ps1 -Confirm -WhatIf
+pwsh -NoProfile -File scripts/home/Remove-HomeCluster.ps1 -ClusterName lamuflix-home -Confirm -WhatIf
 ```
 
-Read the `-WhatIf` output before dropping it. `Remove-HomeCluster.ps1` deletes only the kind cluster, and with it the catalog database, so the movies have to be reimported afterwards. It never touches `E:\Filmes` or the backups folder. `Restore-HomeCatalog.ps1` never overwrites or deletes a dump, and it refuses a non-empty catalog unless `-Force` is given.
+Read the `-WhatIf` output before dropping it. `Remove-HomeCluster.ps1` requires `-Confirm` and an explicit `-ClusterName`. Before deletion it takes a fresh catalog dump, verifies it with `pg_restore -l`, and refuses removal if backup or verification fails. It prints the dump path for `Restore-HomeCatalog.ps1`. Existing dumps and the library folder are not deleted. Agent sessions are blocked from running the removal without `-WhatIf`; run a real removal in your own terminal. `Restore-HomeCatalog.ps1` never overwrites or deletes a dump, and it refuses a non-empty catalog unless `-Force` is given.
 
 Promotion: run `promote-home.yml` from the Actions tab with a `main` commit sha. CI publishes images only for the tip of each push and skips docs-only pushes, so the run promotes the newest commit at or before that sha whose api and web images are both published, and says which one it chose in the job summary. `dry_run` defaults to true and only shows the rendered diff. Argo CD syncs the cluster once a run with `dry_run` off pushes `env/home`.
 
