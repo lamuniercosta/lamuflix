@@ -127,6 +127,9 @@
   background: var(--color-panel);
   color: var(--color-ink);
   pointer-events: auto;
+  /* media-controller sets line-height: 0 on its host and the menu rows use
+     font: inherit, so without this the header and rows collapse and overlap. */
+  line-height: normal;
 }
 
 .browser-player-menu[hidden] {
