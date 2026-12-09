@@ -189,3 +189,17 @@ DEV-593 Q3 SUPPLEMENTAL ACCEPT (option 1): The Q3 envelope is extended to add ex
 - Basis: In the full `npm run e2e` stack `dev525` installs `Big Buck Bunny 2008 1080p DEV525-FIXTURE` (910525) on Big Buck Bunny, so FR-019 (`spec.md:225`) renders that row `On this movie` with a disabled tick; `fixtures.mjs:266-284` offers only that candidate plus one additional candidate (910527), leaving one tickable row for `dev552` (`tasks.md:236`), while `stub.mjs:852-866` maps every additional candidate to the same movie/language as a `Movie` row.
 - Basis: `tasks.md:226` (T019) and the supplemental Q3 ruling above (`CONCLUSIONS.md:124`) require preserving every existing behavioural assertion; relaxing `dev552` to one row would breach both, whereas option 1 keeps its two ticked rows, `Download 2`, two 201 downloads, two distinct new tracks and first-success behaviour (`dev552-subtitle-batch.e2e.ts:158-221`) intact.
 - Basis: This is the deliberate §2.3 item 6 ruling for tracked test/fixture files outside the original Q3 envelope (`CONCLUSIONS.md:39`, `brief.md:29`); no production file, dependency, API shape, schema, `Features:LocalPlay`, secret or `Process.Start` change follows. No owner checkbox and no blocked structural.
+
+---
+
+## Owner rulings — stale DEV-553 assertions and DEV-590 property flake (Cog, HEAD f7941033)
+
+Recorded from the `DEV-593` note line 44 (unparked owner rulings) for the Gauge Phase 3 step 5 rerun.
+
+### Ruling 1 — the 2 subtitleSelector.test.tsx reds are stale, not pre-existing
+
+The 2 reds in `web/src/features/playback/subtitleSelector.test.tsx` are NOT pre-existing (d3360cf4 passes 34/34); they are stale DEV-553 assertions broken on purpose by DEV-593. `data-model.md:17` and `spec.md:54` (FR-004) call for full language names on the installed-track group headings — the same names the popup's groups use — and `spec.md:26` / FR-006 calls for the no-tracks state to say the movie has no subtitles yet with the same **Find more subtitles** button. The owner extends the Q3 envelope to `web/src/features/playback/subtitleSelector.test.tsx`: Cog updates only those 2 tests (`shows honest empty copy for a successful empty result` now expects `SUBTITLE_NO_TRACKS_COPY` plus the Find more button with no radiogroup; `groups by the wire language in first-appearance order and keeps incoming order inside each group` now expects `['Portuguese (BR)', 'English']` headings with unchanged DEV-553 order and ids). No production code change and no other test edits. No owner checkbox and no blocked structural.
+
+### Ruling 2 — the property-tests red is a pre-existing DEV-590 flake, waived for DEV-593
+
+The `OutsideLibraryRankingPropertyTests.Partition_MixedCollectionsAndDeferrals_PreserveInvariants` property-tests failure is a pre-existing DEV-590 flake on main (about 1 in 10, e.g. falsifiable after 90 tests, replay `(10801991518706842884,61442809510242809,90)`); DEV-593 changes no `.cs` files. The owner waives it for DEV-593 gates; it is tracked as a separate follow-up ticket. No owner checkbox and no blocked structural.
