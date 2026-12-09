@@ -167,7 +167,10 @@
   background: var(--color-reel);
 }
 
-.browser-player-menu-item:focus-visible {
+/* The site-wide :is(a, button, ...):focus-visible rule in index.css has equal
+   specificity and loads later; the extra class keeps this ring inside the row,
+   where the menu's overflow clipping cannot cut its sides off. */
+.browser-player-menu .browser-player-menu-item:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: -2px;
 }
