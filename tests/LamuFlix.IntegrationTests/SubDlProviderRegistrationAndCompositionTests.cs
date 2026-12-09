@@ -122,7 +122,7 @@ public sealed class SubDlProviderRegistrationAndCompositionTests : IDisposable
         using var document = await SearchAsync(client);
 
         // assert
-        document.RootElement.GetProperty("candidates").GetArrayLength().ShouldBe(10);
+        document.RootElement.GetProperty("candidates").GetArrayLength().ShouldBe(3);
         var providers = document.RootElement.GetProperty("providers").EnumerateArray().ToArray();
         providers.ShouldContain(row =>
             row.GetProperty("providerId").GetString() == SubDlSubtitleProvider.ProviderName
@@ -355,7 +355,7 @@ public sealed class SubDlProviderRegistrationAndCompositionTests : IDisposable
         return selected.GetProperty("candidateId").GetString().ShouldNotBeNull();
     }
 
-    private static string SearchRoute() => $"/api/movies/{KnownId}/subtitles/search?language=en";
+    private static string SearchRoute() => $"/api/movies/{KnownId}/subtitles/search?language=pt-BR";
 
     private static string DownloadRoute() => $"/api/movies/{KnownId}/subtitles/download";
 

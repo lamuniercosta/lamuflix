@@ -23,6 +23,7 @@ public enum SubtitleProviderReason
     ProviderTimeout = 6,
     ProviderUnavailable = 7,
     NoSearchInput = 8,
+    LanguageNotOffered = 9,
 }
 
 public sealed record SubtitleProviderOutcome(
@@ -67,6 +68,7 @@ public static class SubtitleProviderOutcomeNames
         SubtitleProviderReason.SearchRateLimited => "search_rate_limited",
         SubtitleProviderReason.ProviderTimeout => "provider_timeout",
         SubtitleProviderReason.NoSearchInput => "no_search_input",
+        SubtitleProviderReason.LanguageNotOffered => "language_not_offered",
         _ => "provider_unavailable",
     };
 }

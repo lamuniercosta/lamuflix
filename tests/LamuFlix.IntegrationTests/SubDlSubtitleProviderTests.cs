@@ -37,7 +37,9 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
     private const int AboutTimeTmdbId = 122906;
     private const string AboutTimeTitle = "About Time";
     private const int AboutTimeYear = 2013;
-    private const int MixedCaptureRowCount = 10;
+    private const int BrazilianPortugueseRowCount = 3;
+    private const int EnglishRowCount = 4;
+    private const int MultiPageFirstPageRowCount = 2;
     private const string ArchivePath = "/api/v2/subtitles/" + SelectedNId + "/download";
     private const string UntrustedEntryMarker = "untrusted-entry-marker";
     private const string UntrustedUrlMarker = "untrusted-url-marker";
@@ -74,11 +76,11 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
 
         // act
         var result = await provider.SearchAsync(
-            new SubtitleSearch(null, 4_000_000, null, ["en"]) { ImdbId = AboutTimeImdbId },
+            new SubtitleSearch(null, 4_000_000, null, ["pt-BR"]) { ImdbId = AboutTimeImdbId },
             TestContext.Current.CancellationToken);
 
         // assert
-        result.Candidates.Count.ShouldBe(MixedCaptureRowCount);
+        result.Candidates.Count.ShouldBe(BrazilianPortugueseRowCount);
         result.Candidates.ShouldContain(candidate =>
             candidate.FileReference == SelectedFileReference
             && candidate.ProviderId == SubDlSubtitleProvider.ProviderName);
@@ -92,6 +94,7 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
         request.Path.ShouldBe("/api/v2/subtitles/search");
         request.RawQuery.ShouldContain("imdb_id=" + AboutTimeImdbId);
         request.RawQuery.ShouldContain("type=movie");
+        QueryValues(request.RawQuery, "languages").ShouldBe(["BR_PT"]);
     }
 
     [Fact]
@@ -106,11 +109,12 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
             TestContext.Current.CancellationToken);
 
         // assert
-        result.Candidates.Count.ShouldBe(MixedCaptureRowCount);
+        result.Candidates.Count.ShouldBe(EnglishRowCount);
         var entry = api.LogEntries.ShouldHaveSingleItem();
         var request = entry.RequestMessage.ShouldNotBeNull();
         request.RawQuery.ShouldContain("tmdb_id=122906");
         request.RawQuery.ShouldContain("type=movie");
+        QueryValues(request.RawQuery, "languages").ShouldBe(["EN"]);
     }
 
     [Fact]
@@ -128,7 +132,7 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
             TestContext.Current.CancellationToken);
 
         // assert
-        matching.Candidates.Count.ShouldBe(MixedCaptureRowCount);
+        matching.Candidates.Count.ShouldBe(EnglishRowCount);
         otherYear.Candidates.ShouldBeEmpty();
         api.LogEntries.Count(entry => entry.RequestMessage != null && entry.RequestMessage.Path == "/api/v2/movies/search").ShouldBe(2);
         api.LogEntries.Count(entry => entry.RequestMessage != null && entry.RequestMessage.Path == "/api/v2/subtitles/search").ShouldBe(1);
@@ -150,7 +154,7 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
             TestContext.Current.CancellationToken);
 
         // assert
-        result.Candidates.Count.ShouldBe(MixedCaptureRowCount);
+        result.Candidates.Count.ShouldBe(EnglishRowCount);
         api.LogEntries.Count(entry => entry.RequestMessage != null && entry.RequestMessage.Path == "/api/v2/movies/search").ShouldBe(1);
     }
 
@@ -186,6 +190,336 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
         // assert
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         document.RootElement.GetProperty("subtitles").GetArrayLength().ShouldBe(expectedRows);
+    }
+
+    [Theory]
+    [InlineData("pt-BR", "BR_PT", BrazilianPortugueseRowCount)]
+    [InlineData("pt", "PT", 0)]
+    [InlineData("en", "EN", EnglishRowCount)]
+    [InlineData("es", "ES", 0)]
+    [InlineData("ko", "KO", 0)]
+    public async Task Search_sends_exactly_one_mapped_languages_value(
+        string canonical,
+        string providerCode,
+        int expectedRows)
+    {
+        // arrange
+        var provider = CreateProvider(api);
+
+        // act
+        var result = await provider.SearchAsync(
+            new SubtitleSearch(null, 900, null, [canonical]) { ImdbId = AboutTimeImdbId },
+            TestContext.Current.CancellationToken);
+
+        // assert
+        var request = api.LogEntries.ShouldHaveSingleItem().RequestMessage.ShouldNotBeNull();
+        request.Path.ShouldBe("/api/v2/subtitles/search");
+        QueryValues(request.RawQuery, "languages").ShouldBe([providerCode]);
+        result.Candidates.Count.ShouldBe(expectedRows);
+        result.Candidates.ShouldAllBe(candidate => candidate.Language == canonical);
+    }
+
+    [Theory]
+    [InlineData("imdb")]
+    [InlineData("tmdb")]
+    [InlineData("title")]
+    public async Task Search_request_budget_is_one_subtitle_search_per_language(string path)
+    {
+        // arrange
+        var provider = CreateProvider(api);
+        var expectedMovieLookups = string.Equals(path, "title", StringComparison.Ordinal) ? 1 : 0;
+        var search = path switch
+        {
+            "imdb" => new SubtitleSearch(null, 900, null, ["pt-BR"]) { ImdbId = AboutTimeImdbId },
+            "tmdb" => new SubtitleSearch(null, 900, null, ["pt-BR"]) { TmdbId = AboutTimeTmdbId },
+            _ => new SubtitleSearch(null, 900, AboutTimeTitle, ["pt-BR"]) { Year = AboutTimeYear },
+        };
+
+        // act
+        var result = await provider.SearchAsync(search, TestContext.Current.CancellationToken);
+
+        // assert
+        result.Candidates.Count.ShouldBe(BrazilianPortugueseRowCount);
+        api.LogEntries.Count(entry => entry.RequestMessage?.Path == "/api/v2/subtitles/search").ShouldBe(1);
+        api.LogEntries.Count(entry => entry.RequestMessage?.Path == "/api/v2/movies/search")
+            .ShouldBe(expectedMovieLookups);
+        api.LogEntries.Count.ShouldBe(1 + expectedMovieLookups);
+    }
+
+    [Fact]
+    public async Task Search_reads_only_the_first_subtitle_page_and_requests_no_further_page()
+    {
+        // arrange
+        const string multiPageImdbId = "ttMultiPage";
+        api.Given(Request.Create().WithPath("/api/v2/subtitles/search")
+                .WithParam("imdb_id", multiPageImdbId).UsingGet())
+            .RespondWith(Response.Create().WithStatusCode(200).WithBody(MultiPageBody()));
+        var provider = CreateProvider(api);
+
+        // act
+        var result = await provider.SearchAsync(
+            new SubtitleSearch(null, 900, null, ["pt-BR"]) { ImdbId = multiPageImdbId },
+            TestContext.Current.CancellationToken);
+
+        // assert
+        result.Candidates.Count.ShouldBe(MultiPageFirstPageRowCount);
+        var request = api.LogEntries.ShouldHaveSingleItem().RequestMessage.ShouldNotBeNull();
+        request.RawQuery.ShouldNotContain("page=");
+    }
+
+    [Fact]
+    public async Task Search_keeps_the_key_in_the_header_and_out_of_every_request_uri()
+    {
+        // arrange
+        var provider = CreateProvider(api);
+
+        // act
+        await provider.SearchAsync(
+            new SubtitleSearch(null, 900, AboutTimeTitle, ["en"]) { Year = AboutTimeYear },
+            TestContext.Current.CancellationToken);
+
+        // assert
+        api.LogEntries.Count.ShouldBe(2);
+        api.LogEntries.ShouldContain(entry =>
+            entry.RequestMessage != null && entry.RequestMessage.Path == "/api/v2/movies/search");
+        api.LogEntries.ShouldContain(entry =>
+            entry.RequestMessage != null && entry.RequestMessage.Path == "/api/v2/subtitles/search");
+        foreach (var entry in api.LogEntries)
+        {
+            var request = entry.RequestMessage.ShouldNotBeNull();
+            (request.Headers?.ContainsKey(ApiKeyHeader) ?? false).ShouldBeTrue();
+            request.Url.ShouldStartWith("https://");
+            request.Url.ShouldNotContain(SentinelKey);
+            request.RawQuery.ShouldNotContain("api_key");
+        }
+    }
+
+    [Fact]
+    public async Task Search_requires_an_https_endpoint_on_an_allowlisted_host()
+    {
+        // arrange
+        var notAllowlisted = CreateProvider(
+            api,
+            OptionsFor("https://provider.invalid") with { SearchAllowedHosts = ["127.0.0.1"] });
+        var plainHttp = CreateProvider(api, OptionsFor("http://127.0.0.1:1"));
+        var search = new SubtitleSearch(null, 900, null, ["pt-BR"]) { ImdbId = AboutTimeImdbId };
+
+        // act
+        var fromNotAllowlisted = () => notAllowlisted.SearchAsync(search, TestContext.Current.CancellationToken);
+        var fromPlainHttp = () => plainHttp.SearchAsync(search, TestContext.Current.CancellationToken);
+
+        // assert
+        await Should.ThrowAsync<SubtitleProviderNotConfiguredException>(fromNotAllowlisted);
+        await Should.ThrowAsync<SubtitleProviderNotConfiguredException>(fromPlainHttp);
+        api.LogEntries.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Search_does_not_follow_a_redirect()
+    {
+        // arrange
+        var mirror = StartServer();
+        const string redirectImdbId = "ttRedirectSearch";
+        api.Given(Request.Create().WithPath("/api/v2/subtitles/search")
+                .WithParam("imdb_id", redirectImdbId).UsingGet())
+            .RespondWith(Response.Create().WithStatusCode(302)
+                .WithHeader("Location", string.Concat(mirror.Urls[0], "/api/v2/subtitles/search")));
+        var provider = CreateProvider(api);
+
+        // act
+        var act = () => provider.SearchAsync(
+            new SubtitleSearch(null, 900, null, ["pt-BR"]) { ImdbId = redirectImdbId },
+            TestContext.Current.CancellationToken);
+
+        // assert
+        await Should.ThrowAsync<SubtitleProviderFailureException>(act);
+        mirror.LogEntries.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Search_decodes_the_response_language_field_and_drops_every_other_row()
+    {
+        // arrange
+        const string mixedImdbId = "ttLanguageRows";
+        api.Given(Request.Create().WithPath("/api/v2/subtitles/search")
+                .WithParam("imdb_id", mixedImdbId).UsingGet())
+            .RespondWith(Response.Create().WithStatusCode(200).WithBody(LanguageRowsBody()));
+        var provider = CreateProvider(api);
+
+        // act
+        var result = await provider.SearchAsync(
+            new SubtitleSearch(null, 900, null, ["pt-BR"]) { ImdbId = mixedImdbId },
+            TestContext.Current.CancellationToken);
+
+        // assert
+        result.Candidates.Select(candidate => candidate.FileReference)
+            .ShouldBe(["SubDL:nid:nCaseVariant", "SubDL:nid:nExact"]);
+        result.Candidates.ShouldAllBe(candidate => candidate.Language == "pt-BR");
+    }
+
+    [Theory]
+    [InlineData("pt-BR", "BR_PT", true)]
+    [InlineData("pt-BR", "PT", false)]
+    [InlineData("pt", "PT", true)]
+    [InlineData("pt", "BR_PT", false)]
+    [InlineData("ko", "KO", true)]
+    [InlineData("en", "EN", true)]
+    [InlineData("es", "ES", true)]
+    public async Task Search_drops_rows_whose_language_is_not_the_searched_language(
+        string canonical,
+        string responseCode,
+        bool kept)
+    {
+        // arrange
+        var singleRowId = string.Concat(
+            "ttSingle",
+            canonical.Replace("-", string.Empty, StringComparison.Ordinal),
+            responseCode.Replace("_", string.Empty, StringComparison.Ordinal));
+        api.Given(Request.Create().WithPath("/api/v2/subtitles/search")
+                .WithParam("imdb_id", singleRowId).UsingGet())
+            .RespondWith(Response.Create().WithStatusCode(200).WithBody(SingleLanguageRowBody(responseCode)));
+        var provider = CreateProvider(api);
+
+        // act
+        var result = await provider.SearchAsync(
+            new SubtitleSearch(null, 900, null, [canonical]) { ImdbId = singleRowId },
+            TestContext.Current.CancellationToken);
+
+        // assert
+        result.Candidates.Count.ShouldBe(kept ? 1 : 0);
+        if (kept)
+        {
+            result.Candidates[0].Language.ShouldBe(canonical);
+        }
+    }
+
+    [Theory]
+    [InlineData("imdb")]
+    [InlineData("tmdb")]
+    [InlineData("title")]
+    public async Task Search_settles_a_language_without_a_verified_mapping_with_zero_requests(string path)
+    {
+        // arrange
+        var provider = CreateProvider(api);
+        var search = path switch
+        {
+            "imdb" => new SubtitleSearch(null, 900, null, ["de"]) { ImdbId = AboutTimeImdbId },
+            "tmdb" => new SubtitleSearch(null, 900, null, ["de"]) { TmdbId = AboutTimeTmdbId },
+            _ => new SubtitleSearch(null, 900, AboutTimeTitle, ["de"]) { Year = AboutTimeYear },
+        };
+
+        // act
+        var result = await provider.SearchAsync(search, TestContext.Current.CancellationToken);
+
+        // assert
+        result.Candidates.ShouldBeEmpty();
+        api.LogEntries.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("de")]
+    [InlineData("pt-BR,en")]
+    public async Task Search_settles_an_input_that_cannot_carry_one_verified_code_with_zero_requests(
+        string preferences)
+    {
+        // arrange
+        var provider = CreateProvider(api);
+        var search = new SubtitleSearch(
+            null,
+            900,
+            AboutTimeTitle,
+            [.. preferences.Split(',')])
+        {
+            ImdbId = AboutTimeImdbId,
+            Year = AboutTimeYear,
+        };
+
+        // act
+        var result = await provider.SearchAsync(search, TestContext.Current.CancellationToken);
+
+        // assert
+        result.Candidates.ShouldBeEmpty();
+        api.LogEntries.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Search_settles_zero_preferences_with_zero_requests()
+    {
+        // arrange
+        var provider = CreateProvider(api);
+        var search = new SubtitleSearch(null, 900, null, []) { ImdbId = AboutTimeImdbId };
+
+        // act
+        var result = await provider.SearchAsync(search, TestContext.Current.CancellationToken);
+
+        // assert
+        result.Candidates.ShouldBeEmpty();
+        api.LogEntries.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Search_reports_the_not_offered_settlement_on_the_explicit_outcome_entry()
+    {
+        // arrange
+        var provider = CreateProvider(api);
+
+        // act
+        var result = await provider.SearchAsync(
+            new SubtitleSearch(null, 900, null, ["de"]) { ImdbId = AboutTimeImdbId },
+            TestContext.Current.CancellationToken);
+
+        // assert
+        var outcome = result.ProviderOutcomes.ShouldHaveSingleItem();
+        outcome.ProviderId.ShouldBe(SubDlSubtitleProvider.ProviderName);
+        outcome.State.ShouldBe(SubtitleProviderState.Ok);
+        SubtitleProviderOutcomeNames.Reason(outcome.Reason).ShouldBe("language_not_offered");
+        outcome.Quota.ShouldBe(SubtitleQuota.Unknown);
+        outcome.Reason.ShouldNotBe(SubtitleProviderReason.Off);
+        outcome.Reason.ShouldNotBe(SubtitleProviderReason.ProviderUnavailable);
+        result.Candidates.ShouldBeEmpty();
+        result.Quota.ShouldBe(SubtitleQuota.Unknown);
+        result.ProviderOutcomes.Single().Reason.ShouldNotBe(result.Outcome.Reason);
+    }
+
+    [Fact]
+    public async Task Search_reports_a_mapped_empty_result_as_the_existing_ok_entry()
+    {
+        // arrange
+        var provider = CreateProvider(api);
+
+        // act
+        var result = await provider.SearchAsync(
+            new SubtitleSearch(null, 900, null, ["es"]) { ImdbId = AboutTimeImdbId },
+            TestContext.Current.CancellationToken);
+
+        // assert
+        result.Candidates.ShouldBeEmpty();
+        var outcome = result.ProviderOutcomes.ShouldHaveSingleItem();
+        outcome.State.ShouldBe(SubtitleProviderState.Ok);
+        outcome.Reason.ShouldBe(SubtitleProviderReason.Ok);
+        outcome.Quota.ShouldBe(SubtitleQuota.Unknown);
+        result.Outcome.Reason.ShouldBe(SubtitleProviderReason.Empty);
+        api.LogEntries.ShouldHaveSingleItem().RequestMessage.ShouldNotBeNull()
+            .RawQuery.ShouldContain("languages=ES");
+    }
+
+    [Fact]
+    public async Task Search_keeps_the_existing_ok_entry_with_candidates_and_quota()
+    {
+        // arrange
+        var provider = CreateProvider(api);
+
+        // act
+        var result = await provider.SearchAsync(
+            new SubtitleSearch(null, 900, null, ["pt-BR"]) { ImdbId = AboutTimeImdbId },
+            TestContext.Current.CancellationToken);
+
+        // assert
+        result.Candidates.Count.ShouldBe(BrazilianPortugueseRowCount);
+        var outcome = result.ProviderOutcomes.ShouldHaveSingleItem();
+        outcome.State.ShouldBe(SubtitleProviderState.Ok);
+        outcome.Reason.ShouldBe(SubtitleProviderReason.Ok);
+        outcome.Quota.ShouldBe(result.Quota);
     }
 
     [Fact]
@@ -436,7 +770,7 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
 
         // act
         var search = await provider.SearchAsync(
-            new SubtitleSearch(null, 900, null, ["en"]) { ImdbId = AboutTimeImdbId },
+            new SubtitleSearch(null, 900, null, ["pt-BR"]) { ImdbId = AboutTimeImdbId },
             TestContext.Current.CancellationToken);
         var download = await provider.DownloadAsync(
             search.Candidates.Single(candidate => candidate.FileReference == SelectedFileReference),
@@ -798,6 +1132,53 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
     }
 
     private static byte[] ArchiveBytes() => Convert.FromBase64String(LoopbackWireMock.Body("subdl", "download-archive"));
+
+    private static string[] QueryValues(string rawQuery, string name) =>
+    [
+        .. rawQuery.TrimStart('?')
+            .Split('&', StringSplitOptions.RemoveEmptyEntries)
+            .Where(pair => pair.StartsWith(string.Concat(name, "="), StringComparison.Ordinal))
+            .Select(pair => pair[(name.Length + 1)..]),
+    ];
+
+    private static string MultiPageBody() => JsonSerializer.Serialize(new
+    {
+        status = true,
+        subtitles = new object[]
+        {
+            new { n_id = "nPageOneA", language = "BR_PT", lang = "Brazillian Portuguese" },
+            new { n_id = "nPageOneB", language = "BR_PT", lang = "Brazillian Portuguese" },
+        },
+        totalPages = 11,
+        currentPage = 1,
+    });
+
+    private static string LanguageRowsBody() => JsonSerializer.Serialize(new
+    {
+        status = true,
+        subtitles = new object[]
+        {
+            new { n_id = "nCaseVariant", language = "br_pt", lang = "Brazillian Portuguese" },
+            new { n_id = "nExact", language = "BR_PT", lang = "English" },
+            new { n_id = "nDisplayPortuguese", language = "EN", lang = "Brazillian Portuguese" },
+            new { n_id = "nBlank", language = "", lang = "Brazillian Portuguese" },
+            new { n_id = "nUnknown", language = "XX", lang = "Brazillian Portuguese" },
+            new { n_id = "nMissingField", lang = "Brazillian Portuguese" },
+        },
+        totalPages = 1,
+        currentPage = 1,
+    });
+
+    private static string SingleLanguageRowBody(string responseCode) => JsonSerializer.Serialize(new
+    {
+        status = true,
+        subtitles = new object[]
+        {
+            new { n_id = "nSingleRow", language = responseCode, lang = "display-only value" },
+        },
+        totalPages = 1,
+        currentPage = 1,
+    });
 
     private sealed class StreamHandler(Stream stream) : HttpMessageHandler
     {
