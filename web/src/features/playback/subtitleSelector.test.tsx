@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComponentProps } from 'react';
 import BrowserPlayer from './BrowserPlayer';
 import { playerRegionLabel } from './playerCopy';
+import { SUBTITLE_FIND_MORE_COPY, SUBTITLE_NO_TRACKS_COPY } from './SubtitlesTab';
 import {
-  SUBTITLES_EMPTY_COPY,
   SUBTITLES_LABEL,
   SUBTITLES_LOADING_COPY,
   SUBTITLES_OFF_COPY,
@@ -214,10 +214,13 @@ describe('subtitle track list states', () => {
     serveTracks([]);
     renderPlayer();
 
-    await openPanel();
+    const panel = await openPanel();
     expect(group()).toBeNull();
-    expect(screen.getByText(SUBTITLES_EMPTY_COPY)).toBeInTheDocument();
+    expect(screen.getByText(SUBTITLE_NO_TRACKS_COPY)).toBeInTheDocument();
     expect(screen.queryByText(SUBTITLES_UNAVAILABLE_COPY)).toBeNull();
+    expect(
+      within(panel).getByRole('button', { name: SUBTITLE_FIND_MORE_COPY }),
+    ).toBeInTheDocument();
   });
 
   it('offers Off plus served labels in served order, with duplicate counters preserved', async () => {
@@ -281,7 +284,7 @@ describe('subtitle language groups and composed labels', () => {
       within(selector)
         .getAllByRole('heading')
         .map((heading) => heading.textContent),
-    ).toEqual(['pt-BR', 'en']);
+    ).toEqual(['Portuguese (BR)', 'English']);
     expect(trackIds()).toEqual(['', 'pt-1', 'pt-2', 'en-1', 'en-2']);
     expect(trackLabels()).toEqual([
       SUBTITLES_OFF_COPY,
