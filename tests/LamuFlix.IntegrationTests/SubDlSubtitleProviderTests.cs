@@ -173,11 +173,13 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
     public async Task Shared_fake_bodies_select_by_title_identity_and_languages(string query, int expectedRows)
     {
         // arrange
-        using var handler = new HttpClientHandler
+        // The client disposes this handler; it is not owned separately, so it needs no using statement.
+        var handler = new HttpClientHandler
         {
             ServerCertificateCustomValidationCallback =
                 HttpClientHandler.DangerousAcceptAnyServerCertificateValidator,
         };
+        // ReSharper disable once ShortLivedHttpClient - the loopback server and this client live for one test.
         using var client = new HttpClient(handler);
 
         // act
