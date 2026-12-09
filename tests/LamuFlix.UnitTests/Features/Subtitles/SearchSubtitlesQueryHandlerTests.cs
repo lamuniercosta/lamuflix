@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using FsCheck.Xunit;
 using LamuFlix.Core.Domain;
 using LamuFlix.Core.Features.Subtitles;
 using LamuFlix.Core.Options;
@@ -1406,4 +1407,184 @@ public sealed class SearchSubtitlesQueryHandlerTests
             MaxDownloadBytes = 4096,
             RequestTimeout = TimeSpan.FromSeconds(5),
         };
+}
+
+// T034: the exact-language invariant as an FsCheck property. Inputs are generated from the real catalog:
+// canonical codes, their case and padding variants, real catalog alias values, a distinct sibling canonical
+// code (so both pt -> pt-BR and pt-BR -> pt directions are exercised) and blank, whitespace and unknown values,
+// so both the keep and the drop branch are covered. The oracle is SupportedSubtitleLanguages.TryResolve itself,
+// never a second hand-rolled copy of the catalog or its aliases.
+public sealed class SearchSubtitlesQueryHandlerLanguagePropertyTests
+{
+    private const int MovieIdValue = 42;
+    private const string MovieFolder = "Heat (1995)";
+    private const string PrimaryFileName = "Heat.1995.1080p.mkv";
+
+    // Real alias values the catalog resolves; kept here as literals so the alias branch is generated without
+    // adding a public accessor to the production catalog.
+    private static readonly string[] SampleAliases = ["pob", "pb", "por", "eng", "spa", "kor", "fre", "ger"];
+
+    private static readonly string[] UnresolvableLanguages =
+        [string.Empty, " ", "   ", "xx", "xx-YY", "tlh", "Portuguese (BR)"];
+
+    private static readonly string[] CanonicalCodes =
+        [.. SupportedSubtitleLanguages.All.Select(language => language.Code)];
+
+    [Property(MaxTest = 200)]
+    [Trait("Category", "Property")]
+    public bool Handle_GeneratedReportedLanguages_KeepsExactlyTheCandidatesResolvingToTheSearchedLanguage(
+        int searchedSeed,
+        int[]? reportedSeeds)
+    {
+        // arrange
+        var searched = CanonicalCode(searchedSeed);
+        var reported = ReportedLanguages(reportedSeeds ?? []);
+
+        // act
+        var result = Handle(searched, reported);
+
+        // assert
+        var expected = reported.Select(language => ResolvesTo(language, searched)).ToArray();
+        var kept = result.Candidates.Select(candidate => Slot(candidate.ReleaseName)).ToArray();
+        return result.Candidates.Length == expected.Count(keep => keep)
+            && Enumerable.Range(0, expected.Length).All(index => kept.Contains(index) == expected[index]);
+    }
+
+    [Property(MaxTest = 200)]
+    [Trait("Category", "Property")]
+    public bool Handle_KeptCandidates_AllCarryTheSearchedCanonicalLanguage(int searchedSeed, int[]? reportedSeeds)
+    {
+        // arrange
+        var searched = CanonicalCode(searchedSeed);
+
+        // act
+        var result = Handle(searched, ReportedLanguages(reportedSeeds ?? []));
+
+        // assert
+        return result.Candidates.All(candidate => candidate.Language == searched);
+    }
+
+    [Property(MaxTest = 100)]
+    [Trait("Category", "Property")]
+    public bool Handle_CandidatesAlreadyInTheSearchedCanonicalLanguage_KeepsEveryOne(
+        int searchedSeed,
+        int[]? variantSeeds)
+    {
+        // arrange
+        var searched = CanonicalCode(searchedSeed);
+        var variants = variantSeeds ?? [];
+        var reported = variants.Select(seed => SearchedVariant(searched, seed)).ToArray();
+
+        // act
+        var result = Handle(searched, reported);
+
+        // assert
+        return result.Candidates.Length == reported.Length
+            && result.Candidates.All(candidate => candidate.Language == searched)
+            && result.Candidates.Select(candidate => Slot(candidate.ReleaseName)).Order().SequenceEqual(
+                Enumerable.Range(0, reported.Length));
+    }
+
+    private static SearchSubtitlesResult Handle(string searchedLanguage, IReadOnlyList<string> reportedLanguages)
+    {
+        var catalog = Substitute.For<IMovieCatalog>();
+        catalog.GetDetailsAsync(Arg.Any<MovieId>(), Arg.Any<CancellationToken>()).Returns(new MovieDetails(
+            new MovieId(MovieIdValue),
+            "Heat",
+            new LibraryPath(MovieFolder),
+            new MediaFormat("mkv"),
+            null,
+            false,
+            false,
+            Review.None,
+            EnrichmentStatus.Enriched));
+
+        var scanner = Substitute.For<IMediaLibraryScanner>();
+        scanner.ResolvePrimaryVideo(Arg.Any<LibraryPath>()).Returns(
+            new PrimaryVideo(new LibraryPath($"{MovieFolder}/{PrimaryFileName}"), new MediaFormat("mkv")));
+
+        var reader = Substitute.For<ILibraryFileReader>();
+        reader.OpenRead(Arg.Any<LibraryPath>())
+            .Returns(_ => new MemoryStream(new byte[MovieHash.MinimumEligibleLength * 2]));
+
+        var candidates = reportedLanguages
+            .Select((language, index) => new SubtitleCandidate(
+                1000 + index,
+                language,
+                DownloadCount: 5,
+                MatchesMovieHash: false,
+                ReleaseName: SlotName(index)))
+            .ToArray();
+        var provider = Substitute.For<ISubtitleProvider>();
+        provider.SearchAsync(Arg.Any<SubtitleSearch>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromResult(new SubtitleSearchResult(candidates, SubtitleQuota.Unknown)));
+
+        var handler = new SearchSubtitlesQueryHandler(
+            catalog,
+            scanner,
+            reader,
+            provider,
+            new SubtitleCandidateBinder(
+                TimeProvider.System,
+                new Random(20260304),
+                () => TimeSpan.FromMinutes(5),
+                () => 1000),
+            OptionsFactory.Create(new SubtitlesOptions
+            {
+                SaveEnabled = true,
+                PreferredLanguages = [],
+            }),
+            OptionsFactory.Create(new SubtitleProviderOptions
+            {
+                ApiKey = "sentinel-key",
+                UserAgent = "LamuFlix/test",
+                BaseUrl = "https://api.opensubtitles.invalid",
+                DownloadAllowedHosts = ["dl.opensubtitles.invalid"],
+                DownloadLinkHost = "dl.opensubtitles.invalid",
+                MaxDownloadBytes = 4096,
+                RequestTimeout = TimeSpan.FromSeconds(5),
+            }),
+            new SubtitleLinkHostRefusals());
+
+        return Task
+            .Run(() => handler.HandleAsync(
+                new SearchSubtitlesQuery(new MovieId(MovieIdValue), searchedLanguage),
+                CancellationToken.None))
+            .GetAwaiter()
+            .GetResult();
+    }
+
+    private static bool ResolvesTo(string reportedLanguage, string searched) =>
+        SupportedSubtitleLanguages.TryResolve(reportedLanguage, out var resolved)
+        && string.Equals(resolved.Code, searched, StringComparison.Ordinal);
+
+    private static string CanonicalCode(int seed) => CanonicalCodes[PositiveModulo(seed, CanonicalCodes.Length)];
+
+    private static IReadOnlyList<string> ReportedLanguages(IReadOnlyList<int> seeds) =>
+        [.. seeds.Select(ReportedLanguage)];
+
+    private static string ReportedLanguage(int seed) => PositiveModulo(seed, 7) switch
+    {
+        0 => CanonicalCode(seed / 7),
+        1 => CanonicalCode(seed / 7).ToUpperInvariant(),
+        2 => $"  {CanonicalCode(seed / 7).ToLowerInvariant()}\t",
+        3 => SampleAliases[PositiveModulo(seed / 7, SampleAliases.Length)],
+        4 => SampleAliases[PositiveModulo(seed / 7, SampleAliases.Length)].ToUpperInvariant(),
+        5 => UnresolvableLanguages[PositiveModulo(seed / 7, UnresolvableLanguages.Length)],
+        _ => CanonicalCode((PositiveModulo(seed / 7, CanonicalCodes.Length) + 1) % CanonicalCodes.Length),
+    };
+
+    private static string SearchedVariant(string canonical, int seed) => PositiveModulo(seed, 3) switch
+    {
+        0 => canonical,
+        1 => canonical.ToUpperInvariant(),
+        _ => $"  {canonical.ToLowerInvariant()} ",
+    };
+
+    private static string SlotName(int index) => $"Heat.1995.1080p.SLOT{index:D2}";
+
+    private static int Slot(string releaseName) =>
+        int.Parse(releaseName[^2..], System.Globalization.CultureInfo.InvariantCulture);
+
+    private static int PositiveModulo(int value, int divisor) => ((value % divisor) + divisor) % divisor;
 }
