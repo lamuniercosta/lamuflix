@@ -2439,13 +2439,36 @@ describe('must keep working (DEV-593 phase 2 regression pin)', () => {
       reason: 'download_quota_exhausted',
       quota: { remainingDownloads: 0, resetAtUtc: '2026-03-04T14:32:00+00:00' },
     });
+    let listCalls = 0;
+    let releaseListReload!: () => void;
+    const listReloadGate = new Promise<void>((resolve) => {
+      releaseListReload = resolve;
+    });
+    server.use(
+      http.get('*/api/movies/:id/subtitles', async () => {
+        listCalls += 1;
+        if (listCalls > 1) await listReloadGate;
+        return HttpResponse.json(TRACKS, { status: 200 });
+      }),
+    );
     renderPlayer();
+    await screen.findByRole('radio', { name: TRACKS[0].label });
     await openResults();
 
     downloadRow(SEARCH.candidates[0].releaseName);
 
     expect(await screen.findByText(/Download quota reached\. Resets at .+\./)).toBeInTheDocument();
-    expect(within(region()).getByRole('radio', { name: TRACKS[0].label })).toBeInTheDocument();
+    try {
+      await waitFor(() => expect(listCalls).toBe(2));
+      await waitFor(() =>
+        expect(within(region()).queryByRole('radio', { name: TRACKS[0].label })).toBeNull(),
+      );
+    } finally {
+      releaseListReload();
+    }
+    expect(
+      await within(region()).findByRole('radio', { name: TRACKS[0].label }),
+    ).toBeInTheDocument();
     expect(media.calls).not.toContain('pause');
   });
 
