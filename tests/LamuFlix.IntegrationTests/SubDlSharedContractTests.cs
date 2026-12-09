@@ -22,8 +22,8 @@ namespace LamuFlix.IntegrationTests;
 [Collection(SubtitleProviderCollection.Name)]
 public sealed class SubDlSharedContractTests : SubtitleProviderContractSuite
 {
-    private const string SubDlDownloadPath = "/api/v2/subtitles/nAbc-123/download";
-    private const string FileReference = "SubDL:nid:nAbc-123";
+    private const string SubDlDownloadPath = "/api/v2/subtitles/nhIYTuZnXf/download";
+    private const string FileReference = "SubDL:nid:nhIYTuZnXf";
 
     protected override string ExpectedProviderId => SubDlSubtitleProvider.ProviderName;
 
@@ -42,18 +42,18 @@ public sealed class SubDlSharedContractTests : SubtitleProviderContractSuite
     {
         Api.Given(Request.Create().WithPath("/api/v2/movies/search").UsingGet())
             .RespondWith(Response.Create().WithStatusCode(200)
-                .WithBody(LoopbackWireMock.Body("subdl", "movies-search-dune")));
+                .WithBody(LoopbackWireMock.Body("subdl", "movies-search-about-time")));
         Api.Given(Request.Create().WithPath(new RegexMatcher(SearchPattern)).UsingGet())
             .RespondWith(Response.Create().WithStatusCode(200)
-                .WithBody(LoopbackWireMock.Body("subdl", "subtitles-search-imdb")));
+                .WithBody(LoopbackWireMock.Body("subdl", "subtitles-search-sdid")));
         Api.Given(Request.Create().WithPath(SubDlDownloadPath).UsingGet())
             .RespondWith(Response.Create().WithStatusCode(200).WithBody(Archive("ok.srt", SrtValue())));
     }
 
     protected override IReadOnlyList<SubtitleSearch> DeclaredKindSearches() =>
     [
-        new SubtitleSearch(null, 4_000_000, null, ["en"]) { ImdbId = "tt15239678" },
-        new SubtitleSearch(null, 900, "Dune", ["en"]) { Year = 2024 },
+        new SubtitleSearch(null, 4_000_000, null, ["en"]) { ImdbId = "tt2194499" },
+        new SubtitleSearch(null, 900, "About Time", ["en"]) { Year = 2013 },
     ];
 
     protected override SubtitleCandidate Candidate() => new(101, "en", 7, MatchesMovieHash: true)

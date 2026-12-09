@@ -1,0 +1,11 @@
+{
+  "method": "GET",
+  "path": "/api/v2/subtitles/search",
+  "query": {
+    "imdb_id": "tt2194499",
+    "languages": "KO",
+    "type": "movie"
+  },
+  "status": 200,
+  "bodyFileName": "bodies/subtitles-search-imdb-empty.json"
+}

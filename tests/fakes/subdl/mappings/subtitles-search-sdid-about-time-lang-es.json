@@ -1,0 +1,10 @@
+{
+  "method": "GET",
+  "path": "/api/v2/subtitles/search",
+  "query": {
+    "languages": "ES",
+    "sd_id": "2567"
+  },
+  "status": 200,
+  "bodyFileName": "bodies/subtitles-search-imdb-empty.json"
+}

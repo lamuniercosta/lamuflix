@@ -34,10 +34,12 @@ namespace LamuFlix.IntegrationTests;
 public sealed class SubDlProviderRegistrationAndCompositionTests : IDisposable
 {
     private const int KnownId = 21;
-    private const string MovieFolder = "Dune (2024)";
-    private const string PrimaryFileName = "Dune.2024.1080p.mkv";
+    private const string MovieFolder = "About Time (2013)";
+    private const string PrimaryFileName = "About.Time.2013.1080p.mkv";
     private const string ApiKey = "sentinel-subdl-key";
-    private const string ArchivePath = "/api/v2/subtitles/nAbc-123/download";
+    private const string SelectedNId = "nhIYTuZnXf";
+    private const string SelectedReleaseName = "About.Time.2013.1080p.BluRay.x264.YIFY";
+    private const string ArchivePath = "/api/v2/subtitles/" + SelectedNId + "/download";
 
     private readonly ApiHostFactory factory = new(retainSweeper: false, retainHealthChecks: true);
     private readonly WireMockServer api = LoopbackWireMock.StartHttps();
@@ -69,12 +71,12 @@ public sealed class SubDlProviderRegistrationAndCompositionTests : IDisposable
         catalog.GetDetailsAsync(Arg.Any<MovieId>(), Arg.Any<CancellationToken>())
             .Returns(new MovieDetails(
                 new MovieId(KnownId),
-                "Dune",
+                "About Time",
                 new LibraryPath(Path.Combine(library.Root, MovieFolder)),
                 new MediaFormat("mkv"),
                 new MovieMetadata(
-                    "Dune",
-                    releaseYear: new ReleaseYear(2024, TimeProvider.System.GetUtcNow())),
+                    "About Time",
+                    releaseYear: new ReleaseYear(2013, TimeProvider.System.GetUtcNow())),
                 false,
                 false,
                 Review.None,
@@ -120,7 +122,7 @@ public sealed class SubDlProviderRegistrationAndCompositionTests : IDisposable
         using var document = await SearchAsync(client);
 
         // assert
-        document.RootElement.GetProperty("candidates").GetArrayLength().ShouldBe(1);
+        document.RootElement.GetProperty("candidates").GetArrayLength().ShouldBe(10);
         var providers = document.RootElement.GetProperty("providers").EnumerateArray().ToArray();
         providers.ShouldContain(row =>
             row.GetProperty("providerId").GetString() == SubDlSubtitleProvider.ProviderName
@@ -212,12 +214,12 @@ public sealed class SubDlProviderRegistrationAndCompositionTests : IDisposable
         var candidateId = binder.Issue(
             new MovieId(KnownId),
             "en",
-            new SubtitleCandidate(101, "en", 1, false, "Dune.2024")
+            new SubtitleCandidate(101, "en", 1, false, SelectedReleaseName)
             {
                 ProviderId = SubDlSubtitleProvider.ProviderName,
-                FileReference = "SubDL:nid:nAbc-123",
+                FileReference = "SubDL:nid:" + SelectedNId,
             },
-            "Dune.2024",
+            SelectedReleaseName,
             SubtitleQuota.Unknown);
 
         // act
@@ -257,7 +259,7 @@ public sealed class SubDlProviderRegistrationAndCompositionTests : IDisposable
             .ToArray();
         published.ShouldHaveSingleItem();
         (await File.ReadAllTextAsync(published[0], TestContext.Current.CancellationToken))
-            .ShouldContain("Dune subtitle fixture");
+            .ShouldContain("About Time subtitle fixture");
     }
 
     [Fact]
@@ -348,8 +350,9 @@ public sealed class SubDlProviderRegistrationAndCompositionTests : IDisposable
     private static async Task<string> SearchCandidateIdAsync(HttpClient client)
     {
         using var document = await SearchAsync(client);
-        return document.RootElement.GetProperty("candidates")[0].GetProperty("candidateId").GetString()
-            .ShouldNotBeNull();
+        var selected = document.RootElement.GetProperty("candidates").EnumerateArray()
+            .Single(row => row.GetProperty("releaseName").GetString() == SelectedReleaseName);
+        return selected.GetProperty("candidateId").GetString().ShouldNotBeNull();
     }
 
     private static string SearchRoute() => $"/api/movies/{KnownId}/subtitles/search?language=en";
