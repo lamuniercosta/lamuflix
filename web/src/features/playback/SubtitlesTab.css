@@ -58,7 +58,8 @@
   inset: 0;
   z-index: 3;
   display: grid;
-  place-items: center;
+  place-items: safe center;
+  overflow: auto;
   padding: var(--lamu-space-4);
   background: rgb(18 14 20 / 0.7);
   /* .browser-player-surfaces sets pointer-events: none; without this the whole popup is
@@ -71,8 +72,9 @@
   grid-template-rows: auto auto minmax(0, 1fr) auto auto;
   width: 90%;
   max-width: 64rem;
-  max-height: 85%;
+  max-height: 92%;
   min-height: 0;
+  margin: auto;
   overflow: hidden;
   padding: var(--lamu-space-3);
   border: 1px solid var(--color-rule);
@@ -126,9 +128,10 @@
 
 .find-subtitles-results {
   min-width: 0;
-  min-height: 16rem;
+  min-height: 8rem;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scroll-padding-bottom: var(--lamu-space-2);
   padding-top: var(--lamu-space-2);
   padding-bottom: var(--lamu-space-2);
 }
@@ -143,7 +146,7 @@
   align-items: center;
   gap: var(--lamu-space-2);
   flex-shrink: 0;
-  padding: var(--lamu-space-2) 0;
+  padding: var(--lamu-space-1) 0;
 }
 
 .find-subtitles-language-label {
@@ -388,7 +391,7 @@
 }
 
 .find-subtitles-dialog[data-find-dialog-size='narrow'] .find-subtitles-results {
-  min-height: 8rem;
+  min-height: 4rem;
 }
 
 .subtitles-tab-provider-summary {
