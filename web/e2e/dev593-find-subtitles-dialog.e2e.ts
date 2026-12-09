@@ -307,4 +307,70 @@ test.describe('DEV-593 in-player Find subtitles dialog', () => {
       cueText: CUE_TEXT,
     });
   });
+
+  test('FR-011 native fullscreen exit with the popup open dismisses it through the common path', async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(context.waitBudgetMs);
+    const title = context.subtitleFixtures.listed.title;
+    const movieId = await movieIdFor(request, title);
+    const searchRoute = new RegExp(`/api/movies/${String(movieId)}/subtitles/search(?:\\?|$)`);
+    await page.route(searchRoute, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'text/event-stream',
+        headers: { 'Cache-Control': 'no-cache' },
+        body: [
+          sseFrame('providerSettled', {
+            provider: PROVIDER_A,
+            candidates: [CANDIDATE_A],
+            downloadAvailability: { enabled: true, reason: '' },
+          }),
+          sseFrame('searchCompleted', { settledProviderCount: 1 }),
+        ].join(''),
+      });
+    });
+
+    await page.goto(`${context.baseURL}/movies/${String(movieId)}`);
+    await page
+      .locator('.details-actions')
+      .getByRole('button', { name: `Play ${title} in browser` })
+      .click();
+    await expect(playerRegion(page)).toBeVisible({ timeout: context.waitBudgetMs });
+    await startPlayback(page);
+
+    // a real click is the user gesture native fullscreen needs
+    await playerRegion(page)
+      .getByRole('button', { name: /enter fullscreen/i })
+      .click();
+    await expect
+      .poll(() => page.evaluate(() => document.fullscreenElement !== null), {
+        timeout: context.waitBudgetMs,
+      })
+      .toBe(true);
+
+    await playerRegion(page).getByRole('button', { name: 'Subtitles' }).click();
+    const panel = playerRegion(page).getByRole('region', {
+      name: `Subtitle settings for ${title}`,
+    });
+    await expect(panel).toBeVisible({ timeout: context.waitBudgetMs });
+    const findMore = playerRegion(page).getByRole('button', { name: 'Find more subtitles' });
+    await findMore.click();
+    const dialog = findSubtitlesDialog(page);
+    await expect(dialog).toBeVisible({ timeout: context.waitBudgetMs });
+
+    // leave native fullscreen the way the browser does on a real Escape: no page keydown
+    await page.evaluate(() => document.exitFullscreen());
+    await expect
+      .poll(() => page.evaluate(() => document.fullscreenElement !== null), {
+        timeout: context.waitBudgetMs,
+      })
+      .toBe(false);
+
+    await expect(dialog).toBeHidden({ timeout: context.waitBudgetMs });
+    await expect(panel).toBeVisible();
+    await expect(findMore).toBeFocused();
+    expect(await isPaused(page), 'leaving fullscreen never paused playback').toBe(false);
+  });
 });
