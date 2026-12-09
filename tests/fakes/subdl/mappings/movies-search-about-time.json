@@ -1,0 +1,10 @@
+{
+  "method": "GET",
+  "path": "/api/v2/movies/search",
+  "query": {
+    "q": "About Time",
+    "type": "movie"
+  },
+  "status": 200,
+  "bodyFileName": "bodies/movies-search-about-time.json"
+}

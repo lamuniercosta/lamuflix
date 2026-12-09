@@ -1,0 +1,10 @@
+{
+  "method": "GET",
+  "path": "/api/v2/subtitles/search",
+  "query": {
+    "languages": "EN",
+    "sd_id": "1389614"
+  },
+  "status": 200,
+  "bodyFileName": "bodies/subtitles-search-sdid-empty.json"
+}

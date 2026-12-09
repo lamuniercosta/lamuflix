@@ -8,6 +8,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using LamuFlix.Core.Options;
@@ -29,7 +30,15 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
 {
     private const string ApiKeyHeader = "X-API-Key";
     private const string SentinelKey = "sentinel-subdl-key";
-    private const string ArchivePath = "/api/v2/subtitles/nAbc-123/download";
+    private const string SelectedNId = "nhIYTuZnXf";
+    private const string SelectedFileReference = "SubDL:nid:" + SelectedNId;
+    private const string SelectedReleaseName = "About.Time.2013.1080p.BluRay.x264.YIFY";
+    private const string AboutTimeImdbId = "tt2194499";
+    private const int AboutTimeTmdbId = 122906;
+    private const string AboutTimeTitle = "About Time";
+    private const int AboutTimeYear = 2013;
+    private const int MixedCaptureRowCount = 10;
+    private const string ArchivePath = "/api/v2/subtitles/" + SelectedNId + "/download";
     private const string UntrustedEntryMarker = "untrusted-entry-marker";
     private const string UntrustedUrlMarker = "untrusted-url-marker";
     private const string UntrustedIdMarker = "untrusted-id-marker";
@@ -65,13 +74,14 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
 
         // act
         var result = await provider.SearchAsync(
-            new SubtitleSearch(null, 4_000_000, null, ["en"]) { ImdbId = "tt15239678" },
+            new SubtitleSearch(null, 4_000_000, null, ["en"]) { ImdbId = AboutTimeImdbId },
             TestContext.Current.CancellationToken);
 
         // assert
-        result.Candidates.Count.ShouldBe(1);
-        result.Candidates[0].ProviderId.ShouldBe(SubDlSubtitleProvider.ProviderName);
-        result.Candidates[0].FileReference.ShouldStartWith("SubDL:nid:nAbc-123");
+        result.Candidates.Count.ShouldBe(MixedCaptureRowCount);
+        result.Candidates.ShouldContain(candidate =>
+            candidate.FileReference == SelectedFileReference
+            && candidate.ProviderId == SubDlSubtitleProvider.ProviderName);
         result.ProviderId.ShouldBe(SubDlSubtitleProvider.ProviderName);
         result.ProviderOutcomes.ShouldContain(outcome =>
             outcome.ProviderId == SubDlSubtitleProvider.ProviderName
@@ -80,7 +90,7 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
         var request = entry.RequestMessage.ShouldNotBeNull();
         (request.Headers?.ContainsKey(ApiKeyHeader) ?? false).ShouldBeTrue();
         request.Path.ShouldBe("/api/v2/subtitles/search");
-        request.RawQuery.ShouldContain("imdb_id=tt15239678");
+        request.RawQuery.ShouldContain("imdb_id=" + AboutTimeImdbId);
         request.RawQuery.ShouldContain("type=movie");
     }
 
@@ -92,14 +102,14 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
 
         // act
         var result = await provider.SearchAsync(
-            new SubtitleSearch(null, 4_000_000, null, ["en"]) { TmdbId = 438631 },
+            new SubtitleSearch(null, 4_000_000, null, ["en"]) { TmdbId = AboutTimeTmdbId },
             TestContext.Current.CancellationToken);
 
         // assert
-        result.Candidates.Count.ShouldBe(1);
+        result.Candidates.Count.ShouldBe(MixedCaptureRowCount);
         var entry = api.LogEntries.ShouldHaveSingleItem();
         var request = entry.RequestMessage.ShouldNotBeNull();
-        request.RawQuery.ShouldContain("tmdb_id=438631");
+        request.RawQuery.ShouldContain("tmdb_id=122906");
         request.RawQuery.ShouldContain("type=movie");
     }
 
@@ -111,14 +121,14 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
 
         // act
         var matching = await provider.SearchAsync(
-            new SubtitleSearch(null, 900, "Dune", ["en"]) { Year = 2024 },
+            new SubtitleSearch(null, 900, AboutTimeTitle, ["en"]) { Year = AboutTimeYear },
             TestContext.Current.CancellationToken);
         var otherYear = await provider.SearchAsync(
-            new SubtitleSearch(null, 900, "Dune", ["en"]) { Year = 1984 },
+            new SubtitleSearch(null, 900, AboutTimeTitle, ["en"]) { Year = 1984 },
             TestContext.Current.CancellationToken);
 
         // assert
-        matching.Candidates.Count.ShouldBe(1);
+        matching.Candidates.Count.ShouldBe(MixedCaptureRowCount);
         otherYear.Candidates.ShouldBeEmpty();
         api.LogEntries.Count(entry => entry.RequestMessage != null && entry.RequestMessage.Path == "/api/v2/movies/search").ShouldBe(2);
         api.LogEntries.Count(entry => entry.RequestMessage != null && entry.RequestMessage.Path == "/api/v2/subtitles/search").ShouldBe(1);
@@ -129,19 +139,53 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
     {
         // arrange
         api.Given(Request.Create().WithPath("/api/v2/movies/search")
-                .WithParam("q", "Dune & Sons").WithParam("type", "movie").UsingGet())
+                .WithParam("q", "About Time & Sons").WithParam("type", "movie").UsingGet())
             .RespondWith(Response.Create().WithStatusCode(200)
-                .WithBody(LoopbackWireMock.Body("subdl", "movies-search-dune")));
+                .WithBody(LoopbackWireMock.Body("subdl", "movies-search-about-time")));
         var provider = CreateProvider(api);
 
         // act
         var result = await provider.SearchAsync(
-            new SubtitleSearch(null, 900, "Dune & Sons", ["en"]) { Year = 2024 },
+            new SubtitleSearch(null, 900, "About Time & Sons", ["en"]) { Year = AboutTimeYear },
             TestContext.Current.CancellationToken);
 
         // assert
-        result.Candidates.Count.ShouldBe(1);
+        result.Candidates.Count.ShouldBe(MixedCaptureRowCount);
         api.LogEntries.Count(entry => entry.RequestMessage != null && entry.RequestMessage.Path == "/api/v2/movies/search").ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData("imdb_id=tt2194499&type=movie", 10)]
+    [InlineData("imdb_id=tt2194499&languages=BR_PT&type=movie", 3)]
+    [InlineData("imdb_id=tt2194499&languages=EN&type=movie", 4)]
+    [InlineData("imdb_id=tt2194499&languages=ES&type=movie", 0)]
+    [InlineData("tmdb_id=122906&type=movie", 10)]
+    [InlineData("tmdb_id=122906&languages=BR_PT&type=movie", 3)]
+    [InlineData("sd_id=1389614", 1)]
+    [InlineData("sd_id=1389614&languages=KO", 1)]
+    [InlineData("sd_id=1389614&languages=EN", 0)]
+    [InlineData("sd_id=2567", 10)]
+    [InlineData("sd_id=2567&languages=EN", 4)]
+    public async Task Shared_fake_bodies_select_by_title_identity_and_languages(string query, int expectedRows)
+    {
+        // arrange
+        using var handler = new HttpClientHandler
+        {
+            ServerCertificateCustomValidationCallback =
+                HttpClientHandler.DangerousAcceptAnyServerCertificateValidator,
+        };
+        using var client = new HttpClient(handler);
+
+        // act
+        using var response = await client.GetAsync(
+            new Uri(string.Concat(api.Urls[0], "/api/v2/subtitles/search?", query)),
+            TestContext.Current.CancellationToken);
+        using var document = JsonDocument.Parse(
+            await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+
+        // assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        document.RootElement.GetProperty("subtitles").GetArrayLength().ShouldBe(expectedRows);
     }
 
     [Fact]
@@ -155,7 +199,7 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
         var download = await provider.DownloadAsync(candidate, TestContext.Current.CancellationToken);
 
         // assert
-        Encoding.UTF8.GetString(download.Content).ShouldContain("Dune subtitle fixture");
+        Encoding.UTF8.GetString(download.Content).ShouldContain("About Time subtitle fixture");
         download.ProviderId.ShouldBe(SubDlSubtitleProvider.ProviderName);
         download.Quota.ShouldBe(SubtitleQuota.Unknown);
     }
@@ -194,7 +238,7 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
 
         // act
         var result = await provider.SearchAsync(
-            new SubtitleSearch(null, 900, null, ["en"]) { ImdbId = "tt15239678" },
+            new SubtitleSearch(null, 900, null, ["en"]) { ImdbId = AboutTimeImdbId },
             TestContext.Current.CancellationToken);
 
         // assert
@@ -214,16 +258,16 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
             .RespondWith(Response.Create().WithStatusCode(302)
                 .WithHeader("Location", mirror.Urls[0] + ArchivePath));
         var provider = CreateProvider(api);
-        var candidate = new SubtitleCandidate(1, "en", 1, false, "Dune.2024")
+        var candidate = new SubtitleCandidate(1, "en", 1, false, SelectedReleaseName)
         {
-            FileReference = "SubDL:nid:nAbc-123",
+            FileReference = SelectedFileReference,
         };
 
         // act
         var download = await provider.DownloadAsync(candidate, TestContext.Current.CancellationToken);
 
         // assert
-        Encoding.UTF8.GetString(download.Content).ShouldContain("Dune subtitle fixture");
+        Encoding.UTF8.GetString(download.Content).ShouldContain("About Time subtitle fixture");
         (mirror.LogEntries.ShouldHaveSingleItem().RequestMessage?.Headers?.ContainsKey(ApiKeyHeader) ?? false)
             .ShouldBeFalse();
     }
@@ -322,7 +366,7 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
 
         // act
         var search = () => provider.SearchAsync(
-            new SubtitleSearch(null, 900, "Dune", ["en"]) { ImdbId = "tt15239678" },
+            new SubtitleSearch(null, 900, AboutTimeTitle, ["en"]) { ImdbId = AboutTimeImdbId },
             TestContext.Current.CancellationToken);
         var download = () => provider.DownloadAsync(Candidate(), TestContext.Current.CancellationToken);
 
@@ -356,7 +400,7 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
 
         // act
         var act = () => provider.SearchAsync(
-            new SubtitleSearch(null, 900, null, ["en"]) { ImdbId = "tt15239678" },
+            new SubtitleSearch(null, 900, null, ["en"]) { ImdbId = AboutTimeImdbId },
             TestContext.Current.CancellationToken);
 
         // assert
@@ -392,10 +436,10 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
 
         // act
         var search = await provider.SearchAsync(
-            new SubtitleSearch(null, 900, null, ["en"]) { ImdbId = "tt15239678" },
+            new SubtitleSearch(null, 900, null, ["en"]) { ImdbId = AboutTimeImdbId },
             TestContext.Current.CancellationToken);
         var download = await provider.DownloadAsync(
-            search.Candidates.ShouldHaveSingleItem(),
+            search.Candidates.Single(candidate => candidate.FileReference == SelectedFileReference),
             TestContext.Current.CancellationToken);
 
         // assert
@@ -449,7 +493,7 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
         var download = await provider.DownloadAsync(Candidate(), TestContext.Current.CancellationToken);
 
         // assert
-        Encoding.UTF8.GetString(download.Content).ShouldContain("Dune subtitle fixture");
+        Encoding.UTF8.GetString(download.Content).ShouldContain("About Time subtitle fixture");
         var requests = new[]
         {
             api.LogEntries.ShouldHaveSingleItem(),
@@ -713,17 +757,17 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
         }
     }
 
-    private static SubtitleCandidate Candidate() => new(1, "en", 1, false, "Dune.2024")
+    private static SubtitleCandidate Candidate() => new(1, "en", 1, false, SelectedReleaseName)
     {
-        FileReference = "SubDL:nid:nAbc-123",
+        FileReference = SelectedFileReference,
     };
 
     private static async Task<SubtitleCandidate> CandidateAsync(SubDlSubtitleProvider provider)
     {
         var result = await provider.SearchAsync(
-            new SubtitleSearch(null, 900, null, ["en"]) { ImdbId = "tt15239678" },
+            new SubtitleSearch(null, 900, null, ["pt-BR"]) { ImdbId = AboutTimeImdbId },
             TestContext.Current.CancellationToken);
-        return result.Candidates.ShouldHaveSingleItem();
+        return result.Candidates.Single(candidate => candidate.FileReference == SelectedFileReference);
     }
 
     private WireMockServer StartServer()

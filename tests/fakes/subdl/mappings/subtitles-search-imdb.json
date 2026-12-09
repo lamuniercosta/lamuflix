@@ -2,7 +2,7 @@
   "method": "GET",
   "path": "/api/v2/subtitles/search",
   "query": {
-    "imdb_id": "tt15239678",
+    "imdb_id": "tt2194499",
     "type": "movie"
   },
   "status": 200,
