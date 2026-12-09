@@ -225,3 +225,33 @@ The owner extends the Q3 envelope to `web/src/features/playback/BrowserPlayer.cs
 ### Ruling 4 — Test URLs portal fullscreen rule
 
 Never press a player's fullscreen button inside the Test URLs portal: it puts the whole Maestri window in fullscreen and portal Escape cannot exit it. Fullscreen proof comes from Playwright e2e only. Resume Phase 5 at step 1 (push the 3 local commits), then step 2 gates on the new HEAD, then step 3 signoff. No owner checkbox and no blocked structural.
+
+---
+
+## Phase 5 step 3 Patron rulings — Q6 layout cap and SC-007 evidence (HEAD 7e910a8c)
+
+### Ruling 1 — Q6 layout cap owner PR checkbox recommendation
+
+DEV-593 PHASE 5 Q6 CAP RULING: Escalate the four unresolved layout findings at the Q6 two-round cap (`DEV-593-26..40`, `DEV-593-41..55`) to the owner on the delivery PR without declaring closure, with **Patron recommendation: authorize one targeted Cog + Gauge layout remediation round** (reject accepting the current layout).
+
+- Basis: `receipt-q6.json` at `7e910a8c` verifies four concrete acceptance and usability breaches — `1366x768` renders 4 full rows settled / 3 ticked (`receipt-q6.json:394-395,543-544`) vs `SC-002` / `brief.md:48` (>= 6 rows); `1024x768` ticked scrolls title and Close above the dialog (`title.top 296 < dlg.top 427`, `close.top 286 < dlg.top 427`, `fullyVisibleRows: 0`, `receipt-q6.json:760-846`) vs `FR-010`/`FR-011`; `480x800` ticked leaves 0 visible stacked rows (`dlg.h 220`, `bar` + `footer` covering `673..779`, `fullyVisibleRows: 0`, `receipt-q6.json:1062-1150`) vs `FR-009`/`FR-018`; and `1920x1080` fullscreen ticked clips partial rows at the Download bar/footer (`rowsOverlappingBar: 2`, `rowsOverlappingFooter: 3`, `receipt-q6.json:1451-1452`).
+- Basis: `CONCLUSIONS.md:78` and `brief.md:54` (Q6) require unresolved above-bar findings at the two-round cap to go to the owner on the PR without declaring closure, and charter §2.3(a) forbids Patron from waiving ticket Acceptance criteria (`SC-002`, `FR-009`–`FR-011`, `FR-018`).
+- Basis: Hiding the dialog header/Close control and leaving 0 visible rows at `1024x768` and `480x800` is broken narrow/tablet selection UX fixable inside the existing Q3 CSS/dialog envelope (`SubtitlesTab.css` / `FindSubtitlesDialog.tsx`) without contract or architectural risk.
+
+### Ruling 2 — SC-007 live-library evidence (`blocked: structural`)
+
+DEV-593 PHASE 5 SC-007 RULING (`blocked: structural` on the delivery PR): **Do not require a real-library recapture on the current local stack; recommend an evidence-substitution owner PR checkbox** accepting the combined live-stack, deterministic e2e/seeded, and owner Escape receipts.
+
+- Basis: On `http://localhost:3000`, `import/library` provides only 1 real movie (`id 1 Big Buck Bunny`, `DEV-593:136,142`); both enabled providers answered (`2 providers answered`, `receipt-q6.json:144`), but live upstream `SubDL` returns 0 candidates for `Big Buck Bunny` (`DEV-593:142-143`), live search returns `null` quota so `FR-022` / `1baf4871` (`DEV-593:60`) omits unknown spend, and `Big Buck Bunny` has no active dialogue cue at `t ≈ 10.7–14.9s` (`receipt-q6.json:315-318,617-620,919-922,1221-1224,1523-1526`) — demanding another capture on the same stack cannot satisfy literal `SC-007` and would re-park the ticket.
+- Basis: Every underlying behavior is proven at `7e910a8c` by `web/e2e/dev593-find-subtitles-dialog.e2e.ts` (`49/49 PASS`, `DEV-593:141`) and attached seeded receipts `DEV-593-2..16` (`DEV-593:86,88`) (two providers with rows from both, visible metered quota spend, `Download 2`, active track with on-screen captions), combined with real-stack `DEV-593-41..55` (live two-provider query, `en` + `pt-BR` groups, live `Download 2` activation across 5 modes) and the retained owner native-Escape receipt `DEV-593-23..24` (`CONCLUSIONS.md:219`).
+- Basis: Under charter §2.3(a), substituting combined live-stack + deterministic e2e/seeded evidence for `SC-007` (`spec.md:260`, `brief.md:42-46`, ticket Acceptance `CONCLUSIONS.md:65`) modifies ticket Acceptance criteria and requires owner sign-off on the PR before merge.
+
+### Recommended owner PR checkboxes (for delivery PR body)
+
+- [ ] **Owner decision — Q6 layout cap (`SC-002`, `FR-009`–`FR-011`, `FR-018`) — Patron recommends Option A**:
+  - [ ] **Option A (Recommended by Patron)**: Authorize one targeted Cog + Gauge layout remediation round in `SubtitlesTab.css` / `FindSubtitlesDialog.tsx` to fix the 4 remaining layout defects in `receipt-q6.json` (`1366x768` >= 6 full first-screen rows vs 4; `1024x768` ticked keep title/Close and rows visible; `480x800` narrow fill with visible stacked rows vs 0; `1920x1080` fullscreen ticked stop partial row clipping at Download bar) and recapture the 15 layout PNGs.
+  - [ ] **Option B**: Waive the 4 remaining Q6 layout defects at HEAD `7e910a8c` (`DEV-593-41..55`) and accept the current layout as-is.
+- [ ] **Owner decision — `blocked: structural` — SC-007 real-library evidence substitution (§2.3(a), `SC-007`) — Patron recommends Option A**:
+  - [ ] **Option A (Recommended by Patron)**: Accept combined SC-007 evidence in place of single-movie live SubDL rows, live search quota spend, and `0:11` cue — live real-stack 15-shot receipts (`DEV-593-41..55` on Big Buck Bunny, or post-fix recaptures if Checkbox 1 Option A is chosen, where both OpenSubtitles and SubDL answered) + deterministic two-provider/quota-spend/on-screen-caption proof in `web/e2e/dev593-find-subtitles-dialog.e2e.ts` (`49/49 PASS`) and attached seeded Chromium receipts (`DEV-593-2..16`) + owner native-Escape receipt (`DEV-593-23..24`).
+  - [ ] **Option B**: Require strict real-library SC-007 recapture after importing a real library movie on `http://localhost:3000` with live candidates from >= 2 providers, non-null metered search quota, and timed dialogue captions.
+
