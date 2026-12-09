@@ -163,7 +163,7 @@ static MetadataStatusCheck MetadataStatusCheckFor(IServiceProvider provider, Sta
             ? !string.IsNullOrWhiteSpace(provider.GetRequiredService<IOptions<OmdbOptions>>().Value.ApiKey)
             : provider.GetRequiredService<IOptions<TmdbOptions>>().Value.Enabled
                 && !string.IsNullOrWhiteSpace(provider.GetRequiredService<IOptions<TmdbOptions>>().Value.ApiKey),
-        provider.GetRequiredService<IMovieRepository>(),
+        provider.GetRequiredService<IServiceScopeFactory>(),
         name == "omdb" ? "Check Omdb:ApiKey." : "Check Tmdb:Enabled and Tmdb:ApiKey.",
         kind);
 

@@ -2,6 +2,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using LamuFlix.Core.Options;
 using LamuFlix.Core.Ports;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace LamuFlix.Api.Status;
@@ -10,7 +11,7 @@ public sealed class MetadataStatusCheck(
     string name,
     int order,
     bool configured,
-    IMovieRepository repository,
+    IServiceScopeFactory scopes,
     string fix,
     StatusKind? kind = null) : IStatusCheck
 {
@@ -31,6 +32,8 @@ public sealed class MetadataStatusCheck(
             return Result(StatusState.Off, "The metadata provider is not configured.");
         }
 
+        await using var scope = scopes.CreateAsyncScope();
+        var repository = scope.ServiceProvider.GetRequiredService<IMovieRepository>();
         var summary = await repository.GetEnrichmentResultSummaryAsync(ct);
         if (summary.FailedCount > 0)
         {

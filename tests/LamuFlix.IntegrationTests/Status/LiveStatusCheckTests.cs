@@ -14,6 +14,7 @@ using LamuFlix.Core.Ports;
 using LamuFlix.Infrastructure.Thumbnails;
 using LamuFlix.UnitTests;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -185,7 +186,13 @@ public sealed class LiveStatusCheckTests
             .Returns(Task.FromResult(new ProcessResult(true, 0, "ffmpeg version 8.0", string.Empty, null)));
         return
         [
-            new MetadataStatusCheck("omdb", 7, true, repository, "fix", StatusKind.Live),
+            new MetadataStatusCheck(
+                "omdb",
+                7,
+                true,
+                new ServiceCollection().AddScoped(_ => repository).BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+                "fix",
+                StatusKind.Live),
             new TmdbLiveStatusCheck(httpClientFactory, tmdb),
             new OllamaLiveStatusCheck(new FakeEmbeddingGenerator(), Options.Create(new OllamaOptions())),
             new PostgresLiveStatusCheck(health),

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Abstractions;
@@ -13,6 +14,7 @@ using LamuFlix.Core.Domain;
 using LamuFlix.Core.Options;
 using LamuFlix.Core.Pipeline;
 using LamuFlix.Core.Ports;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using NSubstitute;
 
@@ -152,8 +154,9 @@ public sealed class CheapStatusCheckTests
                 Task.FromResult(new EnrichmentResultSummary(null, 3, failureCategory)),
                 Task.FromResult(new EnrichmentResultSummary(new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero), 0, null)),
                 Task.FromResult(EnrichmentResultSummary.Empty));
-        var off = new MetadataStatusCheck("omdb", 7, false, repository, "Check Omdb:ApiKey.");
-        var check = new MetadataStatusCheck("omdb", 7, true, repository, "Check Omdb:ApiKey.");
+        var scopes = new ServiceCollection().AddScoped(_ => repository).BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
+        var off = new MetadataStatusCheck("omdb", 7, false, scopes, "Check Omdb:ApiKey.");
+        var check = new MetadataStatusCheck("omdb", 7, true, scopes, "Check Omdb:ApiKey.");
 
         // act
         var offResult = await off.RunAsync(CancellationToken.None);
@@ -170,6 +173,54 @@ public sealed class CheapStatusCheckTests
         succeeded.LastResultAt.ShouldNotBeNull();
         empty.State.ShouldBe(StatusState.Ok);
         empty.Summary.ShouldBe("no result recorded yet");
+    }
+
+    [Fact]
+    public async Task MetadataChecks_RunConcurrently_EachGetsItsOwnRepository()
+    {
+        // arrange
+        var created = new ConcurrentBag<IMovieRepository>();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = 0;
+        var services = new ServiceCollection();
+        services.AddScoped<IMovieRepository>(_ =>
+        {
+            var repository = Substitute.For<IMovieRepository>();
+            var busy = 0;
+            created.Add(repository);
+            repository.GetEnrichmentResultSummaryAsync(Arg.Any<CancellationToken>())
+                .Returns(_ => SummarizeAsync());
+            return repository;
+
+            async Task<EnrichmentResultSummary> SummarizeAsync()
+            {
+                if (Interlocked.Exchange(ref busy, 1) == 1)
+                {
+                    throw new InvalidOperationException("A second operation was started on this context instance");
+                }
+
+                if (Interlocked.Increment(ref entered) == 2)
+                {
+                    release.TrySetResult();
+                }
+
+                await release.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                Volatile.Write(ref busy, 0);
+                return EnrichmentResultSummary.Empty;
+            }
+        });
+        var scopes = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
+        var omdb = new MetadataStatusCheck("omdb", 7, true, scopes, "Check Omdb:ApiKey.");
+        var tmdb = new MetadataStatusCheck("tmdb", 8, true, scopes, "Check Tmdb:Enabled and Tmdb:ApiKey.");
+
+        // act
+        var results = await Task.WhenAll(omdb.RunAsync(CancellationToken.None), tmdb.RunAsync(CancellationToken.None));
+
+        // assert
+        results[0].State.ShouldBe(StatusState.Ok);
+        results[1].State.ShouldBe(StatusState.Ok);
+        created.Count.ShouldBe(2);
+        created.Distinct().Count().ShouldBe(2);
     }
 
     [Fact]
