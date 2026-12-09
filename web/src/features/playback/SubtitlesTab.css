@@ -68,11 +68,12 @@
 
 .find-subtitles-dialog {
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto minmax(0, 1fr) auto auto;
   width: 90%;
   max-width: 64rem;
   max-height: 85%;
-  overflow: auto;
+  min-height: 0;
+  overflow: hidden;
   padding: var(--lamu-space-3);
   border: 1px solid var(--color-rule);
   border-radius: var(--lamu-radius-control);
@@ -99,6 +100,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--lamu-space-2);
+  flex-shrink: 0;
   border-bottom: 1px solid var(--color-rule);
 }
 
@@ -124,8 +126,11 @@
 
 .find-subtitles-results {
   min-width: 0;
-  min-height: 0;
+  min-height: 16rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding-top: var(--lamu-space-2);
+  padding-bottom: var(--lamu-space-2);
 }
 
 /*
@@ -137,6 +142,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--lamu-space-2);
+  flex-shrink: 0;
   padding: var(--lamu-space-2) 0;
 }
 
@@ -228,13 +234,25 @@
 }
 
 .subtitles-tab-release,
-.subtitles-tab-provider,
 .find-row-reason,
 .find-exact-file {
   display: block;
   min-width: 0;
   overflow-wrap: anywhere;
   white-space: normal;
+  text-align: start;
+}
+
+.find-subtitles-table .find-col-provider {
+  white-space: nowrap;
+}
+
+.subtitles-tab-provider {
+  display: block;
+  min-width: 0;
+  overflow-wrap: normal;
+  word-break: normal;
+  white-space: nowrap;
   text-align: start;
 }
 
@@ -267,8 +285,10 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--lamu-space-2);
+  flex-shrink: 0;
   padding-top: var(--lamu-space-2);
   border-top: 1px solid var(--color-rule);
+  background: var(--color-panel);
 }
 
 .find-download-bar .subtitles-tab-status {
@@ -335,8 +355,11 @@
 .find-subtitles-footer {
   display: grid;
   gap: var(--lamu-space-2);
+  flex-shrink: 0;
+  min-width: 0;
   padding-top: var(--lamu-space-2);
   border-top: 1px solid var(--color-rule);
+  background: var(--color-panel);
 }
 
 .find-subtitles-provider-line {
@@ -358,6 +381,14 @@
   margin: 0;
   padding: 0;
   list-style: none;
+  max-height: 8rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+}
+
+.find-subtitles-dialog[data-find-dialog-size='narrow'] .find-subtitles-results {
+  min-height: 8rem;
 }
 
 .subtitles-tab-provider-summary {
