@@ -4180,6 +4180,39 @@ describe('DEV-593 US2 find subtitles popup shell (Group A)', () => {
     Reflect.deleteProperty(document, 'fullscreenElement');
   });
 
+  it('DEV-593 dismisses the popup on a native fullscreen exit entered before the popup opened', async () => {
+    let current: Element | null = null;
+    Object.defineProperty(document, 'fullscreenElement', {
+      configurable: true,
+      get: () => current,
+    });
+
+    renderPlayer({ year: YEAR });
+    await settlePlayback();
+    // Real-world order: native fullscreen first, then the CC panel and the popup with
+    // search renders between entering and exiting. No keydown reaches the page on exit.
+    current = region();
+    document.dispatchEvent(new Event('fullscreenchange'));
+    await openFind();
+    video().currentTime = 33;
+    const before = playerState();
+    media.calls.length = 0;
+    const focusSpy = vi.spyOn(findMoreButton(), 'focus');
+
+    current = null;
+    document.dispatchEvent(new Event('fullscreenchange'));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(focusSpy).toHaveBeenCalledTimes(1);
+    expect(findMoreButton()).toHaveFocus();
+    expect(screen.getByRole('tablist')).toBeInTheDocument();
+    expect(ccTrigger()).toHaveAttribute('aria-expanded', 'true');
+    expect(media.calls).toEqual([]);
+    expect(playerState()).toEqual(before);
+
+    Reflect.deleteProperty(document, 'fullscreenElement');
+  });
+
   it('carries the ~90 percent / ~64rem / ~85 percent sizing hook', async () => {
     renderPlayer({ year: YEAR });
     const dialog = await openFind();
