@@ -510,7 +510,11 @@ export default function FindSubtitlesDialog({
   }, []);
 
   const focusableItems = (): HTMLElement[] =>
-    Array.from(dialogRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR) ?? []);
+    Array.from(dialogRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR) ?? []).filter(
+      (element) =>
+        !(element as HTMLButtonElement).disabled &&
+        element.getAttribute('aria-disabled') !== 'true',
+    );
 
   /** Focus containment (FR-013): Tab and Shift+Tab cycle inside the dialog, never out of it. */
   const handleDialogKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -559,6 +563,9 @@ export default function FindSubtitlesDialog({
   const selectedSpend = countSelectedSpend(
     acquisition.candidates,
     acquisition.selectedCandidateIds,
+  );
+  const quotaByProvider = new Map(
+    acquisition.providerSummaries.map((summary) => [summary.providerId, summary.quota]),
   );
   const showDownloadBar = selectedCount > 0 || batch !== null;
 
@@ -661,11 +668,17 @@ export default function FindSubtitlesDialog({
             >
               {subtitleSelectedCountCopy(selectedCount)}
             </p>
-            {Array.from(selectedSpend, ([providerId, count]) => (
-              <p key={providerId} className="subtitles-tab-status find-download-spend">
-                {subtitleSelectedSpendCopy(providerId, count)}
-              </p>
-            ))}
+            {Array.from(selectedSpend, ([providerId, count]) => {
+              const remaining = numericValue(
+                quotaByProvider.get(providerId)?.remainingDownloads ?? null,
+              );
+              if (remaining === null) return null;
+              return (
+                <p key={providerId} className="subtitles-tab-status find-download-spend">
+                  {subtitleSelectedSpendCopy(providerId, count, remaining)}
+                </p>
+              );
+            })}
             {batch !== null ? (
               <p className="subtitles-tab-status find-download-progress" role="status">
                 {`${doneCount} of ${batchTotal} ${BATCH_PROGRESS_UNIT}`}

@@ -2170,10 +2170,10 @@ describe('subtitle batch download', () => {
 
     selectRows(['Spend-A1', 'Spend-A2', 'Spend-B1']);
     expect(
-      within(findDialog()).getByText(subtitleSelectedSpendCopy('Provider-A', 2)),
+      within(findDialog()).getByText(subtitleSelectedSpendCopy('Provider-A', 2, 1)),
     ).toBeInTheDocument();
     expect(
-      within(findDialog()).getByText(subtitleSelectedSpendCopy('Provider-B', 1)),
+      within(findDialog()).getByText(subtitleSelectedSpendCopy('Provider-B', 1, 3)),
     ).toBeInTheDocument();
     expect(within(findDialog()).getByRole('button', { name: downloadLabel(3) })).toBeEnabled();
 
@@ -3141,13 +3141,31 @@ describe('DEV-593 US4 viewer-submitted serial batch and activation', () => {
 
     const bar = findDialog().querySelector('[data-find-download-bar]');
     expect(bar).toHaveTextContent(subtitleSelectedCountCopy(1));
-    expect(bar).toHaveTextContent(subtitleSelectedSpendCopy('OpenSubtitles', 1));
+    expect(bar).toHaveTextContent(subtitleSelectedSpendCopy('OpenSubtitles', 1, 98));
     expect(
       within(findDialog()).getByRole('button', { name: DOWNLOAD_AND_PLAY_COPY }),
     ).toBeEnabled();
 
     fireEvent.click(resultCheckbox(SEARCH.candidates[1].releaseName));
     expect(within(findDialog()).getByRole('button', { name: downloadLabel(2) })).toBeEnabled();
+  });
+
+  it('omits the metered spend line when the provider quota is unknown', async () => {
+    serveSearch({
+      ...SEARCH,
+      quota: { remainingDownloads: null, resetAtUtc: null },
+      providers: [
+        { ...SEARCH.providers[0], quota: { remainingDownloads: null, resetAtUtc: null } },
+      ],
+    });
+    renderPlayer();
+    await openResults();
+
+    fireEvent.click(resultCheckbox(SEARCH.candidates[0].releaseName));
+
+    const bar = findDialog().querySelector('[data-find-download-bar]');
+    expect(bar).toHaveTextContent(subtitleSelectedCountCopy(1));
+    expect(bar?.querySelector('.find-download-spend')).toBeNull();
   });
 
   it('runs the ticked rows serially in display order with per-row states and batch progress', async () => {
@@ -3442,6 +3460,35 @@ describe('DEV-593 US5 keyboard-only flow and screen-reader proof', () => {
     expect(findMore).toHaveFocus();
     expect(media.calls).not.toContain('pause');
     expect(screen.getByRole('tablist')).toBeInTheDocument();
+  });
+
+  it('skips disabled ticks while tabbing forward and back', async () => {
+    serveSearch({
+      ...SEARCH,
+      quota: { remainingDownloads: 0, resetAtUtc: null },
+      providers: [{ ...SEARCH.providers[0], quota: { remainingDownloads: 0, resetAtUtc: null } }],
+    });
+    renderPlayer();
+    await openResults();
+
+    const blocked = resultCheckbox(SEARCH.candidates[0].releaseName);
+    expect(blocked).toBeDisabled();
+
+    const dialog = findDialog();
+    languageSelect().focus();
+    for (let step = 0; step < 8; step += 1) {
+      fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Tab' });
+      const focused = document.activeElement as HTMLElement;
+      expect(dialog.contains(focused)).toBe(true);
+      expect((focused as HTMLButtonElement).disabled).not.toBe(true);
+    }
+    for (let step = 0; step < 8; step += 1) {
+      fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Tab', shiftKey: true });
+      const focused = document.activeElement as HTMLElement;
+      expect(dialog.contains(focused)).toBe(true);
+      expect((focused as HTMLButtonElement).disabled).not.toBe(true);
+    }
+    expect(blocked).not.toHaveFocus();
   });
 
   it('announces the dialog, labels every tick and announces the selected count below about 36rem', async () => {
