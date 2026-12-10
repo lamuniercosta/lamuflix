@@ -66,8 +66,6 @@ public sealed partial class SubDlSubtitleProvider(
         return Succeeded(candidates);
     }
 
-    // One two-way mapping anchored to the app catalog as the canonical authority (FR-001). Read in both
-    // directions from this single table so no second independent table can drift (FR-021).
     private static (string Canonical, string Provider)[] LanguageMappings() =>
     [
         ("pt-BR", "BR_PT"),

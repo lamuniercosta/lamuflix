@@ -300,7 +300,6 @@ public sealed class SubDlProviderRegistrationAndCompositionTests : IDisposable
         Directory.GetFiles(library.Root, "*.srt", SearchOption.AllDirectories).ShouldBeEmpty();
     }
 
-    // T022 + T023: one execution proves the search route group and the download that follows it.
     [Fact]
     public async Task RouteToSidecar_BrazilianPortugueseGroupCarriesTheRowsOwnLanguageEndToEnd()
     {
@@ -330,14 +329,14 @@ public sealed class SubDlProviderRegistrationAndCompositionTests : IDisposable
             TestContext.Current.CancellationToken);
         var downloadBody = await download.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
 
-        // assert - the mapped fake response is the filtered Brazilian Portuguese one
+        // assert
         var searchRequests = SubDlRequests(SubtitleSearchPath);
         searchRequests.Length.ShouldBe(1);
         QueryValues(searchRequests[0].RequestMessage.ShouldNotBeNull().RawQuery, "languages")
             .ShouldBe([BrazilianPortugueseWireCode]);
         candidates.Length.ShouldBe(BrazilianPortugueseRowCount);
 
-        // assert - the group holds only Brazilian Portuguese rows, including the returned SubDL row
+        // assert
         candidates.Select(candidate => candidate.GetProperty("language").GetString())
             .ShouldBe([BrazilianPortugueseCode, BrazilianPortugueseCode, BrazilianPortugueseCode]);
         candidates.Select(candidate => candidate.GetProperty("providerId").GetString())
@@ -346,7 +345,7 @@ public sealed class SubDlProviderRegistrationAndCompositionTests : IDisposable
         candidates.Select(candidate => candidate.GetProperty("releaseName").GetString())
             .ShouldContain(SelectedReleaseName);
 
-        // assert - the download files the row under its own language and holds its bytes
+        // assert
         download.StatusCode.ShouldBe(HttpStatusCode.Created, downloadBody);
         using var downloadDocument = JsonDocument.Parse(downloadBody);
         var track = downloadDocument.RootElement.GetProperty("track");
@@ -359,7 +358,7 @@ public sealed class SubDlProviderRegistrationAndCompositionTests : IDisposable
         (await File.ReadAllBytesAsync(published, TestContext.Current.CancellationToken))
             .ShouldBe(ArchiveSrtBytes());
 
-        // assert - the subtitle surface names that language too
+        // assert
         using var list = await client.GetAsync(
             string.Create(CultureInfo.InvariantCulture, $"/api/movies/{KnownId}/subtitles"),
             TestContext.Current.CancellationToken);
@@ -373,7 +372,6 @@ public sealed class SubDlProviderRegistrationAndCompositionTests : IDisposable
         listed.GetProperty("releaseName").GetString().ShouldBe(SelectedReleaseName);
     }
 
-    // T042 mapped-empty: a valid mapped filter that yields no row in that language settles at one subtitle search.
     [Fact]
     public async Task RouteRequestBudget_MappedEmptySettlesAtOneSubtitleSearchAndKeepsTheSiblingRow()
     {
@@ -386,7 +384,7 @@ public sealed class SubDlProviderRegistrationAndCompositionTests : IDisposable
         // act
         using var document = await SearchDocumentAsync(client, IdentifiedId, "es");
 
-        // assert - exactly one SubDL subtitle search, carrying the mapped code, and no other SubDL request
+        // assert
         var subdlRequests = SubDlRequests(SubtitleSearchPath);
         subdlRequests.Length.ShouldBe(1);
         QueryValues(subdlRequests[0].RequestMessage.ShouldNotBeNull().RawQuery, "languages").ShouldBe(["ES"]);
@@ -394,7 +392,7 @@ public sealed class SubDlProviderRegistrationAndCompositionTests : IDisposable
             .ShouldBe([AboutTimeImdbId]);
         api.LogEntries.Count(entry => entry.RequestMessage is not null).ShouldBe(1);
 
-        // assert - the sibling row is returned, no SubDL row is, and the quota stays unknown
+        // assert
         var candidates = document.RootElement.GetProperty("candidates").EnumerateArray().ToArray();
         candidates.ShouldHaveSingleItem();
         candidates[0].GetProperty("providerId").GetString().ShouldBe("SiblingSubs");
@@ -405,7 +403,6 @@ public sealed class SubDlProviderRegistrationAndCompositionTests : IDisposable
         AssertProviderRow(document.RootElement, SubDlSubtitleProvider.ProviderName, "ok", "ok");
     }
 
-    // T042 unmapped: a language with no verified SubDL mapping costs zero SubDL HTTP calls of any kind.
     [Fact]
     public async Task RouteRequestBudget_UnmappedLanguageMakesNoSubDLCallAtAll()
     {
@@ -418,10 +415,10 @@ public sealed class SubDlProviderRegistrationAndCompositionTests : IDisposable
         // act
         using var document = await SearchDocumentAsync(client, IdentifiedId, "de");
 
-        // assert - no SubDL subtitle search and no prerequisite movie lookup
+        // assert
         api.LogEntries.ShouldBeEmpty();
 
-        // assert - the sibling row is returned, no SubDL row is, and the quota stays unknown
+        // assert
         var candidates = document.RootElement.GetProperty("candidates").EnumerateArray().ToArray();
         candidates.ShouldHaveSingleItem();
         candidates[0].GetProperty("providerId").GetString().ShouldBe("SiblingSubs");
@@ -432,7 +429,6 @@ public sealed class SubDlProviderRegistrationAndCompositionTests : IDisposable
         AssertProviderRow(document.RootElement, SubDlSubtitleProvider.ProviderName, "ok", "language_not_offered");
     }
 
-    // T042: the prerequisite movie lookup is proven on the input branch that needs it, not folded into mapped-empty.
     [Fact]
     public async Task RouteRequestBudget_PrerequisiteMovieLookupRunsOnTheTitleAndYearBranch()
     {
@@ -443,7 +439,7 @@ public sealed class SubDlProviderRegistrationAndCompositionTests : IDisposable
         // act
         using var document = await SearchDocumentAsync(client, KnownId, "es");
 
-        // assert - one prerequisite lookup, then exactly one subtitle search carrying the mapped code
+        // assert
         var requests = api.LogEntries
             .Select(entry => entry.RequestMessage)
             .Where(message => message is not null)
@@ -454,7 +450,7 @@ public sealed class SubDlProviderRegistrationAndCompositionTests : IDisposable
         QueryValues(requests[1].ShouldNotBeNull().RawQuery, "sd_id").ShouldBe([AboutTimeSdId]);
         QueryValues(requests[1].ShouldNotBeNull().RawQuery, "languages").ShouldBe(["ES"]);
 
-        // assert - the mapped-empty settlement is the same terminal ok
+        // assert
         document.RootElement.GetProperty("candidates").GetArrayLength().ShouldBe(0);
         AssertProviderRow(document.RootElement, SubDlSubtitleProvider.ProviderName, "ok", "ok");
     }

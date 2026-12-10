@@ -457,8 +457,6 @@ public sealed class SearchSubtitlesQueryHandler(
                 return SettleSuccess(registration, candidates, last.Quota, SubtitleProviderReason.Ok);
             }
 
-            // A provider that reports a terminal, settlement-grade outcome for this registration is done:
-            // honour it instead of spending a later input on a search it has already answered.
             if (TerminalOutcome(registration, last) is { } terminal)
             {
                 return new ProviderSettlement(terminal, [], SubtitleQuota.Unknown);
@@ -470,12 +468,20 @@ public sealed class SearchSubtitlesQueryHandler(
         return SettleSuccess(registration, [], quota, SubtitleProviderReason.Empty);
     }
 
+    private const string SubDlProviderId = "SubDL";
+
     private static SubtitleProviderOutcome? TerminalOutcome(
         SubtitleProviderRegistration registration,
         SubtitleSearchResult result)
     {
+        if (!string.Equals(registration.ProviderId, SubDlProviderId, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
         var terminal = result.ProviderOutcomes.FirstOrDefault(outcome =>
-            outcome.State == SubtitleProviderState.Ok
+            string.Equals(outcome.ProviderId, registration.ProviderId, StringComparison.Ordinal)
+            && outcome.State == SubtitleProviderState.Ok
             && outcome.Reason is SubtitleProviderReason.Ok or SubtitleProviderReason.LanguageNotOffered);
         return terminal is null
             ? null
@@ -692,9 +698,6 @@ public sealed class SearchSubtitlesQueryHandler(
             entry.Candidate.ExplicitHashMatch == true))];
     }
 
-    // Exact, provider-neutral language equality: the candidate's own reported language is resolved through
-    // the catalog (trimming, case, configured aliases) and must equal the searched canonical language, so
-    // 'pt' and 'pt-BR' never match each other in either direction.
     private static bool IsSearchedLanguage(string? reportedLanguage, string searchedCanonicalLanguage) =>
         SupportedSubtitleLanguages.TryResolve(reportedLanguage, out var resolved)
         && string.Equals(resolved.Code, searchedCanonicalLanguage, StringComparison.Ordinal);
