@@ -123,6 +123,105 @@ public sealed class OpenSubtitlesSubtitleProviderTests : IDisposable
         QueryValue(request, "moviehash").ShouldBeNull();
     }
 
+    private const string HashOnlyBodySharingFileId =
+        "{\"data\":[{\"attributes\":{\"moviehash_match\":true,\"language\":\"en\",\"download_count\":72286,"
+        + "\"release\":\"About.Time.2013.1080p.BluRay.x264-YIFY\","
+        + "\"files\":[{\"file_id\":501,\"file_name\":\"About.Time.srt\"}]}}]}";
+
+    private const string BroadBodySharingTheHashFile =
+        "{\"data\":["
+        + "{\"attributes\":{\"moviehash_match\":true,\"language\":\"en\",\"download_count\":72286,"
+        + "\"release\":\"About.Time.2013.1080p.BluRay.x264-YIFY\","
+        + "\"files\":[{\"file_id\":501,\"file_name\":\"About.Time.srt\"}]}},"
+        + "{\"attributes\":{\"language\":\"en\",\"download_count\":19188,"
+        + "\"release\":\"About.Time.2013.BluRay.1080p-GROUP\","
+        + "\"files\":[{\"file_id\":502,\"file_name\":\"About.Time.group.srt\"}]}},"
+        + "{\"attributes\":{\"language\":\"en\",\"download_count\":900,"
+        + "\"release\":\"About.Time.2013.WEB-DL\","
+        + "\"files\":[{\"file_id\":503,\"file_name\":\"About.Time.web.srt\"}]}}]}";
+
+    private const string HashBodyWithoutTheAttribute =
+        "{\"data\":[{\"attributes\":{\"language\":\"en\",\"download_count\":1200,"
+        + "\"release\":\"About.Time.2013.720p.BluRay-x264\","
+        + "\"files\":[{\"file_id\":504,\"file_name\":\"About.Time.720p.srt\"}]}}]}";
+
+    [Fact]
+    public async Task SearchAsync_KeepsTheApiKeyOutOfTheRequestUri()
+    {
+        // arrange
+        var provider = Provider();
+
+        // act
+        await provider.SearchAsync(
+            new SubtitleSearch(Hash, 4_000_000, Title: null, ["en"]),
+            TestContext.Current.CancellationToken);
+
+        // assert
+        var request = SearchRequest();
+        request.RawQuery.ShouldNotContain(ApiKey);
+        HeaderValues(request.Headers, ApiKeyHeader).ShouldBe([ApiKey]);
+    }
+
+    [Fact]
+    public async Task SearchAsync_DedicatedHashSearch_CarriesTheMarkerAndTheLanguageFilter()
+    {
+        // arrange
+        StubSearch(HashOnlyBodySharingFileId);
+        var provider = Provider();
+
+        // act
+        var result = await provider.SearchAsync(
+            new SubtitleSearch(Hash, 4_000_000, Title: null, ["en"]),
+            TestContext.Current.CancellationToken);
+
+        // assert
+        var candidate = result.Candidates.ShouldHaveSingleItem();
+        candidate.FileId.ShouldBe(501);
+        candidate.ExplicitHashMatch.ShouldBe(true);
+        candidate.ReleaseName.ShouldBe("About.Time.2013.1080p.BluRay.x264-YIFY");
+        var request = SearchRequest();
+        QueryValue(request, "moviehash").ShouldBe(Hash);
+        QueryValue(request, "languages").ShouldBe("en");
+    }
+
+    [Fact]
+    public async Task SearchAsync_DedicatedHashSearch_WithoutTheAttribute_KeepsTheScoreInputAndNoMarker()
+    {
+        // arrange
+        StubSearch(HashBodyWithoutTheAttribute);
+        var provider = Provider();
+
+        // act
+        var result = await provider.SearchAsync(
+            new SubtitleSearch(Hash, 4_000_000, Title: null, ["en"]),
+            TestContext.Current.CancellationToken);
+
+        // assert
+        var candidate = result.Candidates.ShouldHaveSingleItem();
+        candidate.ExplicitHashMatch.ShouldBeNull();
+        candidate.MatchesMovieHash.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task SearchAsync_BroadSearch_ReturnsEveryRowIncludingTheOneTheHashBodyAlsoCarries()
+    {
+        // arrange
+        StubSearch(BroadBodySharingTheHashFile);
+        var provider = Provider();
+
+        // act
+        var result = await provider.SearchAsync(
+            new SubtitleSearch(MovieHash: null, 4_000_000, "About Time", ["en"]),
+            TestContext.Current.CancellationToken);
+
+        // assert
+        result.Candidates.Select(candidate => candidate.FileId).ShouldBe([501, 502, 503]);
+        result.Candidates[1].ExplicitHashMatch.ShouldBeNull();
+        result.Candidates[2].ExplicitHashMatch.ShouldBeNull();
+        result.Candidates[1].ReleaseName.ShouldBe("About.Time.2013.BluRay.1080p-GROUP");
+        result.Candidates[2].ReleaseName.ShouldBe("About.Time.2013.WEB-DL");
+    }
+
     [Theory]
     [InlineData(true, true)]
     [InlineData(false, false)]
