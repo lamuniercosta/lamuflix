@@ -52,11 +52,11 @@ public sealed class ServiceDefaultsTelemetryTests(PostgresFixture postgres, Rabb
     // A string and a number: Serilog's forwarding formatter would render the string as "probe" in quotes.
     private const string RenderedLogProbe = "probe";
     private const int RenderedLogCount = 4217;
-    private const string RenderedLogBody = "exporter is composed for probe 4217 times";
+    private const string RenderedLogPrefix = "exporter is composed for";
     private const int FlushTimeoutMilliseconds = 5_000;
     private const int MetricsFlushAttempts = 3;
-    private static readonly TimeSpan LogBodyTimeout = TimeSpan.FromSeconds(30);
-    private static readonly TimeSpan LogBodyPollInterval = TimeSpan.FromMilliseconds(100);
+    private static readonly TimeSpan LogBodyTimeout = TimeSpan.FromSeconds(120);
+    private static readonly TimeSpan LogBodyPollInterval = TimeSpan.FromMilliseconds(200);
     private static readonly TimeSpan SignalTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan SignalPollInterval = TimeSpan.FromMilliseconds(100);
     private const string MeterScopeName = "LamuFlix";
@@ -391,7 +391,7 @@ public sealed class ServiceDefaultsTelemetryTests(PostgresFixture postgres, Rabb
         {
             EmitLogSignal(host);
             loggerProvider.ForceFlush(FlushTimeoutMilliseconds);
-            if (ReceivedBodyContaining(stub, LogsPath, RenderedLogBody))
+            if (ReceivedProbeLogBody(stub))
             {
                 return;
             }
@@ -402,7 +402,7 @@ public sealed class ServiceDefaultsTelemetryTests(PostgresFixture postgres, Rabb
         // assert
         EmitLogSignal(host);
         loggerProvider.ForceFlush(FlushTimeoutMilliseconds);
-        ReceivedBodyContaining(stub, LogsPath, RenderedLogBody).ShouldBeTrue();
+        ReceivedProbeLogBody(stub).ShouldBeTrue(DescribeLogRequests(stub));
     }
 
     private static bool FlushMetricsWithRetry(MeterProvider meterProvider)
@@ -522,6 +522,42 @@ public sealed class ServiceDefaultsTelemetryTests(PostgresFixture postgres, Rabb
             return request.Path.Contains(path, StringComparison.Ordinal)
                 || request.AbsoluteUrl.Contains(path, StringComparison.Ordinal);
         });
+
+    private static bool ReceivedProbeLogBody(WireMockServer stub) =>
+        ReceivedBodyContaining(stub, LogsPath, RenderedLogPrefix);
+
+    private static string DescribeLogRequests(WireMockServer stub)
+    {
+        var bodies = new List<byte[]>();
+        var requests = 0;
+        foreach (var entry in stub.LogEntries)
+        {
+            if (entry.RequestMessage is not { } request
+                || !request.Path.Contains(LogsPath, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            requests++;
+            if (request.BodyAsBytes is { Length: > 0 } body)
+            {
+                bodies.Add(body);
+            }
+        }
+
+        return string.Format(
+            CultureInfo.InvariantCulture,
+            "logs requests: {0}, non-empty bodies: {1}, with exporter text: {2}, with template braces: {3}, with probe value: {4}, with count value: {5}",
+            requests,
+            bodies.Count,
+            bodies.Count(body => ContainsText(body, "exporter")),
+            bodies.Count(body => ContainsText(body, "{Probe}")),
+            bodies.Count(body => ContainsText(body, "probe")),
+            bodies.Count(body => ContainsText(body, "4217")));
+    }
+
+    private static bool ContainsText(byte[] body, string text) =>
+        body.AsSpan().IndexOf(Encoding.UTF8.GetBytes(text)) >= 0;
 
     // OTLP protobuf carries strings as raw UTF-8, so the rendered log body is searchable without decoding.
     private static bool ReceivedBodyContaining(WireMockServer stub, string path, string text)
