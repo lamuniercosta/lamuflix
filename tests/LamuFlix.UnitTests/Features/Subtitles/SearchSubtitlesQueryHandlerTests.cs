@@ -349,7 +349,7 @@ public sealed class SearchSubtitlesQueryHandlerTests
     }
 
     [Fact]
-    public async Task HandleAsync_HashSearchWithCandidates_SkipsTheTitleSearch()
+    public async Task HandleAsync_HashSearchWithCandidates_RunsTheBroadStageAfterTheExactHit()
     {
         // arrange
         Arrange();
@@ -361,8 +361,10 @@ public sealed class SearchSubtitlesQueryHandlerTests
         var result = await handler.HandleAsync(new SearchSubtitlesQuery(new MovieId(MovieIdValue), "en"), CancellationToken.None);
 
         // assert
-        searches.Count.ShouldBe(1);
+        searches.Count.ShouldBe(2);
         searches[0].MovieHash.ShouldNotBeNullOrWhiteSpace();
+        searches[1].MovieHash.ShouldBeNull();
+        searches[1].Title.ShouldBe("Heat");
         var candidate = result.Candidates.ShouldHaveSingleItem();
         candidate.CandidateId.ShouldNotBeNullOrWhiteSpace();
         candidate.Language.ShouldBe("en");
@@ -414,7 +416,8 @@ public sealed class SearchSubtitlesQueryHandlerTests
         var result = await handler.HandleAsync(new SearchSubtitlesQuery(new MovieId(MovieIdValue), "en"), CancellationToken.None);
 
         // assert
-        searches.Count.ShouldBe(1);
+        searches.ShouldNotBeEmpty();
+        searches[0].MovieHash.ShouldNotBeNullOrWhiteSpace();
         result.Candidates.ShouldHaveSingleItem().ReleaseName.ShouldBe(string.Empty);
     }
 
@@ -1245,7 +1248,8 @@ public sealed class SearchSubtitlesQueryHandlerTests
             CancellationToken.None);
 
         // assert
-        _ = searches.ShouldHaveSingleItem();
+        searches.ShouldNotBeEmpty();
+        searches[0].MovieHash.ShouldNotBeNullOrWhiteSpace();
         result.Candidates.ShouldHaveSingleItem().ReleaseName.ShouldBe("Heat.1995.1080p.BR-GROUP");
         result.Quota.ShouldBe(quota);
         result.ProviderOutcomes.ShouldHaveSingleItem().Reason.ShouldBe(SubtitleProviderReason.Ok);
@@ -1281,6 +1285,87 @@ public sealed class SearchSubtitlesQueryHandlerTests
         observation.Outcome.State.ShouldBe(SubtitleProviderState.Ok);
         observation.Outcome.Reason.ShouldBe(SubtitleProviderReason.LanguageNotOffered);
         observation.Outcome.Quota.ShouldBe(SubtitleQuota.Unknown);
+    }
+
+    [Fact]
+    public async Task HandleAsync_NoUsableHash_SkipsTheExactStageAndRunsTheBroadStage()
+    {
+        // arrange
+        Arrange();
+        reader.OpenRead(Arg.Any<LibraryPath>()).Returns(new MemoryStream([]));
+        var searches = RecordSearches(new SubtitleSearchResult([], SubtitleQuota.Unknown));
+        var handler = CreateHandler();
+
+        // act
+        await handler.HandleAsync(new SearchSubtitlesQuery(new MovieId(MovieIdValue), "en"), CancellationToken.None);
+
+        // assert
+        var search = searches.ShouldHaveSingleItem();
+        search.MovieHash.ShouldBeNull();
+        search.Title.ShouldBe("Heat");
+    }
+
+    [Fact]
+    public async Task HandleAsync_WrongLanguageOnlyExactStage_FallsThroughToTheBroadStage()
+    {
+        // arrange
+        Arrange();
+        var searches = new List<SubtitleSearch>();
+        provider.SearchAsync(Arg.Any<SubtitleSearch>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo =>
+            {
+                var search = callInfo.Arg<SubtitleSearch>();
+                searches.Add(search);
+                return Task.FromResult(new SubtitleSearchResult(
+                    search.MovieHash is not null
+                        ? [new SubtitleCandidate(1, "ko", 900, false, "Heat.1995.1080p.KO-GROUP")]
+                        : [new SubtitleCandidate(2, "en", 5, false, "Heat.1995.1080p.EN-GROUP")],
+                    SubtitleQuota.Unknown));
+            });
+        var handler = CreateHandler();
+
+        // act
+        var result = await handler.HandleAsync(new SearchSubtitlesQuery(new MovieId(MovieIdValue), "en"), CancellationToken.None);
+
+        // assert
+        searches.Count.ShouldBe(2);
+        searches[0].MovieHash.ShouldNotBeNullOrWhiteSpace();
+        searches[1].Title.ShouldBe("Heat");
+        result.Candidates.ShouldHaveSingleItem().ReleaseName.ShouldBe("Heat.1995.1080p.EN-GROUP");
+    }
+
+    [Fact]
+    public async Task HandleAsync_TiesOnEveryRankKey_KeepTheInputOrder()
+    {
+        // arrange
+        Arrange();
+        var binder = new SubtitleCandidateBinder(
+            TimeProvider.System,
+            new Random(20260304),
+            () => TimeSpan.FromMinutes(5),
+            () => 1000);
+        provider.SearchAsync(Arg.Any<SubtitleSearch>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new SubtitleSearchResult(
+                [
+                    new SubtitleCandidate(701, "en", 5, true, "Heat.1995.1080p-GROUP") { ExplicitHashMatch = true },
+                    new SubtitleCandidate(702, "en", 5, true, "Heat.1995.1080p-GROUP") { ExplicitHashMatch = true },
+                ],
+                SubtitleQuota.Unknown)));
+        var handler = CreateHandler(binder: binder);
+
+        // act
+        var result = await handler.HandleAsync(new SearchSubtitlesQuery(new MovieId(MovieIdValue), "en"), CancellationToken.None);
+
+        // assert
+        result.Candidates.Length.ShouldBe(2);
+        var fileIds = new List<long>();
+        foreach (var candidate in result.Candidates)
+        {
+            binder.TryResolve(candidate.CandidateId, new MovieId(MovieIdValue), out var binding).ShouldBeTrue();
+            fileIds.Add(binding.Candidate.FileId);
+        }
+
+        fileIds.ShouldBe([701, 702]);
     }
 
     private static SubtitleSearchResult TerminalResult(

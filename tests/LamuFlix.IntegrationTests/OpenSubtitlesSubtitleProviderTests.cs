@@ -222,6 +222,25 @@ public sealed class OpenSubtitlesSubtitleProviderTests : IDisposable
         result.Candidates[2].ReleaseName.ShouldBe("About.Time.2013.WEB-DL");
     }
 
+    [Fact]
+    public async Task SearchAsync_BroadSearch_CarriesTheMarkerTheBodyDeclares()
+    {
+        // arrange
+        StubSearch(BroadBodySharingTheHashFile);
+        var provider = Provider();
+
+        // act
+        var result = await provider.SearchAsync(
+            new SubtitleSearch(MovieHash: null, 4_000_000, "About Time", ["en"]),
+            TestContext.Current.CancellationToken);
+
+        // assert
+        var shared = result.Candidates[0];
+        shared.FileId.ShouldBe(501);
+        shared.ExplicitHashMatch.ShouldBe(true);
+        shared.MatchesMovieHash.ShouldBeTrue();
+    }
+
     [Theory]
     [InlineData(true, true)]
     [InlineData(false, false)]
