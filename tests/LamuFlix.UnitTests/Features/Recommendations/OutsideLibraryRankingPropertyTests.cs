@@ -398,6 +398,10 @@ public sealed class OutsideLibraryRankingPropertyTests
         partition.Counters.Deferred.ShouldBe(1);
     }
 
+    [Fact]
+    public void Partition_ShrunkSeed15456944714137886856_Counterexample_PreservesInvariants() =>
+        Partition_MixedCollectionsAndDeferrals_PreserveInvariants([0], [6, 7, 1, 0], 0, 0).ShouldBeTrue();
+
     private static bool CountersAreValid(
         OutsideLibraryEvidenceCounts counters,
         int rankedCount,
@@ -433,17 +437,27 @@ public sealed class OutsideLibraryRankingPropertyTests
         IReadOnlyList<OutsideLibraryRecommendation> admitted,
         int[] expectedIds)
     {
-        var rank = expectedIds
-            .Select((id, index) => (id, index))
-            .ToDictionary(item => item.id, item => item.index);
-        return admitted.Select(card => card.TmdbId).Order().SequenceEqual(expectedIds.Order())
-               && batches.All(batch => batch.Cards.Zip(batch.Cards.Skip(1), (first, second) => rank[first.TmdbId] < rank[second.TmdbId]).All(ok => ok))
+        var admittedIds = admitted.Select(card => card.TmdbId).ToArray();
+        return admittedIds.Length == expectedIds.Length
+               && admittedIds.Distinct().Count() == admittedIds.Length
+               && admittedIds.ToHashSet().SetEquals(expectedIds)
+               && BatchesFollowRankedOrder(batches, expectedIds)
                && batches.All(batch => batch.Cards.Count <= OutsideLibraryCollectionSelection.MaxAdmitted)
                && batches.All(batch => batch.Collections.SetEquals(batch.Cards
                    .Select(card => CollectionFor(card.TmdbId))
                    .Where(collectionId => collectionId.HasValue)
                    .Select(collectionId => collectionId.GetValueOrDefault())));
     }
+
+    private static bool BatchesFollowRankedOrder(
+        IReadOnlyList<OutsideLibraryBatchPlacement> batches,
+        int[] expectedIds) =>
+        batches.All(batch =>
+        {
+            var batchIds = batch.Cards.Select(card => card.TmdbId).ToHashSet();
+            return batch.Cards.Select(card => card.TmdbId)
+                .SequenceEqual(expectedIds.Where(batchIds.Contains));
+        });
 
     private static bool CollectionSpreadIsValid(
         IReadOnlyList<OutsideLibraryRecommendation> admitted,
