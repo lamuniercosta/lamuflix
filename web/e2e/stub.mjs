@@ -822,8 +822,6 @@ function searchEntry(entry) {
   };
 }
 
-// DEV-595 SMOKE-001: the dedicated moviehash request answers with explicit markers, including
-// one file id that the broad title search also returns.
 function hashSearchEntries(subtitle) {
   const extras = subtitle.additionalCandidates ?? [];
   if (extras.length < 2) {
