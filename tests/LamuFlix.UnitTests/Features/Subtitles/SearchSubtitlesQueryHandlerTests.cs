@@ -1368,6 +1368,58 @@ public sealed class SearchSubtitlesQueryHandlerTests
         fileIds.ShouldBe([701, 702]);
     }
 
+    [Fact]
+    public async Task HandleAsync_LegacyPartialRows_ReturnWithTheClassifiedOutcomeAfterALaterStageFailure()
+    {
+        // arrange
+        Arrange();
+        provider.SearchAsync(Arg.Any<SubtitleSearch>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => string.IsNullOrWhiteSpace(callInfo.Arg<SubtitleSearch>().MovieHash)
+                ? Task.FromException<SubtitleSearchResult>(new SubtitleProviderFailureException("upstream failure"))
+                : Task.FromResult(new SubtitleSearchResult(
+                    [new SubtitleCandidate(101, "en", 4, true, "Heat.1995.1080p.EXACT-GROUP") { ExplicitHashMatch = true }],
+                    SubtitleQuota.Unknown)));
+        var handler = CreateHandler();
+
+        // act
+        var result = await handler.HandleAsync(
+            new SearchSubtitlesQuery(new MovieId(MovieIdValue), "en"),
+            CancellationToken.None);
+
+        // assert
+        var candidate = result.Candidates.ShouldHaveSingleItem();
+        candidate.ReleaseName.ShouldBe("Heat.1995.1080p.EXACT-GROUP");
+        candidate.HashMatch.ShouldBeTrue();
+        var outcome = result.ProviderOutcomes.ShouldHaveSingleItem();
+        outcome.State.ShouldBe(SubtitleProviderState.Failed);
+        outcome.Reason.ShouldBe(SubtitleProviderReason.ProviderUnavailable);
+    }
+
+    [Fact]
+    public async Task HandleAsync_LegacyZeroRows_MultipleFailures_KeepThePrecedenceOutcomeAndItsException()
+    {
+        // arrange
+        Arrange();
+        provider.SearchAsync(Arg.Any<SubtitleSearch>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => string.IsNullOrWhiteSpace(callInfo.Arg<SubtitleSearch>().MovieHash)
+                ? Task.FromException<SubtitleSearchResult>(
+                    new SubtitleQuotaExceededException(TimeSpan.FromSeconds(12)))
+                : Task.FromException<SubtitleSearchResult>(new SubtitleProviderFailureException("upstream failure")));
+        var handler = CreateHandler();
+
+        // act
+        var act = () => handler.HandleAsync(
+            new SearchSubtitlesQuery(new MovieId(MovieIdValue), "en"),
+            CancellationToken.None);
+
+        // assert
+        var failure = await Should.ThrowAsync<SubtitleSearchRateLimitedException>(act);
+        SubtitleProviderOutcomeCarrier.TryRead(failure, out var outcomes).ShouldBeTrue();
+        var outcome = outcomes.ShouldHaveSingleItem();
+        outcome.State.ShouldBe(SubtitleProviderState.Quota);
+        outcome.Reason.ShouldBe(SubtitleProviderReason.SearchRateLimited);
+    }
+
     private static SubtitleSearchResult TerminalResult(
         SubtitleProviderReason reason,
         SubtitleQuota? quota = null,
