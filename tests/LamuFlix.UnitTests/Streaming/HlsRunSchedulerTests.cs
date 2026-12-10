@@ -183,7 +183,10 @@ public sealed class HlsRunSchedulerTests
         var stopping = scheduler.StopRunAsync(Key, runId, "leave");
         release.TrySetResult(new ProcessResult(true, 0, string.Empty, string.Empty, null));
         await stopping;
-        await Task.Delay(50, CancellationToken.None);
+        for (var attempt = 0; attempt < 100 && gate.Active != 0; attempt++)
+        {
+            await Task.Delay(20, CancellationToken.None);
+        }
 
         // assert
         scheduler.Runs.Single(run => run.Id == runId).Stopped.ShouldBeTrue();
