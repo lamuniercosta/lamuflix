@@ -8,7 +8,7 @@
 
 **Input**: Ticket DEV-584 (size M, `ui: none`, type bug); grill-closed `brief.md` (Q1–Q3); `CONCLUSIONS.md` (Q1 `7d6831e7`, Q2 `05d63e82`, Q3 `1e764954`); Maestri notes `DEV-584` and `recon-DEV-584`; `specs/PRODUCT.md` §§3–5; the live ticket description fetched with `scripts/get-task.ps1 DEV-584`. Quill invents no decision beyond the brief.
 
-**Citation convention**: `recon-DEV-584` citations use the note's own line numbers (`:8–18`). Ticket text is cited by paragraph of the live DEV-584 description, fetched at the drafting base. Owner rulings are cited as `brief.md` Q*n* and `CONCLUSIONS.md` Q*n*. Every code fact here comes from `recon-DEV-584` and carries that note's line: the target `it` `web/src/features/playback/BrowserPlayer.test.tsx:3116–3146`, `waitForFreshElement` `:2770–2774` and `expectPlaybackContinuity` `:2776–2781` (`recon-DEV-584:9–10`); in `web/src/features/playback/useBrowserPlayer.ts`, `useBrowserPlayer` `:218`, `recoverElement` `:306–314`, and `onMetadata` `:394–439` with the metadata listener attached at `:434` and the `requestPlay(video)` call made from that block when continuity was not paused (`recon-DEV-584:10–12`). No other file detail is pinned; where Build needs one, it establishes it from the code at build time.
+**Citation convention**: `recon-DEV-584` citations use the note's own line numbers (`:8–18`). Ticket text is cited by paragraph of the live DEV-584 description, fetched at the drafting base. Owner rulings are cited as `brief.md` Q*n* and `CONCLUSIONS.md` Q*n*. Every code fact here comes from `recon-DEV-584` and carries that note's line: the target `it` `web/src/features/playback/BrowserPlayer.test.tsx:3116–3146`, `waitForFreshElement` `:2770–2774` and `expectPlaybackContinuity` `:2776–2781` (`recon-DEV-584:10`); in `web/src/features/playback/useBrowserPlayer.ts`, `useBrowserPlayer` `:218`, `recoverElement` `:306–314`, and `onMetadata` `:394–439` with the metadata listener attached at `:434` and the `requestPlay(video)` call made from that block when continuity was not paused (`recon-DEV-584:10–12`). No other file detail is pinned; where Build needs one, it establishes it from the code at build time.
 
 ## Owner question — Gate 1
 
@@ -42,20 +42,20 @@ Nothing visible: this ticket stabilizes one existing frontend regression test an
 
 **Precedence**: the ticket text is approved authority (`specs/PRODUCT.md` §3); `brief.md` Q1–Q3 and `CONCLUSIONS.md` govern plan boundaries. The Spec Kit PR remains `specs/**` only. Quill invents no decisions.
 
-**Dependencies**: none beyond the existing web test tooling. The baseline is the branch head `1e764954`; the recon was taken at `060f926f` (`recon-DEV-584:4–5`).
+**Dependencies**: none beyond the existing web test tooling. The diagnostic baseline is taken at the recorded pickup head `060f926f`, the head the recon records (`recon-DEV-584:4–5`). `1e764954` is the drafting base, three grill-ruling commits above the pickup head, and is not the baseline.
 
 ## Domain vocabulary *(spec-local restatement of ticket, brief and observed code meanings only)*
 
 **Bound source becomes ineligible**
-The rerender to an unverified stream that makes the previously bound source unusable, so the player swaps in a fresh native video element (`recon-DEV-584:9`).
+The change to an unverified stream that makes the bound source ineligible, so the player swaps in a fresh native video element (`recon-DEV-584:9`).
 _Avoid_: treating it as a new playback path; editing `BrowserPlayer.tsx`
 
 **Replacement element**
-The fresh `HTMLVideoElement` the player renders after the swap, obtained after `waitForFreshElement` has confirmed the element identity changed and passive effects have flushed (`BrowserPlayer.test.tsx:2770–2774`; `recon-DEV-584:9`).
+The fresh `HTMLVideoElement` the player renders after the swap, obtained after `waitForFreshElement` has confirmed the element identity changed and effects have flushed (`BrowserPlayer.test.tsx:2770–2774`; `recon-DEV-584:10`).
 _Avoid_: asserting on the stale element; dispatching `loadedmetadata` on the old element
 
 **Playback continuity**
-The five values carried from the old element to the replacement: `currentTime`, `paused`, `volume`, `muted`, `playbackRate`, seeded on the old element and asserted on the replacement by the test's continuity helpers (`expectPlaybackContinuity` `:2776–2781`; `recon-DEV-584:9–10`).
+The five values carried from the old element to the replacement: `currentTime`, `paused`, `volume`, `muted`, `playbackRate`, seeded on the old element and asserted on the replacement by the test's continuity helpers (`expectPlaybackContinuity` `:2776–2781`; `recon-DEV-584:10`).
 _Avoid_: dropping or weakening any of the five; asserting a subset and calling it continuity
 
 **Restoration prerequisite**
@@ -82,7 +82,7 @@ The web CI case `recovers on a fresh native element when a bound source becomes 
 
 **Acceptance Scenarios**:
 
-1. **Given** the focused case on the delivery head, **When** it is run with the ordered Q2 observation in place, **Then** the events on the old element and on the replacement element are distinguished and recorded, the replacement identity is confirmed, and the metadata listener is confirmed attached before `loadedmetadata` is dispatched.
+1. **Given** the focused case at the recorded pickup head and no delivery edit yet committed to either approved file, **When** it is run with the ordered Q2 observation in place, **Then** the events on the old element and on the replacement element are distinguished and recorded, the replacement identity is confirmed, and the metadata listener is confirmed attached before `loadedmetadata` is dispatched. The ordered observation precedes every delivery edit.
 2. **Given** a replacement element with its real restoration prerequisites driven explicitly, **When** continuity is observed on that same element, **Then** the observation records all five values — current time, `paused === false`, volume, muted, playback rate — and records when they became observable relative to the original assertion.
 3. **Given** restoration completes and only the original assertion sampled early, **When** the target case is changed, **Then** it is synchronized with the observable resume condition using existing test facilities, with no fixed wall-clock sleep, no retry and no weakened assertion.
 4. **Given** playback remains paused after the prerequisites are met, **When** the diagnosis is recorded, **Then** a deterministic failing regression exists before any `useBrowserPlayer.ts` edit, and the edit is the minimal Q1-authorized restoration fix.
