@@ -433,8 +433,9 @@ public sealed class SearchSubtitlesQueryHandler(
         string languageCode,
         CancellationToken cancellationToken)
     {
-        var inputs = BuildInputs(registration.Availability.Capabilities, target, hash);
-        if (inputs.Count == 0)
+        var exact = BuildExactInput(registration.Availability.Capabilities, hash, target.Year);
+        var broad = BuildBroadInputs(registration.Availability.Capabilities, target, hash);
+        if (exact is null && broad.Count == 0)
         {
             return new ProviderSettlement(
                 new SubtitleProviderOutcome(
@@ -443,29 +444,61 @@ public sealed class SearchSubtitlesQueryHandler(
                 SubtitleQuota.Unknown);
         }
 
-        SubtitleSearchResult? last;
+        var collected = new List<SubtitleCandidate>();
         var quota = SubtitleQuota.Unknown;
-        foreach (var input in inputs)
+        if (exact is { } exactInput)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            await registration.ReserveAsync(cancellationToken);
-            last = await SendSearchAsync(registration, input, languageCode, cancellationToken);
-            cancellationToken.ThrowIfCancellationRequested();
-            var candidates = Normalize(last.Candidates, registration.ProviderId);
-            if (candidates.Count > 0)
+            var exactStep = await RunStepAsync(registration, exactInput, languageCode, cancellationToken);
+            quota = exactStep.Quota;
+            if (exactStep.Terminal is { } exactTerminal)
             {
-                return SettleSuccess(registration, candidates, last.Quota, SubtitleProviderReason.Ok);
+                return new ProviderSettlement(exactTerminal, [], SubtitleQuota.Unknown);
             }
 
-            if (TerminalOutcome(registration, last) is { } terminal)
-            {
-                return new ProviderSettlement(terminal, [], SubtitleQuota.Unknown);
-            }
-
-            quota = last.Quota;
+            collected.AddRange(exactStep.Candidates);
         }
 
-        return SettleSuccess(registration, [], quota, SubtitleProviderReason.Empty);
+        foreach (var input in broad)
+        {
+            var broadStep = await RunStepAsync(registration, input, languageCode, cancellationToken);
+            quota = broadStep.Quota;
+            if (broadStep.Terminal is { } broadTerminal)
+            {
+                return new ProviderSettlement(broadTerminal, [], SubtitleQuota.Unknown);
+            }
+
+            if (broadStep.Candidates.Count == 0)
+            {
+                continue;
+            }
+
+            collected.AddRange(broadStep.Candidates);
+            break;
+        }
+
+        var merged = Deduplicate(collected);
+        return SettleSuccess(
+            registration,
+            merged,
+            quota,
+            merged.Count > 0 ? SubtitleProviderReason.Ok : SubtitleProviderReason.Empty);
+    }
+
+    private static async Task<SearchStep> RunStepAsync(
+        SubtitleProviderRegistration registration,
+        SearchInput input,
+        string languageCode,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        await registration.ReserveAsync(cancellationToken);
+        var result = await SendSearchAsync(registration, input, languageCode, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        var candidates = LanguageValidCandidates(result.Candidates, registration.ProviderId, languageCode);
+        return new SearchStep(
+            candidates,
+            result.Quota,
+            candidates.Count == 0 ? TerminalOutcome(registration, result) : null);
     }
 
     private const string SubDlProviderId = "SubDL";
@@ -492,30 +525,24 @@ public sealed class SearchSubtitlesQueryHandler(
                 SubtitleQuota.Unknown);
     }
 
-    private static IReadOnlyList<SearchInput> BuildInputs(
+    private static SearchInput? BuildExactInput(
+        IReadOnlyList<SubtitleSearchInputKind> capabilities,
+        MovieHashLookup hash,
+        int? year) =>
+        capabilities.Contains(SubtitleSearchInputKind.MovieHash) && !string.IsNullOrWhiteSpace(hash.MovieHash)
+            ? new SearchInput(hash.MovieHash, hash.FileLength, null, null, null, year)
+            : null;
+
+    private static IReadOnlyList<SearchInput> BuildBroadInputs(
         IReadOnlyList<SubtitleSearchInputKind> capabilities,
         SubtitlePreparationTarget target,
         MovieHashLookup hash)
     {
-        var inputs = new List<SearchInput>(4);
-        TryAddHash(inputs, capabilities, hash, target.Year);
+        var inputs = new List<SearchInput>(3);
         TryAddImdb(inputs, capabilities, target, hash, target.Year);
         TryAddTmdb(inputs, capabilities, target, hash, target.Year);
         TryAddTitle(inputs, capabilities, target, hash, target.Year);
         return inputs;
-    }
-
-    private static void TryAddHash(
-        List<SearchInput> inputs,
-        IReadOnlyList<SubtitleSearchInputKind> capabilities,
-        MovieHashLookup hash,
-        int? year)
-    {
-        if (capabilities.Contains(SubtitleSearchInputKind.MovieHash)
-            && !string.IsNullOrWhiteSpace(hash.MovieHash))
-        {
-            inputs.Add(new SearchInput(hash.MovieHash, hash.FileLength, null, null, null, year));
-        }
     }
 
     private static void TryAddImdb(
@@ -588,13 +615,40 @@ public sealed class SearchSubtitlesQueryHandler(
         }
     }
 
-    private static IReadOnlyList<SubtitleCandidate> Normalize(
+    private static IReadOnlyList<SubtitleCandidate> LanguageValidCandidates(
         IReadOnlyList<SubtitleCandidate> candidates,
-        string providerId) =>
-        [.. candidates.Select(candidate => candidate with
+        string providerId,
+        string languageCode) =>
+        [.. candidates
+            .Select(candidate => candidate with
+            {
+                ProviderId = string.IsNullOrWhiteSpace(candidate.ProviderId) ? providerId : candidate.ProviderId,
+            })
+            .Where(candidate => IsSearchedLanguage(candidate.Language, languageCode))];
+
+    private static IReadOnlyList<SubtitleCandidate> Deduplicate(IReadOnlyList<SubtitleCandidate> candidates)
+    {
+        var merged = new List<SubtitleCandidate>(candidates.Count);
+        var indexByIdentity = new Dictionary<(string ProviderId, long FileId), int>();
+        foreach (var candidate in candidates)
         {
-            ProviderId = string.IsNullOrWhiteSpace(candidate.ProviderId) ? providerId : candidate.ProviderId,
-        })];
+            var identity = (candidate.ProviderId, candidate.FileId);
+            if (!indexByIdentity.TryGetValue(identity, out var existing))
+            {
+                indexByIdentity[identity] = merged.Count;
+                merged.Add(candidate);
+                continue;
+            }
+
+            var kept = merged[existing];
+            if (kept.ExplicitHashMatch != true && candidate.ExplicitHashMatch == true)
+            {
+                merged[existing] = kept with { ExplicitHashMatch = true };
+            }
+        }
+
+        return merged;
+    }
 
     private static ProviderSettlement SettleSuccess(
         SubtitleProviderRegistration registration,
@@ -704,6 +758,13 @@ public sealed class SearchSubtitlesQueryHandler(
 
     private static int CompareRanked(RankedCandidate first, RankedCandidate second)
     {
+        var firstExplicit = first.Candidate.ExplicitHashMatch == true;
+        var secondExplicit = second.Candidate.ExplicitHashMatch == true;
+        if (firstExplicit != secondExplicit)
+        {
+            return firstExplicit ? -1 : 1;
+        }
+
         if (first.MatchPercent != second.MatchPercent)
         {
             return second.MatchPercent.CompareTo(first.MatchPercent);
@@ -730,6 +791,11 @@ public sealed class SearchSubtitlesQueryHandler(
         string? ImdbId,
         int? TmdbId,
         int? Year);
+
+    private readonly record struct SearchStep(
+        IReadOnlyList<SubtitleCandidate> Candidates,
+        SubtitleQuota Quota,
+        SubtitleProviderOutcome? Terminal);
 
     private sealed record ProviderSettlement(
         SubtitleProviderOutcome Outcome,
