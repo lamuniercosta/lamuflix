@@ -8,7 +8,7 @@
 
 **Input**: Ticket DEV-584 (size M, `ui: none`, type bug); grill-closed `brief.md` (Q1–Q3); `CONCLUSIONS.md` (Q1 `7d6831e7`, Q2 `05d63e82`, Q3 `1e764954`); Maestri notes `DEV-584` and `recon-DEV-584`; `specs/PRODUCT.md` §§3–5; the live ticket description fetched with `scripts/get-task.ps1 DEV-584`. Quill invents no decision beyond the brief.
 
-**Citation convention**: `recon-DEV-584` citations use the note's own line numbers (`:8–18`). Ticket text is cited by paragraph of the live DEV-584 description, fetched at the drafting base. Owner rulings are cited as `brief.md` Q*n* and `CONCLUSIONS.md` Q*n*. Repository files were read for facts only: `web/src/features/playback/BrowserPlayer.test.tsx` (`setPlaybackContinuity` `:2762`, `waitForFreshElement` `:2770–2774`, `expectPlaybackContinuity` `:2776–2781`, target `it` `:3116–3146`) and `web/src/features/playback/useBrowserPlayer.ts` (`requestPlay` `:283–304`, `recoverElement` `:306–314`, `onMetadata` `:394–417`, `startDirectPlayback` `:419–440`, listener attach `:434`, `requestPlay(video)` `:438`).
+**Citation convention**: `recon-DEV-584` citations use the note's own line numbers (`:8–18`). Ticket text is cited by paragraph of the live DEV-584 description, fetched at the drafting base. Owner rulings are cited as `brief.md` Q*n* and `CONCLUSIONS.md` Q*n*. Every code fact here comes from `recon-DEV-584` and carries that note's line: the target `it` `web/src/features/playback/BrowserPlayer.test.tsx:3116–3146`, `waitForFreshElement` `:2770–2774` and `expectPlaybackContinuity` `:2776–2781` (`recon-DEV-584:9–10`); in `web/src/features/playback/useBrowserPlayer.ts`, `useBrowserPlayer` `:218`, `recoverElement` `:306–314`, and `onMetadata` `:394–439` with the metadata listener attached at `:434` and the `requestPlay(video)` call made from that block when continuity was not paused (`recon-DEV-584:10–12`). No other file detail is pinned; where Build needs one, it establishes it from the code at build time.
 
 ## Owner question — Gate 1
 
@@ -47,20 +47,20 @@ Nothing visible: this ticket stabilizes one existing frontend regression test an
 ## Domain vocabulary *(spec-local restatement of ticket, brief and observed code meanings only)*
 
 **Bound source becomes ineligible**
-The rerender to an unverified stream that makes the previously bound source unusable, so the player swaps in a fresh native video element (`recon-DEV-584:9`; `BrowserPlayer.test.tsx:3134–3136`).
+The rerender to an unverified stream that makes the previously bound source unusable, so the player swaps in a fresh native video element (`recon-DEV-584:9`).
 _Avoid_: treating it as a new playback path; editing `BrowserPlayer.tsx`
 
 **Replacement element**
-The fresh `HTMLVideoElement` the player renders after the swap, obtained with `video()` after `waitForFreshElement` has confirmed identity changed and passive effects have flushed (`BrowserPlayer.test.tsx:2770–2774`, `:3135–3136`).
+The fresh `HTMLVideoElement` the player renders after the swap, obtained after `waitForFreshElement` has confirmed the element identity changed and passive effects have flushed (`BrowserPlayer.test.tsx:2770–2774`; `recon-DEV-584:9`).
 _Avoid_: asserting on the stale element; dispatching `loadedmetadata` on the old element
 
 **Playback continuity**
-The five values carried from the old element to the replacement: `currentTime`, `paused`, `volume`, `muted`, `playbackRate` (`setPlaybackContinuity` `:2762`; `expectPlaybackContinuity` `:2776–2781`).
+The five values carried from the old element to the replacement: `currentTime`, `paused`, `volume`, `muted`, `playbackRate`, seeded on the old element and asserted on the replacement by the test's continuity helpers (`expectPlaybackContinuity` `:2776–2781`; `recon-DEV-584:9–10`).
 _Avoid_: dropping or weakening any of the five; asserting a subset and calling it continuity
 
 **Restoration prerequisite**
-Whatever the production path actually requires before continuity is observable on the replacement element — observed facts: `onMetadata` seeks only when a pending seek exists and the target time is inside a seekable range (`:394–417`), the `loadedmetadata` listener is attached at `:434`, and `startDirectPlayback` calls `requestPlay(video)` at `:438` when the captured continuity was not paused, while `requestPlay` calls `video.play()` and handles the returned promise (`:283–304`).
-_Avoid_: assuming which prerequisite is missing; driving a prerequisite the production path does not use
+Whatever the production path actually requires before continuity is observable on the replacement element. `recon-DEV-584:12` records only that `onMetadata` processes a pending seek, reapplies volume, mute and rate, and calls `requestPlay(video)` when the captured continuity was not paused, with the metadata listener attached at `:434`. Which prerequisite is actually in play is for Build to establish from the ordered observation (`brief.md` Build order 1).
+_Avoid_: assuming which prerequisite is missing; driving a prerequisite the production path does not use; treating a re-listed helper detail as a substantiated fact
 
 **Early sampling**
 The diagnosis in which restoration completes but the original assertion reads the element before the resume is observable (ticket paragraph 4).
@@ -110,8 +110,8 @@ The rest of the BrowserPlayer suite and the whole web gate stay green on the del
 - **Intermittent pass/fail on main**: the ticket documents both outcomes on main; a single passing run is not evidence of a fix (ticket paragraph 3; `recon-DEV-584:6`).
 - **Restoration completes later than the original assertion**: the case is synchronized to the observable resume condition, not to a sleep.
 - **Restoration never completes with prerequisites satisfied**: a deterministic failing regression is captured first; only then is the Q1-authorized hook fix applied.
-- **The seek prerequisite**: `onMetadata` returns early when no pending seek exists or the target time is outside the seekable ranges (`:394–417`); the evidence must state which prerequisite was actually in play, not assume one.
-- **`video.play()` returning a promise**: `requestPlay` handles the returned promise and classifies autoplay denial and failure; the evidence records whether resumption was observable synchronously or only after the promise settled.
+- **The pending-seek path**: `onMetadata` processes a pending seek (`recon-DEV-584:12`), so the evidence must state which prerequisite was actually in play rather than assume one.
+- **When resumption becomes observable**: the hook requests play from `onMetadata` when continuity was not paused (`recon-DEV-584:12`); the evidence records when resumption became observable instead of assuming a timing.
 - **A change that would be needed outside the two files**: work stops and returns to Patron for a fresh ruling (`CONCLUSIONS.md` Q1 scope boundary).
 
 ## Requirements *(mandatory)*
@@ -164,5 +164,5 @@ The rest of the BrowserPlayer suite and the whole web gate stay green on the del
 ## Assumptions
 
 - No Patron taste ruling was needed and `brief.md` records no assumption; `specs/DEV-584/ASSUMPTIONS.md` is therefore not written. The three grill questions were used (`brief.md` Review and gate closing bar; `DEV-584` note line 4).
-- Facts observed at the drafting base `1e764954` and carried as given, not assumed: the target case, `waitForFreshElement`, `expectPlaybackContinuity` and `setPlaybackContinuity` sit at the cited lines; `onMetadata` seeks only with a pending seek inside a seekable range; the `loadedmetadata` listener attaches at `:434`; `requestPlay(video)` is called at `:438` and handles the promise returned by `video.play()`.
+- Code facts are taken from `recon-DEV-584` alone and carried as given, not assumed: the target case and the two continuity/wait helpers sit at the lines that note records (`recon-DEV-584:9–10`); `onMetadata` processes a pending seek, reapplies volume, mute and rate, and calls `requestPlay(video)` when continuity was not paused, with the listener attached at `:434` (`recon-DEV-584:12`). No further line pin, helper detail or promise behaviour is asserted.
 - Standing gate semantics are preserved: a scope-empty exit is reported with the pipeline's skip vocabulary and never as a pass, and a gate that could not run has not passed.
