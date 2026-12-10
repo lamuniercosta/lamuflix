@@ -326,7 +326,7 @@ public sealed class OutsideLibraryRankingPropertyTests
 
     [Property(MaxTest = 100)]
     [Trait("Category", "Property")]
-    public bool Partition_MixedCollectionsAndDeferrals_PreserveInvariants(
+    public void Partition_MixedCollectionsAndDeferrals_PreserveInvariants(
         int[] sourceSeeds,
         int[] candidateSeeds,
         int deferredSeed,
@@ -361,11 +361,12 @@ public sealed class OutsideLibraryRankingPropertyTests
             .ToDictionary(item => item.TmdbId, item => item.BatchNumber);
         var expectedIds = rankedIds.Where(id => id != deferredId).ToArray();
 
-        return CountersAreValid(partition.Counters, ranked.Length, rankedIds.Length, expectedIds.Length)
-               && ServedBatchIsValid(partition, requestedBatch)
-               && PlacementInvariantsHold(batches, admitted, expectedIds)
-               && CollectionSpreadIsValid(admitted, batchByTmdbId)
-               && UncollectedUseEarliestVacancy(batches);
+        CountersAreValid(partition.Counters, ranked.Length, rankedIds.Length, expectedIds.Length)
+            .ShouldBeTrue("CountersAreValid");
+        ServedBatchIsValid(partition, requestedBatch).ShouldBeTrue("ServedBatchIsValid");
+        PlacementInvariantsHold(batches, admitted, expectedIds).ShouldBeTrue("PlacementInvariantsHold");
+        CollectionSpreadIsValid(admitted, batchByTmdbId).ShouldBeTrue("CollectionSpreadIsValid");
+        UncollectedUseEarliestVacancy(batches).ShouldBeTrue("UncollectedUseEarliestVacancy");
     }
 
     [Fact]
@@ -400,7 +401,7 @@ public sealed class OutsideLibraryRankingPropertyTests
 
     [Fact]
     public void Partition_ShrunkSeed15456944714137886856_Counterexample_PreservesInvariants() =>
-        Partition_MixedCollectionsAndDeferrals_PreserveInvariants([0], [6, 7, 1, 0], 0, 0).ShouldBeTrue();
+        Partition_MixedCollectionsAndDeferrals_PreserveInvariants([0], [6, 7, 1, 0], 0, 0);
 
     private static bool CountersAreValid(
         OutsideLibraryEvidenceCounts counters,
