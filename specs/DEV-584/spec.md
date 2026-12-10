@@ -42,7 +42,7 @@ Nothing visible: this ticket stabilizes one existing frontend regression test an
 
 **Precedence**: the ticket text is approved authority (`specs/PRODUCT.md` §3); `brief.md` Q1–Q3 and `CONCLUSIONS.md` govern plan boundaries. The Spec Kit PR remains `specs/**` only. Quill invents no decisions.
 
-**Dependencies**: none beyond the existing web test tooling. The diagnostic baseline is taken at the recorded pickup head `060f926f`, the head the recon records (`recon-DEV-584:4–5`). `1e764954` is the drafting base, three grill-ruling commits above the pickup head, and is not the baseline.
+**Dependencies**: none beyond the existing web test tooling. The initial diagnostic baseline is taken at the recorded pickup head `060f926f`, the head the recon records (`recon-DEV-584:4–5`). `1e764954` is the drafting base, three grill-ruling commits above the pickup head, and is not the baseline. Before delivery edits, compare the target case and restoration path at pickup with the pre-edit Build head after the main drift check. If that path or its behavior differs, repeat the baseline and ordered observation on the pre-edit Build head, record both SHAs, and base the diagnosis on the refreshed evidence.
 
 ## Domain vocabulary *(spec-local restatement of ticket, brief and observed code meanings only)*
 
@@ -82,11 +82,11 @@ The web CI case `recovers on a fresh native element when a bound source becomes 
 
 **Acceptance Scenarios**:
 
-1. **Given** the focused case at the recorded pickup head and no delivery edit yet committed to either approved file, **When** it is run with the ordered Q2 observation in place, **Then** the events on the old element and on the replacement element are distinguished and recorded, the replacement identity is confirmed, and the metadata listener is confirmed attached before `loadedmetadata` is dispatched. The ordered observation precedes every delivery edit.
+1. **Given** the focused case at the applicable pre-edit baseline and no delivery edit yet committed to either approved file, **When** it is run with the ordered Q2 observation in place, **Then** the events on the old element and on the replacement element are distinguished and recorded, the replacement identity is confirmed, and the metadata listener is confirmed attached in the same synchronous turn immediately before `loadedmetadata` is dispatched. The ordered observation precedes every delivery edit.
 2. **Given** a replacement element with its real restoration prerequisites driven explicitly, **When** continuity is observed on that same element, **Then** the observation records all five values — current time, `paused === false`, volume, muted, playback rate — and records when they became observable relative to the original assertion.
 3. **Given** restoration completes and only the original assertion sampled early, **When** the target case is changed, **Then** it is synchronized with the observable resume condition using existing test facilities, with no fixed wall-clock sleep, no retry and no weakened assertion.
 4. **Given** playback remains paused after the prerequisites are met, **When** the diagnosis is recorded, **Then** a deterministic failing regression exists before any `useBrowserPlayer.ts` edit, and the edit is the minimal Q1-authorized restoration fix.
-5. **Given** the final state of the case, **When** the resume effect is withheld, **Then** the case fails, and when normal behavior is restored, **Then** the same case passes with all five continuity checks.
+5. **Given** the final state of the case, **When** test-side control suppresses only the replacement element’s play/resume effect, **Then** the case fails at the resumed-playback check while the other four restored values are recorded. After removing that control, the same case passes with all five checks.
 
 ---
 
@@ -120,13 +120,13 @@ The rest of the BrowserPlayer suite and the whole web gate stay green on the del
 
 - **FR-001**: The target case in `web/src/features/playback/BrowserPlayer.test.tsx:3116–3146` MUST keep full continuity coverage on the replacement element: current time, resumed playback (`paused === false`), volume, muted state and playback rate.
 - **FR-002**: Build MUST record which of the two ticket diagnoses holds — early sampling or a restoration race — and MUST NOT record either as established before the ordered Q2 evidence exists.
-- **FR-003**: Build MUST capture the focused baseline and distinguish events on the old element from events on the replacement element, confirm replacement identity and metadata-listener readiness, dispatch `loadedmetadata` on the confirmed replacement, and explicitly drive any actual asynchronous restoration prerequisite (`brief.md` Build order 1).
-- **FR-004**: Build MUST record whether complete continuity is observed and when, relative to the original assertion (`brief.md` Build order 2).
-- **FR-005**: If restoration succeeds and sampling was early, the target case MUST be synchronized with the observed resumption using existing test facilities.
+- **FR-003**: Build MUST capture the focused baseline and distinguish events on the old element from events on the replacement element, confirm replacement identity and metadata-listener readiness, dispatch `loadedmetadata` on the confirmed replacement, and explicitly drive any actual asynchronous restoration prerequisite (`brief.md` Build order 1). Reconfirm the replacement identity and listener readiness immediately before dispatch, in the same synchronous turn with no intervening await. Apply the baseline refresh rule in Dependencies if the path or behavior differs.
+- **FR-004**: Build MUST record whether complete continuity is observed and when, relative to the original assertion (`brief.md` Build order 2). Record the play request outcome alongside paused state, including settlement, rejection, or that no promise outcome was observable. Observe any rejection in the probe so its outcome is distinguishable from a timing failure.
+- **FR-005**: If restoration succeeds and sampling was early, the target case MUST be synchronized with the observed resumption using existing test facilities. Wait for `paused === false` on the confirmed replacement with the existing async test facility. Record the condition and effective timeout. The identity wait only establishes replacement and effect flushing.
 - **FR-006**: If playback remains paused after the prerequisites are met, Build MUST capture a deterministic failing regression BEFORE any `useBrowserPlayer.ts` change, and that change MUST be the minimal restoration fix authorized by Q1.
-- **FR-007**: Build MUST demonstrate that withholding the resume effect makes the regression fail, and that restoring normal behavior makes the same case pass with all five continuity checks (`brief.md` Build order 3).
-- **FR-008**: Build MUST run 20 fresh focused executions on the final fix with zero failures, then one complete `scripts/run-web-gates.ps1` run with exit 0 (`brief.md` Build order 4).
-- **FR-009**: Build MUST record the diagnosis, the event order, the red and green results, the focused count and the full-gate receipt (`brief.md` Build order 4).
+- **FR-007**: Build MUST prove resume sensitivity in the target case (`brief.md` Build order 3). In the target test, temporarily suppress only the replacement element’s play/resume effect using test-side control. Keep metadata handling and restoration of current time, volume, muted state and playback rate active. Record a red specifically at the `paused === false` check or its wait, and record the other four observed values against their expectations. Remove the temporary suppression and record the same case green with all five checks. Repeat the branch-specific diff check after cleanup.
+- **FR-008**: Build MUST pass 20 focused runs in separate Vitest processes on the final fix, then run `scripts/run-web-gates.ps1` once with exit 0 (`brief.md` Build order 4). Return to diagnosis if a focused run fails.
+- **FR-009**: Build MUST record the diagnosis, the event order, the red and green results, the focused count and the full-gate receipt (`brief.md` Build order 4). Include the effective worker and seed configuration, each focused invocation and exit code, and the test-side suppression and cleanup.
 - **FR-010**: Only green checkpoints may be committed during the web TDD loop (`brief.md` Build order 3; `CONCLUSIONS.md` Q2).
 - **FR-011**: The stabilization MUST NOT use fixed wall-clock sleeps, test retries as remediation, weaker assertions, deletions or broad rewrites.
 - **FR-012**: `web/src/features/playback/BrowserPlayer.tsx`, unrelated tests and unrelated playback paths MUST NOT be edited.
@@ -154,7 +154,7 @@ The rest of the BrowserPlayer suite and the whole web gate stay green on the del
 - **SC-001**: 20 of 20 fresh focused executions of the target case pass on the final fix.
 - **SC-002**: `scripts/run-web-gates.ps1` exits 0 on the delivery head, with subcheck results reported as observed.
 - **SC-003**: The recorded evidence names exactly one diagnosis, with the event order on the old and replacement elements and the timing of observable continuity relative to the original assertion.
-- **SC-004**: The red–green sensitivity proof is recorded: the case fails with the resume effect withheld and passes with it restored, with all five continuity checks.
+- **SC-004**: The sensitivity receipt shows the resume check failing under test-side play suppression, the other four restored values observed against their expectations, all five checks passing after cleanup, and the final diff within the selected branch’s boundary.
 - **SC-005**: If `useBrowserPlayer.ts` is edited, a deterministic failing regression was captured before that edit and the edit is minimal and confined to restoration.
 - **SC-006**: The diff touches no file other than `BrowserPlayer.test.tsx` and, under the Q1 condition, `useBrowserPlayer.ts`; no dependency, layer, schema, API, `Features:LocalPlay`, secret or `Process.Start` change appears.
 - **SC-007**: The target case still asserts current time, `paused === false`, volume, muted and playback rate on the replacement element, with no sleep, no retry and no weakened assertion.
