@@ -155,6 +155,7 @@ public sealed class SubtitleSearchAggregationEndpointTests(ApiHostFactory factor
             new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously),
         };
         var beta = Usable("Beta");
+        beta.Capabilities = [SubtitleSearchInputKind.TitleAndYear];
         beta.OnSearch = async (_, token) =>
         {
             arrived[0].TrySetResult();
@@ -162,6 +163,7 @@ public sealed class SubtitleSearchAggregationEndpointTests(ApiHostFactory factor
             return CandidateResult(1, "Beta.1995.1080p-GROUP", new SubtitleQuota(3, null));
         };
         var alpha = Usable("Alpha");
+        alpha.Capabilities = [SubtitleSearchInputKind.TitleAndYear];
         alpha.OnSearch = async (_, token) =>
         {
             arrived[1].TrySetResult();

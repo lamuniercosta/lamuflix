@@ -390,17 +390,23 @@ public sealed class SearchSubtitlesQueryHandler(
         try
         {
             var settlement = await SearchInputsAsync(
-                registration, target, hash, languageCode, linked?.Token ?? cancellationToken);
+                registration,
+                target,
+                hash,
+                languageCode,
+                linked?.Token ?? cancellationToken,
+                cancellationToken);
             Observe(registration.ProviderId, settlement.Outcome);
+            if (!settleErrors && settlement.Failure is { } failure && settlement.Candidates.Count == 0)
+            {
+                throw failure;
+            }
+
             return settlement;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             return SettleFailure(registration, new SubtitleProviderTimeoutException(), settleErrors);
-        }
-        catch (Exception exception) when (IsProviderFailure(exception))
-        {
-            return SettleFailure(registration, exception, settleErrors);
         }
         finally
         {
@@ -431,7 +437,8 @@ public sealed class SearchSubtitlesQueryHandler(
         SubtitlePreparationTarget target,
         MovieHashLookup hash,
         string languageCode,
-        CancellationToken cancellationToken)
+        CancellationToken stepToken,
+        CancellationToken callerToken)
     {
         var exact = BuildExactInput(registration.Availability.Capabilities, hash, target.Year);
         var broad = BuildBroadInputs(registration.Availability.Capabilities, target, hash);
@@ -445,43 +452,133 @@ public sealed class SearchSubtitlesQueryHandler(
         }
 
         var collected = new List<SubtitleCandidate>();
+        var failures = new List<ProviderFailure>();
         var quota = SubtitleQuota.Unknown;
-        if (exact is { } exactInput)
+
+        bool Apply(SearchStepOutcome step)
         {
-            var exactStep = await RunStepAsync(registration, exactInput, languageCode, cancellationToken);
-            quota = exactStep.Quota;
-            if (exactStep.Terminal is { } exactTerminal)
+            if (step.Failure is { } failure)
             {
-                return new ProviderSettlement(exactTerminal, [], SubtitleQuota.Unknown);
+                failures.Add(failure);
+                return step.Stop;
             }
 
-            collected.AddRange(exactStep.Candidates);
+            quota = step.Quota;
+            collected.AddRange(step.Candidates);
+            return step.Stop;
+        }
+
+        if (exact is { } exactInput)
+        {
+            var exactStep = await RunStepGuardedAsync(registration, exactInput, languageCode, stepToken, callerToken);
+            if (exactStep.Terminal is { } exactTerminal)
+            {
+                return TerminalSettlement(exactTerminal, collected);
+            }
+
+            if (Apply(exactStep))
+            {
+                return SettleOutcome(registration, collected, failures, quota);
+            }
         }
 
         foreach (var input in broad)
         {
-            var broadStep = await RunStepAsync(registration, input, languageCode, cancellationToken);
-            quota = broadStep.Quota;
+            var broadStep = await RunStepGuardedAsync(registration, input, languageCode, stepToken, callerToken);
             if (broadStep.Terminal is { } broadTerminal)
             {
-                return new ProviderSettlement(broadTerminal, [], SubtitleQuota.Unknown);
+                return TerminalSettlement(broadTerminal, collected);
             }
 
-            if (broadStep.Candidates.Count == 0)
+            var stop = Apply(broadStep);
+            if (stop || broadStep.Candidates.Count > 0)
             {
-                continue;
+                break;
             }
-
-            collected.AddRange(broadStep.Candidates);
-            break;
         }
 
+        return SettleOutcome(registration, collected, failures, quota);
+    }
+
+    private static async Task<SearchStepOutcome> RunStepGuardedAsync(
+        SubtitleProviderRegistration registration,
+        SearchInput input,
+        string languageCode,
+        CancellationToken stepToken,
+        CancellationToken callerToken)
+    {
+        try
+        {
+            var step = await RunStepAsync(registration, input, languageCode, stepToken);
+            return new SearchStepOutcome(step.Candidates, step.Quota, step.Terminal, Failure: null, Stop: false);
+        }
+        catch (OperationCanceledException) when (!callerToken.IsCancellationRequested)
+        {
+            var timeout = new SubtitleProviderTimeoutException();
+            return new SearchStepOutcome(
+                [],
+                SubtitleQuota.Unknown,
+                Terminal: null,
+                new ProviderFailure(FailureOutcome(registration.ProviderId, timeout), timeout),
+                Stop: true);
+        }
+        catch (Exception exception) when (IsProviderFailure(exception))
+        {
+            return new SearchStepOutcome(
+                [],
+                SubtitleQuota.Unknown,
+                Terminal: null,
+                new ProviderFailure(FailureOutcome(registration.ProviderId, exception), exception),
+                Stop: IsBlockingFailure(exception));
+        }
+    }
+
+    private static bool IsBlockingFailure(Exception exception) =>
+        exception is SubtitleSearchRateLimitedException or SubtitleQuotaExceededException;
+
+    private static ProviderSettlement TerminalSettlement(
+        SubtitleProviderOutcome terminal,
+        IReadOnlyList<SubtitleCandidate> collected) =>
+        new(terminal, Deduplicate(collected), SubtitleQuota.Unknown);
+
+    private static ProviderSettlement SettleOutcome(
+        SubtitleProviderRegistration registration,
+        IReadOnlyList<SubtitleCandidate> collected,
+        IReadOnlyList<ProviderFailure> failures,
+        SubtitleQuota quota)
+    {
         var merged = Deduplicate(collected);
-        return SettleSuccess(
-            registration,
-            merged,
-            quota,
-            merged.Count > 0 ? SubtitleProviderReason.Ok : SubtitleProviderReason.Empty);
+        if (failures.Count == 0)
+        {
+            return SettleSuccess(
+                registration,
+                merged,
+                quota,
+                merged.Count > 0 ? SubtitleProviderReason.Ok : SubtitleProviderReason.Empty);
+        }
+
+        var selected = SelectFailure(failures);
+        return new ProviderSettlement(selected.Outcome, merged, SubtitleQuota.Unknown, selected.Exception);
+    }
+
+    private static ProviderFailure SelectFailure(IReadOnlyList<ProviderFailure> failures) =>
+        LatestOfClass(failures, SubtitleProviderState.Quota)
+        ?? LatestOfClass(failures, SubtitleProviderState.Timeout)
+        ?? failures[^1];
+
+    private static ProviderFailure? LatestOfClass(
+        IReadOnlyList<ProviderFailure> failures,
+        SubtitleProviderState state)
+    {
+        for (var index = failures.Count - 1; index >= 0; index--)
+        {
+            if (failures[index].Outcome.State == state)
+            {
+                return failures[index];
+            }
+        }
+
+        return null;
     }
 
     private static async Task<SearchStep> RunStepAsync(
@@ -797,10 +894,20 @@ public sealed class SearchSubtitlesQueryHandler(
         SubtitleQuota Quota,
         SubtitleProviderOutcome? Terminal);
 
+    private readonly record struct SearchStepOutcome(
+        IReadOnlyList<SubtitleCandidate> Candidates,
+        SubtitleQuota Quota,
+        SubtitleProviderOutcome? Terminal,
+        ProviderFailure? Failure,
+        bool Stop);
+
+    private readonly record struct ProviderFailure(SubtitleProviderOutcome Outcome, Exception Exception);
+
     private sealed record ProviderSettlement(
         SubtitleProviderOutcome Outcome,
         IReadOnlyList<SubtitleCandidate> Candidates,
-        SubtitleQuota Quota)
+        SubtitleQuota Quota,
+        Exception? Failure = null)
     {
         public string ProviderId => Outcome.ProviderId;
     }
