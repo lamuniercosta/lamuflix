@@ -313,7 +313,14 @@ public sealed class ServiceDefaultsTelemetryTests(PostgresFixture postgres, Rabb
     }
 
     private WebApplicationFactory<Program> CreateProductionHost(string otlpEndpoint, string omdbBaseUrl) =>
-        new ApiHostFactory().WithWebHostBuilder(builder =>
+        new ApiHostFactory(
+            retainSweeper: false,
+            additionalSettings:
+            [
+                new(EndpointVariable, otlpEndpoint),
+                new(ProtocolVariable, HttpProtobuf),
+                new("OTEL_EXPORTER_OTLP_TIMEOUT", "30000"),
+            ]).WithWebHostBuilder(builder =>
         {
             builder.UseSetting("ConnectionStrings:DefaultConnection", postgres.ConnectionString);
             builder.UseSetting($"{OmdbOptions.SectionName}:{nameof(OmdbOptions.BaseUrl)}", omdbBaseUrl);
@@ -324,9 +331,6 @@ public sealed class ServiceDefaultsTelemetryTests(PostgresFixture postgres, Rabb
                 rabbitMq.Options.Port.ToString(CultureInfo.InvariantCulture));
             builder.UseSetting($"{RabbitMqOptions.SectionName}:{nameof(RabbitMqOptions.UserName)}", rabbitMq.Options.UserName);
             builder.UseSetting($"{RabbitMqOptions.SectionName}:{nameof(RabbitMqOptions.Password)}", rabbitMq.Options.Password);
-            builder.UseSetting(EndpointVariable, otlpEndpoint);
-            builder.UseSetting(ProtocolVariable, HttpProtobuf);
-            builder.UseSetting("OTEL_EXPORTER_OTLP_TIMEOUT", "30000");
         });
 
     private WebApplicationFactory<Program> CreateCompositionHost(WireMockServer stub, string importRoot) =>
