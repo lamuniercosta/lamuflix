@@ -44,3 +44,21 @@
 > - Frozen scope & receipts: Close only when the diagnosis and all Q2 receipts (ordered observation, red-green sensitivity, 20/20 fresh focused runs, and full web gate) are recorded within Q1's frozen scope (BrowserPlayer.test.tsx plus conditional minimal useBrowserPlayer.ts restoration fix); out-of-scope observations are never in-round findings and follow Charter §2.3 follow-up policy (ticket via Patron/Rigger only for Critical/High, broken behavior, or user request; otherwise noted, no ticket).
 > - Standing review bar & cap (cited from specs/DEV-595/CONCLUSIONS.md Q7 and task-pipeline §2.2, Phase 4 steps 2-4): Require all three Size M axes (Risk, Standards, Spec) with zero open in-scope Critical, High, Medium, or Low findings (each closed with fix evidence or an explicit allowed disposition with rationale), capped at 2 remediation rounds and 2 fix commits per round (report blocked if unmet at round 2; genuinely new third-round findings go to user PR review).
 > - Gate matrix (task-pipeline Phase 3 step 5, Phase 5 steps 2 & 6): Run the full Size M Phase 3 gate suite with scripts/run-web-gates.ps1 required exit 0, report tool-emitted exit-2 scope-empty results verbatim as non-blocking SKIPPED (scope-empty) (never PASS), enforce the task-note propertyTests: opt-out — <reason> requirement before accepting run-property-tests.ps1 exit 2, and re-verify gates on the exact rebased Phase 5 PR head.
+
+## Phase 2 plan challenge adjudication
+
+All three axes reviewed the planning artifacts at `09c5fb19ec13cc62b62fbd8a5b7431162aaef542`. The dispositions below apply the existing Q1–Q3 rulings. Owner Gate 1 remains pending the spec PR merge.
+
+| Finding | Disposition and basis |
+|---|---|
+| Sentry M1 | Accepted. Q2 sensitivity specifically exercises resumed playback. T008 isolates the play effect, retains the other four restoration checks in the red evidence, and records the mechanism in T011. T006 still requires the independent pre-fix reproduction before a hook edit. See `recon-DEV-584:9–12`. |
+| Sentry M2 | Accepted. FR-005 and T005 wait for `paused === false` on the replacement with existing async test facilities and record the condition and effective timeout. The identity helper establishes replacement and effect flushing (`recon-DEV-584:10`). T003 captures any observable play outcome and paused state. The actual prerequisite and promise behavior are observations for Build (`recon-DEV-584:12`, Q2). |
+| Sentry L1 | Accepted. Q2 fixes the budget at 20/20 and one separate full gate. T009 treats the count as bounded evidence and returns to diagnosis on any failure. |
+| Sentry L2 | Accepted. T009 defines fresh as separate Vitest processes and records invocations, exit codes, worker and seed configuration. Separate process state addresses carryover without changes to shared mocks. See Q2 and `recon-DEV-584:10`. |
+| Sentry L3 | Accepted. T001–T003 retain the pickup reference, refresh the baseline and observations on the pre-edit Build head if the target path or behavior differs, and reconfirm readiness immediately before dispatch. T011 captures the SHAs and ordering. See Q1, Q2 and `recon-DEV-584:4–5, 9–12`. |
+| Ledger Medium | Accepted. Q1 permits a hook edit only after a deterministic pre-fix reproduction. The temporary sensitivity control is test-side on both paths. T008 removes it and repeats the T007 diff check after cleanup. |
+| Ledger Low | Accepted. Gate 1 clearance is tied to the spec PR merge. Post-Build IDs now ascend in execution order, preserving the Q3 cap and routing during review and the exact-head rerun after closure and rebase. The pickup-head observation is covered by Sentry L3. |
+
+**PLAN FROZEN.** All seven findings are dispositioned and reflected in the planning artifacts.
+
+Compass reported zero findings. Sentry’s gate-matrix, diff-boundary and green-checkpoint observations require no further changes.
