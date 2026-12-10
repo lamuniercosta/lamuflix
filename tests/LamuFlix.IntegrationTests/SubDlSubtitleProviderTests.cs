@@ -173,7 +173,6 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
     public async Task Shared_fake_bodies_select_by_title_identity_and_languages(string query, int expectedRows)
     {
         // arrange
-        // The client disposes this handler; it is not owned separately, so it needs no using statement.
         var handler = new HttpClientHandler
         {
             ServerCertificateCustomValidationCallback =

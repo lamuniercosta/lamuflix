@@ -1096,6 +1096,7 @@ public sealed class SearchSubtitlesQueryHandlerTests
     {
         // arrange
         Arrange();
+        provider.ProviderId.Returns("SubDL");
         var searches = RecordSearches(TerminalResult(SubtitleProviderReason.LanguageNotOffered));
         var handler = CreateHandler();
 
@@ -1120,6 +1121,7 @@ public sealed class SearchSubtitlesQueryHandlerTests
     {
         // arrange
         Arrange();
+        provider.ProviderId.Returns("SubDL");
         var searches = RecordSearches(TerminalResult(
             SubtitleProviderReason.Ok,
             new SubtitleQuota(5, new DateTimeOffset(2026, 3, 4, 5, 6, 7, TimeSpan.Zero))));
@@ -1138,6 +1140,27 @@ public sealed class SearchSubtitlesQueryHandlerTests
         outcome.State.ShouldBe(SubtitleProviderState.Ok);
         outcome.Reason.ShouldBe(SubtitleProviderReason.Ok);
         outcome.Quota.ShouldBe(SubtitleQuota.Unknown);
+    }
+
+    [Fact]
+    public async Task HandleAsync_ForeignTerminalEntry_KeepsTheProviderFallback()
+    {
+        // arrange
+        Arrange();
+        provider.ProviderId.Returns("SubDL");
+        var searches = RecordSearches(TerminalResult(
+            SubtitleProviderReason.LanguageNotOffered,
+            providerId: "OpenSubtitles"));
+        var handler = CreateHandler();
+
+        // act
+        var result = await handler.HandleAsync(
+            new SearchSubtitlesQuery(new MovieId(MovieIdValue), "de"),
+            CancellationToken.None);
+
+        // assert
+        searches.Count.ShouldBe(2);
+        result.ProviderOutcomes.ShouldHaveSingleItem().Reason.ShouldBe(SubtitleProviderReason.Empty);
     }
 
     [Fact]
@@ -1234,13 +1257,13 @@ public sealed class SearchSubtitlesQueryHandlerTests
         // arrange
         Arrange();
         var capabilities = new[] { SubtitleSearchInputKind.MovieHash, SubtitleSearchInputKind.TitleAndYear };
-        provider.ProviderId.Returns("subdl-provider");
+        provider.ProviderId.Returns("SubDL");
         provider.DeclaredCapabilities.Returns(capabilities);
         var searches = RecordSearches(TerminalResult(SubtitleProviderReason.LanguageNotOffered));
         var lookup = new SubtitleProviderLookup(
             // ReSharper disable once RedundantExplicitArrayCreation // IEnumerable<ISubtitleProvider> requires a typed array
             new ISubtitleProvider[] { provider },
-            [SubtitleProviderConfiguration.Usable("subdl-provider", capabilities, TimeSpan.Zero)],
+            [SubtitleProviderConfiguration.Usable("SubDL", capabilities, TimeSpan.Zero)],
             Array.Empty<string>(),
             TimeProvider.System,
             NullLogger<SubtitleProviderLookup>.Instance);
@@ -1254,20 +1277,23 @@ public sealed class SearchSubtitlesQueryHandlerTests
         // assert
         _ = searches.ShouldHaveSingleItem();
         result.Candidates.ShouldBeEmpty();
-        var observation = lookup.LastObservation("subdl-provider").ShouldNotBeNull();
+        var observation = lookup.LastObservation("SubDL").ShouldNotBeNull();
         observation.Outcome.State.ShouldBe(SubtitleProviderState.Ok);
         observation.Outcome.Reason.ShouldBe(SubtitleProviderReason.LanguageNotOffered);
         observation.Outcome.Quota.ShouldBe(SubtitleQuota.Unknown);
     }
 
-    private static SubtitleSearchResult TerminalResult(SubtitleProviderReason reason, SubtitleQuota? quota = null) =>
+    private static SubtitleSearchResult TerminalResult(
+        SubtitleProviderReason reason,
+        SubtitleQuota? quota = null,
+        string providerId = "SubDL") =>
         new([], SubtitleQuota.Unknown)
         {
-            ProviderId = "OpenSubtitles",
+            ProviderId = providerId,
             ProviderOutcomes =
             [
                 new SubtitleProviderOutcome(
-                    "OpenSubtitles", SubtitleProviderState.Ok, reason, quota ?? SubtitleQuota.Unknown),
+                    providerId, SubtitleProviderState.Ok, reason, quota ?? SubtitleQuota.Unknown),
             ],
         };
 
@@ -1409,19 +1435,12 @@ public sealed class SearchSubtitlesQueryHandlerTests
         };
 }
 
-// T034: the exact-language invariant as an FsCheck property. Inputs are generated from the real catalog:
-// canonical codes, their case and padding variants, real catalog alias values, a distinct sibling canonical
-// code (so both pt -> pt-BR and pt-BR -> pt directions are exercised) and blank, whitespace and unknown values,
-// so both the keep and the drop branch are covered. The oracle is SupportedSubtitleLanguages.TryResolve itself,
-// never a second hand-rolled copy of the catalog or its aliases.
 public sealed class SearchSubtitlesQueryHandlerLanguagePropertyTests
 {
     private const int MovieIdValue = 42;
     private const string MovieFolder = "Heat (1995)";
     private const string PrimaryFileName = "Heat.1995.1080p.mkv";
 
-    // Real alias values the catalog resolves; kept here as literals so the alias branch is generated without
-    // adding a public accessor to the production catalog.
     private static readonly string[] SampleAliases = ["pob", "pb", "por", "eng", "spa", "kor", "fre", "ger"];
 
     private static readonly string[] UnresolvableLanguages =
