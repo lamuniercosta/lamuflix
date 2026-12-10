@@ -62,3 +62,13 @@ All three axes reviewed the planning artifacts at `09c5fb19ec13cc62b62fbd8a5b743
 **PLAN FROZEN.** All seven findings are dispositioned and reflected in the planning artifacts.
 
 Compass reported zero findings. Sentry’s gate-matrix, diff-boundary and green-checkpoint observations require no further changes.
+
+---
+
+## Phase 5 step 6 — Scope ruling on `0af1ce11` (`HlsRunSchedulerTests.cs`) in PR #601
+
+**Ruling:** Option (B) — Revert `0af1ce11c7f48fad6818409e6478218f872b87c4` (`tests/LamuFlix.UnitTests/Streaming/HlsRunSchedulerTests.cs`) from `feature/DEV-584` (PR #601) and handle the pre-existing `HlsRunSchedulerTests` timing flake separately; no Charter §2.3 owner escalation is required.
+
+- **Gate-1 frozen scope & §2.3 item 6 boundary (`specs/DEV-584/spec.md` Scope, US2.3, FR-012, SC-006; `CONCLUSIONS.md` Q1 & Q3; `specs/PRODUCT.md` §§3, 5 item 6; Charter §2.3 item 6):** DEV-584 is scoped solely to `web/src/features/playback/BrowserPlayer.test.tsx` (with conditional `useBrowserPlayer.ts` unused under the early-sampling diagnosis), and FR-012 / SC-006 forbid editing unrelated tests; the intermittent `.NET` failure in `HlsRunSchedulerTests.CheckStopRules_AfterSilence_StopsRunAndReleasesSlot` (`DEV-584:33–34`, which passed at Phase 3 step 5 `DEV-584:25`) is a pre-existing timing race neither caused nor forced by DEV-584's 3-line Vitest change.
+- **Phase 4 review & Phase 5 merge-bar integrity (`specs/DEV-584/spec.md` FR-015, FR-018; `task-pipeline` Phase 4 steps 1–3, Phase 5 steps 1–2 & 6):** Commit `0af1ce11` added unreviewed C# test changes (`Task.Delay(20)` polling loop) during Phase 5 step 2 after Phase 4 review closed on a zero-C# diff (`DEV-584:26–31`); Cog must revert `0af1ce11` on `feature/DEV-584`, Rigger push the updated branch, Gauge re-verify Phase 5 step 2 gates on the exact clean head (with PR #601 body refreshed if gate/commit citations changed), and Keel complete Phase 5 step 6 merge-bar sign-off.
+- **Out-of-scope follow-up routing (`specs/DEV-584/spec.md` FR-014; `CONCLUSIONS.md` Q3; Charter §2.3 follow-up policy):** Because the `Task.Delay(50)` slot-release race in `HlsRunSchedulerTests.CheckStopRules_AfterSilence_StopsRunAndReleasesSlot` intermittently breaks the `dotnet test` gate, track it outside DEV-584 as a separate `size:S` bug follow-up through Rigger (checking open YouTrack issues first to fold into any existing HLS scheduler test-flake ticket, or supplying the HLS streaming parent epic ID for new ticket creation).
