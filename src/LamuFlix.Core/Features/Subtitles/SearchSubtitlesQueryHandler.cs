@@ -383,34 +383,47 @@ public sealed class SearchSubtitlesQueryHandler(
             return new ProviderSettlement(preSettled, [], SubtitleQuota.Unknown);
         }
 
-        using var timeout = NewTimeout(registration.Availability.RequestTimeout, clock);
-        CancellationTokenSource? linked = timeout is null
-            ? null
-            : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
         try
         {
-            var settlement = await SearchInputsAsync(
-                registration,
-                target,
-                hash,
-                languageCode,
-                linked?.Token ?? cancellationToken,
-                cancellationToken);
-            Observe(registration.ProviderId, settlement.Outcome);
-            if (!settleErrors && settlement.Failure is { } failure && settlement.Candidates.Count == 0)
-            {
-                throw failure;
-            }
-
-            return settlement;
+            return await SearchWithTimeoutAsync(
+                registration, target, hash, languageCode, clock, cancellationToken, settleErrors);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             return SettleFailure(registration, new SubtitleProviderTimeoutException(), settleErrors);
         }
-        finally
+    }
+
+    private async Task<ProviderSettlement> SearchWithTimeoutAsync(
+        SubtitleProviderRegistration registration,
+        SubtitlePreparationTarget target,
+        MovieHashLookup hash,
+        string languageCode,
+        TimeProvider clock,
+        CancellationToken cancellationToken,
+        bool settleErrors)
+    {
+        using var timeout = NewTimeout(registration.Availability.RequestTimeout, clock);
+        using var linked = timeout is null
+            ? null
+            : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
+        var settlement = await SearchInputsAsync(
+            registration,
+            target,
+            hash,
+            languageCode,
+            linked?.Token ?? cancellationToken,
+            cancellationToken);
+        Observe(registration.ProviderId, settlement.Outcome);
+        ThrowIfLegacyFailure(settlement, settleErrors);
+        return settlement;
+    }
+
+    private static void ThrowIfLegacyFailure(ProviderSettlement settlement, bool settleErrors)
+    {
+        if (!settleErrors && settlement.Failure is { } failure && settlement.Candidates.Count == 0)
         {
-            linked?.Dispose();
+            throw failure;
         }
     }
 
@@ -444,60 +457,102 @@ public sealed class SearchSubtitlesQueryHandler(
         var broad = BuildBroadInputs(registration.Availability.Capabilities, target, hash);
         if (exact is null && broad.Count == 0)
         {
-            return new ProviderSettlement(
-                new SubtitleProviderOutcome(
-                    registration.ProviderId, SubtitleProviderState.Failed, SubtitleProviderReason.NoSearchInput),
-                [],
-                SubtitleQuota.Unknown);
+            return NoInputSettlement(registration);
         }
 
         var collected = new List<SubtitleCandidate>();
         var failures = new List<ProviderFailure>();
-        var quota = SubtitleQuota.Unknown;
-
-        bool Apply(SearchStepOutcome step)
+        var (exactSettlement, quota) = await RunExactStageAsync(
+            registration, exact, languageCode, stepToken, callerToken, collected, failures);
+        if (exactSettlement is { } settled)
         {
-            if (step.Failure is { } failure)
-            {
-                failures.Add(failure);
-                return step.Stop;
-            }
+            return settled;
+        }
 
-            quota = step.Quota;
-            collected.AddRange(step.Candidates);
+        var (broadSettlement, broadQuota) = await RunBroadStageAsync(
+            registration, broad, languageCode, stepToken, callerToken, collected, failures, quota);
+        return broadSettlement ?? SettleOutcome(registration, collected, failures, broadQuota);
+    }
+
+    private static ProviderSettlement NoInputSettlement(SubtitleProviderRegistration registration) =>
+        new(
+            new SubtitleProviderOutcome(
+                registration.ProviderId, SubtitleProviderState.Failed, SubtitleProviderReason.NoSearchInput),
+            [],
+            SubtitleQuota.Unknown);
+
+    private static bool ApplyStep(
+        SearchStepOutcome step,
+        List<SubtitleCandidate> collected,
+        List<ProviderFailure> failures,
+        ref SubtitleQuota quota)
+    {
+        if (step.Failure is { } failure)
+        {
+            failures.Add(failure);
             return step.Stop;
         }
 
-        if (exact is { } exactInput)
-        {
-            var exactStep = await RunStepGuardedAsync(registration, exactInput, languageCode, stepToken, callerToken);
-            if (exactStep.Terminal is { } exactTerminal)
-            {
-                return TerminalSettlement(exactTerminal, collected);
-            }
+        quota = step.Quota;
+        collected.AddRange(step.Candidates);
+        return step.Stop;
+    }
 
-            if (Apply(exactStep))
-            {
-                return SettleOutcome(registration, collected, failures, quota);
-            }
+    private static async Task<(ProviderSettlement? Settlement, SubtitleQuota Quota)> RunExactStageAsync(
+        SubtitleProviderRegistration registration,
+        SearchInput? exact,
+        string languageCode,
+        CancellationToken stepToken,
+        CancellationToken callerToken,
+        List<SubtitleCandidate> collected,
+        List<ProviderFailure> failures)
+    {
+        if (exact is not { } exactInput)
+        {
+            return (null, SubtitleQuota.Unknown);
         }
 
+        var quota = SubtitleQuota.Unknown;
+        var exactStep = await RunStepGuardedAsync(registration, exactInput, languageCode, stepToken, callerToken);
+        if (exactStep.Terminal is { } exactTerminal)
+        {
+            return (TerminalSettlement(exactTerminal, collected), quota);
+        }
+
+        if (ApplyStep(exactStep, collected, failures, ref quota))
+        {
+            return (SettleOutcome(registration, collected, failures, quota), quota);
+        }
+
+        return (null, quota);
+    }
+
+    private static async Task<(ProviderSettlement? Settlement, SubtitleQuota Quota)> RunBroadStageAsync(
+        SubtitleProviderRegistration registration,
+        IReadOnlyList<SearchInput> broad,
+        string languageCode,
+        CancellationToken stepToken,
+        CancellationToken callerToken,
+        List<SubtitleCandidate> collected,
+        List<ProviderFailure> failures,
+        SubtitleQuota quota)
+    {
         foreach (var input in broad)
         {
             var broadStep = await RunStepGuardedAsync(registration, input, languageCode, stepToken, callerToken);
             if (broadStep.Terminal is { } broadTerminal)
             {
-                return TerminalSettlement(broadTerminal, collected);
+                return (TerminalSettlement(broadTerminal, collected), quota);
             }
 
-            var stop = Apply(broadStep);
+            var stop = ApplyStep(broadStep, collected, failures, ref quota);
             if (stop || broadStep.Candidates.Count > 0)
             {
                 break;
             }
         }
 
-        return SettleOutcome(registration, collected, failures, quota);
+        return (null, quota);
     }
 
     private static async Task<SearchStepOutcome> RunStepGuardedAsync(
@@ -855,30 +910,49 @@ public sealed class SearchSubtitlesQueryHandler(
 
     private static int CompareRanked(RankedCandidate first, RankedCandidate second)
     {
-        var firstExplicit = first.Candidate.ExplicitHashMatch == true;
-        var secondExplicit = second.Candidate.ExplicitHashMatch == true;
-        if (firstExplicit != secondExplicit)
+        var explicitResult = CompareExplicit(first, second);
+        if (explicitResult != 0)
         {
-            return firstExplicit ? -1 : 1;
+            return explicitResult;
         }
 
+        var scoreResult = CompareScore(first, second);
+        if (scoreResult != 0)
+        {
+            return scoreResult;
+        }
+
+        var orderResult = CompareProviderAndRelease(first, second);
+        return orderResult != 0 ? orderResult : first.InputIndex.CompareTo(second.InputIndex);
+    }
+
+    private static int CompareExplicit(RankedCandidate first, RankedCandidate second)
+    {
+        var firstExplicit = first.Candidate.ExplicitHashMatch == true;
+        var secondExplicit = second.Candidate.ExplicitHashMatch == true;
+        return firstExplicit == secondExplicit ? 0 : firstExplicit ? -1 : 1;
+    }
+
+    private static int CompareScore(RankedCandidate first, RankedCandidate second)
+    {
         if (first.MatchPercent != second.MatchPercent)
         {
             return second.MatchPercent.CompareTo(first.MatchPercent);
         }
 
-        if (first.Candidate.DownloadCount != second.Candidate.DownloadCount)
-        {
-            return second.Candidate.DownloadCount.CompareTo(first.Candidate.DownloadCount);
-        }
+        return first.Candidate.DownloadCount == second.Candidate.DownloadCount
+            ? 0
+            : second.Candidate.DownloadCount.CompareTo(first.Candidate.DownloadCount);
+    }
 
+    private static int CompareProviderAndRelease(RankedCandidate first, RankedCandidate second)
+    {
         if (first.ProviderIndex != second.ProviderIndex)
         {
             return first.ProviderIndex.CompareTo(second.ProviderIndex);
         }
 
-        var release = string.CompareOrdinal(first.ReleaseName, second.ReleaseName);
-        return release != 0 ? release : first.InputIndex.CompareTo(second.InputIndex);
+        return string.CompareOrdinal(first.ReleaseName, second.ReleaseName);
     }
 
     private readonly record struct SearchInput(
