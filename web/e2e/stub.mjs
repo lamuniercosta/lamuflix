@@ -817,8 +817,32 @@ function searchEntry(entry) {
       },
       url: `https://www.opensubtitles.com/en/subtitles/${fileId}`,
       files: [{ file_id: fileId, cd_number: 1, file_name: `${entry.release}.srt` }],
+      ...(entry.movieHashMatch ? { moviehash_match: true } : {}),
     },
   };
+}
+
+// DEV-595 SMOKE-001: the dedicated moviehash request answers with explicit markers, including
+// one file id that the broad title search also returns.
+function hashSearchEntries(subtitle) {
+  const extras = subtitle.additionalCandidates ?? [];
+  if (extras.length < 2) {
+    return [];
+  }
+
+  return [subtitle, extras[1]].map((entry) =>
+    searchEntry({
+      fileId: entry.fileId,
+      language: subtitle.language,
+      downloadCount: entry.downloadCount,
+      hd: true,
+      fps: 23.976,
+      release: entry.release,
+      featureType: 'Movie',
+      title: subtitle.movieTitle,
+      movieHashMatch: true,
+    }),
+  );
 }
 
 // The Movie entry keeps the release the E2E spec expects. The Episode entry is a decoy
@@ -981,8 +1005,21 @@ function handleSubtitleSearch(request, response, url, subtitle, sharedMappings, 
   }
 
   if (movieHash && !query) {
-    recordSubtitleRequest(request, url, 'search-hash-empty');
-    sendApi(response, 200, emptySearchBody());
+    const marked = hashSearchEntries(subtitle);
+    if (marked.length === 0) {
+      recordSubtitleRequest(request, url, 'search-hash-empty');
+      sendApi(response, 200, emptySearchBody());
+      return;
+    }
+
+    recordSubtitleRequest(request, url, 'search-hash-candidates');
+    sendApi(response, 200, {
+      total_pages: 1,
+      total_count: marked.length,
+      per_page: 50,
+      page: 1,
+      data: marked,
+    });
     return;
   }
 

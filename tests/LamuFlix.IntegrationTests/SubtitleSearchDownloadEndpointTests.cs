@@ -444,6 +444,298 @@ public sealed class SubtitleSearchDownloadEndpointTests(ApiHostFactory factory)
     }
 
     [Fact]
+    public async Task GetSearch_HashStageRowsLeadEachLanguageGroupAndADuplicateAppearsOnce()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        using var library = new TemporaryLibrary();
+        library.WriteMoviePrimary(MovieFolder, PrimaryFileName);
+        await File.WriteAllBytesAsync(
+            Path.Combine(library.Root, MovieFolder, PrimaryFileName),
+            new byte[MovieHash.MinimumEligibleLength],
+            ct);
+        DetailsReturning(KnownDetails(MovieFolder));
+        provider.SearchAsync(Arg.Any<SubtitleSearch>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => Task.FromResult(
+                callInfo.Arg<SubtitleSearch>().MovieHash is not null
+                    ? new SubtitleSearchResult(
+                        [
+                            new SubtitleCandidate(501, "en", 3, true, "Heat.1995.1080p.REMUX-EXACT")
+                            {
+                                ExplicitHashMatch = true,
+                            },
+                            new SubtitleCandidate(601, "pt-BR", 2, true, "Heat.1995.720p.REMUX-EXATO")
+                            {
+                                ExplicitHashMatch = true,
+                            },
+                        ],
+                        SubtitleQuota.Unknown)
+                    : new SubtitleSearchResult(
+                        [
+                            new SubtitleCandidate(501, "en", 900, false, "Heat.1995.1080p.WEB-BROAD"),
+                            new SubtitleCandidate(502, "en", 40, false, "Heat.1995.1080p.HDTV-BROAD"),
+                            new SubtitleCandidate(601, "pt-BR", 800, false, "Heat.1995.720p.WEB-AMPLO"),
+                            new SubtitleCandidate(602, "pt-BR", 30, false, "Heat.1995.720p.HDTV-AMPLO"),
+                        ],
+                        SubtitleQuota.Unknown)));
+        await using var host = CreateHost(library.Root, WritableProviderSettings(["en", "pt-BR"]));
+        using var client = host.CreateClient();
+
+        // act
+        var english = await ReadCandidatesAsync(client, "en", ct);
+        var portuguese = await ReadCandidatesAsync(client, "pt-BR", ct);
+
+        // assert
+        english.Select(candidate => candidate.GetProperty("releaseName").GetString()).ShouldBe(
+        [
+            "Heat.1995.1080p.REMUX-EXACT",
+            "Heat.1995.1080p.HDTV-BROAD",
+        ]);
+        portuguese.Select(candidate => candidate.GetProperty("releaseName").GetString()).ShouldBe(
+        [
+            "Heat.1995.720p.REMUX-EXATO",
+            "Heat.1995.720p.HDTV-AMPLO",
+        ]);
+        english.Select(candidate => candidate.GetProperty("hashMatch").GetBoolean())
+            .ShouldBe([true, false]);
+        portuguese.Select(candidate => candidate.GetProperty("hashMatch").GetBoolean())
+            .ShouldBe([true, false]);
+        english.ShouldAllBe(candidate =>
+            candidate.GetProperty("providerId").GetString() == OpenSubtitlesSubtitleProvider.ProviderName);
+        english.Select(candidate => candidate.GetProperty("candidateId").GetString())
+            .Distinct(StringComparer.Ordinal)
+            .Count()
+            .ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task GetSearch_ExactStageTiesFollowTheExistingServerTieBreaks()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        using var library = new TemporaryLibrary();
+        library.WriteMoviePrimary(MovieFolder, PrimaryFileName);
+        await File.WriteAllBytesAsync(
+            Path.Combine(library.Root, MovieFolder, PrimaryFileName),
+            new byte[MovieHash.MinimumEligibleLength],
+            ct);
+        DetailsReturning(KnownDetails(MovieFolder));
+        provider.SearchAsync(Arg.Any<SubtitleSearch>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => Task.FromResult(
+                callInfo.Arg<SubtitleSearch>().MovieHash is not null
+                    ? new SubtitleSearchResult(
+                        [
+                            new SubtitleCandidate(701, "en", 12, true, "Heat.1995.TIE-SECOND")
+                            {
+                                ExplicitHashMatch = true,
+                            },
+                            new SubtitleCandidate(702, "en", 12, true, "Heat.1995.TIE-FIRST")
+                            {
+                                ExplicitHashMatch = true,
+                            },
+                        ],
+                        SubtitleQuota.Unknown)
+                    : new SubtitleSearchResult([], SubtitleQuota.Unknown)));
+        await using var host = CreateHost(library.Root, WritableProviderSettings());
+        using var client = host.CreateClient();
+
+        // act
+        var candidates = await ReadCandidatesAsync(client, "en", ct);
+
+        // assert
+        candidates.Select(candidate => candidate.GetProperty("releaseName").GetString()).ShouldBe(
+        [
+            "Heat.1995.TIE-FIRST",
+            "Heat.1995.TIE-SECOND",
+        ]);
+    }
+
+    [Fact]
+    public async Task GetSearch_ProviderFailsAfterCollectingHashRows_KeepsTheRowsWithTheClassifiedFailure()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        using var library = new TemporaryLibrary();
+        library.WriteMoviePrimary(MovieFolder, PrimaryFileName);
+        await File.WriteAllBytesAsync(
+            Path.Combine(library.Root, MovieFolder, PrimaryFileName),
+            new byte[MovieHash.MinimumEligibleLength],
+            ct);
+        DetailsReturning(KnownDetails(MovieFolder));
+        provider.SearchAsync(Arg.Any<SubtitleSearch>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => callInfo.Arg<SubtitleSearch>().MovieHash is not null
+                ? Task.FromResult(new SubtitleSearchResult(
+                    [
+                        new SubtitleCandidate(801, "en", 7, true, "Heat.1995.1080p.REMUX-EXACT")
+                        {
+                            ExplicitHashMatch = true,
+                        },
+                    ],
+                    new SubtitleQuota(11, null)))
+                : Task.FromException<SubtitleSearchResult>(
+                    new SubtitleProviderFailureException("The subtitle provider returned an unusable search response.")));
+        await using var host = CreateHost(library.Root, WritableProviderSettings());
+        using var client = host.CreateClient();
+
+        // act
+        var response = await client.GetAsync(SearchRoute(KnownId, "en"), ct);
+        var body = await response.Content.ReadAsStringAsync(ct);
+
+        // assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, body);
+        AssertFrozenNoStore(response);
+        using var document = JsonDocument.Parse(body);
+        var root = document.RootElement;
+        var candidates = root.GetProperty("candidates").EnumerateArray().ToArray();
+        candidates.Select(candidate => candidate.GetProperty("releaseName").GetString())
+            .ShouldBe(["Heat.1995.1080p.REMUX-EXACT"]);
+        candidates.ShouldAllBe(candidate => candidate.GetProperty("hashMatch").GetBoolean());
+        var outcome = root.GetProperty("providers").EnumerateArray()
+            .Single(item => item.GetProperty("providerId").GetString()
+                == OpenSubtitlesSubtitleProvider.ProviderName);
+        outcome.GetProperty("state").GetString().ShouldBe("failed");
+        outcome.GetProperty("reason").GetString().ShouldBe("provider_unavailable");
+        root.GetProperty("quota").GetProperty("remainingDownloads").ValueKind.ShouldBe(JsonValueKind.Null);
+        body.ShouldNotContain(SentinelKey);
+        body.ShouldNotContain(library.Root);
+    }
+
+    [Fact]
+    public async Task GetSearch_NoRowsWithoutAFailure_SettlesEmptyInsteadOfTheLegacyError()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        using var library = new TemporaryLibrary();
+        library.WriteMoviePrimary(MovieFolder, PrimaryFileName);
+        DetailsReturning(KnownDetails(MovieFolder));
+        provider.SearchAsync(Arg.Any<SubtitleSearch>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new SubtitleSearchResult([], SubtitleQuota.Unknown)));
+        await using var host = CreateHost(library.Root, WritableProviderSettings());
+        using var client = host.CreateClient();
+
+        // act
+        var response = await client.GetAsync(SearchRoute(KnownId, "en"), ct);
+        var body = await response.Content.ReadAsStringAsync(ct);
+
+        // assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, body);
+        using var document = JsonDocument.Parse(body);
+        var root = document.RootElement;
+        root.GetProperty("candidates").GetArrayLength().ShouldBe(0);
+        var outcome = root.GetProperty("providers").EnumerateArray()
+            .Single(item => item.GetProperty("providerId").GetString()
+                == OpenSubtitlesSubtitleProvider.ProviderName);
+        outcome.GetProperty("state").GetString().ShouldBe("ok");
+        outcome.GetProperty("reason").GetString().ShouldBe("empty");
+    }
+
+    [Fact]
+    public async Task GetSearch_StreamProviderFailsAfterCollectingRows_KeepsTheRowsInItsSettledEvent()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        using var library = new TemporaryLibrary();
+        library.WriteMoviePrimary(MovieFolder, PrimaryFileName);
+        await File.WriteAllBytesAsync(
+            Path.Combine(library.Root, MovieFolder, PrimaryFileName),
+            new byte[MovieHash.MinimumEligibleLength],
+            ct);
+        DetailsReturning(KnownDetails(MovieFolder));
+        var partial = CreateProviderStub();
+        partial.ProviderId.Returns("partial-provider");
+        partial.SearchAsync(Arg.Any<SubtitleSearch>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => callInfo.Arg<SubtitleSearch>().MovieHash is not null
+                ? Task.FromResult(new SubtitleSearchResult(
+                    [
+                        new SubtitleCandidate(901, "en", 5, true, "Heat.1995.1080p.REMUX-EXACT")
+                        {
+                            ExplicitHashMatch = true,
+                        },
+                    ],
+                    SubtitleQuota.Unknown))
+                : Task.FromException<SubtitleSearchResult>(new SubtitleProviderTimeoutException()));
+        var other = SearchProvider("other-provider", 902, null);
+        await using var host = CreateStreamHost(library.Root, Lookup(partial, other));
+        using var client = host.CreateClient();
+        using var request = StreamRequest(KnownId, "en");
+
+        // act
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+        using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(ct));
+        var events = new List<StreamEvent>();
+        for (var index = 0; index < 2; index += 1)
+        {
+            events.Add(await ReadSseEventAsync(reader, ct));
+        }
+
+        var terminal = await ReadSseEventAsync(reader, ct);
+
+        // assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        events.ShouldAllBe(item => item.Name == "providerSettled");
+        terminal.Data.GetProperty("settledProviderCount").GetInt32().ShouldBe(2);
+        var failed = events.Single(item => item.Data.GetProperty("provider")
+            .GetProperty("providerId").GetString() == "partial-provider");
+        failed.Data.GetProperty("provider").GetProperty("state").GetString().ShouldBe("timeout");
+        failed.Data.GetProperty("provider").GetProperty("reason").GetString().ShouldBe("provider_timeout");
+        var retained = failed.Data.GetProperty("candidates").EnumerateArray().ToArray();
+        retained.Select(candidate => candidate.GetProperty("releaseName").GetString())
+            .ShouldBe(["Heat.1995.1080p.REMUX-EXACT"]);
+        retained.ShouldAllBe(candidate => candidate.GetProperty("hashMatch").GetBoolean());
+        events.Single(item => item.Data.GetProperty("provider")
+                .GetProperty("providerId").GetString() == "other-provider")
+            .Data.GetProperty("provider").GetProperty("state").GetString().ShouldBe("ok");
+    }
+
+    [Fact]
+    public async Task GetSearch_MergedCandidate_StaysSelectableByItsDisplayedId()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        using var library = new TemporaryLibrary();
+        library.WriteMoviePrimary(MovieFolder, PrimaryFileName);
+        await File.WriteAllBytesAsync(
+            Path.Combine(library.Root, MovieFolder, PrimaryFileName),
+            new byte[MovieHash.MinimumEligibleLength],
+            ct);
+        DetailsReturning(KnownDetails(MovieFolder));
+        provider.SearchAsync(Arg.Any<SubtitleSearch>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => Task.FromResult(
+                callInfo.Arg<SubtitleSearch>().MovieHash is not null
+                    ? new SubtitleSearchResult(
+                        [
+                            new SubtitleCandidate(1001, "en", 6, true, "Heat.1995.1080p.REMUX-EXACT")
+                            {
+                                ExplicitHashMatch = true,
+                            },
+                        ],
+                        SubtitleQuota.Unknown)
+                    : new SubtitleSearchResult(
+                        [
+                            new SubtitleCandidate(1001, "en", 800, false, "Heat.1995.1080p.WEB-BROAD"),
+                            new SubtitleCandidate(1002, "en", 20, false, "Heat.1995.1080p.HDTV-BROAD"),
+                        ],
+                        SubtitleQuota.Unknown)));
+        provider.DownloadAsync(Arg.Any<SubtitleCandidate>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new SubtitleDownload(SidecarPayload(), SubtitleQuota.Unknown)));
+        await using var host = CreateHost(library.Root, WritableProviderSettings());
+        using var client = host.CreateClient();
+        var candidates = await ReadCandidatesAsync(client, "en", ct);
+        var displayed = candidates.Select(candidate => candidate.GetProperty("candidateId").GetString()
+            .ShouldNotBeNull()).ToArray();
+
+        // act
+        var first = await client.PostAsync(DownloadRoute(KnownId), DownloadBody(displayed[0]), ct);
+        var second = await client.PostAsync(DownloadRoute(KnownId), DownloadBody(displayed[1]), ct);
+
+        // assert
+        displayed.Length.ShouldBe(2);
+        displayed.Distinct(StringComparer.Ordinal).Count().ShouldBe(2);
+        first.StatusCode.ShouldBe(HttpStatusCode.Created);
+        second.StatusCode.ShouldBe(HttpStatusCode.Created);
+    }
+
+    [Fact]
     public async Task GetSearch_CallerCancellation_IsNotReportedAsAProviderTimeout()
     {
         // arrange
@@ -2076,6 +2368,18 @@ public sealed class SubtitleSearchDownloadEndpointTests(ApiHostFactory factory)
         return document.RootElement.GetProperty("candidates")[0].GetProperty("candidateId")
             .GetString()
             .ShouldNotBeNull();
+    }
+
+    private static async Task<JsonElement[]> ReadCandidatesAsync(
+        HttpClient client,
+        string language,
+        CancellationToken cancellationToken)
+    {
+        var response = await client.GetAsync(SearchRoute(KnownId, language), cancellationToken);
+        var body = await response.Content.ReadAsStringAsync(cancellationToken);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, body);
+        using var document = JsonDocument.Parse(body);
+        return [.. document.RootElement.GetProperty("candidates").EnumerateArray().Select(item => item.Clone())];
     }
 
     private static string IssueDirect(
