@@ -3141,8 +3141,6 @@ describe('BrowserPlayer Phase 2 volume boost', () => {
     expect(audio.sources.every((source) => source.element !== freshElement)).toBe(true);
     expect(audio.contexts[0].closed).toBe(true);
     expect(freshElement.currentTime).toBe(0);
-    // The metadata listener that applies the seek attaches only once the discovery hop settles and
-    // startDirectPlayback runs, so wait for the replacement to be listening and resuming first.
     await waitFor(() => expect(media.calls).toContain(`src:${UNVERIFIED_MATCHING_STREAM}`));
     await waitFor(() => expect(freshElement.paused).toBe(false));
     expect(video()).toBe(freshElement);
