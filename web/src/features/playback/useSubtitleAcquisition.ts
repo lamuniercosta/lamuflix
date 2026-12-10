@@ -161,6 +161,8 @@ function createSession(
 
 function rankCandidates(candidates: readonly SubtitleCandidate[]): readonly SubtitleCandidate[] {
   return [...candidates].sort((left, right) => {
+    const byHash = Number(right.hashMatch === true) - Number(left.hashMatch === true);
+    if (byHash !== 0) return byHash;
     const byMatch =
       (numericValue(right.matchPercent) ?? -1) - (numericValue(left.matchPercent) ?? -1);
     if (byMatch !== 0) return byMatch;

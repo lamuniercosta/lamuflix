@@ -1937,6 +1937,34 @@ describe('subtitle batch download', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
+  it('collects checked ids hash-first and keeps the served order on a full tie', async () => {
+    serveBatchSearch([
+      {
+        ...batchCandidate('broad-high', 'Batch-BROAD-HIGH', 95),
+        downloadCount: 300,
+      },
+      { ...batchCandidate('hash-first', 'Batch-HASH-FIRST', 80), hashMatch: true },
+      batchCandidate('tie-first', 'Batch-TIE', 60),
+      batchCandidate('tie-second', 'Batch-TIE', 60),
+    ]);
+    serveBatchDownload(() => HttpResponse.json(DOWNLOADED, { status: 201 }));
+    renderPlayer();
+    await openResults();
+
+    for (const box of within(findDialog()).getAllByRole('checkbox')) {
+      fireEvent.click(box);
+    }
+    submitBatch(4);
+
+    await waitFor(() => expect(downloadBodies).toHaveLength(4));
+    expect(downloadBodies).toEqual([
+      { candidateId: 'hash-first' },
+      { candidateId: 'broad-high' },
+      { candidateId: 'tie-first' },
+      { candidateId: 'tie-second' },
+    ]);
+  });
+
   it('marks failed and expired rows but still downloads later rows and reloads once', async () => {
     serveBatchDownload((candidateId) => {
       if (candidateId === 'cand-96') return problem(502, 'provider_unavailable');
@@ -2854,6 +2882,57 @@ describe('DEV-593 US3 find subtitles search, groups and provider line', () => {
       subtitleSelectCandidateLabel('Dune.2021.TIE-HIGH'),
       subtitleSelectCandidateLabel('Dune.2021.TIE-LOW'),
       subtitleSelectCandidateLabel('Dune.2021.LOW'),
+    ]);
+  });
+
+  it('ranks an explicit hash match first and keeps the existing keys inside each partition', async () => {
+    serveCandidates([
+      {
+        ...SEARCH.candidates[0],
+        candidateId: 'broad-high',
+        releaseName: 'Dune.2021.WEB-DL.HIGH',
+        matchPercent: 97,
+        downloadCount: 10,
+        hashMatch: false,
+      },
+      {
+        ...SEARCH.candidates[0],
+        candidateId: 'hash-low',
+        releaseName: 'Dune.2021.REMUX.HASH-LOW',
+        matchPercent: 40,
+        downloadCount: 900,
+        hashMatch: true,
+      },
+      {
+        ...SEARCH.candidates[0],
+        candidateId: 'broad-low',
+        releaseName: 'Dune.2021.HDCAM.LOW',
+        matchPercent: 12,
+        downloadCount: 5,
+        hashMatch: false,
+      },
+      {
+        ...SEARCH.candidates[0],
+        candidateId: 'hash-high',
+        releaseName: 'Dune.2021.BLURAY.HASH-HIGH',
+        matchPercent: 90,
+        downloadCount: 3,
+        hashMatch: true,
+      },
+    ]);
+    renderPlayer();
+    openFindDialog();
+    await readyPopup();
+
+    expect(
+      within(findDialog())
+        .getAllByRole('checkbox')
+        .map((box) => box.getAttribute('aria-label')),
+    ).toEqual([
+      subtitleSelectCandidateLabel('Dune.2021.BLURAY.HASH-HIGH'),
+      subtitleSelectCandidateLabel('Dune.2021.REMUX.HASH-LOW'),
+      subtitleSelectCandidateLabel('Dune.2021.WEB-DL.HIGH'),
+      subtitleSelectCandidateLabel('Dune.2021.HDCAM.LOW'),
     ]);
   });
 
