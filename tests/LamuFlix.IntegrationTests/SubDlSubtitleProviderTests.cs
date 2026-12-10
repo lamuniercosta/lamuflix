@@ -268,6 +268,35 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
         request.RawQuery.ShouldNotContain("page=");
     }
 
+    [Theory]
+    [InlineData("imdb")]
+    [InlineData("tmdb")]
+    [InlineData("title")]
+    public async Task Search_sends_no_file_name_and_no_hash_parameter(string input)
+    {
+        // arrange
+        var provider = CreateProvider(api);
+        var search = input switch
+        {
+            "imdb" => new SubtitleSearch(null, 4_000_000, null, ["en"]) { ImdbId = AboutTimeImdbId },
+            "tmdb" => new SubtitleSearch(null, 4_000_000, null, ["en"]) { TmdbId = AboutTimeTmdbId },
+            _ => new SubtitleSearch(null, 4_000_000, AboutTimeTitle, ["en"]) { Year = AboutTimeYear },
+        };
+
+        // act
+        await provider.SearchAsync(search, TestContext.Current.CancellationToken);
+
+        // assert
+        api.LogEntries.ShouldNotBeEmpty();
+        foreach (var entry in api.LogEntries)
+        {
+            var request = entry.RequestMessage.ShouldNotBeNull();
+            request.RawQuery.ShouldNotContain("file_name");
+            request.RawQuery.ShouldNotContain("moviehash");
+            request.RawQuery.ShouldNotContain("hash");
+        }
+    }
+
     [Fact]
     public async Task Search_keeps_the_key_in_the_header_and_out_of_every_request_uri()
     {
