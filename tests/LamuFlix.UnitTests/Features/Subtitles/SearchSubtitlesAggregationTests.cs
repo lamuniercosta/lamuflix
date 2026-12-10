@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using FsCheck.Xunit;
 using LamuFlix.Core.Domain;
 using LamuFlix.Core.Features.Subtitles;
 using LamuFlix.Core.Options;
@@ -1546,6 +1547,121 @@ public sealed class SearchSubtitlesAggregationTests
 
     private static SubtitleSearchResult CandidateResult(long fileId, string release) =>
         new([new SubtitleCandidate(fileId, "en", 5, false, release)], SubtitleQuota.Unknown);
+
+    [Property(MaxTest = 100)]
+    [Trait("Category", "Property")]
+    public bool HandleAsync_GeneratedStageRows_EachFileIdAppearsExactlyOnce(int seed)
+    {
+        var random = new Random(seed);
+        var exact = GeneratedRows(random, random.Next(6));
+        var broad = GeneratedRows(random, random.Next(6));
+
+        var result = RunGeneratedCase(exact, broad);
+
+        var expected = exact.Concat(broad).Select(row => row.ReleaseName).Distinct().OrderBy(name => name, StringComparer.Ordinal).ToArray();
+        var actual = result.Candidates.Select(candidate => candidate.ReleaseName).OrderBy(name => name, StringComparer.Ordinal).ToArray();
+        return expected.SequenceEqual(actual);
+    }
+
+    [Property(MaxTest = 100)]
+    [Trait("Category", "Property")]
+    public bool HandleAsync_GeneratedStageRows_ExplicitTrueMarkerIsPreservedAndNeverInvented(int seed)
+    {
+        var random = new Random(seed);
+        var exact = GeneratedRows(random, random.Next(6));
+        var broad = GeneratedRows(random, random.Next(6));
+
+        var result = RunGeneratedCase(exact, broad);
+
+        var marked = exact.Concat(broad)
+            .Where(row => row.ExplicitHashMatch == true)
+            .Select(row => row.ReleaseName)
+            .ToHashSet(StringComparer.Ordinal);
+        return result.Candidates.All(candidate => candidate.HashMatch == marked.Contains(candidate.ReleaseName));
+    }
+
+    [Property(MaxTest = 100)]
+    [Trait("Category", "Property")]
+    public bool HandleAsync_GeneratedStageRows_ExplicitPartitionIsFirstAndOrderIsStable(int seed)
+    {
+        var random = new Random(seed);
+        var exact = GeneratedRows(random, random.Next(6));
+        var broad = GeneratedRows(random, random.Next(6));
+
+        var first = RunGeneratedCase(exact, broad);
+        var second = RunGeneratedCase(exact, broad);
+
+        return SameOrder(first, second) && PartitionsAreOrdered(first.Candidates);
+    }
+
+    private static bool SameOrder(SearchSubtitlesResult first, SearchSubtitlesResult second) =>
+        first.Candidates.Select(candidate => (candidate.ReleaseName, candidate.HashMatch, candidate.MatchPercent, candidate.DownloadCount))
+            .SequenceEqual(second.Candidates.Select(candidate => (candidate.ReleaseName, candidate.HashMatch, candidate.MatchPercent, candidate.DownloadCount)));
+
+    private static bool PartitionsAreOrdered(IReadOnlyList<SubtitleSearchCandidate> candidates)
+    {
+        for (var index = 0; index + 1 < candidates.Count; index++)
+        {
+            if (!RespectsOrder(candidates[index], candidates[index + 1]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool RespectsOrder(SubtitleSearchCandidate first, SubtitleSearchCandidate second)
+    {
+        if (first.HashMatch != second.HashMatch)
+        {
+            return first.HashMatch;
+        }
+
+        if (first.MatchPercent != second.MatchPercent)
+        {
+            return first.MatchPercent > second.MatchPercent;
+        }
+
+        if (first.DownloadCount != second.DownloadCount)
+        {
+            return first.DownloadCount > second.DownloadCount;
+        }
+
+        return string.CompareOrdinal(first.ReleaseName, second.ReleaseName) <= 0;
+    }
+
+    private SearchSubtitlesResult RunGeneratedCase(SubtitleCandidate[] exact, SubtitleCandidate[] broad)
+    {
+        Arrange(withIdentifiers: false);
+        var alpha = new StubProvider("Alpha", SubtitleSearchCapabilities.All)
+        {
+            Search = (search, _) => Task.FromResult(new SubtitleSearchResult(
+                search.MovieHash is not null ? exact : broad, SubtitleQuota.Unknown)),
+        };
+        var handler = CreateHandler(CreateLookup(alpha));
+        return handler.HandleAsync(SearchQuery(), CancellationToken.None).GetAwaiter().GetResult();
+    }
+
+    private static SubtitleCandidate[] GeneratedRows(Random random, int count)
+    {
+        var rows = new SubtitleCandidate[count];
+        for (var index = 0; index < count; index++)
+        {
+            var fileId = random.Next(4);
+            rows[index] = new SubtitleCandidate(
+                fileId,
+                "en",
+                random.Next(4),
+                random.Next(2) == 0,
+                $"File{fileId}")
+            {
+                ExplicitHashMatch = random.Next(3) switch { 0 => null, 1 => false, _ => true },
+            };
+        }
+
+        return rows;
+    }
 
     private void Arrange(bool withIdentifiers)
     {
