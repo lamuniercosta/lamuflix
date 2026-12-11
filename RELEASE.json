@@ -1,16 +1,16 @@
 {
   "release": null,
-  "commit": "8fe140e890ec9096226ac1a7973210c2f45e8f9a",
+  "commit": "10a55168df109e3da88ccd87cf705b61fd529812",
   "images": {
     "api": {
       "image": "ghcr.io/lamuniercosta/lamuflix-api",
-      "digest": "sha256:b386e1dbfd771bb41d3e291f7166a1b6d93ec8a56fb2ae925f81b3c640db83a5"
+      "digest": "sha256:bc6b98189340bf01154eb49ce14ddc1efd9e671ebb9fb37de1d206ea6f3f0f58"
     },
     "web": {
       "image": "ghcr.io/lamuniercosta/lamuflix-web",
-      "digest": "sha256:4c408412616171bc7bcf375320a343557d303130a30fa8f0cd8d50ce3944a643"
+      "digest": "sha256:002b15798f3bb9af0864b207253f826d26040b7b4f7d1f4a29941c8a45d80199"
     }
   },
-  "promotedAtUtc": "2026-12-11T19:53:32Z",
-  "workflowRun": "https://github.com/lamuniercosta/lamuflix/actions/runs/48862910637"
+  "promotedAtUtc": "2026-12-11T22:28:55Z",
+  "workflowRun": "https://github.com/lamuniercosta/lamuflix/actions/runs/48889292486"
 }
