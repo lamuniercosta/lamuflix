@@ -13,10 +13,12 @@ namespace LamuFlix.Infrastructure.Streaming;
 
 internal static class KeyframeScanParser
 {
+    private const int MaxScanOutputLength = 16 * 1024 * 1024;
+
     public static bool TryParse(string output, out KeyframeIndex? index)
     {
         index = null;
-        if (string.IsNullOrWhiteSpace(output) || output.Length > 64 * 1024)
+        if (string.IsNullOrWhiteSpace(output) || output.Length > MaxScanOutputLength)
         {
             return false;
         }

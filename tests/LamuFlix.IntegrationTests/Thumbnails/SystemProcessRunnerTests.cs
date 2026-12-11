@@ -57,14 +57,26 @@ public sealed class SystemProcessRunnerTests
     }
 
     [Fact]
-    public async Task RunAsync_OutputStreamAtExactCap_Succeeds()
+    public async Task RunAsync_OutputStreamAbove64KiB_Succeeds()
     {
         // act
-        var result = await RunScriptAsync("emit-stdout.ps1", StandardTimeout, ["65536"], cancellationToken: TestContext.Current.CancellationToken);
+        var result = await RunScriptAsync("emit-stdout.ps1", StandardTimeout, ["1048576"], cancellationToken: TestContext.Current.CancellationToken);
 
         // assert
         result.Success.ShouldBeTrue();
-        result.StandardOutput.Length.ShouldBe(65536);
+        result.StandardOutput.Length.ShouldBe(1048576);
+        result.StandardError.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task RunAsync_OutputStreamAtExactCap_Succeeds()
+    {
+        // act
+        var result = await RunScriptAsync("emit-stdout.ps1", StandardTimeout, ["16777216"], cancellationToken: TestContext.Current.CancellationToken);
+
+        // assert
+        result.Success.ShouldBeTrue();
+        result.StandardOutput.Length.ShouldBe(16777216);
         result.StandardError.ShouldBeEmpty();
     }
 
@@ -72,26 +84,26 @@ public sealed class SystemProcessRunnerTests
     public async Task RunAsync_OutputStreamOneByteOverCap_ReportsTruncationAfterDraining()
     {
         // act
-        var result = await RunScriptAsync("emit-stdout.ps1", StandardTimeout, ["65537"], cancellationToken: TestContext.Current.CancellationToken);
+        var result = await RunScriptAsync("emit-stdout.ps1", StandardTimeout, ["16777217"], cancellationToken: TestContext.Current.CancellationToken);
 
         // assert
         result.Success.ShouldBeFalse();
         result.ExitCode.ShouldBe(0);
         result.FailureReason.ShouldBe("OutputTruncated");
-        result.StandardOutput.Length.ShouldBe(65536);
+        result.StandardOutput.Length.ShouldBe(16777216);
     }
 
     [Fact]
     public async Task RunAsync_SimultaneousStreamsOverCap_DrainCompletelyWithoutDeadlock()
     {
         // act
-        var result = await RunScriptAsync("emit-both.ps1", StandardTimeout, ["70000"], cancellationToken: TestContext.Current.CancellationToken);
+        var result = await RunScriptAsync("emit-both.ps1", StandardTimeout, ["16777217"], cancellationToken: TestContext.Current.CancellationToken);
 
         // assert
         result.Success.ShouldBeFalse();
         result.FailureReason.ShouldBe("OutputTruncated");
-        result.StandardOutput.Length.ShouldBe(65536);
-        result.StandardError.Length.ShouldBe(65536);
+        result.StandardOutput.Length.ShouldBe(16777216);
+        result.StandardError.Length.ShouldBe(16777216);
     }
 
     [Fact]

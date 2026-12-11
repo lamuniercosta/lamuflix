@@ -1,7 +1,9 @@
 // ReSharper disable NullableWarningSuppressionIsUsed, AccessToModifiedClosure, MethodHasAsyncOverload, UseAwaitUsing, RedundantArgumentDefaultValue, RedundantAssignment, RedundantSuppressNullableWarningExpression, UnusedParameter.Local
 // Targeted test/API-contract suppressions: null-forgiving assertions, captured scripted state, and Phase 4 DTO fields.
 using System;
+using System.Globalization;
 using System.IO;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -44,6 +46,71 @@ public sealed class KeyframeSourceTests
         // assert
         parsed.ShouldBeFalse();
         index.ShouldBeNull();
+    }
+
+    [Fact]
+    public void TryParse_LargeValidScanAbove64KiB_ReadsAllKeyframes()
+    {
+        // arrange
+        var json = BuildScanJson(frameCount: 5000, stepSeconds: 2);
+
+        // act
+        var parsed = KeyframeScanParser.TryParse(json, out var index);
+
+        // assert
+        json.Length.ShouldBeGreaterThan(64 * 1024);
+        parsed.ShouldBeTrue();
+        index!.Keyframes.Count.ShouldBe(5000);
+        index.Keyframes[0].ShouldBe(0, tolerance: 0.000001);
+        index.Keyframes[^1].ShouldBe(9998, tolerance: 0.000001);
+        index.Duration.ShouldBe(10000, tolerance: 0.000001);
+    }
+
+    [Fact]
+    public void TryParse_OutputAboveScanCap_Fails()
+    {
+        // arrange
+        var json = new string('x', (16 * 1024 * 1024) + 1);
+
+        // act
+        var parsed = KeyframeScanParser.TryParse(json, out var index);
+
+        // assert
+        parsed.ShouldBeFalse();
+        index.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task TryGetAsync_ScanOutputAbove64KiB_ReadsIndexAndWritesSidecar()
+    {
+        // arrange
+        using var root = new HlsTempRoot();
+        var source = root.WriteSource();
+        var scanJson = BuildScanJson(frameCount: 2000, stepSeconds: 2);
+        var runner = new HlsScriptedRunner
+        {
+            Responder = (_, _) => Task.FromResult(new ProcessResult(true, 0, scanJson, string.Empty, null)),
+        };
+        var keyframes = new KeyframeSource(
+            root.Path,
+            runner,
+            new HlsRecordingLogger(),
+            new ManualTimeProvider(StartedAt),
+            new FakeConcurrencyGate(2),
+            "ffprobe",
+            TimeSpan.FromMinutes(5));
+        var hash = SourceVersionIdentity.FromFile(source);
+
+        // act
+        var index = await keyframes.TryGetAsync(42, source, TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        // assert
+        scanJson.Length.ShouldBeGreaterThan(64 * 1024);
+        index.ShouldNotBeNull();
+        index!.Keyframes.Count.ShouldBe(2000);
+        index.Duration.ShouldBe(4000, tolerance: 0.000001);
+        runner.Snapshot().Count.ShouldBe(1);
+        File.Exists(keyframes.SidecarPath(hash)).ShouldBeTrue();
     }
 
     [Fact]
@@ -369,5 +436,27 @@ public sealed class KeyframeSourceTests
         index!.Keyframes.ShouldBe([0, 2, 4], tolerance: 0.000001);
         runner.Snapshot().ShouldBeEmpty();
         File.Exists(keyframes.SidecarPath(SourceVersionIdentity.FromFile(source))).ShouldBeFalse();
+    }
+
+    private static string BuildScanJson(int frameCount, double stepSeconds)
+    {
+        var builder = new StringBuilder();
+        builder.Append("{\"frames\":[");
+        for (var index = 0; index < frameCount; index++)
+        {
+            if (index > 0)
+            {
+                builder.Append(',');
+            }
+
+            builder.Append("{\"best_effort_timestamp_time\":\"");
+            builder.Append((index * stepSeconds).ToString("0.###", CultureInfo.InvariantCulture));
+            builder.Append("\"}");
+        }
+
+        builder.Append("],\"format\":{\"duration\":\"");
+        builder.Append((frameCount * stepSeconds).ToString("0.###", CultureInfo.InvariantCulture));
+        builder.Append("\"}}");
+        return builder.ToString();
     }
 }
