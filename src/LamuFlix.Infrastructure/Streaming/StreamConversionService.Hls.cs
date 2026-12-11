@@ -26,7 +26,8 @@ public sealed partial class StreamConversionService
             logger,
             timeProvider,
             hlsGate,
-            thumbnailOptions.FfmpegPath);
+            thumbnailOptions.FfmpegPath,
+            options.KeyframeScanTimeout);
         hlsScheduler = new HlsRunScheduler(
             hlsGate,
             runner,
