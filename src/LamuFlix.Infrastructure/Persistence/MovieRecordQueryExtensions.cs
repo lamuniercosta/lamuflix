@@ -27,7 +27,8 @@ public static class MovieRecordQueryExtensions
         ids.IsDefaultOrEmpty ? query : query.Where(movie => movie.Genres.Any(genre => ids.Contains(genre.Id)));
 
     public static IQueryable<MovieRecord> WhereActors(this IQueryable<MovieRecord> query, ImmutableArray<int> ids) =>
-        ids.IsDefaultOrEmpty ? query : query.Where(movie => movie.Actors.Any(actor => ids.Contains(actor.Id)));
+        ids.IsDefaultOrEmpty ? query : query.Where(movie => movie.Actors.Any(actor => ids.Contains(actor.Id))
+            || movie.FullCast.Any(actor => ids.Contains(actor.Id)));
 
     public static IQueryable<MovieRecord> WhereDirector(this IQueryable<MovieRecord> query, int? directorId) =>
         directorId is null ? query : query.Where(movie => movie.Directors.Any(director => director.Id == directorId.Value));

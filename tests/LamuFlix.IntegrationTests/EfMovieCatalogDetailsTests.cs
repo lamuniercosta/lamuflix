@@ -213,7 +213,7 @@ public sealed class EfMovieCatalogDetailsTests(PostgresFixture fixture) : IAsync
         var metadata = details.Metadata.ShouldNotBeNull();
         metadata.CollectionName.ShouldBe("Franchise 900");
         metadata.Directors.ShouldBe(["Director One", "Director Two"], ignoreOrder: true);
-        metadata.Actors.ShouldBe(["Actor One", "Actor Two", "Actor Three"], ignoreOrder: true);
+        metadata.Actors.ShouldBe(["Actor One", "Actor Two", "Actor Three", "Actor Four", "Actor Five"], ignoreOrder: true);
         metadata.Genres.ShouldBe(["Drama", "War", "History"], ignoreOrder: true);
         metadata.Writers.ShouldBe(["Writer One", "Writer Two"], ignoreOrder: true);
         var signals = metadata.Signals.ShouldNotBeNull();
