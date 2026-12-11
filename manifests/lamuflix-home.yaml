@@ -204,7 +204,7 @@ spec:
           value: http://aspire-dashboard:18889
         - name: OTEL_SERVICE_NAME
           value: lamuflix-api
-        image: ghcr.io/lamuniercosta/lamuflix-api@sha256:a4a6d5690395756eb0bde1311de369ba3996def9e648036514d21dc3a20e51f6
+        image: ghcr.io/lamuniercosta/lamuflix-api@sha256:b386e1dbfd771bb41d3e291f7166a1b6d93ec8a56fb2ae925f81b3c640db83a5
         livenessProbe:
           failureThreshold: 3
           httpGet:
@@ -249,7 +249,7 @@ spec:
           for h in postgres:5432 rabbitmq:5672; do
             until (exec 3<>/dev/tcp/${h%:*}/${h#*:}) 2>/dev/null; do sleep 2; done
           done
-        image: ghcr.io/lamuniercosta/lamuflix-api@sha256:a4a6d5690395756eb0bde1311de369ba3996def9e648036514d21dc3a20e51f6
+        image: ghcr.io/lamuniercosta/lamuflix-api@sha256:b386e1dbfd771bb41d3e291f7166a1b6d93ec8a56fb2ae925f81b3c640db83a5
         name: wait-postgres-rabbitmq
         resources:
           limits:
@@ -261,7 +261,7 @@ spec:
         - -c
         - |
           until (exec 3<>/dev/tcp/ollama/11434 && printf 'GET /api/tags HTTP/1.1\r\nHost: ollama\r\nConnection: close\r\n\r\n' >&3 && timeout 5 cat <&3 | grep -q all-minilm); do sleep 3; done
-        image: ghcr.io/lamuniercosta/lamuflix-api@sha256:a4a6d5690395756eb0bde1311de369ba3996def9e648036514d21dc3a20e51f6
+        image: ghcr.io/lamuniercosta/lamuflix-api@sha256:b386e1dbfd771bb41d3e291f7166a1b6d93ec8a56fb2ae925f81b3c640db83a5
         name: wait-ollama-model
         resources:
           limits:
@@ -361,7 +361,7 @@ spec:
       - env:
         - name: LAMUFLIX_RELEASE
           value: ''
-        image: ghcr.io/lamuniercosta/lamuflix-web@sha256:67774f75f782bd250e8320d8baeed7793f4057f37d193bb9d253dbc0874f997f
+        image: ghcr.io/lamuniercosta/lamuflix-web@sha256:4c408412616171bc7bcf375320a343557d303130a30fa8f0cd8d50ce3944a643
         livenessProbe:
           httpGet:
             path: /
