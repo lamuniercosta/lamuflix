@@ -21,7 +21,7 @@ public interface IProcessRunner
 
 public sealed class SystemProcessRunner : IProcessRunner
 {
-    private const int MaxRetainedBytes = 64 * 1024;
+    private const int MaxRetainedBytes = 16 * 1024 * 1024;
 
     private const int ReadBufferSize = 8192;
 
