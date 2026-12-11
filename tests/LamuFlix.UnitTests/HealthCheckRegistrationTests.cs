@@ -33,7 +33,7 @@ public sealed class HealthCheckRegistrationTests
 
         // assert
         ready.Length.ShouldBe(3);
-        ready.Select(registration => registration.Name).OrderBy(name => name)
+        ready.Select(registration => registration.Name).OrderBy(name => name, System.StringComparer.Ordinal)
             .ShouldBe(["enrichment-consumer", "postgres", "rabbitmq"]);
         ready.ShouldNotContain(registration => registration.Name == "metadata-provider-tmdb");
         metadata.Tags.ShouldBeEmpty();

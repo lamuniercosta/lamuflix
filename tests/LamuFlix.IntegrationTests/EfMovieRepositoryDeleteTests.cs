@@ -38,7 +38,7 @@ public sealed class EfMovieRepositoryDeleteTests(PostgresFixture fixture) : IAsy
 
             (await repository.TryDeleteAsync(alpha, ct)).ShouldBeTrue();
 
-            await using var verify = OpenSibling(db);
+            await using var verify = OpenSibling();
             (await verify.Movies.CountAsync(movie => movie.Id == alpha, ct)).ShouldBe(0);
             var survivor = await verify.Movies.SingleAsync(movie => movie.Id == bravo, ct);
             survivor.Title.ShouldBe("Bravo");
@@ -69,7 +69,7 @@ public sealed class EfMovieRepositoryDeleteTests(PostgresFixture fixture) : IAsy
             (await repository.TryDeleteAsync(alpha, ct)).ShouldBeTrue();
             (await repository.TryDeleteAsync(alpha, ct)).ShouldBeFalse();
 
-            await using var verify = OpenSibling(db);
+            await using var verify = OpenSibling();
             (await verify.Movies.CountAsync(movie => movie.Id == alpha, ct)).ShouldBe(0);
             (await verify.Movies.CountAsync(movie => movie.Id == bravo, ct)).ShouldBe(1);
             File.Exists(mediaFile).ShouldBeTrue();
@@ -101,7 +101,7 @@ public sealed class EfMovieRepositoryDeleteTests(PostgresFixture fixture) : IAsy
 
             results.Count(removed => removed).ShouldBe(1);
 
-            await using var verify = OpenSibling(setup);
+            await using var verify = OpenSibling();
             (await verify.Movies.CountAsync(movie => movie.Id == alpha, ct)).ShouldBe(0);
             (await verify.Movies.CountAsync(movie => movie.Id == bravo, ct)).ShouldBe(1);
             File.Exists(mediaFile).ShouldBeTrue();
@@ -191,9 +191,8 @@ public sealed class EfMovieRepositoryDeleteTests(PostgresFixture fixture) : IAsy
         return path;
     }
 
-    private LamuFlixDbContext OpenSibling(LamuFlixDbContext source)
+    private LamuFlixDbContext OpenSibling()
     {
-        ArgumentNullException.ThrowIfNull(source);
         var connectionString = fixture.ConnectionString;
         connectionString.ShouldNotBeNullOrWhiteSpace();
         return LamuFlixDbContextFactory.OpenContext(connectionString);
