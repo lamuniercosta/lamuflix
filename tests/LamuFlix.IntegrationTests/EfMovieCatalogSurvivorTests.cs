@@ -6,6 +6,7 @@ using LamuFlix.Core.Library;
 using LamuFlix.Infrastructure.Persistence;
 using LamuFlix.Infrastructure.Persistence.Records;
 using LamuFlix.Tests.Common;
+using Microsoft.EntityFrameworkCore;
 using Shouldly;
 using Xunit;
 using SortDirection = LamuFlix.Core.Library.SortDirection;
@@ -15,6 +16,60 @@ namespace LamuFlix.IntegrationTests;
 [Collection(nameof(CatalogMutationCollection))]
 public sealed class EfMovieCatalogSurvivorTests(PostgresFixture fixture)
 {
+    [Fact]
+    public async Task GetDetailsAsync_TmdbCast_SupplementsPrimaryCastAndLimitsDisplay()
+    {
+        // arrange
+        await fixture.ResetAsync(TestContext.Current.CancellationToken);
+        await using var context = fixture.CreateMigratedContext();
+        var movie = Movie("Cast", "cast-display");
+        var lead = new ActorRecord { Name = "Lead Actor" };
+        movie.Actors.Add(lead);
+        movie.FullCast.Add(lead);
+        foreach (var number in Enumerable.Range(1, 12))
+        {
+            movie.FullCast.Add(new ActorRecord { Name = $"Supporting {number:D2}" });
+        }
+        context.Movies.Add(movie);
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        var id = movie.Id;
+        id.ShouldNotBeNull();
+        var catalog = new EfMovieCatalog(context);
+
+        // act
+        var details = await catalog.GetDetailsAsync(id, TestContext.Current.CancellationToken);
+        var supportingId = movie.FullCast.Single(actor => actor.Name == "Supporting 01").Id;
+        var matches = await context.Movies.WhereActors([supportingId]).CountAsync(TestContext.Current.CancellationToken);
+
+        // assert
+        details.ShouldNotBeNull();
+        details.Metadata.ShouldNotBeNull();
+        details.Metadata.Actors.ShouldBe(["Lead Actor", "Supporting 01", "Supporting 02", "Supporting 03", "Supporting 04", "Supporting 05", "Supporting 06", "Supporting 07", "Supporting 08", "Supporting 09"]);
+        matches.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task GetDetailsAsync_OnlyTmdbCast_ReturnsAvailableCast()
+    {
+        // arrange
+        await fixture.ResetAsync(TestContext.Current.CancellationToken);
+        await using var context = fixture.CreateMigratedContext();
+        var movie = Movie("Cast only", "cast-only");
+        movie.FullCast.Add(new ActorRecord { Name = "Actor" });
+        context.Movies.Add(movie);
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        var id = movie.Id;
+        id.ShouldNotBeNull();
+
+        // act
+        var details = await new EfMovieCatalog(context).GetDetailsAsync(id, TestContext.Current.CancellationToken);
+
+        // assert
+        details.ShouldNotBeNull();
+        details.Metadata.ShouldNotBeNull();
+        details.Metadata.Actors.ShouldBe(["Actor"]);
+    }
+
     [Fact]
     public async Task BrowseAsync_SecondPageOfTitleSort_SkipsFirstPageInAscendingOrder()
     {

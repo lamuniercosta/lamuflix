@@ -13,6 +13,8 @@ namespace LamuFlix.Infrastructure.Persistence;
 
 public sealed class EfMovieCatalog(LamuFlixDbContext dbContext) : IMovieCatalog
 {
+    private const int DisplayCastLimit = 10;
+
     public async Task<KeywordCounts> GetKeywordCountsAsync(CancellationToken ct)
     {
         var rows = await dbContext.Database.SqlQuery<KeywordCountRow>($"""
@@ -140,7 +142,7 @@ public sealed class EfMovieCatalog(LamuFlixDbContext dbContext) : IMovieCatalog
                 record.RottenTomatoesRating,
                 record.MetaScore,
                 record.Directors,
-                record.Actors,
+                DisplayCast(record),
                 record.Genres,
                 record.Writers,
                 record.CollectionName is null ? null : record.CollectionId,
@@ -249,7 +251,15 @@ public sealed class EfMovieCatalog(LamuFlixDbContext dbContext) : IMovieCatalog
 
     private static bool HasCastMetadata(MovieDetailsRecord record) =>
         record.Directors.Count > 0
-        || record.Actors.Count > 0;
+        || record.Actors.Count > 0
+        || record.FullCast.Count > 0;
+
+    private static string[] DisplayCast(MovieDetailsRecord record) =>
+        [..
+        record.Actors.Order(StringComparer.OrdinalIgnoreCase)
+            .Concat(record.FullCast.Order(StringComparer.OrdinalIgnoreCase))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(DisplayCastLimit)];
 
     private static MovieSignalSnapshot? Signals(MovieDetailsRecord record) =>
         MovieSignalSnapshot.FromPersisted(
