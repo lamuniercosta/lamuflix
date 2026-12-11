@@ -147,6 +147,17 @@ internal sealed class SharedScan<T>
         }
     }
 
+    public void AcknowledgeFailure(Task<T> task)
+    {
+        lock (gate)
+        {
+            if (current?.Task == task && task.IsFaulted)
+            {
+                current = null;
+            }
+        }
+    }
+
     private async Task RunAsync(Func<CancellationToken, Task<T>> work, TaskCompletionSource<T> completion)
     {
         using var cancellation = new CancellationTokenSource();
@@ -154,13 +165,6 @@ internal sealed class SharedScan<T>
         {
             var result = await work(cancellation.Token).ConfigureAwait(false);
             completion.TrySetResult(result);
-        }
-        catch (Exception exception)
-        {
-            completion.TrySetException(exception);
-        }
-        finally
-        {
             lock (gate)
             {
                 if (ReferenceEquals(current, completion))
@@ -168,6 +172,10 @@ internal sealed class SharedScan<T>
                     current = null;
                 }
             }
+        }
+        catch (Exception exception)
+        {
+            completion.TrySetException(exception);
         }
     }
 }

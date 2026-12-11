@@ -9,6 +9,25 @@ public sealed class StreamConversionOptionsValidatorPropertyTests
 {
     private readonly StreamConversionOptionsValidator validator = new();
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void Validate_NonPositiveKeyframeScanTimeout_FailsWithFieldMessage(long ticks)
+    {
+        // arrange
+        var options = new StreamConversionOptions
+        {
+            KeyframeScanTimeout = TimeSpan.FromTicks(ticks),
+        };
+
+        // act
+        var result = validator.Validate(null, options);
+
+        // assert
+        result.Failed.ShouldBeTrue();
+        result.Failures.ShouldContain($"{StreamConversionOptions.SectionName}:{nameof(StreamConversionOptions.KeyframeScanTimeout)} must be greater than zero.");
+    }
+
     [Property(MaxTest = 100)]
     [Trait("Category", "Property")]
     public bool Validate_AllFieldsValid_Succeeds(int maxConcurrent, long idleTicks, long sizeLimit)

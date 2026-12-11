@@ -17,7 +17,8 @@ internal sealed class KeyframeSource(
     ILogger logger,
     TimeProvider timeProvider,
     IConcurrencyGate gate,
-    string ffprobePath)
+    string ffprobePath,
+    TimeSpan scanTimeout)
 {
     private readonly ConcurrentDictionary<string, KeyframeIndex> cueCache = new();
     private readonly ConcurrentDictionary<string, SharedScan<KeyframeIndex>> scans = new();
@@ -99,12 +100,20 @@ internal sealed class KeyframeSource(
             return sidecar;
         }
 
-        var scan = scans.GetOrAdd(version, _ => new SharedScan<KeyframeIndex>())
-            .GetOrStartAsync(token => ScanAsync(movieId, version, fullPath, token));
-        var (timedOut, index) = await HlsWait
-            .WaitWithTimeoutAsync(scan, maxWait, timeProvider, cancellationToken)
-            .ConfigureAwait(false);
-        return timedOut ? null : index;
+        var sharedScan = scans.GetOrAdd(version, _ => new SharedScan<KeyframeIndex>());
+        var scan = sharedScan.GetOrStartAsync(token => ScanAsync(movieId, version, fullPath, token));
+        try
+        {
+            var (timedOut, index) = await HlsWait
+                .WaitWithTimeoutAsync(scan, maxWait, timeProvider, cancellationToken)
+                .ConfigureAwait(false);
+            return timedOut ? null : index;
+        }
+        catch (Exception) when (scan.IsFaulted && !cancellationToken.IsCancellationRequested)
+        {
+            sharedScan.AcknowledgeFailure(scan);
+            throw;
+        }
     }
 
     private async Task<KeyframeIndex> ScanAsync(
@@ -120,7 +129,7 @@ internal sealed class KeyframeSource(
             var result = await runner.RunAsync(
                 ResolveFfprobePath(),
                 ScanArguments(sourcePath),
-                TimeSpan.FromSeconds(30),
+                scanTimeout,
                 cancellationToken).ConfigureAwait(false);
             if (!result.Success
                 || !KeyframeScanParser.TryParse(result.StandardOutput, out var index)

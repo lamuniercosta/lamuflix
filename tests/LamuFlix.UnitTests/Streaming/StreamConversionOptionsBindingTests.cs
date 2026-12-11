@@ -18,6 +18,7 @@ public sealed class StreamConversionOptionsBindingTests
             {
                 [$"{StreamConversionOptions.SectionName}:{nameof(StreamConversionOptions.MaxConcurrentConversions)}"] = "3",
                 [$"{StreamConversionOptions.SectionName}:{nameof(StreamConversionOptions.IdleExpiry)}"] = "00:45:00",
+                [$"{StreamConversionOptions.SectionName}:{nameof(StreamConversionOptions.KeyframeScanTimeout)}"] = "00:07:00",
                 [$"{StreamConversionOptions.SectionName}:{nameof(StreamConversionOptions.ScratchSizeLimitBytes)}"] = "1024",
                 [$"{StreamConversionOptions.SectionName}:{nameof(StreamConversionOptions.ScratchDirectory)}"] = "cache/hls",
                 [$"{StreamConversionOptions.SectionName}:ConversionTimeout"] = "00:05:00",
@@ -36,6 +37,7 @@ public sealed class StreamConversionOptionsBindingTests
         // assert
         options.MaxConcurrentConversions.ShouldBe(3);
         options.IdleExpiry.ShouldBe(TimeSpan.FromMinutes(45));
+        options.KeyframeScanTimeout.ShouldBe(TimeSpan.FromMinutes(7));
         options.ScratchSizeLimitBytes.ShouldBe(1024);
         options.ScratchDirectory.ShouldBe("cache/hls");
     }

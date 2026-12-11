@@ -63,7 +63,7 @@ public sealed class KeyframeSourceTests
         };
         var gate = new FakeConcurrencyGate(2);
         var clock = new ManualTimeProvider(StartedAt);
-        var keyframes = new KeyframeSource(root.Path, runner, new HlsRecordingLogger(), clock, gate, "ffprobe");
+        var keyframes = new KeyframeSource(root.Path, runner, new HlsRecordingLogger(), clock, gate, "ffprobe", TimeSpan.FromMinutes(5));
         var hash = SourceVersionIdentity.FromFile(source);
 
         // act
@@ -103,7 +103,7 @@ public sealed class KeyframeSourceTests
             new HlsRecordingLogger(),
             new ManualTimeProvider(StartedAt),
             new FakeConcurrencyGate(2),
-            "ffprobe");
+            "ffprobe", TimeSpan.FromMinutes(5));
         await keyframes.TryGetAsync(42, source, TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         File.WriteAllText(source, "changed");
         File.SetLastWriteTimeUtc(source, StartedAt.UtcDateTime.AddMinutes(1));
@@ -150,7 +150,7 @@ public sealed class KeyframeSourceTests
             new HlsRecordingLogger(),
             new ManualTimeProvider(StartedAt),
             gate,
-            "ffprobe");
+            "ffprobe", TimeSpan.FromMinutes(5));
         using var firstCancellation = new CancellationTokenSource();
         using var secondCancellation = new CancellationTokenSource();
         var first = keyframes.TryGetAsync(42, source, TimeSpan.FromSeconds(10), firstCancellation.Token);
@@ -193,7 +193,7 @@ public sealed class KeyframeSourceTests
         };
         var gate = new FakeConcurrencyGate(2);
         var clock = new ManualTimeProvider(StartedAt);
-        var keyframes = new KeyframeSource(root.Path, runner, new HlsRecordingLogger(), clock, gate, "ffprobe");
+        var keyframes = new KeyframeSource(root.Path, runner, new HlsRecordingLogger(), clock, gate, "ffprobe", TimeSpan.FromMinutes(5));
         var pending = keyframes.TryGetAsync(42, source, TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         await clock.WaitForPendingTimerAsync(TestContext.Current.CancellationToken);
 
@@ -210,6 +210,54 @@ public sealed class KeyframeSourceTests
     }
 
     [Fact]
+    public async Task TryGetAsync_ScanFailsAfterWait_SurfacesFailureBeforeRetrying()
+    {
+        // arrange
+        using var root = new HlsTempRoot();
+        var source = root.WriteSource();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        var runner = new HlsScriptedRunner
+        {
+            Responder = async (_, _) =>
+            {
+                if (Interlocked.Increment(ref calls) == 1)
+                {
+                    await release.Task;
+                    return new ProcessResult(false, -1, string.Empty, string.Empty, "TimedOut");
+                }
+
+                return new ProcessResult(true, 0,
+                    "{\"frames\":[{\"best_effort_timestamp_time\":\"0\"}],\"format\":{\"duration\":\"2\"}}",
+                    string.Empty, null);
+            },
+        };
+        var gate = new FakeConcurrencyGate(2);
+        var clock = new ManualTimeProvider(StartedAt);
+        var timeout = TimeSpan.FromMinutes(5);
+        var keyframes = new KeyframeSource(root.Path, runner, new HlsRecordingLogger(), clock, gate, "ffprobe", timeout);
+        var first = keyframes.TryGetAsync(42, source, TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await clock.WaitForPendingTimerAsync(TestContext.Current.CancellationToken);
+        clock.Advance(TimeSpan.FromSeconds(11));
+        (await first).ShouldBeNull();
+        release.SetResult();
+        SpinWait.SpinUntil(() => gate.Active == 0, TimeSpan.FromSeconds(5)).ShouldBeTrue();
+
+        // act
+        var failure = await Should.ThrowAsync<HlsGenerationFailedException>(() =>
+            keyframes.TryGetAsync(42, source, TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+
+        // assert
+        failure.Message.ShouldContain("TimedOut");
+        runner.Snapshot().Count.ShouldBe(1);
+        runner.Snapshot()[0].Timeout.ShouldBe(timeout);
+        var retried = await keyframes.TryGetAsync(42, source, TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        retried.ShouldNotBeNull();
+        runner.Snapshot().Count.ShouldBe(2);
+        gate.Active.ShouldBe(0);
+    }
+
+    [Fact]
     public void SidecarRoundTrip_PreservesIndexAndRejectsDifferentVersion()
     {
         // arrange
@@ -220,7 +268,7 @@ public sealed class KeyframeSourceTests
             new HlsRecordingLogger(),
             new ManualTimeProvider(StartedAt),
             new FakeConcurrencyGate(2),
-            "ffprobe");
+            "ffprobe", TimeSpan.FromMinutes(5));
         var expected = new KeyframeIndex([0, 2, 4], 6);
         var path = keyframes.SidecarPath("version-one");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -280,7 +328,7 @@ public sealed class KeyframeSourceTests
             new HlsRecordingLogger(),
             new ManualTimeProvider(StartedAt),
             gate,
-            "ffprobe");
+            "ffprobe", TimeSpan.FromMinutes(5));
 
         // act
         var pending = new[]
@@ -312,7 +360,7 @@ public sealed class KeyframeSourceTests
             new HlsRecordingLogger(),
             new ManualTimeProvider(StartedAt),
             new FakeConcurrencyGate(2),
-            "ffprobe");
+            "ffprobe", TimeSpan.FromMinutes(5));
 
         // act
         var index = await keyframes.TryGetAsync(42, source, TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);

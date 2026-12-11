@@ -21,6 +21,11 @@ public sealed class StreamConversionOptionsValidator : IValidateOptions<StreamCo
             failures.Add($"{StreamConversionOptions.SectionName}:{nameof(StreamConversionOptions.IdleExpiry)} must be greater than zero.");
         }
 
+        if (options.KeyframeScanTimeout <= TimeSpan.Zero)
+        {
+            failures.Add($"{StreamConversionOptions.SectionName}:{nameof(StreamConversionOptions.KeyframeScanTimeout)} must be greater than zero.");
+        }
+
         if (options.ScratchSizeLimitBytes <= 0)
         {
             failures.Add($"{StreamConversionOptions.SectionName}:{nameof(StreamConversionOptions.ScratchSizeLimitBytes)} must be greater than zero.");
