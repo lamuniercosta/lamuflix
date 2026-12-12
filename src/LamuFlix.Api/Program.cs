@@ -28,14 +28,6 @@ using Scalar.AspNetCore;
 const string CorsPolicyName = "DevSpa";
 const string DevServerOrigin = "http://localhost:5173";
 
-if (Array.Exists(args, argument => argument.StartsWith(CastOrderBackfill.Flag, StringComparison.Ordinal))
-    && (args.Length != 1 || args[0] != CastOrderBackfill.Flag))
-{
-    Console.Error.WriteLine("cast-order-backfill: invalid arguments");
-    Environment.ExitCode = 2;
-    return;
-}
-
 if (BackfillOperatorMode.IsRequested(args) && !BackfillOperatorMode.TryParse(args, out var operatorError))
 {
     Console.Error.WriteLine(string.Concat("tmdb-backfill: refused reason=malformed-invocation ", operatorError));
@@ -121,19 +113,6 @@ builder.Services.AddOpenApi("v1", static options =>
 });
 var app = builder.Build();
 LogProviderKeySets(app);
-if (args.Length == 1 && args[0] == CastOrderBackfill.Flag)
-{
-    using var cancellation = new CancellationTokenSource();
-    Console.CancelKeyPress += (_, eventArgs) =>
-    {
-        eventArgs.Cancel = true;
-        // ReSharper disable once AccessToDisposedClosure - the handler runs only during the awaited operator invocation.
-        cancellation.Cancel();
-    };
-    Environment.ExitCode = await CastOrderBackfill.RunAsync(app.Services, Console.Out, cancellation.Token);
-    return;
-}
-
 if (BackfillOperatorMode.IsRequested(args))
 {
     using var operatorCancellation = new CancellationTokenSource();

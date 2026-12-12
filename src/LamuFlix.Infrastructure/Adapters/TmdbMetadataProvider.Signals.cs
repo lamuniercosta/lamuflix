@@ -141,17 +141,6 @@ public sealed partial class TmdbMetadataProvider
             : UnavailableCredits();
     }
 
-    public async Task<string[]?> FetchCastBillingOrderAsync(int movieId, CancellationToken ct)
-    {
-        if (!IsConfigured() || movieId <= 0)
-        {
-            return null;
-        }
-
-        var result = await ReadCreditsAsync(movieId, ct);
-        return result.Ordered?.ToArray();
-    }
-
     private KeywordSignal MapKeywords(Response? body, int movieId)
     {
         if (SignalKeywords(body, movieId) is not { } keywords)
