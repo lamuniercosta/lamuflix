@@ -52,6 +52,8 @@ public sealed class MovieRecord
 
     public int? TmdbId { get; set; }
 
+    public string[]? TmdbCastOrder { get; set; }
+
     public short? RottenTomatoesRating { get; set; }
 
     public short? MetaScore { get; set; }

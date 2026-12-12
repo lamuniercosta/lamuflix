@@ -369,6 +369,10 @@ namespace LamuFlix.Infrastructure.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("title");
 
+                    b.PrimitiveCollection<string[]>("TmdbCastOrder")
+                        .HasColumnType("text[]")
+                        .HasColumnName("tmdb_cast_order");
+
                     b.Property<int?>("TmdbId")
                         .HasColumnType("integer")
                         .HasColumnName("tmdb_id");

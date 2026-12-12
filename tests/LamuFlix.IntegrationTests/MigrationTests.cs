@@ -47,7 +47,7 @@ public sealed class MigrationTests(PostgresFixture fixture) : IClassFixture<Post
         "marked_title_recommendations"
     ];
 
-    private const string LatestMigrationSuffix = "_AddMarkedTitleRecommendations";
+    private const string LatestMigrationSuffix = "_AddTmdbCastOrder";
 
     private static readonly string[] NullableMoviesColumns =
     [
@@ -69,7 +69,8 @@ public sealed class MigrationTests(PostgresFixture fixture) : IClassFixture<Post
         "enrichment_deferred_until",
         "trailer_key",
         "library_path_key",
-        "tmdb_id"
+        "tmdb_id",
+        "tmdb_cast_order"
     ];
 
     private static readonly Regex SnakeCase = new(
@@ -90,6 +91,32 @@ public sealed class MigrationTests(PostgresFixture fixture) : IClassFixture<Post
     }
 
     [Fact]
+    public async Task MigrateAsync_AddTmdbCastOrder_PreservesExistingMoviesAndLeavesOrderUnknown()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        await using var context = await fixture.CreateEmptyDatabaseContextAsync(ct);
+        var migrator = context.Database.GetService<IMigrator>();
+        await migrator.MigrateAsync("20261207020403_AddMarkedTitleRecommendations", ct);
+        await InsertLibraryMovieAsync(context, "Existing movie", "C:/library/existing.mkv", ct);
+
+        // act
+        await migrator.MigrateAsync(null, ct);
+
+        // assert
+        var movie = await context.Movies.AsNoTracking()
+            .Select(record => new { record.Title, record.TmdbCastOrder })
+            .SingleAsync(ct);
+        movie.Title.ShouldBe("Existing movie");
+        movie.TmdbCastOrder.ShouldBeNull();
+        (await new PostgresCatalog(context).ListColumnDetailsAsync("movies", ct))
+            .ShouldContain(("tmdb_cast_order", "ARRAY", true, false));
+        await migrator.MigrateAsync("20261207020403_AddMarkedTitleRecommendations", ct);
+        (await new PostgresCatalog(context).ListColumnsAsync("movies", ct)).ShouldNotContain("tmdb_cast_order");
+        (await ReadLegacyMovieCountAsync(context, ct)).ShouldBe(1);
+    }
+
+    [Fact]
     public async Task MigrateAsync_EmptyDatabase_AppliesMigrationsEnablesVectorAndHasNoPendingModelChanges()
     {
         await using var context = await fixture.CreateEmptyDatabaseContextAsync(TestContext.Current.CancellationToken);
@@ -98,7 +125,7 @@ public sealed class MigrationTests(PostgresFixture fixture) : IClassFixture<Post
 
         var cancellationToken = TestContext.Current.CancellationToken;
         var migrations = context.Database.GetMigrations().ToArray();
-        migrations.Length.ShouldBe(24);
+        migrations.Length.ShouldBe(25);
         migrations[0].ShouldEndWith("_Initial");
         migrations[1].ShouldEndWith("_AddMovieWriters");
         migrations[2].ShouldEndWith("_EnableVector");
@@ -122,7 +149,8 @@ public sealed class MigrationTests(PostgresFixture fixture) : IClassFixture<Post
         migrations[20].ShouldEndWith("_AddOutsideLibraryCandidateEvidence");
         migrations[21].ShouldEndWith("_AddSubtitleDownloads");
         migrations[22].ShouldEndWith("_AddOutsideLibraryChoices");
-        migrations[23].ShouldEndWith(LatestMigrationSuffix);
+        migrations[23].ShouldEndWith("_AddMarkedTitleRecommendations");
+        migrations[24].ShouldEndWith(LatestMigrationSuffix);
         var applied = await context.Database.GetAppliedMigrationsAsync(cancellationToken);
         applied.ShouldBe(migrations);
         context.Database.HasPendingModelChanges().ShouldBeFalse();
@@ -222,7 +250,7 @@ public sealed class MigrationTests(PostgresFixture fixture) : IClassFixture<Post
         applied[1].ShouldEndWith("_AddMovieWriters");
         var priorColumns = await catalog.ListColumnsAsync("movies", cancellationToken);
         priorColumns.ShouldBe(
-            latestColumns.Where(column => column is not "is_watched" and not "is_not_interested" and not "parsed_release_year" and not "manual_imdb_id" and not "collection_id" and not "enrichment_deferred_until" and not "trailer_key" and not "review" and not "library_path_key" and not "added_at" and not "tmdb_id"),
+            latestColumns.Where(column => column is not "is_watched" and not "is_not_interested" and not "parsed_release_year" and not "manual_imdb_id" and not "collection_id" and not "enrichment_deferred_until" and not "trailer_key" and not "review" and not "library_path_key" and not "added_at" and not "tmdb_id" and not "tmdb_cast_order"),
             ignoreOrder: true);
         priorColumns.ShouldNotContain("is_watched");
         priorColumns.ShouldNotContain("is_not_interested");
