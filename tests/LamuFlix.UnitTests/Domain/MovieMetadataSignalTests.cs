@@ -31,6 +31,59 @@ public sealed class MovieMetadataSignalTests
     }
 
     [Fact]
+    public void Snapshot_HashCodes_DoNotCollapseDistinctBillingOrders()
+    {
+        // arrange
+        var cast = Enumerable.Range(0, 32).Select(index => $"Actor {index}").ToArray();
+        var snapshots = Enumerable.Range(0, cast.Length)
+            .Select(index => new MovieSignalSnapshot(
+                fullCastAvailability: SignalAvailability.Available,
+                fullCast: cast,
+                orderedCast: [cast[index], cast[(index + 1) % cast.Length]]));
+
+        // act & assert
+        snapshots.Select(snapshot => snapshot.GetHashCode()).Distinct().Count().ShouldBeGreaterThan(1);
+    }
+
+    [Fact]
+    public void Snapshot_HashCodes_DoNotCollapseIndependentSignalChanges()
+    {
+        // arrange
+        var seeds = Enumerable.Range(1, 32).ToArray();
+
+        // act & assert
+        seeds.Any(index =>
+        {
+            var cast = new[] { $"Actor {index}" };
+            var missing = new MovieSignalSnapshot(fullCastAvailability: SignalAvailability.Available, fullCast: cast);
+            var empty = new MovieSignalSnapshot(SignalAvailability.KnownEmpty,
+                fullCastAvailability: SignalAvailability.Available, fullCast: cast);
+            return missing.GetHashCode() != empty.GetHashCode();
+        }).ShouldBeTrue();
+        seeds.Select(index => new MovieSignalSnapshot(SignalAvailability.Available, [new MovieKeyword(index, $"Keyword {index}")]).GetHashCode())
+            .Distinct().Count().ShouldBeGreaterThan(1);
+        seeds.Any(index =>
+        {
+            var keyword = new[] { new MovieKeyword(index, $"Keyword {index}") };
+            var missing = new MovieSignalSnapshot(SignalAvailability.Available, keyword);
+            var empty = new MovieSignalSnapshot(SignalAvailability.Available, keyword,
+                fullCastAvailability: SignalAvailability.KnownEmpty);
+            return missing.GetHashCode() != empty.GetHashCode();
+        }).ShouldBeTrue();
+        seeds.Select(index => new MovieSignalSnapshot(fullCastAvailability: SignalAvailability.Available,
+                fullCast: [$"Actor {index}"]).GetHashCode())
+            .Distinct().Count().ShouldBeGreaterThan(1);
+        seeds.Any(index =>
+        {
+            var cast = new[] { $"Actor {index}" };
+            var missing = new MovieSignalSnapshot(fullCastAvailability: SignalAvailability.Available, fullCast: cast);
+            var available = new MovieSignalSnapshot(fullCastAvailability: SignalAvailability.Available, fullCast: cast,
+                collectionAvailability: SignalAvailability.Available);
+            return missing.GetHashCode() != available.GetHashCode();
+        }).ShouldBeTrue();
+    }
+
+    [Fact]
     public void FromPersisted_EmptyOrderedCast_IsDistinctFromUnavailableCast()
     {
         // act
