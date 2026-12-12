@@ -29,6 +29,7 @@ internal static class MatroskaCuesReader
     private static ReadOnlySpan<byte> TrackNumberId => [0xD7];
     private static ReadOnlySpan<byte> TrackTypeId => [0x83];
     private static ReadOnlySpan<byte> CuesId => [0x1C, 0x53, 0xBB, 0x6B];
+    private static ReadOnlySpan<byte> ClusterId => [0x1F, 0x43, 0xB6, 0x75];
     private static ReadOnlySpan<byte> CuePointId => [0xBB];
     private static ReadOnlySpan<byte> CueTimeId => [0xB3];
     private static ReadOnlySpan<byte> CueTrackPositionsId => [0xB7];
@@ -103,6 +104,13 @@ internal static class MatroskaCuesReader
             if (!ApplySegmentElement(cursor, element, ref facts, ref failure))
             {
                 return false;
+            }
+
+            if (facts.FirstSeekHead is not null
+                && (element.Id.AsSpan().SequenceEqual(ClusterId)
+                    || facts.Duration is not null && facts.VideoTrack is not null))
+            {
+                break;
             }
 
             position = element.End;
@@ -611,7 +619,11 @@ internal static class MatroskaCuesReader
                 return false;
             }
 
-            if (size < 0 || size > 32 * 1024 * 1024 && !id.AsSpan().SequenceEqual(CuesId))
+            if (size < 0
+                || size > 32 * 1024 * 1024
+                    && !id.AsSpan().SequenceEqual(CuesId)
+                    && !id.AsSpan().SequenceEqual(ClusterId)
+                    && !id.AsSpan().SequenceEqual(SegmentId))
             {
                 size = 0;
                 return false;
