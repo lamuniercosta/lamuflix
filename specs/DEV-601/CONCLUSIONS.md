@@ -87,3 +87,15 @@
 [from Patron] DEV-601 Q6 size & ADR ruling: CONFIRMED — retain ticket-assigned `size:M` with no ADR required (`docs/adr/` untouched; no YouTrack tag change).
 - **Pipeline tier & Charter §2.3 basis (`DEV-601` note line 5; `task-pipeline:14-23`; `CONCLUSIONS.md` Q1–Q4):** `task-pipeline` §0 reserves `size:L` for `subsystem / schema / ADR` work, whereas Q1–Q4 keep DEV-601 entirely inside the existing outside-library vertical slice (`Where it lands` + Q1's gate-forced caller transport adaptation) with zero new dependencies, layers, projects, persistent schema, or public visit tokens, superseding `DEV-590` (which likewise introduced no schema or ADR, `recon-DEV-601:15`).
 - **Constitution ADR rule satisfied without a new ADR (`.specify/memory/constitution.md` Documentation Rules; `specs/PRODUCT.md:16`):** Constitution Documentation Rules require adding or superseding an ADR only when changing an architectural choice; DEV-601 preserves ADR 0049 (outside-library discovery boundary, OMDb budget, and IMDb floors, `Wanted 6`), ADR 0057 (local `liked`/`watched`/`notInterested` choice writes, `Wanted 7`), and the single-user host model (ADR 0011), so `spec.md` and `plan.md` fully document the bounded in-process visit snapshot lifecycle and invalidation on the `size:M` path.
+
+---
+
+## Q7 of 12 — Grill closure and citation of chain `DEV-600..DEV-603` standing review-loop ruling
+
+**Keel's question**
+
+> [from Keel] DEV-601 grill Q7 and proposed close. Please approve the review loop charter for this frozen Q1–Q6 scope. I recommend that any confirmed, actionable, in-scope Critical, High, Medium, or Low finding blocks closure until fixed or explicitly adjudicated with evidence; out-of-scope items and unnecessary abstractions are follow-ups. Require green applicable delivery gates and all three M review axes. Cap review/remediation at two rounds and two fix commits per round under task-pipeline §2.2, with third-round findings carried to owner review. Frozen scope is exactly the approved GET, pinned list and validation, contract regeneration, gate-forced existing caller transport, and required tests/home HTTP proof. Please confirm this closes the grill after Q7, or identify a remaining decision needed for the brief.
+
+**Patron's ruling**
+
+[from Patron] DEV-601 Q7 ratification & grill closure: CONFIRMED — grill closes at Q7/12 with zero structural checkboxes on the frozen Q1–Q6 scope (`Wanted 1–8` and `Done when` per Q1–Q6, `Where it lands` plus AC-forced `IRecommendationCandidateSource`/DI alignment for dropping `batch` and wiring the Q2 visit snapshot, Q1 gate-forced caller/fixture transport edits, and tests/home HTTP proof, recording `"Nothing visible"` for `User-Visible Outcome`; all else is follow-up), applying the chain `DEV-600..DEV-603` standing review-loop ruling by citation (`specs/DEV-600/CONCLUSIONS.md` Q6; `task-pipeline` §2.2 2-round / 2-fix-commit cap, all three `size:M` review axes, zero open verified in-scope `Critical`–`Low` findings, green applicable gates including `run-mutation.ps1` and `run-web-gates.ps1`, and Q1 `acceptance pending` home-receipt discipline).
