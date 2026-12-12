@@ -73,3 +73,17 @@
 [from Patron] DEV-601 Q5 sequencing ruling: CONFIRMED — DEV-601 has zero design, contract, gate, or sequencing dependency on DEV-600 (spec PR `#611`) and proceeds independently on base `424e225f3fd9eea3a95c816081c578542325c160` with no `needs recon`.
 - **Ticket, recon & pipeline independence (`DEV-601` ticket `Needs`; `DEV-601` note lines 8–12; `recon-DEV-601:4,14-21`; `task-pipeline:52,87`):** DEV-601 explicitly states `"Nothing blocks it"`, builds exclusively on already-landed `DEV-589` and supersedes already-landed `DEV-590` on `origin/main` (`424e225f`), and `task-pipeline` Phase 2 step 7 explicitly runs the next ticket's Phase A on `origin/main` without waiting for an open spec PR to merge.
 - **Orthogonal code & contract slices (`specs/PRODUCT.md` §1 Positioning; `Where it lands`):** DEV-601's outside-library discovery slice (`GET /api/recommendations/not-in-library`, `OutsideLibrary*`, `GetOutsideLibraryRecommendationsQuery*`) is disjoint from DEV-600's library-only For You rows feed (`GET /api/recommendations/rows`, where `not-in-library`/Explore is explicitly out of scope), and shared registration/OpenAPI files (`RecommendationEndpoints.cs`, `OpenApiContractTests.cs`, regenerated `web/src/api/{openapi.json,types.ts}` and `web/src/mocks/handlers.ts`) reconcile mechanically via standard Phase 5 rebase and contract regeneration regardless of merge order.
+
+---
+
+## Q6 of 12 — Retention of `size:M` and no-ADR determination
+
+**Keel's question**
+
+> [from Keel] DEV-601 grill Q6. Does this delivery stay size:M with no ADR, or should the visit snapshot promote it to L? I recommend retaining M. Q1–Q4 keep the current vertical slice and single-user model, with a bounded immutable in-process snapshot, no new persistent schema, dependency, layer, or public visit token. The spec can capture the lifecycle, invalidation, and impact on callers using the existing design boundaries. The task-pipeline size table reserves L for subsystem/schema/ADR work. Please confirm the size and ADR ruling with its basis.
+
+**Patron's ruling**
+
+[from Patron] DEV-601 Q6 size & ADR ruling: CONFIRMED — retain ticket-assigned `size:M` with no ADR required (`docs/adr/` untouched; no YouTrack tag change).
+- **Pipeline tier & Charter §2.3 basis (`DEV-601` note line 5; `task-pipeline:14-23`; `CONCLUSIONS.md` Q1–Q4):** `task-pipeline` §0 reserves `size:L` for `subsystem / schema / ADR` work, whereas Q1–Q4 keep DEV-601 entirely inside the existing outside-library vertical slice (`Where it lands` + Q1's gate-forced caller transport adaptation) with zero new dependencies, layers, projects, persistent schema, or public visit tokens, superseding `DEV-590` (which likewise introduced no schema or ADR, `recon-DEV-601:15`).
+- **Constitution ADR rule satisfied without a new ADR (`.specify/memory/constitution.md` Documentation Rules; `specs/PRODUCT.md:16`):** Constitution Documentation Rules require adding or superseding an ADR only when changing an architectural choice; DEV-601 preserves ADR 0049 (outside-library discovery boundary, OMDb budget, and IMDb floors, `Wanted 6`), ADR 0057 (local `liked`/`watched`/`notInterested` choice writes, `Wanted 7`), and the single-user host model (ADR 0011), so `spec.md` and `plan.md` fully document the bounded in-process visit snapshot lifecycle and invalidation on the `size:M` path.
