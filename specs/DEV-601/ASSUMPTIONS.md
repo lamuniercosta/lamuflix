@@ -1,0 +1,4 @@
+# DEV-601 taste assumptions
+
+- `[assumed]` **Q3 — Keep ready-made `reason` sentence alongside `seeds`:** Ratified `Open points for the spec` bullet 2 default — `items[].reason` remains the existing formatted sentence (`OutsideLibraryReasonFormatter.Format` over top 2 preferred seeds) alongside the full `items[].seeds` provenance list (`{ key: "movie:<id>" | "tmdb:<id>", title }`).
+- `[assumed]` **Q3 — Title/year sort comparers, null release year placement, and `match`-rank tie-break:** `sort=title` orders A–Z via `StringComparer.OrdinalIgnoreCase` ascending; `sort=year` orders `releaseYear` descending (newest first) with `releaseYear == null` placed last (and excluded from `facets.decades`); equal `title` or `year` values break ties by existing `match` rank order (which terminates in ascending `tmdbId`).
