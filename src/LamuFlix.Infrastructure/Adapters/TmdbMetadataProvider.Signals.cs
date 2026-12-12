@@ -34,7 +34,8 @@ public sealed partial class TmdbMetadataProvider
                 keywords.Values,
                 credits.Availability,
                 credits.Values,
-                hasCollection ? SignalAvailability.Available : SignalAvailability.KnownEmpty),
+                hasCollection ? SignalAvailability.Available : SignalAvailability.KnownEmpty,
+                credits.Ordered),
             recommendations);
     }
 
@@ -140,6 +141,17 @@ public sealed partial class TmdbMetadataProvider
             : UnavailableCredits();
     }
 
+    public async Task<string[]?> FetchCastBillingOrderAsync(int movieId, CancellationToken ct)
+    {
+        if (!IsConfigured() || movieId <= 0)
+        {
+            return null;
+        }
+
+        var result = await ReadCreditsAsync(movieId, ct);
+        return result.Ordered?.ToArray();
+    }
+
     private KeywordSignal MapKeywords(Response? body, int movieId)
     {
         if (SignalKeywords(body, movieId) is not { } keywords)
@@ -181,9 +193,17 @@ public sealed partial class TmdbMetadataProvider
         }
 
         return names.Count == 0
-            ? new CastSignal(SignalAvailability.KnownEmpty, EmptyCast(), Failed: false)
-            : new CastSignal(SignalAvailability.Available, names.ToImmutable(), Failed: false);
+            ? new CastSignal(SignalAvailability.KnownEmpty, EmptyCast(), [], Failed: false)
+            : new CastSignal(SignalAvailability.Available, names.ToImmutable(), BillingOrder(cast), Failed: false);
     }
+
+    private static ImmutableArray<string>? BillingOrder(List<CastPayload> cast) =>
+        cast.Any(credit => credit.Order is null or < 0)
+            ? null
+            : [.. cast.OrderBy(credit => credit.Order)
+                .Select(credit => credit.Name?.Trim() ?? string.Empty)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Take(10)];
 
     private static List<KeywordPayload>? SignalKeywords(Response? body, int movieId) =>
         body is not null && body.Success != false && body.Id == movieId
@@ -244,7 +264,7 @@ public sealed partial class TmdbMetadataProvider
         new(SignalAvailability.Unavailable, ImmutableArray<MovieKeyword>.Empty, Failed: true);
 
     private static CastSignal UnavailableCredits() =>
-        new(SignalAvailability.Unavailable, EmptyCast(), Failed: true);
+        new(SignalAvailability.Unavailable, EmptyCast(), null, Failed: true);
 
     private static RecommendationSignal UnavailableRecommendations() => new(null);
 
@@ -265,6 +285,7 @@ public sealed partial class TmdbMetadataProvider
     private readonly record struct CastSignal(
         SignalAvailability Availability,
         ImmutableHashSet<string> Values,
+        ImmutableArray<string>? Ordered,
         bool Failed);
 }
 

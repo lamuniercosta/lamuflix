@@ -147,6 +147,10 @@ public sealed class MovieConfiguration : IEntityTypeConfiguration<MovieRecord>
             .HasColumnName("tmdb_id")
             .HasColumnType("integer")
             .IsRequired(false);
+        builder.Property(movie => movie.TmdbCastOrder)
+            .HasColumnName("tmdb_cast_order")
+            .HasColumnType("text[]")
+            .IsRequired(false);
         builder.Property(movie => movie.RottenTomatoesRating)
             .HasColumnName("rotten_tomatoes_rating")
             .HasColumnType("smallint")

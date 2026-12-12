@@ -22,6 +22,40 @@ public sealed class EfMovieRepositoryTmdbSignalTests(PostgresFixture fixture) : 
     private static readonly DateTimeOffset Now = new(2026, 10, 30, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
+    public async Task SaveChanges_OrderedCast_RoundTripsAndPersistsOrderOnlyChanges()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        await fixture.ResetAsync(ct);
+        await using var db = fixture.CreateMigratedContext();
+        var repository = Repository(db);
+        var id = await AddMovieAsync(repository, "Ordered", "ordered-cast", ct);
+        var movie = await repository.GetAsync(id, ct);
+        movie.ShouldNotBeNull();
+        var first = new MovieSignalSnapshot(fullCastAvailability: SignalAvailability.Available,
+            fullCast: ["First", "Second"], orderedCast: ["First", "Second"]);
+        movie.MarkEnriched(Metadata("Ordered", "tt0000205", first), Now);
+        await repository.SaveChangesAsync(ct);
+
+        // act
+        movie.RequestEnrichment();
+        var second = new MovieSignalSnapshot(fullCastAvailability: SignalAvailability.Available,
+            fullCast: ["First", "Second"], orderedCast: ["Second", "First"]);
+        movie.MarkEnriched(Metadata("Ordered", "tt0000205", second), Now);
+        await repository.SaveChangesAsync(ct);
+
+        // assert
+        await using var verify = fixture.CreateMigratedContext();
+        var record = await LoadTrackedMovieAsync(verify, id, ct);
+        record.TmdbCastOrder.ShouldBe(["Second", "First"]);
+        record.FullCast.Select(actor => actor.Name).Order().ShouldBe(["First", "Second"]);
+        var reloaded = await Repository(verify).GetAsync(id, ct);
+        reloaded.ShouldNotBeNull();
+        reloaded.Metadata.ShouldNotBeNull();
+        reloaded.Metadata.Signals.ShouldNotBeNull().OrderedCast.ShouldNotBeNull().ShouldBe(["Second", "First"]);
+    }
+
+    [Fact]
     public async Task SaveChanges_AvailableSignals_PersistsKeywordRowsAndProvenanceJoins()
     {
         // arrange

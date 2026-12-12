@@ -10,6 +10,56 @@ public sealed class MovieMetadataSignalTests
     private static readonly DateTimeOffset Now = new(2026, 11, 2, 9, 0, 0, TimeSpan.Zero);
 
     [Fact]
+    public void Snapshot_OrderedCast_IsCopiedAndOrderAffectsEquality()
+    {
+        // arrange
+        var names = new List<string> { "First", "Second" };
+        var first = new MovieSignalSnapshot(orderedCast: names);
+        var equal = new MovieSignalSnapshot(orderedCast: ["First", "Second"]);
+        var reversed = new MovieSignalSnapshot(orderedCast: ["Second", "First"]);
+
+        // act
+        names.Clear();
+
+        // assert
+        first.OrderedCast.ShouldNotBeNull().ShouldBe(["First", "Second"]);
+        first.ShouldBe(equal);
+        first.GetHashCode().ShouldBe(equal.GetHashCode());
+        first.ShouldNotBe(reversed);
+        first.ShouldNotBe(new MovieSignalSnapshot());
+        new MovieSignalSnapshot(orderedCast: []).ShouldNotBe(new MovieSignalSnapshot());
+    }
+
+    [Fact]
+    public void FromPersisted_EmptyOrderedCast_IsDistinctFromUnavailableCast()
+    {
+        // act
+        var available = MovieSignalSnapshot.FromPersisted([], [], false, []);
+        var missing = MovieSignalSnapshot.FromPersisted([], [], false);
+
+        // assert
+        available.ShouldNotBeNull();
+        available.OrderedCast.ShouldNotBeNull().ShouldBeEmpty();
+        missing.ShouldBeNull();
+    }
+
+    [Fact]
+    public void FromPersisted_CastAndCollectionAvailability_ReflectStoredSignals()
+    {
+        // act
+        var keywordOnly = MovieSignalSnapshot.FromPersisted([new MovieKeyword(1, "heist")], [], false);
+        var castOnly = MovieSignalSnapshot.FromPersisted([], ["Actor"], false);
+        var collectionOnly = MovieSignalSnapshot.FromPersisted([], [], true);
+
+        // assert
+        keywordOnly.ShouldNotBeNull().FullCastAvailability.ShouldBe(SignalAvailability.Unavailable);
+        keywordOnly.CollectionAvailability.ShouldBe(SignalAvailability.Unavailable);
+        castOnly.ShouldNotBeNull().FullCastAvailability.ShouldBe(SignalAvailability.Available);
+        castOnly.FullCast.ShouldContain("Actor");
+        collectionOnly.ShouldNotBeNull().CollectionAvailability.ShouldBe(SignalAvailability.Available);
+    }
+
+    [Fact]
     public void Keyword_PositiveIdAndName_ExposesBoth()
     {
         // act
@@ -132,6 +182,7 @@ public sealed class MovieMetadataSignalTests
 
         // assert
         thrown.ParamName.ShouldBe("keywords");
+        thrown.Message.ShouldStartWith("An available signal requires at least one value.");
     }
 
     [Theory]
@@ -145,6 +196,7 @@ public sealed class MovieMetadataSignalTests
 
         // assert
         thrown.ParamName.ShouldBe("keywords");
+        thrown.Message.ShouldStartWith("Only an available signal may carry values.");
     }
 
     [Fact]
@@ -158,6 +210,7 @@ public sealed class MovieMetadataSignalTests
 
         // assert
         thrown.ParamName.ShouldBe("keywords");
+        thrown.Message.ShouldStartWith("Keyword ids must be distinct.");
     }
 
     [Fact]

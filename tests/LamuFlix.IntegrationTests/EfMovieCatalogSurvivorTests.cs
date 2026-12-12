@@ -17,6 +17,52 @@ namespace LamuFlix.IntegrationTests;
 public sealed class EfMovieCatalogSurvivorTests(PostgresFixture fixture)
 {
     [Fact]
+    public async Task GetDetailsAsync_EmptyOrderedTmdbCast_DoesNotFallBackToOtherCredits()
+    {
+        // arrange
+        await fixture.ResetAsync(TestContext.Current.CancellationToken);
+        await using var context = fixture.CreateMigratedContext();
+        var movie = Movie("No credited cast", "empty-ordered-cast");
+        movie.Actors.Add(new ActorRecord { Name = "Other credit" });
+        movie.TmdbCastOrder = [];
+        context.Movies.Add(movie);
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        var id = movie.Id;
+        id.ShouldNotBeNull();
+
+        // act
+        var details = await new EfMovieCatalog(context).GetDetailsAsync(id, TestContext.Current.CancellationToken);
+
+        // assert
+        details.ShouldNotBeNull();
+        details.Metadata.ShouldNotBeNull();
+        details.Metadata.Actors.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task GetDetailsAsync_OrderedTmdbCredits_TakesBillingOrderOverPrimaryCast()
+    {
+        // arrange
+        await fixture.ResetAsync(TestContext.Current.CancellationToken);
+        await using var context = fixture.CreateMigratedContext();
+        var movie = Movie("Ordered", "ordered-cast");
+        movie.Actors.Add(new ActorRecord { Name = "Alphabetical Lead" });
+        movie.TmdbCastOrder = [.. Enumerable.Range(1, 12).Select(index => $"Billed {index:D2}")];
+        context.Movies.Add(movie);
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        var id = movie.Id;
+        id.ShouldNotBeNull();
+
+        // act
+        var details = await new EfMovieCatalog(context).GetDetailsAsync(id, TestContext.Current.CancellationToken);
+
+        // assert
+        details.ShouldNotBeNull();
+        details.Metadata.ShouldNotBeNull();
+        details.Metadata.Actors.ShouldBe(Enumerable.Range(1, 10).Select(index => $"Billed {index:D2}"));
+    }
+
+    [Fact]
     public async Task GetDetailsAsync_TmdbCast_SupplementsPrimaryCastAndLimitsDisplay()
     {
         // arrange

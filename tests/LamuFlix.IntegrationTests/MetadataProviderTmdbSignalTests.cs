@@ -131,8 +131,42 @@ public sealed class MetadataProviderTmdbSignalTests(SecondaryMetadataProviderPro
         signals.Keywords.ShouldBe([new MovieKeyword(2001, "Dystopia"), new MovieKeyword(9715, "Superhero")]);
         signals.FullCastAvailability.ShouldBe(SignalAvailability.Available);
         signals.FullCast.ShouldBe(["Keanu Reeves", "Carrie-Anne Moss"], ignoreOrder: true);
+        signals.OrderedCast.ShouldNotBeNull().ShouldBe(["Keanu Reeves", "Carrie-Anne Moss"]);
         signals.FullCast.ShouldNotContain("Lana Wachowski");
         signals.CollectionAvailability.ShouldBe(SignalAvailability.Available);
+    }
+
+    [Fact]
+    public async Task FindAsync_UnorderedCredits_ReturnsTenInTmdbBillingOrder()
+    {
+        // arrange
+        var cast = string.Join(",", Enumerable.Range(0, 12).Reverse().Select(index =>
+            $"{{\"id\":{index + 1},\"name\":\"Actor {index:D2}\",\"order\":{index}}}"));
+        StubFoundMovie(creditBody: $"{{\"id\":603,\"cast\":[{cast}]}}");
+        var services = probe.BuildServices();
+
+        // act
+        var signals = Signals(await FindAsync(services, "The Matrix"));
+
+        // assert
+        signals.FullCast.Count.ShouldBe(12);
+        signals.OrderedCast.ShouldNotBeNull().ShouldBe(
+            Enumerable.Range(0, 10).Select(index => $"Actor {index:D2}"));
+    }
+
+    [Fact]
+    public async Task FindAsync_MissingBillingOrder_KeepsFullCastButDoesNotInventOrder()
+    {
+        // arrange
+        StubFoundMovie(creditBody: """{"id":603,"cast":[{"id":1,"name":"Actor"}]}""");
+        var services = probe.BuildServices();
+
+        // act
+        var signals = Signals(await FindAsync(services, "The Matrix"));
+
+        // assert
+        signals.FullCast.ShouldContain("Actor");
+        signals.OrderedCast.ShouldBeNull();
     }
 
     [Fact]

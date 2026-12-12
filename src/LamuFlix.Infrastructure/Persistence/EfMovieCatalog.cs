@@ -117,6 +117,7 @@ public sealed class EfMovieCatalog(LamuFlixDbContext dbContext) : IMovieCatalog
                 movie.Writers.Select(writer => writer.Name).ToList(),
                 movie.Keywords.Select(keyword => new KeywordRow(keyword.Id, keyword.Name)).ToList(),
                 movie.FullCast.Select(actor => actor.Name).ToList(),
+                movie.TmdbCastOrder,
                 movie.CollectionId,
                 movie.Collection == null ? null : movie.Collection.Name,
                 movie.Status,
@@ -272,9 +273,12 @@ public sealed class EfMovieCatalog(LamuFlixDbContext dbContext) : IMovieCatalog
     private static bool HasCastMetadata(MovieDetailsRecord record) =>
         record.Directors.Count > 0
         || record.Actors.Count > 0
-        || record.FullCast.Count > 0;
+        || record.FullCast.Count > 0
+        || record.TmdbCastOrder is { Length: > 0 };
 
-    private static string[] DisplayCast(MovieDetailsRecord record) =>
+    private static string[] DisplayCast(MovieDetailsRecord record) => record.TmdbCastOrder is { } cast
+        ? [.. cast.Take(DisplayCastLimit)]
+        :
         [..
         record.Actors.Order(StringComparer.OrdinalIgnoreCase)
             .Concat(record.FullCast.Order(StringComparer.OrdinalIgnoreCase))
@@ -313,6 +317,7 @@ public sealed class EfMovieCatalog(LamuFlixDbContext dbContext) : IMovieCatalog
         List<string> Writers,
         List<KeywordRow> Keywords,
         List<string> FullCast,
+        string[]? TmdbCastOrder,
         int? CollectionId,
         string? CollectionName,
         EnrichmentStatus Status,

@@ -19,7 +19,8 @@ public sealed record MovieSignalSnapshot
         IEnumerable<MovieKeyword>? keywords = null,
         SignalAvailability fullCastAvailability = SignalAvailability.Unavailable,
         IEnumerable<string>? fullCast = null,
-        SignalAvailability collectionAvailability = SignalAvailability.Unavailable)
+        SignalAvailability collectionAvailability = SignalAvailability.Unavailable,
+        IEnumerable<string>? orderedCast = null)
     {
         var keywordValues = MaterializeKeywords(keywords);
         RequireAvailability(keywordAvailability, keywordValues.Length, nameof(keywords));
@@ -32,6 +33,7 @@ public sealed record MovieSignalSnapshot
         Keywords = keywordValues;
         FullCastAvailability = fullCastAvailability;
         FullCast = castValues;
+        OrderedCast = orderedCast?.ToImmutableArray();
         CollectionAvailability = collectionAvailability;
     }
 
@@ -43,17 +45,20 @@ public sealed record MovieSignalSnapshot
 
     public ImmutableHashSet<string> FullCast { get; }
 
+    public ImmutableArray<string>? OrderedCast { get; }
+
     public SignalAvailability CollectionAvailability { get; }
 
     public static MovieSignalSnapshot? FromPersisted(
         IEnumerable<MovieKeyword> keywords,
         IEnumerable<string> fullCast,
-        bool collectionAvailable)
+        bool collectionAvailable,
+        IEnumerable<string>? orderedCast = null)
     {
         var keywordValues = keywords.ToImmutableArray();
         var castValues = fullCast.ToImmutableHashSet(StringComparer.OrdinalIgnoreCase);
 
-        return HasAnySignal(keywordValues.IsEmpty, castValues.IsEmpty, collectionAvailable)
+        return HasAnySignal(keywordValues.IsEmpty, castValues.IsEmpty, collectionAvailable) || orderedCast is not null
             ? new MovieSignalSnapshot(
                 keywordAvailability: keywordValues.IsEmpty ? SignalAvailability.Unavailable : SignalAvailability.Available,
                 keywords: keywordValues,
@@ -61,7 +66,8 @@ public sealed record MovieSignalSnapshot
                 fullCast: castValues,
                 collectionAvailability: collectionAvailable
                     ? SignalAvailability.Available
-                    : SignalAvailability.Unavailable)
+                    : SignalAvailability.Unavailable,
+                orderedCast: orderedCast)
             : null;
     }
 
@@ -74,6 +80,7 @@ public sealed record MovieSignalSnapshot
         && SameKeywords(Keywords, other.Keywords)
         && FullCastAvailability == other.FullCastAvailability
         && FullCast.SetEquals(other.FullCast)
+        && SameOrderedCast(OrderedCast, other.OrderedCast)
         && CollectionAvailability == other.CollectionAvailability;
 
     public override int GetHashCode()
@@ -83,6 +90,13 @@ public sealed record MovieSignalSnapshot
         hash.Add(KeywordHash(Keywords));
         hash.Add(FullCastAvailability);
         hash.Add(SetHash(FullCast));
+        if (OrderedCast is { } ordered)
+        {
+            foreach (var name in ordered)
+            {
+                hash.Add(name, StringComparer.Ordinal);
+            }
+        }
         hash.Add(CollectionAvailability);
         return hash.ToHashCode();
     }
@@ -141,6 +155,9 @@ public sealed record MovieSignalSnapshot
             throw new ArgumentException("Keyword ids must be distinct.", nameof(keywords));
         }
     }
+
+    private static bool SameOrderedCast(ImmutableArray<string>? left, ImmutableArray<string>? right) =>
+        left is null ? right is null : right is { } values && left.Value.SequenceEqual(values);
 
     private static bool SameKeywords(ImmutableArray<MovieKeyword> left, ImmutableArray<MovieKeyword> right) =>
         left.Length == right.Length && left.All(keyword => right.Contains(keyword));

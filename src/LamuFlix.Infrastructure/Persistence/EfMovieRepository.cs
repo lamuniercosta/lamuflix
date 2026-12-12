@@ -827,6 +827,7 @@ public sealed class EfMovieRepository : IMovieRepository, IAsyncDisposable, IDis
     {
         if (metadata is null)
         {
+            record.TmdbCastOrder = null;
             record.Actors.Clear();
             record.Directors.Clear();
             record.Genres.Clear();
@@ -943,6 +944,11 @@ public sealed class EfMovieRepository : IMovieRepository, IAsyncDisposable, IDis
         if (availability == SignalAvailability.Unavailable)
         {
             return;
+        }
+
+        if (signals?.OrderedCast is { } ordered)
+        {
+            record.TmdbCastOrder = [.. ordered];
         }
 
         await ReplaceRoleAsync(db.Actors, record.FullCast, DesiredFullCast(signals, availability), actor => actor.Name,
@@ -1379,6 +1385,7 @@ public sealed class EfMovieRepository : IMovieRepository, IAsyncDisposable, IDis
 
         if (baseline.TmdbId != movie.TmdbId)
         {
+            record.TmdbCastOrder = null;
             record.TmdbId = movie.TmdbId;
         }
     }
@@ -1478,7 +1485,8 @@ public sealed class EfMovieRepository : IMovieRepository, IAsyncDisposable, IDis
                 .OrderBy(keyword => keyword.Id)
                 .Select(keyword => new MovieKeyword(keyword.Id, keyword.Name)),
             record.FullCast.Select(actor => actor.Name),
-            record.CollectionId is not null);
+            record.CollectionId is not null,
+            record.TmdbCastOrder);
 
     private sealed class TrackedMovie(Movie movie, MovieRecord record, Baseline baseline)
     {
