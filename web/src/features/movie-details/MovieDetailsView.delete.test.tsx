@@ -41,7 +41,7 @@ afterEach(() => {
 });
 
 describe('MovieDetailsView destructive removal', () => {
-  it('confirms removal, invalidates the details/browse/watchlist caches, and returns to the library', async () => {
+  it('confirms removal, returns to the library without refetching details, and invalidates the browse/watchlist caches', async () => {
     let deleteCalls = 0;
     let getCalls = 0;
     server.use(
@@ -59,6 +59,7 @@ describe('MovieDetailsView destructive removal', () => {
     libraryClient.setQueryData(watchlistFilteredKey, { items: [], totalCount: 0 });
 
     await screen.findByRole('heading', { name: 'Dune' });
+    const getsAfterLoad = getCalls;
     await openAndConfirmRemoval();
 
     await waitFor(() => expect(deleteCalls).toBe(1));
@@ -67,7 +68,7 @@ describe('MovieDetailsView destructive removal', () => {
       expect(libraryClient.getQueryState(browseMoviesQueryKey)?.isInvalidated).toBe(true),
     );
     expect(libraryClient.getQueryState(watchlistFilteredKey)?.isInvalidated).toBe(true);
-    await waitFor(() => expect(getCalls).toBeGreaterThan(1));
+    expect(getCalls).toBe(getsAfterLoad);
   });
 
   it('returns to the library through the shared notification without a synthetic popstate', async () => {
@@ -198,7 +199,7 @@ describe('MovieDetailsView destructive removal', () => {
     expect(deleteCalls).toBe(1);
   });
 
-  it('shows an error and a retry for a failure other than 404, and stays on details', async () => {
+  it('shows an error and a retry for a 500 failure, and stays on details', async () => {
     let deleteCalls = 0;
     server.use(
       http.get('*/api/movies/:id', () => HttpResponse.json(movieDetails)),
@@ -223,54 +224,44 @@ describe('MovieDetailsView destructive removal', () => {
     await waitFor(() => expect(window.location.pathname).toBe('/'));
   });
 
-  it('treats a DELETE 404 as confirmed absence with no error, no retry, and invalidated caches', async () => {
+  it('shows an error and a retry for a DELETE 404, and stays on details', async () => {
+    let deleteCalls = 0;
     let getCalls = 0;
     server.use(
       http.get('*/api/movies/:id', () => {
         getCalls += 1;
         return HttpResponse.json(movieDetails);
       }),
-      http.delete('*/api/movies/:id', () => new HttpResponse(null, { status: 404 })),
+      http.delete('*/api/movies/:id', () => {
+        deleteCalls += 1;
+        return deleteCalls === 1
+          ? new HttpResponse(null, { status: 404 })
+          : new HttpResponse(null, { status: 204 });
+      }),
     );
     const { libraryClient } = renderView();
     libraryClient.setQueryData(browseMoviesQueryKey, { items: [], totalCount: 0 });
 
     await screen.findByRole('heading', { name: 'Dune' });
+    const getsAfterLoad = getCalls;
     await openAndConfirmRemoval();
 
+    expect(await screen.findByText('Could not remove this movie.')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not remove this movie.');
+    expect(window.location.pathname).toBe('/movies/1');
+    expect(libraryClient.getQueryState(browseMoviesQueryKey)?.isInvalidated).toBeFalsy();
+    expect(getCalls).toBe(getsAfterLoad);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(deleteCalls).toBe(2));
     await waitFor(() => expect(window.location.pathname).toBe('/'));
-    expect(screen.queryByText('Could not remove this movie.')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    await waitFor(() =>
-      expect(libraryClient.getQueryState(browseMoviesQueryKey)?.isInvalidated).toBe(true),
-    );
-    await waitFor(() => expect(getCalls).toBeGreaterThan(1));
+    expect(getCalls).toBe(getsAfterLoad);
   });
 
   it('invalidates custom sort and paginated browse caches on 204', async () => {
     server.use(
       http.get('*/api/movies/:id', () => HttpResponse.json(movieDetails)),
       http.delete('*/api/movies/:id', () => new HttpResponse(null, { status: 204 })),
-    );
-    const { libraryClient } = renderView();
-    libraryClient.setQueryData(customSortKey, { items: [], totalCount: 0 });
-    libraryClient.setQueryData(paginatedKey, { items: [], totalCount: 0 });
-
-    await screen.findByRole('heading', { name: 'Dune' });
-    await openAndConfirmRemoval();
-
-    await waitFor(() => expect(window.location.pathname).toBe('/'));
-    await waitFor(() =>
-      expect(libraryClient.getQueryState(customSortKey)?.isInvalidated).toBe(true),
-    );
-    expect(libraryClient.getQueryState(paginatedKey)?.isInvalidated).toBe(true);
-  });
-
-  it('invalidates custom sort and paginated browse caches on 404', async () => {
-    server.use(
-      http.get('*/api/movies/:id', () => HttpResponse.json(movieDetails)),
-      http.delete('*/api/movies/:id', () => new HttpResponse(null, { status: 404 })),
     );
     const { libraryClient } = renderView();
     libraryClient.setQueryData(customSortKey, { items: [], totalCount: 0 });
