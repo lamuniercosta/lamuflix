@@ -152,39 +152,45 @@ describe('filterQuery rating range', () => {
   });
 });
 
-describe('filterQuery collectionId', () => {
-  it('parses a single positive collection id', () => {
-    expect(String(parseFilterQuery('collectionId=7').collectionId)).toBe('7');
-    expect(parseFilterQuery('').collectionId).toBeNull();
+describe('filterQuery folderCollection', () => {
+  it('parses a single folder collection name', () => {
+    expect(parseFilterQuery('folderCollection=Dune%20Collection').folderCollection).toBe(
+      'Dune Collection',
+    );
+    expect(parseFilterQuery('').folderCollection).toBeNull();
   });
 
-  it('rejects malformed, nonpositive, empty and repeated collection ids', () => {
+  it('rejects empty, whitespace, path separator and repeated folder collections', () => {
     for (const input of [
-      'collectionId=0',
-      'collectionId=-3',
-      'collectionId=abc',
-      'collectionId=',
-      'collectionId=1&collectionId=2',
+      'folderCollection=',
+      'folderCollection=%20%20',
+      'folderCollection=Bond%2FCollection',
+      'folderCollection=Bond%5CCollection',
+      'folderCollection=One&folderCollection=Two',
     ]) {
-      expect(parseFilterQuery(input).collectionId).toBeNull();
+      expect(parseFilterQuery(input).folderCollection).toBeNull();
     }
   });
 
-  it('keeps collectionId in the compact URL and the canonical API query', () => {
-    expect(toUrlQuery('collectionId=7')).toBe('collectionId=7');
-    expect(toUrlQuery('collectionId=7&page=1&sort=Title')).toBe('collectionId=7');
-    expect(toUrlQuery('collectionId=0')).toBe('');
-    expect(toApiQuery('collectionId=7')).toBe(
-      'collectionId=7&sort=Title&direction=Ascending&page=1&pageSize=20',
+  it('keeps folderCollection in the compact URL and the canonical API query', () => {
+    expect(toUrlQuery('folderCollection=Dune%20Collection')).toBe(
+      'folderCollection=Dune+Collection',
     );
-    expect(toApiQuery('collectionId=abc')).toBe(
+    expect(toUrlQuery('folderCollection=Dune%20Collection&page=1&sort=Title')).toBe(
+      'folderCollection=Dune+Collection',
+    );
+    expect(toUrlQuery('folderCollection=Bond%2FCollection')).toBe('');
+    expect(toApiQuery('folderCollection=Dune%20Collection')).toBe(
+      'folderCollection=Dune+Collection&sort=Title&direction=Ascending&page=1&pageSize=20',
+    );
+    expect(toApiQuery('folderCollection=Bond%2FCollection')).toBe(
       'sort=Title&direction=Ascending&page=1&pageSize=20',
     );
   });
 
-  it('preserves collectionId alongside other filters', () => {
-    expect(toUrlQuery('text=dune&collectionId=7&statuses=Pending')).toBe(
-      'text=dune&statuses=Pending&collectionId=7',
+  it('preserves folderCollection alongside other filters', () => {
+    expect(toUrlQuery('text=dune&folderCollection=Dune%20Collection&statuses=Pending')).toBe(
+      'text=dune&statuses=Pending&folderCollection=Dune+Collection',
     );
   });
 });

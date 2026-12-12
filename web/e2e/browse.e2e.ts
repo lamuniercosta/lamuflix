@@ -101,7 +101,7 @@ test.describe('browse URL state parity', () => {
     await expect(grid.getByRole('link', { name: excludedTitle, exact: true })).toHaveCount(0);
     await expect(page.locator('.library-tag-list .lamu-tag-value')).toHaveText(/Animation/);
 
-    await page.goto(`${context.baseURL}/?collectionId=abc`);
+    await page.goto(`${context.baseURL}/?folderCollection=Bond%2FCollection`);
     await expect(page.getByRole('alert')).toHaveCount(0);
     for (const title of context.seedTitles) {
       await expect(grid.getByRole('link', { name: title, exact: true })).toBeVisible({

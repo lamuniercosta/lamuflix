@@ -809,20 +809,20 @@ describe('FilterPanel', () => {
 });
 
 describe('FilterPanel collection section', () => {
-  type CollectionDto = components['schemas']['CollectionDto'];
+  type FolderCollectionDto = components['schemas']['FolderCollectionDto'];
 
-  function collection(value: Partial<CollectionDto>): CollectionDto {
-    return { id: 1, name: 'Collection', movieCount: 0, ...value } as CollectionDto;
+  function folderCollection(value: Partial<FolderCollectionDto>): FolderCollectionDto {
+    return { name: 'Collection', movieCount: 0, ...value } as FolderCollectionDto;
   }
 
-  function CollectionHost({ onChange }: { onChange: (value: unknown) => void }) {
+  function FolderCollectionHost({ onChange }: { onChange: (value: unknown) => void }) {
     const [q, setQ] = React.useState(parseFilterQuery(''));
     return (
       <FilterPanel
         query={q}
-        collections={[
-          collection({ id: 3, name: 'Dune Collection', movieCount: 2 }),
-          collection({ id: 4, name: 'Arrival Collection', movieCount: 1 }),
+        folderCollections={[
+          folderCollection({ name: 'Dune Collection', movieCount: 2 }),
+          folderCollection({ name: 'Arrival Collection', movieCount: 1 }),
         ]}
         genres={[genre({ id: 1, name: 'Action', movieCount: 4 })]}
         onChange={(next) => {
@@ -836,9 +836,9 @@ describe('FilterPanel collection section', () => {
   it('renders the Collection fieldset with sorted sr-only checkboxes and count suffixes', () => {
     render(
       <FilterPanel
-        collections={[
-          collection({ id: 4, name: 'Zeta', movieCount: 1 }),
-          collection({ id: 3, name: 'Alpha', movieCount: 2 }),
+        folderCollections={[
+          folderCollection({ name: 'Zeta', movieCount: 1 }),
+          folderCollection({ name: 'Alpha', movieCount: 2 }),
         ]}
       />,
     );
@@ -853,28 +853,12 @@ describe('FilterPanel collection section', () => {
     expect(alpha.parentElement).toHaveClass('lamu-filter-row');
   });
 
-  it('breaks equal names by id', () => {
-    render(
-      <FilterPanel
-        collections={[
-          collection({ id: 9, name: 'Same', movieCount: 1 }),
-          collection({ id: 2, name: 'Same', movieCount: 2 }),
-        ]}
-      />,
-    );
-
-    const group = screen.getByRole('group', { name: 'Collection' });
-    const boxes = within(group).getAllByRole('checkbox');
-    expect(boxes[0]).toHaveAccessibleName(/2 movies/);
-    expect(boxes[1]).toHaveAccessibleName(/1 movies/);
-  });
-
   it('selects a single collection, writes the URL key and resets page', () => {
     const onChange = vi.fn();
     render(
       <FilterPanel
         query={parseFilterQuery('page=3&text=dune')}
-        collections={[collection({ id: 3, name: 'Dune Collection', movieCount: 2 })]}
+        folderCollections={[folderCollection({ name: 'Dune Collection', movieCount: 2 })]}
         onChange={onChange}
       />,
     );
@@ -882,33 +866,37 @@ describe('FilterPanel collection section', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: /Dune Collection/ }));
 
     const last = onChange.mock.calls.at(-1)?.[0] as ReturnType<typeof parseFilterQuery>;
-    expect(String(last.collectionId)).toBe('3');
+    expect(last.folderCollection).toBe('Dune Collection');
     expect(last.page).toBe(1);
     expect(last.text).toBe('dune');
-    expect(new URLSearchParams(window.location.search).get('collectionId')).toBe('3');
+    expect(new URLSearchParams(window.location.search).get('folderCollection')).toBe(
+      'Dune Collection',
+    );
     expect(new URLSearchParams(window.location.search).get('page')).toBeNull();
   });
 
   it('replaces the selection when another chip is checked', () => {
     const onChange = vi.fn();
-    render(<CollectionHost onChange={onChange} />);
+    render(<FolderCollectionHost onChange={onChange} />);
 
     fireEvent.click(screen.getByRole('checkbox', { name: /Dune Collection/ }));
     fireEvent.click(screen.getByRole('checkbox', { name: /Arrival Collection/ }));
 
     const last = onChange.mock.calls.at(-1)?.[0] as ReturnType<typeof parseFilterQuery>;
-    expect(String(last.collectionId)).toBe('4');
+    expect(last.folderCollection).toBe('Arrival Collection');
     expect(screen.getByRole('checkbox', { name: /Dune Collection/ })).not.toBeChecked();
     expect(screen.getByRole('checkbox', { name: /Arrival Collection/ })).toBeChecked();
-    expect(new URLSearchParams(window.location.search).getAll('collectionId')).toEqual(['4']);
+    expect(new URLSearchParams(window.location.search).getAll('folderCollection')).toEqual([
+      'Arrival Collection',
+    ]);
   });
 
   it('clears the selection when the active chip is unchecked', () => {
     const onChange = vi.fn();
     render(
       <FilterPanel
-        query={parseFilterQuery('collectionId=3&page=2')}
-        collections={[collection({ id: 3, name: 'Dune Collection', movieCount: 2 })]}
+        query={parseFilterQuery('folderCollection=Dune%20Collection&page=2')}
+        folderCollections={[folderCollection({ name: 'Dune Collection', movieCount: 2 })]}
         onChange={onChange}
       />,
     );
@@ -918,17 +906,19 @@ describe('FilterPanel collection section', () => {
     fireEvent.click(box);
 
     const last = onChange.mock.calls.at(-1)?.[0] as ReturnType<typeof parseFilterQuery>;
-    expect(last.collectionId).toBeNull();
+    expect(last.folderCollection).toBeNull();
     expect(last.page).toBe(1);
-    expect(new URLSearchParams(window.location.search).get('collectionId')).toBeNull();
+    expect(new URLSearchParams(window.location.search).get('folderCollection')).toBeNull();
   });
 
   it('clears the collection selection on Clear all while preserving sort', () => {
     const onChange = vi.fn();
     render(
       <FilterPanel
-        query={parseFilterQuery('collectionId=3&sort=Year&direction=Descending')}
-        collections={[collection({ id: 3, name: 'Dune Collection', movieCount: 2 })]}
+        query={parseFilterQuery(
+          'folderCollection=Dune%20Collection&sort=Year&direction=Descending',
+        )}
+        folderCollections={[folderCollection({ name: 'Dune Collection', movieCount: 2 })]}
         onChange={onChange}
       />,
     );
@@ -936,14 +926,17 @@ describe('FilterPanel collection section', () => {
     fireEvent.click(screen.getByRole('button', { name: /clear all/i }));
 
     const last = onChange.mock.calls.at(-1)?.[0] as ReturnType<typeof parseFilterQuery>;
-    expect(last.collectionId).toBeNull();
+    expect(last.folderCollection).toBeNull();
     expect(last.sort).toBe('Year');
-    expect(new URLSearchParams(window.location.search).get('collectionId')).toBeNull();
+    expect(new URLSearchParams(window.location.search).get('folderCollection')).toBeNull();
   });
 
   it('omits the Collection group when the facet is healthy-empty and keeps other groups', () => {
     const { container } = render(
-      <FilterPanel collections={[]} genres={[genre({ id: 1, name: 'Action', movieCount: 4 })]} />,
+      <FilterPanel
+        folderCollections={[]}
+        genres={[genre({ id: 1, name: 'Action', movieCount: 4 })]}
+      />,
     );
 
     expect(screen.queryByRole('group', { name: 'Collection' })).not.toBeInTheDocument();
@@ -955,7 +948,7 @@ describe('FilterPanel collection section', () => {
     expect(container.querySelector('.lamu-skeleton')).toBeNull();
   });
 
-  it('omits the Collection group when no collections prop is supplied', () => {
+  it('omits the Collection group when no folderCollections prop is supplied', () => {
     render(<FilterPanel />);
 
     expect(screen.queryByRole('group', { name: 'Collection' })).not.toBeInTheDocument();
@@ -964,8 +957,8 @@ describe('FilterPanel collection section', () => {
   it('keeps the Collection group and alert when the collection fetch failed', () => {
     render(
       <FilterPanel
-        collections={[]}
-        collectionsError={new Error('collections failed')}
+        folderCollections={[]}
+        folderCollectionsError={new Error('collections failed')}
         genres={[genre({ id: 1, name: 'Action', movieCount: 4 })]}
       />,
     );
@@ -975,27 +968,22 @@ describe('FilterPanel collection section', () => {
     expect(screen.getByRole('group', { name: 'Genres' })).toBeInTheDocument();
   });
 
-  it('keeps the Collection group when the facet failed through the singular error prop', () => {
-    render(<FilterPanel collections={[]} collectionError={new Error('collection failed')} />);
-
-    expect(screen.getByRole('group', { name: 'Collection' })).toBeInTheDocument();
-    expect(screen.getByRole('alert')).toHaveTextContent('Collections could not be loaded.');
-  });
-
   it('retains an active collection selection while the hidden facet writes nothing', () => {
     const onChange = vi.fn();
-    window.history.replaceState({}, '', '/?collectionId=4');
-    render(<FilterPanel collections={[]} onChange={onChange} />);
+    window.history.replaceState({}, '', '/?folderCollection=Arrival%20Collection');
+    render(<FilterPanel folderCollections={[]} onChange={onChange} />);
 
     expect(screen.queryByRole('group', { name: 'Collection' })).not.toBeInTheDocument();
     expect(onChange).not.toHaveBeenCalled();
-    expect(new URLSearchParams(window.location.search).get('collectionId')).toBe('4');
+    expect(new URLSearchParams(window.location.search).get('folderCollection')).toBe(
+      'Arrival Collection',
+    );
   });
 
   it('shows an independent collection error and keeps genres usable', () => {
     render(
       <FilterPanel
-        collectionsError={new Error('collections failed')}
+        folderCollectionsError={new Error('collections failed')}
         genres={[genre({ id: 1, name: 'Action', movieCount: 4 })]}
       />,
     );
@@ -1007,7 +995,7 @@ describe('FilterPanel collection section', () => {
   it('renders hostile collection names as plain text', () => {
     const hostile = '<img src=x onerror=alert(1)> & "Dune"';
     const { container } = render(
-      <FilterPanel collections={[collection({ id: 3, name: hostile, movieCount: 1 })]} />,
+      <FilterPanel folderCollections={[folderCollection({ name: hostile, movieCount: 1 })]} />,
     );
 
     expect(screen.getByText(hostile)).toBeInTheDocument();
@@ -1017,7 +1005,9 @@ describe('FilterPanel collection section', () => {
 
   it('renders an overlong name inside a single row', () => {
     const overlong = 'C'.repeat(180);
-    render(<FilterPanel collections={[collection({ id: 3, name: overlong, movieCount: 1 })]} />);
+    render(
+      <FilterPanel folderCollections={[folderCollection({ name: overlong, movieCount: 1 })]} />,
+    );
 
     const group = screen.getByRole('group', { name: 'Collection' });
     expect(within(group).getAllByRole('checkbox')).toHaveLength(1);

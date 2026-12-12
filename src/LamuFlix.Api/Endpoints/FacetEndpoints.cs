@@ -25,10 +25,10 @@ internal static class FacetEndpoints
             .WithSummary("List the stored genres.")
             .Produces<GenreDto[]>();
 
-        api.MapGet("/collections", GetCollectionsAsync)
-            .WithName("GetCollections")
-            .WithSummary("List the stored collections with current members.")
-            .Produces<CollectionDto[]>();
+        api.MapGet("/folder-collections", GetFolderCollectionsAsync)
+            .WithName("GetFolderCollections")
+            .WithSummary("List the on-disk collection folders with current members.")
+            .Produces<FolderCollectionDto[]>();
 
         api.MapGet("/people", GetPeopleAsync)
             .WithName("GetPeople")
@@ -52,12 +52,12 @@ internal static class FacetEndpoints
         return TypedResults.Ok(genres.Select(genre => new GenreDto(genre.Id, genre.Name, genre.MovieCount)).ToArray());
     }
 
-    private static async Task<Ok<CollectionDto[]>> GetCollectionsAsync(
-        IQueryHandler<GetCollectionsQuery, IReadOnlyList<CollectionFacet>> handler,
+    private static async Task<Ok<FolderCollectionDto[]>> GetFolderCollectionsAsync(
+        IQueryHandler<GetFolderCollectionsQuery, IReadOnlyList<FolderCollectionFacet>> handler,
         CancellationToken cancellationToken)
     {
-        var collections = await handler.HandleAsync(new GetCollectionsQuery(), cancellationToken);
-        return TypedResults.Ok(collections.Select(collection => new CollectionDto(collection.Id, collection.Name, collection.MovieCount)).ToArray());
+        var collections = await handler.HandleAsync(new GetFolderCollectionsQuery(), cancellationToken);
+        return TypedResults.Ok(collections.Select(collection => new FolderCollectionDto(collection.Name, collection.MovieCount)).ToArray());
     }
 
     private static async Task<Ok<PersonDto[]>> GetPeopleAsync(

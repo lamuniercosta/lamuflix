@@ -15,11 +15,11 @@ public sealed class MovieQueryValidator : AbstractValidator<MovieQuery>
         RuleFor(query => query.Runtime).Must(IsValidRuntime);
         RuleFor(query => query.Year).Must(IsValidYear);
         RuleFor(query => query.Rating).Must(IsValidRating);
-        RuleFor(query => query.CollectionId).Must(IsValidCollectionId);
+        RuleFor(query => query.FolderCollection).Must(IsValidFolderCollection);
     }
 
-    private static bool IsValidCollectionId(int? collectionId) =>
-        collectionId is null or > 0;
+    private static bool IsValidFolderCollection(string? folderCollection) =>
+        folderCollection is null || MovieQueryString.IsValidFolderCollectionName(folderCollection);
 
     private static bool IsValidRuntime(RuntimeRange? runtime)
     {

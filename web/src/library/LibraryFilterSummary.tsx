@@ -24,7 +24,6 @@ export interface FilterNameLookups {
   genreNameById: ReadonlyMap<string, string>;
   actorNameById: ReadonlyMap<string, string>;
   directorNameById: ReadonlyMap<string, string>;
-  collectionNameById: ReadonlyMap<string, string>;
 }
 
 // eslint-disable-next-line react-refresh/only-export-components -- Q12 chip builder
@@ -143,19 +142,18 @@ function directorChip(query: FilterQuery, names: FilterNameLookups): FilterChip 
   };
 }
 
-function collectionChip(query: FilterQuery, names: FilterNameLookups): FilterChip | null {
-  if (query.collectionId == null) {
+function collectionChip(query: FilterQuery): FilterChip | null {
+  if (query.folderCollection == null) {
     return null;
   }
-  const value = String(query.collectionId);
-  const name = names.collectionNameById.get(value) ?? `Collection ${value}`;
+  const name = query.folderCollection;
   return {
     key: 'collection',
     kind: 'Collection',
     value: name,
     removeLabel: `Remove collection filter ${name}`,
     clear: (next) => {
-      next.collectionId = null;
+      next.folderCollection = null;
     },
   };
 }
@@ -205,7 +203,7 @@ export function buildFilterChips(
     },
   });
 
-  chips.push(...present([directorChip(query, names), collectionChip(query, names)]));
+  chips.push(...present([directorChip(query, names), collectionChip(query)]));
 
   pushBoundChip(chips, {
     key: 'runtimeMin',

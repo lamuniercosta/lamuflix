@@ -93,7 +93,7 @@ internal static class HandlerRegistration
         services.AddHandler<RemoveOutsideLibraryChoiceCommandHandler, RemoveOutsideLibraryChoiceCommand, Unit>();
         services.AddHandler<DeleteMovieCommandHandler, DeleteMovieCommand, Unit>();
         services.AddHandler<GetGenresQueryHandler, GetGenresQuery, IReadOnlyList<GenreFacet>>();
-        services.AddHandler<GetCollectionsQueryHandler, GetCollectionsQuery, IReadOnlyList<CollectionFacet>>();
+        services.AddHandler<GetFolderCollectionsQueryHandler, GetFolderCollectionsQuery, IReadOnlyList<FolderCollectionFacet>>();
         services.AddHandler<GetPeopleQueryHandler, GetPeopleQuery, IReadOnlyList<PersonFacet>>();
         services.AddHandler<GetDirectorsQueryHandler, GetDirectorsQuery, IReadOnlyList<DirectorFacet>>();
         services.AddScoped<RescanMovieCommandValidator>();

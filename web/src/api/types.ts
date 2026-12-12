@@ -108,9 +108,9 @@ export interface paths {
     /** List the stored genres. */
     get: operations["GetGenres"];
   };
-  "/api/collections": {
-    /** List the stored collections with current members. */
-    get: operations["GetCollections"];
+  "/api/folder-collections": {
+    /** List the on-disk collection folders with current members. */
+    get: operations["GetFolderCollections"];
   };
   "/api/people": {
     /** List the stored actor people. */
@@ -177,13 +177,6 @@ export interface components {
       /** Format: int32 */
       totalCount: number | string;
     };
-    CollectionDto: {
-      /** Format: int32 */
-      id: number | string;
-      name: string;
-      /** Format: int32 */
-      movieCount: number | string;
-    };
     DirectorDto: {
       /** Format: int32 */
       id: number | string;
@@ -197,6 +190,11 @@ export interface components {
       /** Format: int32 */
       id: number;
       enrichmentStatus: components["schemas"]["EnrichmentStatus"];
+    };
+    FolderCollectionDto: {
+      name: string;
+      /** Format: int32 */
+      movieCount: number | string;
     };
     ForYouRecommendationsPageDto: {
       items: components["schemas"]["RecommendedMovieDto"][];
@@ -518,7 +516,7 @@ export interface operations {
         MaxRating?: string;
         Statuses?: string[];
         InWatchlist?: string;
-        CollectionId?: string;
+        FolderCollection?: string;
         sort: "Title" | "Year" | "Rating" | "Runtime" | "Added";
         direction: "Ascending" | "Descending";
         page: number;
@@ -1437,13 +1435,13 @@ export interface operations {
       };
     };
   };
-  /** List the stored collections with current members. */
-  GetCollections: {
+  /** List the on-disk collection folders with current members. */
+  GetFolderCollections: {
     responses: {
       /** @description OK */
       200: {
         content: {
-          "application/json": components["schemas"]["CollectionDto"][];
+          "application/json": components["schemas"]["FolderCollectionDto"][];
         };
       };
     };

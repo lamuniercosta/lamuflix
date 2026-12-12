@@ -119,7 +119,7 @@
             }
           },
           {
-            "name": "CollectionId",
+            "name": "FolderCollection",
             "in": "query",
             "schema": {
               "type": "string"
@@ -1849,13 +1849,13 @@
         }
       }
     },
-    "/api/collections": {
+    "/api/folder-collections": {
       "get": {
         "tags": [
           "FacetEndpoints"
         ],
-        "summary": "List the stored collections with current members.",
-        "operationId": "GetCollections",
+        "summary": "List the on-disk collection folders with current members.",
+        "operationId": "GetFolderCollections",
         "responses": {
           "200": {
             "description": "OK",
@@ -1864,7 +1864,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/CollectionDto"
+                    "$ref": "#/components/schemas/FolderCollectionDto"
                   }
                 }
               }
@@ -2636,35 +2636,6 @@
           }
         }
       },
-      "CollectionDto": {
-        "required": [
-          "id",
-          "name",
-          "movieCount"
-        ],
-        "type": "object",
-        "properties": {
-          "id": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "name": {
-            "type": "string"
-          },
-          "movieCount": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          }
-        }
-      },
       "DirectorDto": {
         "required": [
           "id",
@@ -2716,6 +2687,26 @@
           },
           "enrichmentStatus": {
             "$ref": "#/components/schemas/EnrichmentStatus"
+          }
+        }
+      },
+      "FolderCollectionDto": {
+        "required": [
+          "name",
+          "movieCount"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "movieCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },

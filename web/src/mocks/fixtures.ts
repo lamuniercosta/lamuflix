@@ -287,17 +287,17 @@ const genresData = [
   { id: 2, name: 'Sci-Fi', movieCount: 5 },
 ] satisfies Schemas['GenreDto'][];
 
-const collectionsData = [
-  { id: 1, name: 'Dune Collection', movieCount: 2 },
-] satisfies Schemas['CollectionDto'][];
+const folderCollectionsData = [
+  { name: 'Dune Collection', movieCount: 2 },
+] satisfies Schemas['FolderCollectionDto'][];
 
-const hostileCollectionsData = [
-  { id: 101, name: '<img src=x onerror=alert(1)> & "Dune"', movieCount: 2 },
-] satisfies Schemas['CollectionDto'][];
+const hostileFolderCollectionsData = [
+  { name: '<img src=x onerror=alert(1)> & "Dune"', movieCount: 2 },
+] satisfies Schemas['FolderCollectionDto'][];
 
-const overlongCollectionsData = [
-  { id: 102, name: 'C'.repeat(180), movieCount: 2 },
-] satisfies Schemas['CollectionDto'][];
+const overlongFolderCollectionsData = [
+  { name: 'C'.repeat(180), movieCount: 2 },
+] satisfies Schemas['FolderCollectionDto'][];
 
 const peopleData = [
   { id: 1, name: 'Timothée Chalamet' },
@@ -381,9 +381,9 @@ export const recommendations = Object.freeze(recommendationsData);
 export const relatedMovies = Object.freeze(relatedMoviesData);
 export const forYouRecommendations = Object.freeze(forYouRecommendationsData);
 export const genres = Object.freeze(genresData);
-export const collections = Object.freeze(collectionsData);
-export const hostileCollections = Object.freeze(hostileCollectionsData);
-export const overlongCollections = Object.freeze(overlongCollectionsData);
+export const folderCollections = Object.freeze(folderCollectionsData);
+export const hostileFolderCollections = Object.freeze(hostileFolderCollectionsData);
+export const overlongFolderCollections = Object.freeze(overlongFolderCollectionsData);
 export const people = Object.freeze(peopleData);
 export const directors = Object.freeze(directorsData);
 export const movieThumbnail = movieThumbnailData;
@@ -483,7 +483,7 @@ export const success = Object.freeze({
   GetForYouRecommendations: forYouRecommendations,
   GetOutsideLibraryRecommendations: outsideLibraryRecommendations,
   GetGenres: genres,
-  GetCollections: collections,
+  GetFolderCollections: folderCollections,
   GetPeople: people,
   GetDirectors: directors,
   GetMovieThumbnail: movieThumbnail,

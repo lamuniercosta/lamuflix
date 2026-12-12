@@ -8,7 +8,6 @@ const emptyNames = {
   genreNameById: new Map<string, string>(),
   actorNameById: new Map<string, string>(),
   directorNameById: new Map<string, string>(),
-  collectionNameById: new Map<string, string>(),
 };
 
 function chipsFor(search: string, names = emptyNames) {
@@ -38,10 +37,12 @@ describe('buildFilterChips', () => {
       genreNameById: new Map([['2', 'Action']]),
       actorNameById: new Map([['7', 'Zoe Saldana']]),
       directorNameById: new Map([['3', 'Denis Villeneuve']]),
-      collectionNameById: new Map([['1', 'Dune Collection']]),
     };
 
-    const chips = chipsFor('genreIds=2&genreIds=9&actorIds=7&directorId=3&collectionId=1', names);
+    const chips = chipsFor(
+      'genreIds=2&genreIds=9&actorIds=7&directorId=3&folderCollection=Dune%20Collection',
+      names,
+    );
 
     expect(chips.map((chip) => [chip.kind, chip.value])).toEqual([
       ['Genre', 'Action'],

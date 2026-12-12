@@ -418,48 +418,46 @@ public sealed class EfMovieCatalogBrowseTests(PostgresFixture fixture) : IAsyncL
     }
 
     [Fact]
-    public async Task WhereCollection_PresentAndAbsentIds_ReturnsMembersAndLeavesUnfiltered()
+    public async Task WhereFolderCollection_PresentAndAbsentNames_ReturnsMembersAndLeavesUnfiltered()
     {
         // arrange
         await using var context = fixture.CreateMigratedContext();
-        var collection = new CollectionRecord { Id = 10, Name = "Alien" };
-        context.Collections.Add(collection);
-        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
         context.Movies.AddRange(
-            CollectionMember("Member one", "collection-member-1", collection.Id),
-            CollectionMember("Member two", "collection-member-2", collection.Id),
+            FolderMember("Member one", "007 James Bond Collection", "Casino Royale (2006)"),
+            FolderMember("Member two", "007 James Bond Collection", "Quantum of Solace (2008)"),
+            FolderMember("Underscore decoy", "Bond_Collection", "Decoy (2000)"),
+            FolderMember("Underscore lookalike", "BondXCollection", "Other (2000)"),
             MovieCatalogSeed.Create("Unattached", "collection-unattached"));
         await context.SaveChangesAsync(TestContext.Current.CancellationToken);
 
         // act
-        var matching = await context.Movies.WhereCollection(collection.Id)
+        var matching = await context.Movies.WhereFolderCollection("007 James Bond Collection")
             .Select(movie => movie.Title).ToArrayAsync(TestContext.Current.CancellationToken);
-        var unknown = await context.Movies.WhereCollection(999)
+        var underscore = await context.Movies.WhereFolderCollection("Bond_Collection")
+            .Select(movie => movie.Title).ToArrayAsync(TestContext.Current.CancellationToken);
+        var unknown = await context.Movies.WhereFolderCollection("Missing Collection")
             .CountAsync(TestContext.Current.CancellationToken);
-        var absent = await context.Movies.WhereCollection(null)
+        var absent = await context.Movies.WhereFolderCollection(null)
             .CountAsync(TestContext.Current.CancellationToken);
 
         // assert
         matching.Order().ShouldBe(new[] { "Member one", "Member two" });
+        underscore.ShouldBe(["Underscore decoy"]);
         unknown.ShouldBe(0);
-        absent.ShouldBe(3);
+        absent.ShouldBe(5);
     }
 
     [Fact]
-    public async Task BrowseAsync_CollectionWithOtherFilters_AppliesAndAcrossFilters()
+    public async Task BrowseAsync_FolderCollectionWithOtherFilters_AppliesAndAcrossFilters()
     {
         // arrange
         await using var context = fixture.CreateMigratedContext();
         var genre = new GenreRecord { Name = "Drama" };
-        var collection = new CollectionRecord { Id = 10, Name = "Alien" };
-        var other = new CollectionRecord { Id = 20, Name = "Matrix" };
-        context.Collections.AddRange(collection, other);
-        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
-        var match = CollectionMember("Matching Film", "collection-combine-match", collection.Id);
+        var match = FolderMember("Matching Film", "007 James Bond Collection", "Casino Royale (2006)");
         match.Genres.Add(genre);
-        var genreDecoy = CollectionMember("Matching Film", "collection-combine-genre", other.Id);
+        var genreDecoy = FolderMember("Matching Film", "Dune Collection", "Dune (2021)");
         genreDecoy.Genres.Add(genre);
-        var collectionDecoy = CollectionMember("Matching Film", "collection-combine-collection", collection.Id);
+        var collectionDecoy = FolderMember("Matching Film", "007 James Bond Collection", "Quantum of Solace (2008)");
         context.Movies.AddRange(match, genreDecoy, collectionDecoy);
         await context.SaveChangesAsync(TestContext.Current.CancellationToken);
         var catalog = new EfMovieCatalog(context);
@@ -467,7 +465,7 @@ public sealed class EfMovieCatalogBrowseTests(PostgresFixture fixture) : IAsyncL
         {
             Text = "Matching",
             GenreIds = [genre.Id],
-            CollectionId = collection.Id,
+            FolderCollection = "007 James Bond Collection",
             Sort = MovieSort.Title,
             Direction = SortDirection.Ascending,
             Page = new Page(1, 10)
@@ -483,19 +481,16 @@ public sealed class EfMovieCatalogBrowseTests(PostgresFixture fixture) : IAsyncL
     }
 
     [Fact]
-    public async Task BrowseAsync_UnknownCollectionId_ReturnsEmptyPage()
+    public async Task BrowseAsync_UnknownFolderCollection_ReturnsEmptyPage()
     {
         // arrange
         await using var context = fixture.CreateMigratedContext();
-        var collection = new CollectionRecord { Id = 10, Name = "Alien" };
-        context.Collections.Add(collection);
-        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
-        context.Movies.Add(CollectionMember("Member", "collection-unknown-member", collection.Id));
+        context.Movies.Add(FolderMember("Member", "007 James Bond Collection", "Casino Royale (2006)"));
         await context.SaveChangesAsync(TestContext.Current.CancellationToken);
         var catalog = new EfMovieCatalog(context);
         var request = new MovieQuery
         {
-            CollectionId = 999,
+            FolderCollection = "Missing Collection",
             Sort = MovieSort.Title,
             Direction = SortDirection.Ascending,
             Page = new Page(1, 10)
@@ -592,12 +587,8 @@ public sealed class EfMovieCatalogBrowseTests(PostgresFixture fixture) : IAsyncL
         result.TotalCount.ShouldBe(1);
     }
 
-    private static MovieRecord CollectionMember(string title, string pathSuffix, int collectionId)
-    {
-        var record = MovieCatalogSeed.Create(title, pathSuffix);
-        record.CollectionId = collectionId;
-        return record;
-    }
+    private static MovieRecord FolderMember(string title, string folder, string fileName) =>
+        MovieCatalogSeed.Create(title, $"{folder}/{fileName}");
 
     [Fact]
     public async Task BrowseAsync_Projection_ReturnsPopulatedAndNullGridScalars()

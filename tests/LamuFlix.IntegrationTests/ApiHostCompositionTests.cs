@@ -69,7 +69,7 @@ public sealed class ApiHostCompositionTests(ApiHostFactory factory) : IClassFixt
     private const string PlayMovieRoute = "/api/movies/{id}/play";
     private const string GetPlaybackCapabilitiesRoute = "/api/playback/capabilities";
     private const string GetGenresRoute = "/api/genres";
-    private const string GetCollectionsRoute = "/api/collections";
+    private const string GetFolderCollectionsRoute = "/api/folder-collections";
     private const string GetPeopleRoute = "/api/people";
     private const string GetDirectorsRoute = "/api/directors";
     private const string GetRecommendationsRoute = "/api/movies/{id:int}/recommendations";
@@ -153,9 +153,9 @@ public sealed class ApiHostCompositionTests(ApiHostFactory factory) : IClassFixt
                 typeof(IReadOnlyList<GenreFacet>)
             },
             {
-                typeof(IQueryHandler<GetCollectionsQuery, IReadOnlyList<CollectionFacet>>),
-                typeof(GetCollectionsQuery),
-                typeof(IReadOnlyList<CollectionFacet>)
+                typeof(IQueryHandler<GetFolderCollectionsQuery, IReadOnlyList<FolderCollectionFacet>>),
+                typeof(GetFolderCollectionsQuery),
+                typeof(IReadOnlyList<FolderCollectionFacet>)
             },
             {
                 typeof(IQueryHandler<GetPeopleQuery, IReadOnlyList<PersonFacet>>),
@@ -323,7 +323,7 @@ public sealed class ApiHostCompositionTests(ApiHostFactory factory) : IClassFixt
                     PlayMovieRoute,
                     GetPlaybackCapabilitiesRoute,
                     GetGenresRoute,
-                    GetCollectionsRoute,
+                    GetFolderCollectionsRoute,
                     GetPeopleRoute,
                     GetDirectorsRoute,
                     WatchedRoute,

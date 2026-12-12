@@ -23,7 +23,7 @@ public static class MovieQueryString
     private const string MaxRatingKey = "maxRating";
     private const string StatusesKey = "statuses";
     private const string InWatchlistKey = "inWatchlist";
-    private const string CollectionIdKey = "collectionId";
+    private const string FolderCollectionKey = "folderCollection";
     private const string SortKey = "sort";
     private const string DirectionKey = "direction";
     private const string PageKey = "page";
@@ -42,7 +42,7 @@ public static class MovieQueryString
         AppendRating(pairs, query.Rating);
         AppendStatuses(pairs, query.Statuses);
         AppendOptionalBool(pairs, query.InWatchlist);
-        AppendCollectionId(pairs, query.CollectionId);
+        AppendFolderCollection(pairs, query.FolderCollection);
         pairs.Add(Pair(SortKey, RequiredName(query.Sort, SortKey)));
         pairs.Add(Pair(DirectionKey, RequiredName(query.Direction, DirectionKey)));
         pairs.Add(Pair(PageKey, query.Page.Number.ToString(CultureInfo.InvariantCulture)));
@@ -94,6 +94,11 @@ public static class MovieQueryString
         return true;
     }
 
+    public static bool IsValidFolderCollectionName(string? value) =>
+        !string.IsNullOrWhiteSpace(value)
+        && value.IndexOfAny(['/', '\\']) < 0
+        && !value.Any(char.IsControl);
+
     private static bool TryApplyKey(string key, string raw, ParseState state) => key switch
     {
         TextKey => TryApplyText(raw, state),
@@ -109,7 +114,7 @@ public static class MovieQueryString
         MaxRatingKey => TryApplyMaxRating(raw, state),
         StatusesKey => TryApplyStatus(raw, state),
         InWatchlistKey => TryApplyInWatchlist(raw, state),
-        CollectionIdKey => TryApplyCollectionId(raw, state),
+        FolderCollectionKey => TryApplyFolderCollection(raw, state),
         SortKey => TryApplySort(raw, state),
         DirectionKey => TryApplyDirection(raw, state),
         PageKey => TryApplyPage(raw, state),
@@ -169,17 +174,14 @@ public static class MovieQueryString
     private static bool TryApplyInWatchlist(string raw, ParseState state) =>
         TryApplyRequiredBool(raw, state, InWatchlistKey, value => state.InWatchlist = value);
 
-    private static bool TryApplyCollectionId(string raw, ParseState state)
+    private static bool TryApplyFolderCollection(string raw, ParseState state)
     {
-        if (!state.Seen.Add(CollectionIdKey)
-            || raw.Length == 0
-            || !TryParseInt(raw, out var collectionId)
-            || collectionId <= 0)
+        if (!state.Seen.Add(FolderCollectionKey) || !IsValidFolderCollectionName(raw))
         {
             return false;
         }
 
-        state.CollectionId = collectionId;
+        state.FolderCollection = raw;
         return true;
     }
 
@@ -391,7 +393,7 @@ public static class MovieQueryString
             Rating = rating,
             Statuses = [.. state.Statuses],
             InWatchlist = state.InWatchlist,
-            CollectionId = state.CollectionId,
+            FolderCollection = state.FolderCollection,
             Sort = state.Sort,
             Direction = state.Direction,
             Page = new Page(state.Page.GetValueOrDefault(), state.PageSize.GetValueOrDefault()),
@@ -500,19 +502,19 @@ public static class MovieQueryString
         }
     }
 
-    private static void AppendCollectionId(List<string> pairs, int? collectionId)
+    private static void AppendFolderCollection(List<string> pairs, string? folderCollection)
     {
-        if (collectionId is null)
+        if (folderCollection is null)
         {
             return;
         }
 
-        if (collectionId <= 0)
+        if (!IsValidFolderCollectionName(folderCollection))
         {
-            throw new ArgumentException("'collectionId' must be positive to format a query.", nameof(collectionId));
+            throw new ArgumentException("'folderCollection' must be a non-empty folder name to format a query.", nameof(folderCollection));
         }
 
-        pairs.Add(Pair(CollectionIdKey, collectionId.Value.ToString(CultureInfo.InvariantCulture)));
+        pairs.Add(Pair(FolderCollectionKey, folderCollection));
     }
 
     private static void AppendOptionalInt(List<string> pairs, string key, int? value)
@@ -564,7 +566,7 @@ public static class MovieQueryString
 
         public bool? InWatchlist { get; set; }
 
-        public int? CollectionId { get; set; }
+        public string? FolderCollection { get; set; }
 
         public int? DirectorId { get; set; }
 

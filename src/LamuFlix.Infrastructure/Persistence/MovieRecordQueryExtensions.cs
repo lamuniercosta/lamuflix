@@ -72,8 +72,21 @@ public static class MovieRecordQueryExtensions
     public static IQueryable<MovieRecord> WhereInWatchlist(this IQueryable<MovieRecord> query, bool? inWatchlist) =>
         inWatchlist is null ? query : query.Where(movie => movie.IsInWatchlist == inWatchlist.Value);
 
-    public static IQueryable<MovieRecord> WhereCollection(this IQueryable<MovieRecord> query, int? collectionId) =>
-        collectionId is null ? query : query.Where(movie => movie.CollectionId == collectionId.Value);
+    public static IQueryable<MovieRecord> WhereFolderCollection(this IQueryable<MovieRecord> query, string? folderCollection)
+    {
+        if (folderCollection is null)
+        {
+            return query;
+        }
+
+        var escaped = folderCollection
+            .ToUpperInvariant()
+            .Replace("\\", "\\\\")
+            .Replace("%", "\\%")
+            .Replace("_", "\\_");
+        var prefix = $"{escaped}/%";
+        return query.Where(movie => EF.Functions.ILike(movie.LibraryPathKey ?? string.Empty, prefix, "\\"));
+    }
 
     public static IOrderedQueryable<MovieRecord> OrderByMovieSort(
         this IQueryable<MovieRecord> query,
