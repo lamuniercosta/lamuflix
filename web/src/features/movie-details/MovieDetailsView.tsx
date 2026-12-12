@@ -231,7 +231,6 @@ function MovieDetailsViewInner({
     setRemoveFailed(false);
     deleteMutation.mutate(undefined, {
       onSuccess: async () => {
-        await detailsClient.invalidateQueries({ queryKey: ['movieDetails', movieId] });
         await libraryClient.invalidateQueries({ queryKey: ['browseMovies'] });
         navigate('/');
       },
