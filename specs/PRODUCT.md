@@ -13,7 +13,7 @@ LamuFlix is a high-performance, personal streaming platform for movies and TV se
 
 ### Positioning
 
-For You and Related remain library-only recommendation surfaces. A separate **Not in your library yet** section may surface movies outside the library, ranked locally from TMDb recommendation links contributed by liked or watched library movies. A user may record one local choice per title — **Liked it**, **Watched it**, or **Not interested** — which hides that exact title from the row and adds no seed weight in DEV-588. Future seeding from marked titles belongs to DEV-589 under the amended policy. It is discovery only: no Play, library details, requests, or Wanted-list behavior ([ADR 0049](../docs/adr/0049-for-you-outside-library-discovery.md), amended by [ADR 0057](../docs/adr/0057-outside-library-choices.md)).
+For You and Related remain library-only recommendation surfaces; **Explore** is the separate discovery-only surface for titles not in the library, ranked locally from TMDb recommendation links contributed by liked or watched library movies, where a user may record one local choice per title — **Liked it**, **Watched it**, or **Not interested** — and Explore has no Play, library details, requests, or Wanted-list behavior ([ADR 0049](../docs/adr/0049-for-you-outside-library-discovery.md), amended by [ADR 0057](../docs/adr/0057-outside-library-choices.md)).
 
 ## 2. Non-Goals & Sequencing
 
