@@ -18,7 +18,18 @@ public sealed class KeywordWeightsCacheTests
             () => cache.GetOrLoadAsync(_ => throw new InvalidOperationException("failed"), TestContext.Current.CancellationToken));
 
         failed.Message.ShouldBe("failed");
-        var loaded = await cache.GetOrLoadAsync(_ => Task.FromResult(expected), TestContext.Current.CancellationToken);
+        var loads = 0;
+
+        Task<KeywordCounts> LoadOnce(CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            return Interlocked.Increment(ref loads) == 1
+                ? Task.FromResult(expected)
+                : throw new InvalidOperationException("loaded twice");
+        }
+
+        var loaded = await cache.GetOrLoadAsync(LoadOnce, TestContext.Current.CancellationToken)
+            .WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
         var cached = await cache.GetOrLoadAsync(_ => throw new InvalidOperationException("cache miss"), TestContext.Current.CancellationToken);
 
         loaded.ShouldBeSameAs(expected);
