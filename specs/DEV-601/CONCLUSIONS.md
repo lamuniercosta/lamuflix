@@ -99,3 +99,58 @@
 **Patron's ruling**
 
 [from Patron] DEV-601 Q7 ratification & grill closure: CONFIRMED — grill closes at Q7/12 with zero structural checkboxes on the frozen Q1–Q6 scope (`Wanted 1–8` and `Done when` per Q1–Q6, `Where it lands` plus AC-forced `IRecommendationCandidateSource`/DI alignment for dropping `batch` and wiring the Q2 visit snapshot, Q1 gate-forced caller/fixture transport edits, and tests/home HTTP proof, recording `"Nothing visible"` for `User-Visible Outcome`; all else is follow-up), applying the chain `DEV-600..DEV-603` standing review-loop ruling by citation (`specs/DEV-600/CONCLUSIONS.md` Q6; `task-pipeline` §2.2 2-round / 2-fix-commit cap, all three `size:M` review axes, zero open verified in-scope `Critical`–`Low` findings, green applicable gates including `run-mutation.ps1` and `run-web-gates.ps1`, and Q1 `acceptance pending` home-receipt discipline).
+
+---
+
+## Phase 2 step 6 plan-challenge adjudication (Keel)
+
+Reviewed head `038d7ef37e0111e135ac2fdf8ecd5f0af6b0f811` on base `424e225f3fd9eea3a95c816081c578542325c160`. All three axes reported, as size M requires: Sentry C0/H0/M0/L4, Ledger C0/H0/M3/L3, Compass CLEAN. Ten findings in total. Dispositions: accepted 9, deferred 1, rejected 0. Every accepted edit is in the numbered list in `specs/DEV-601/plan-challenge-fixes.md`, which is provisional for Patron at Gate 1 only because of the one deferred item. Keel edited no spec, plan, or tasks file in this step.
+
+### Sentry (Risk and Security)
+
+- Sentry LOW-1, unknown `batch` key silently ignored: accepted in narrowed form. Verified at `spec.md` FR-001, `plan.md` step 6, and `tasks.md` T017 and T020: the runtime behaviour of a request carrying only `batch` is nowhere stated. The 400 half of the finding is not accepted, because Q1 and Q4 above already ruled `batch` removed with no legacy parameter and fixed the 400 domain to the five known keys, so a new 400 rule would be a public API shape with no ruling. The accepted fix documents the ignore behaviour that no binding already implies and adds one T017 assertion. Fix list item 3.
+- Sentry LOW-2, facet bucket order unspecified: accepted. Verified at `spec.md` FR-006 and FR-007, which pin item order and no facet order, and at `tasks.md` T005 and T021, which assert counts only and then serialize bucket order into the Verify baseline. Fix list item 4 pins seeds by count descending then key ascending, and decades ascending.
+- Sentry LOW-3, non-finite lifetime may be unrepresentable: accepted, merged with Ledger M2. Verified at `spec.md` Assumptions and FR-010, `plan.md` Constitution Check VII, and `tasks.md` T011, which demand a non-finite test that a `TimeSpan` property cannot express as written. Fix list item 2.
+- Sentry LOW-4, cold-miss build failure unspecified: accepted. Verified at `spec.md` FR-009 and `tasks.md` T010 and T016: only the happy path is pinned. Fix list item 5 lets the exception propagate, serves no expired snapshot, and adds one wired test.
+- Sentry checked-clean items and residual risks need no action: generation-checked publication, per-response captured reference, validation domain, unchanged choice contracts, and secrets hygiene were all verified against `plan.md`, `spec.md`, and `recon-DEV-601:50-59`. The per-replica visit, duplicate concurrent OMDb spend, and cross-visit page overlap points are accepted residuals under the Q2 single-user ruling, not findings.
+
+### Ledger (Standards)
+
+- Ledger M1, required visit-lifetime key widens the diff with no ruling: deferred, pending a Patron ruling. Verified at `plan.md:39,42,77-84` and `tasks.md` T011: a required key with no default touches five config sources and two fixtures, and no ruling in this file or in `brief.md` covers that envelope, which the plan itself introduced. This is a section 2.3 item 6 file-scope question and a config contract choice, so it is Patron's to rule, not a silent assumption and not one of the two owner escalations. Fix list item 1 holds every config edit until Patron chooses a validated default or rules the seven-file envelope explicitly. All other fix items are unaffected except the missing-value wording in item 2, which item 1 governs.
+- Ledger M2, two validation mechanisms for one options type: accepted. Verified at `plan.md:39,76` and `recon-DEV-601:51-53`: the plan adds an `IValidateOptions<RecommendationOptions>` registration beside a `BindAndValidate` helper that already applies `ValidateDataAnnotations()` and `ValidateOnStart()` to an `IValidatableObject` options record, so the second mechanism is a second-pattern defect. Fix list item 2 pins the existing mechanism, drops Extensions.cs from the envelope, and defines the non-finite case for a `TimeSpan` as `TimeSpan.MaxValue`.
+- Ledger M3, page-oriented admission contract contradicts the design: accepted. Verified at `plan.md` step 4 and `tasks.md` T012 against `plan.md` Summary and step 2: the source returns the whole admitted list to pin and paging happens in the pipeline, so the name invites paging at the port. Fix list item 6 rewords it to whole-list admission contract.
+- Ledger L1, sort Enumeration placed in the query file: accepted. Verified at `plan.md:62,102` and `tasks.md` T008 against the `MovieSort` pattern cited at `plan.md:37`, which has its own file. Fix list item 7 names it `OutsideLibrarySort` in its own file.
+- Ledger L2, pipeline and validator files unnamed: accepted in narrowed form. The pipeline production file is indeed named nowhere in `plan.md` step 2 or the Source Code tree, so fix list item 8 requires naming it. The test-file half is not accepted, because `tasks.md` T005, T006, and T011 already name their test files, and the options validator naming is settled by item 2.
+- Ledger L3, snapshot tests in the handler test file: accepted. Verified at `tasks.md` T010 and the shared-file note in Dependencies and Execution Order: snapshot-level tests with no handler wiring sit in `GetOutsideLibraryRecommendationsQueryHandlerTests.cs` and serialize edits with T015. Fix list item 9 moves them to `OutsideLibraryVisitSnapshotTests.cs` and states the holder is one DI singleton instance with no static mutable state, per the Stryker rule in AGENTS.md.
+
+### Compass (Spec and Scope)
+
+- Compass CLEAN: accepted as reported. Its checks confirm ticket and brief fidelity across FR-001 to FR-014, SC-001 to SC-008, and T001 to T030, the Q1 to Q7 rulings, out-of-scope discipline, and no hidden DEV-600 dependency. No fix arises, and no Sentry or Ledger finding contradicts it, because those findings clarify behaviour inside the frozen scope rather than extending it.
+
+### Outcome
+
+`specs/DEV-601/plan-challenge-fixes.md` is written with nine numbered items, items 2 to 9 ready for Quill and item 1 held for the Patron ruling Ledger M1 names. Gate 1 therefore stays provisional until Patron rules item 1 and Quill applies the rest. No `blocked: structural` question arises: nothing here contradicts the ticket text or departs from the constitution. No product file was edited and nothing was committed in this step.
+
+---
+
+## Phase 2 step 6 — Patron ruling on Ledger M1 (plan-challenge fix list item 1: visit-lifetime option default & §2.3 item 6 file scope)
+
+**Conductor's ask**
+
+> [from Conductor] Ruling needed on Ledger M1 (item 1 of specs/DEV-601/plan-challenge-fixes.md) for DEV-601 (size:M, no ui tag, parent DEV-490). Worktree F:/Dev/LamuFlix.worktrees/feature-601-spec, branch feature/601-spec, HEAD 038d7ef37e0111e135ac2fdf8ecd5f0af6b0f811. Rule on Ledger M1 (item 1) and record your ruling in specs/DEV-601/CONCLUSIONS.md (do not edit spec.md, plan.md, tasks.md, or product files, and do not commit).
+
+**Patron's ruling**
+
+[from Patron] DEV-601 Phase 2 plan-challenge ruling (Ledger M1 / fix list item 1): CHOOSE OPTION (a), ITEM 1 GOES TO QUILL MODIFIED — authorize adding the optional visit-lifetime `TimeSpan` property on `src/LamuFlix.Core/Options/RecommendationOptions.cs` with pinned validated default `TimeSpan.FromMinutes(15)` (validated via existing `RecommendationOptions.Validate(ValidationContext)` to reject `<= TimeSpan.Zero` and `TimeSpan.MaxValue`), and reject the 7-file config/fixture envelope.
+- **Constitution Principle VII & codebase options convention (`.specify/memory/constitution.md:866-929`; `RecommendationOptions.cs:44-140`; `TasteProfileCacheOptions.cs:11`):** Principle VII forbids hard-coded fallbacks only for secrets, machine-specific paths, connection strings, API keys, library roots, player paths, archive safety caps, and OMDb daily quota; every existing tuning property on `RecommendationOptions` (`Take`, `CandidatePoolSize`, `MinimumSimilarity`, `DiscoveryWeightLiked`, etc.) and `TasteProfileCacheOptions.Expiration` (`TimeSpan.FromMinutes(5)`) carries an explicit in-code default validated via `IValidatableObject` + `ValidateDataAnnotations()` + `ValidateOnStart()`, whereas Option (b)'s required key with no default would crash unedited untracked `docker/api.settings.json` and the live Kubernetes `api-settings` Secret at startup (`plan.md:39`).
+- **Charter §2.3 item 6 file-scope bound (`lamuflix-team-charter:24`; `specs/PRODUCT.md` §5 item 6; `findings-DEV-601-Ledger` M1–M2):** Authorize `src/LamuFlix.Core/Options/RecommendationOptions.cs` (plus its existing unit test files `tests/LamuFlix.UnitTests/Options/{RecommendationOptionsTests,OptionsStartupValidationTests}.cs`, `RecordOutsideLibraryChoiceCommandHandler.cs`, `RemoveOutsideLibraryChoiceCommandHandler.cs`, and `src/LamuFlix.Api/HandlerRegistration.cs` for Q2 singleton/invalidation wiring), and DROP all six config and test-fixture files (`src/LamuFlix.Api/appsettings.json`, `docker/api.settings.example.json`, `docker/api.settings.fakes.json`, `deploy/home/secrets.example.json`, `tests/LamuFlix.IntegrationTests/ApiHostFactory.cs`, `tests/LamuFlix.IntegrationTests/ApiEndToEndFactory.cs`) alongside item 2's removal of `src/LamuFlix.ServiceDefaults/Extensions.cs`.
+- **Quill execution instruction for items 1 & 2 (`specs/DEV-601/plan-challenge-fixes.md:5-6`):** Apply item 1 modified to Option (a) across `spec.md` (`Assumptions`, `FR-010`), `plan.md` (`Constitution Check VII`, `File Scope`, `Source Code`), `tasks.md` (`T011`), and `ASSUMPTIONS.md` (`[assumed]` 15-minute default visit lifetime): pin the default to `TimeSpan.FromMinutes(15)`, state that omitting the configuration key uses that valid default while explicit `<= TimeSpan.Zero` or `TimeSpan.MaxValue` values fail startup validation (`T011` tests omitted/default-valid, zero, negative, and `TimeSpan.MaxValue`), and remove the six config/fixture files from `plan.md` and `T011`.
+
+---
+
+## Gate 1 � Patron provisional ruling
+
+[from Patron] DEV-601 gate1: provisional � APPROVED, with 0 structural checkboxes.
+- **Gate 1 bar (task note DEV-601 Phase 2 step 3.3 analyze r5; brief.md:8-10):** analyze r5 CLEAN (0 CRITICAL/HIGH/MEDIUM/LOW), all 14 FRs and 8 SCs mapped, and plan challenge adjudicated (9 accepted, 1 deferred for Ledger M1, 0 rejected) with 9 of 9 fixes applied, item 1 per Patron Option (a).
+- **Section 2.3 rulings recorded (CONCLUSIONS.md Q1-Q7 and Ledger M1 ruling):** in-place paged GET API shape, visit snapshot, transforms, validation, DEV-600 independence, size:M no ADR, and optional 15-minute validated visit-lifetime default with the six config/fixture files dropped; no new dependency, project, layer, or schema beyond the ticket tables.
+- **User-Visible Outcome and assumptions (spec.md:13; ASSUMPTIONS.md):** spec states Nothing visible with reason (Explore and UI work is the follow-up), so the requirements checklist tick is satisfied on that basis; the item 1 15-minute validated default and item 4 seed-order entries are now logged [assumed] in ASSUMPTIONS.md.
