@@ -176,17 +176,16 @@ public sealed class HlsRunSchedulerTests
         var store = new HlsSegmentStore(root.Path, clock);
         var scheduler = CreateScheduler(gate, runner, store, clock);
         var runId = scheduler.StartRun(42, "source", Key, 2, Keyframes);
+        var run = scheduler.Runs.Single(value => value.Id == runId);
         clock.Advance(TimeSpan.FromSeconds(16));
 
         // act
         scheduler.CheckStopRules();
-        var stopping = scheduler.StopRunAsync(Key, runId, "leave");
         release.TrySetResult(new ProcessResult(true, 0, string.Empty, string.Empty, null));
-        await stopping;
-        await Task.Delay(50, CancellationToken.None);
+        await run.Completion.Task.WaitAsync(TestContext.Current.CancellationToken);
 
         // assert
-        scheduler.Runs.Single(run => run.Id == runId).Stopped.ShouldBeTrue();
+        run.Stopped.ShouldBeTrue();
         gate.Active.ShouldBe(0);
     }
 
