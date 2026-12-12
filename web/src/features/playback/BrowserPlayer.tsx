@@ -308,6 +308,28 @@ export default function BrowserPlayer({
     findOpenRef.current = findOpen;
   }, [ccOpen, settingsOpen, findOpen]);
 
+  const keyboardModalityRef = useRef(false);
+
+  useEffect(() => {
+    const onKeyDown = () => {
+      keyboardModalityRef.current = true;
+    };
+    const onPointerDown = () => {
+      keyboardModalityRef.current = false;
+    };
+    document.addEventListener('keydown', onKeyDown, true);
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown, true);
+      document.removeEventListener('pointerdown', onPointerDown, true);
+    };
+  }, []);
+
+  const isKeyboardModality = useCallback(() => {
+    if (keyboardModalityRef.current) return true;
+    return chromeRef.current?.hasAttribute('keyboardcontrol') ?? false;
+  }, []);
+
   const cancelPendingClick = useCallback(() => {
     if (pendingClickRef.current === null) return;
     window.clearTimeout(pendingClickRef.current);
@@ -343,25 +365,30 @@ export default function BrowserPlayer({
       const panel = document.getElementById(panelId);
       focusInsideSurfaceRef.current = isContainedInAny(target, [panel, menuRef.current]);
       const controller = chromeRef.current;
-      if (controller?.hasAttribute('userinactive') && isPlayerOwned(target, controller)) {
+      if (
+        controller?.hasAttribute('userinactive') &&
+        isKeyboardModality() &&
+        isPlayerOwned(target, controller)
+      ) {
         controller.removeAttribute('userinactive');
       }
     };
     document.addEventListener('focusin', onFocusIn);
     return () => document.removeEventListener('focusin', onFocusIn);
-  }, [panelId]);
+  }, [isKeyboardModality, panelId]);
 
   useEffect(() => {
     const controller = chromeRef.current;
     if (!controller) return;
     const observer = new MutationObserver(() => {
       if (!controller.hasAttribute('userinactive')) return;
+      if (!isKeyboardModality()) return;
       if (!isPlayerOwned(document.activeElement, controller)) return;
       controller.removeAttribute('userinactive');
     });
     observer.observe(controller, { attributes: true, attributeFilter: ['userinactive'] });
     return () => observer.disconnect();
-  }, []);
+  }, [isKeyboardModality]);
 
   useEffect(() => {
     if (!ccOpen) return;
