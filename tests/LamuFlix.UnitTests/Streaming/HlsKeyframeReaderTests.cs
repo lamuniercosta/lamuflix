@@ -26,6 +26,7 @@ public sealed class HlsKeyframeReaderTests
     private static readonly byte[] TrackTypeId = [0x83];
     private static readonly byte[] CuesId = [0x1C, 0x53, 0xBB, 0x6B];
     private static readonly byte[] CuePointId = [0xBB];
+    private static readonly byte[] ClusterId = [0x1F, 0x43, 0xB6, 0x75];
     private static readonly byte[] CueTimeId = [0xB3];
     private static readonly byte[] CueTrackPositionsId = [0xB7];
     private static readonly byte[] CueTrackId = [0xF7];
@@ -307,6 +308,25 @@ public sealed class HlsKeyframeReaderTests
     }
 
     [Fact]
+    public void TryRead_SegmentAndClusterOver32MiB_ReadsIndex()
+    {
+        // arrange
+        var info = Info(1_000_000, 8);
+        var tracks = Tracks();
+        var cues = Cues(1, 0, 2, 4, 6);
+        var cluster = Element(ClusterId, new byte[(32 * 1024 * 1024) + 1]);
+        var bytes = LargeFileWith(info, tracks, [.. cluster, .. cues]);
+
+        // act
+        var result = MatroskaCuesReader.TryRead(new EbmlMemorySource(bytes));
+
+        // assert
+        result.Status.ShouldBe(CuesReadStatus.Ok, result.Reason);
+        result.Index!.Keyframes.ShouldBe([0, 2, 4, 6], tolerance: 0.000001);
+        result.Index.Duration.ShouldBe(8, tolerance: 0.000001);
+    }
+
+    [Fact]
     public void TryRead_WrongDocType_ReturnsInvalid()
     {
         // arrange
@@ -332,6 +352,17 @@ public sealed class HlsKeyframeReaderTests
             sizeWidth: sizeWidth);
         var segment = new List<byte>(SegmentId);
         segment.AddRange(Size(0, 8, unknown: true));
+        segment.AddRange(info);
+        segment.AddRange(tracks);
+        segment.AddRange(segmentContent);
+        return [.. header, .. segment];
+    }
+
+    private static byte[] LargeFileWith(byte[] info, byte[] tracks, byte[] segmentContent)
+    {
+        var header = Element(EbmlId, [.. Element(DocTypeId, Encoding.ASCII.GetBytes("matroska"))]);
+        var segment = new List<byte>(SegmentId);
+        segment.AddRange(Size(info.Length + tracks.Length + segmentContent.Length, 8));
         segment.AddRange(info);
         segment.AddRange(tracks);
         segment.AddRange(segmentContent);
