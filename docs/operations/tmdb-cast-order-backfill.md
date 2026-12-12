@@ -1,11 +1,17 @@
 # Backfill TMDb cast billing order
 
-After deploying the API with the `AddTmdbCastOrder` migration applied, run the operator mode once against the intended cluster:
+Run the script from a workstation with PowerShell 7, `kind`, `kubectl`, and access to the home cluster. Apply the `tmdb_cast_order` migration first. The script uses the standard home configuration and connects to its named kind context.
+
+Provide the TMDb key through the `TMDB_API_KEY` environment variable or the configured `secretSourcePath` file. Run the script with the default home configuration as follows.
 
 ```powershell
-kubectl --kubeconfig <home-kubeconfig> -n lamuflix-home exec deploy/api -- dotnet /app/LamuFlix.Api.dll --backfill-tmdb-cast-order
+pwsh -NoProfile -File scripts/home/Backfill-TmdbCastOrder.ps1
 ```
 
-The operator requires configured TMDb credentials and refuses to run while migrations are pending. It fetches credits for movies with a TMDb ID and no stored billing order. It saves each result only if the movie still has that TMDb ID and has not acquired an order concurrently. A failed lookup or concurrent change stops the run with a nonzero exit; rerun the command to resume. Previously completed movies are skipped. Movies without a TMDb ID retain the existing fallback cast display.
+Use `-ConfigPath`, `-ClusterName`, or `-KubeconfigPath` when the home defaults do not identify the intended target.
 
-The operation contacts TMDb for each eligible movie. It does not replace the full-cast data used by recommendation signals and actor filters. Normal enrichment records billing order for new or refreshed matches.
+Pass `-WhatIf` to check cluster, credentials, schema, and eligible row count without making TMDb requests or database changes.
+
+The script fetches credits for each movie that has a TMDb ID and is missing billing order. It saves the first ten unique names in billing order, or an empty array when TMDb has no cast.
+
+Each update requires the movie's TMDb ID to match and the cast order to still be missing. A lookup error, database error, or concurrent change stops the run. Rerun the command to resume from the remaining movies.
