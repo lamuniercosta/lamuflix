@@ -39,7 +39,7 @@ public sealed record MovieQuery
 
     public bool? InWatchlist { get; init; }
 
-    public int? CollectionId { get; init; }
+    public string? FolderCollection { get; init; }
 
     public int? DirectorId { get; init; }
 
@@ -58,7 +58,7 @@ public sealed record MovieQuery
 
         return HasSameCoreValues(other)
             && HasSameCollectionValues(other)
-            && HasSameCollectionId(other)
+            && HasSameFolderCollection(other)
             && HasSameStatusAndPagingValues(other);
     }
 
@@ -73,7 +73,7 @@ public sealed record MovieQuery
         hash.Add(Rating);
         AddSequence(ref hash, Statuses);
         hash.Add(InWatchlist);
-        hash.Add(CollectionId);
+        hash.Add(FolderCollection);
         hash.Add(DirectorId);
         hash.Add(Sort);
         hash.Add(Direction);
@@ -96,8 +96,8 @@ public sealed record MovieQuery
         && Enumerable.SequenceEqual(ActorIds, other.ActorIds)
         && Enumerable.SequenceEqual(Statuses, other.Statuses);
 
-    private bool HasSameCollectionId(MovieQuery other) =>
-        CollectionId == other.CollectionId;
+    private bool HasSameFolderCollection(MovieQuery other) =>
+        FolderCollection == other.FolderCollection;
 
     private bool HasSameStatusAndPagingValues(MovieQuery other) =>
         InWatchlist == other.InWatchlist

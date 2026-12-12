@@ -30,7 +30,7 @@ export type BrowseParams = {
   minRating?: BrowseMoviesQuery['MinRating'];
   maxRating?: BrowseMoviesQuery['MaxRating'];
   statuses?: string[];
-  collectionId?: string;
+  folderCollection?: string;
 };
 
 function toNumberOrNull(value: unknown): number | null {
@@ -115,8 +115,8 @@ export function buildBrowseParams(
     params.statuses = query.statuses.map((value) => String(value));
   }
 
-  if (query.collectionId != null) {
-    params.collectionId = String(query.collectionId);
+  if (query.folderCollection != null && query.folderCollection !== '') {
+    params.folderCollection = query.folderCollection;
   }
 
   params.sort = query.sort || 'Title';

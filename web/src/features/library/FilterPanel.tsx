@@ -24,7 +24,7 @@ import { subscribeToRouteChange } from '../app-navigation/appNavigation';
 import './filterPanel.css';
 
 type GenreDto = components['schemas']['GenreDto'];
-type CollectionDto = components['schemas']['CollectionDto'];
+type FolderCollectionDto = components['schemas']['FolderCollectionDto'];
 type PersonDto = components['schemas']['PersonDto'];
 type DirectorDto = components['schemas']['DirectorDto'];
 
@@ -36,13 +36,12 @@ export interface FilterPanelProps {
   onCollapse?: () => void;
   matchCount?: number;
   genres?: GenreDto[];
-  collections?: CollectionDto[];
+  folderCollections?: FolderCollectionDto[];
   actors?: PersonDto[];
   directors?: DirectorDto[];
   genreError?: unknown;
   genresError?: unknown;
-  collectionError?: unknown;
-  collectionsError?: unknown;
+  folderCollectionsError?: unknown;
   castError?: unknown;
   actorsError?: unknown;
   directorError?: unknown;
@@ -65,7 +64,7 @@ const STATUS_OPTIONS = [
 
 const CAST_SUGGESTION_LIMIT = 8;
 const DIRECTOR_SUGGESTION_LIMIT = 8;
-const COLLECTION_FIND_THRESHOLD = 8;
+const FOLDER_COLLECTION_FIND_THRESHOLD = 8;
 
 function readQuery(input: Partial<FilterQuery> | undefined): FilterQuery {
   return input === undefined ? parseFilterQuery(window.location.search) : parseFilterQuery(input);
@@ -114,7 +113,7 @@ export function FilterPanel(props: FilterPanelProps) {
   const directorInputId = `${ids}-director`;
   const directorListId = `${ids}-director-list`;
   const directorOptionId = (index: number) => `${ids}-director-option-${index}`;
-  const collectionFindId = `${ids}-collection-find`;
+  const folderCollectionFindId = `${ids}-collection-find`;
   const runtimeMinId = `${ids}-runtime-min`;
   const runtimeMaxId = `${ids}-runtime-max`;
   const yearMinId = `${ids}-year-min`;
@@ -143,9 +142,9 @@ export function FilterPanel(props: FilterPanelProps) {
   }
 
   const sortedGenres = useMemo(() => sortByName(props.genres ?? []), [props.genres]);
-  const sortedCollections = useMemo(
-    () => sortCollections(props.collections ?? []),
-    [props.collections],
+  const sortedFolderCollections = useMemo(
+    () => sortByName(props.folderCollections ?? []),
+    [props.folderCollections],
   );
   const sortedActors = useMemo(() => sortByName(props.actors ?? []), [props.actors]);
   const sortedDirectors = useMemo(() => sortCollections(props.directors ?? []), [props.directors]);
@@ -193,7 +192,7 @@ export function FilterPanel(props: FilterPanelProps) {
     return subscribeToRouteChange(resync);
   }, [integrated, isControlled]);
 
-  const [collectionText, setCollectionText] = useState('');
+  const [folderCollectionText, setFolderCollectionText] = useState('');
   const [castFocusSignal, setCastFocusSignal] = useState(0);
   const [directorFocusSignal, setDirectorFocusSignal] = useState(0);
 
@@ -236,16 +235,17 @@ export function FilterPanel(props: FilterPanelProps) {
   const selectedStatuses = new Set(query.statuses.map(String));
   const direction: LibraryDirection = query.direction === 'Descending' ? 'Descending' : 'Ascending';
   const genreFailed = Boolean(props.genreError ?? props.genresError);
-  const collectionFailed = Boolean(props.collectionError ?? props.collectionsError);
-  const collectionHealthyEmpty = sortedCollections.length === 0 && !collectionFailed;
-  const collectionNeedle = collectionText.trim().toLowerCase();
-  const visibleCollections = sortedCollections.filter(
+  const folderCollectionFailed = Boolean(props.folderCollectionsError);
+  const folderCollectionHealthyEmpty =
+    sortedFolderCollections.length === 0 && !folderCollectionFailed;
+  const folderCollectionNeedle = folderCollectionText.trim().toLowerCase();
+  const visibleFolderCollections = sortedFolderCollections.filter(
     (item) =>
-      collectionNeedle === '' ||
+      folderCollectionNeedle === '' ||
       String(item.name ?? '')
         .toLowerCase()
-        .includes(collectionNeedle) ||
-      String(item.id) === String(query.collectionId),
+        .includes(folderCollectionNeedle) ||
+      (query.folderCollection != null && String(item.name ?? '') === query.folderCollection),
   );
   const castFailed = Boolean(props.castError ?? props.actorsError);
   const runtimeMaxText = runtimeMaxValue >= RUNTIME_MAX_EXTENT ? '240+' : String(runtimeMaxValue);
@@ -257,9 +257,9 @@ export function FilterPanel(props: FilterPanelProps) {
         : next.genreIds.filter((item) => String(item) !== String(id));
     });
 
-  const toggleCollection = (id: string | number, on: boolean) =>
+  const toggleFolderCollection = (name: string, on: boolean) =>
     update((next) => {
-      next.collectionId = on ? id : null;
+      next.folderCollection = on ? name : null;
     });
 
   const addActor = (id: string | number) => {
@@ -309,11 +309,11 @@ export function FilterPanel(props: FilterPanelProps) {
     setSearchSeed('');
     setDraftEpoch((epoch) => epoch + 1);
     setClearEpoch((epoch) => epoch + 1);
-    setCollectionText('');
+    setFolderCollectionText('');
     update((next) => {
       next.text = '';
       next.genreIds = [];
-      next.collectionId = null;
+      next.folderCollection = null;
       next.actorIds = [];
       next.directorId = '';
       next.runtimeMin = '';
@@ -607,33 +607,35 @@ export function FilterPanel(props: FilterPanelProps) {
         </div>
       </fieldset>
 
-      {collectionHealthyEmpty ? null : (
+      {folderCollectionHealthyEmpty ? null : (
         <fieldset className="lamu-filter-group">
           <legend className="lamu-filter-legend">Collection</legend>
-          {collectionFailed ? (
+          {folderCollectionFailed ? (
             <p role="alert" className="lamu-filter-error">
               Collections could not be loaded.
             </p>
           ) : (
             <>
-              {sortedCollections.length > COLLECTION_FIND_THRESHOLD ? (
+              {sortedFolderCollections.length > FOLDER_COLLECTION_FIND_THRESHOLD ? (
                 <FilterFacetCombobox
                   key={`collection-${clearEpoch}`}
                   kind="filter"
-                  inputId={collectionFindId}
+                  inputId={folderCollectionFindId}
                   label="Find a collection"
                   placeholder="Find a collection"
                   options={[]}
                   onSelect={() => undefined}
-                  onDraftChange={setCollectionText}
+                  onDraftChange={setFolderCollectionText}
                 />
               ) : null}
               <div className="lamu-filter-rows">
-                {visibleCollections.map((item) => {
-                  const checked = String(query.collectionId) === String(item.id);
+                {visibleFolderCollections.map((item) => {
+                  const checked =
+                    query.folderCollection != null &&
+                    String(item.name ?? '') === query.folderCollection;
                   return (
                     <label
-                      key={String(item.id)}
+                      key={String(item.name ?? '')}
                       className={
                         checked ? 'lamu-filter-row lamu-filter-row-selected' : 'lamu-filter-row'
                       }
@@ -642,7 +644,9 @@ export function FilterPanel(props: FilterPanelProps) {
                         type="checkbox"
                         className="sr-only"
                         checked={checked}
-                        onChange={(event) => toggleCollection(item.id, event.target.checked)}
+                        onChange={(event) =>
+                          toggleFolderCollection(String(item.name ?? ''), event.target.checked)
+                        }
                       />
                       <span className="lamu-filter-row-name">{item.name}</span>
                       <span className="lamu-filter-row-count" aria-hidden="true">

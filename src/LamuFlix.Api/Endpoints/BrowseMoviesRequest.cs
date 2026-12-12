@@ -29,7 +29,7 @@ internal sealed record BrowseMoviesRequest
 
     public string? InWatchlist { get; set; }
 
-    public string? CollectionId { get; set; }
+    public string? FolderCollection { get; set; }
 
     public string? Sort { get; set; }
 

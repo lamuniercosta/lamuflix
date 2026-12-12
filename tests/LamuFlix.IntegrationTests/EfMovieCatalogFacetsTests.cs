@@ -299,13 +299,6 @@ public sealed class EfMovieCatalogFacetsTests(PostgresFixture fixture) : IAsyncL
         counts.MoviesWithGenre[comedy.Name].ShouldBe(1);
     }
 
-    private static MovieRecord Member(string title, string pathSuffix, int collectionId)
-    {
-        var record = MovieCatalogSeed.Create(title, pathSuffix);
-        record.CollectionId = collectionId;
-        return record;
-    }
-
     [Fact]
     public async Task GetPeopleAsync_StoredActors_ReturnsActorRowsSortedNameThenId()
     {
@@ -344,71 +337,64 @@ public sealed class EfMovieCatalogFacetsTests(PostgresFixture fixture) : IAsyncL
     }
 
     [Fact]
-    public async Task GetCollectionsAsync_MembersAndOrphans_ReturnsOnlyMemberCollectionsOrderedByNameThenId()
+    public async Task GetFolderCollectionsAsync_CollectionFolders_ReturnsCountsOrderedByName()
     {
         // arrange
         await using var context = fixture.CreateMigratedContext();
-        var alien = new CollectionRecord { Id = 10, Name = "Alien" };
-        var alienAgain = new CollectionRecord { Id = 11, Name = "Alien" };
-        var orphan = new CollectionRecord { Id = 20, Name = "Drama" };
-        var zoe = new CollectionRecord { Id = 30, Name = "Zoe" };
-        context.Collections.AddRange(alien, alienAgain, orphan, zoe);
-        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
         context.Movies.AddRange(
-            Member("Alien one", "collections-alien-1", alien.Id),
-            Member("Alien two", "collections-alien-2", alien.Id),
-            Member("Alien again", "collections-alien-again", alienAgain.Id),
-            Member("Zoe one", "collections-zoe-1", zoe.Id),
-            MovieCatalogSeed.Create("No collection", "collections-none"));
+            MovieCatalogSeed.Create("Casino Royale", "007 James Bond Collection/Casino Royale (2006)"),
+            MovieCatalogSeed.Create("Quantum of Solace", "007 James Bond Collection/Quantum of Solace (2008)"),
+            MovieCatalogSeed.Create("Dune", "Dune Collection/Dune (2021)"),
+            MovieCatalogSeed.Create("The Matrix", "matrix collection/The Matrix (1999)"),
+            MovieCatalogSeed.Create("Loose in collection folder", "007 James Bond Collection"),
+            MovieCatalogSeed.Create("Other folder movie", "Other Folder/Inside Movie (2021)"),
+            MovieCatalogSeed.Create("Standalone", "Standalone (2020)"));
         await context.SaveChangesAsync(TestContext.Current.CancellationToken);
         var catalog = new EfMovieCatalog(context);
 
         // act
-        var facets = await catalog.GetCollectionsAsync(TestContext.Current.CancellationToken);
+        var facets = await catalog.GetFolderCollectionsAsync(TestContext.Current.CancellationToken);
 
         // assert
-        facets.Select(facet => facet.Name).ShouldBe(["Alien", "Alien", "Zoe"]);
-        facets.Select(facet => facet.Id).ShouldBe([alien.Id, alienAgain.Id, zoe.Id]);
-        facets.Select(facet => facet.MovieCount).ShouldBe([2, 1, 1]);
-        facets.ShouldNotContain(facet => facet.Id == orphan.Id);
+        facets.ShouldBe(
+        [
+            new FolderCollectionFacet("007 James Bond Collection", 2),
+            new FolderCollectionFacet("Dune Collection", 1),
+            new FolderCollectionFacet("matrix collection", 1),
+        ]);
     }
 
     [Fact]
-    public async Task GetCollectionsAsync_EmptyTable_ReturnsEmpty()
+    public async Task GetFolderCollectionsAsync_EmptyTable_ReturnsEmpty()
     {
         // arrange
         await using var context = fixture.CreateMigratedContext();
         var catalog = new EfMovieCatalog(context);
 
         // act
-        var facets = await catalog.GetCollectionsAsync(TestContext.Current.CancellationToken);
+        var facets = await catalog.GetFolderCollectionsAsync(TestContext.Current.CancellationToken);
 
         // assert
         facets.ShouldBeEmpty();
     }
 
     [Fact]
-    public async Task GetCollectionsAsync_CollectionLeftWithoutMembers_IsOmittedAfterReassignment()
+    public async Task GetFolderCollectionsAsync_FolderLeftWithoutMovies_IsOmittedAfterPathChange()
     {
         // arrange
         await using var context = fixture.CreateMigratedContext();
-        var first = new CollectionRecord { Id = 10, Name = "First" };
-        var second = new CollectionRecord { Id = 20, Name = "Second" };
-        context.Collections.AddRange(first, second);
+        var moved = MovieCatalogSeed.Create("Moved", "Dune Collection/Dune (2021)");
+        context.Movies.Add(moved);
         await context.SaveChangesAsync(TestContext.Current.CancellationToken);
-        var moved = Member("Moved", "collections-moved", first.Id);
-        var stays = Member("Stays", "collections-stays", second.Id);
-        context.Movies.AddRange(moved, stays);
-        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
-        moved.CollectionId = second.Id;
+        moved.LibraryPath = new LibraryPath("Dune (2021).mkv");
         await context.SaveChangesAsync(TestContext.Current.CancellationToken);
         var catalog = new EfMovieCatalog(context);
 
         // act
-        var facets = await catalog.GetCollectionsAsync(TestContext.Current.CancellationToken);
+        var facets = await catalog.GetFolderCollectionsAsync(TestContext.Current.CancellationToken);
 
         // assert
-        facets.ShouldHaveSingleItem().ShouldBe(new CollectionFacet(second.Id, "Second", 2));
+        facets.ShouldBeEmpty();
     }
 
     [Fact]

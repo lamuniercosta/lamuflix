@@ -365,10 +365,10 @@ public sealed class MovieQueryStringSurvivorTests
     }
 
     [Fact]
-    public void TryParse_ValidCollectionId_SetsCollectionId()
+    public void TryParse_ValidFolderCollection_SetsFolderCollection()
     {
         // arrange
-        var raw = $"collectionId=42&{Required}";
+        var raw = $"folderCollection=Dune%20Collection&{Required}";
 
         // act
         var parsed = MovieQueryString.TryParse(raw, out var query);
@@ -376,11 +376,11 @@ public sealed class MovieQueryStringSurvivorTests
         // assert
         parsed.ShouldBeTrue();
         query.ShouldNotBeNull();
-        query.CollectionId.ShouldBe(42);
+        query.FolderCollection.ShouldBe("Dune Collection");
     }
 
     [Fact]
-    public void TryParse_AbsentCollectionId_LeavesCollectionIdNull()
+    public void TryParse_AbsentFolderCollection_LeavesFolderCollectionNull()
     {
         // arrange
         // act
@@ -389,19 +389,18 @@ public sealed class MovieQueryStringSurvivorTests
         // assert
         parsed.ShouldBeTrue();
         query.ShouldNotBeNull();
-        query.CollectionId.ShouldBeNull();
+        query.FolderCollection.ShouldBeNull();
     }
 
     [Theory]
     [InlineData("")]
-    [InlineData("abc")]
-    [InlineData("0")]
-    [InlineData("-3")]
-    [InlineData("1.5")]
-    public void TryParse_InvalidCollectionId_ReturnsFalse(string raw)
+    [InlineData("%20%20")]
+    [InlineData("Bond/Collection")]
+    [InlineData("Bond%5CCollection")]
+    public void TryParse_InvalidFolderCollection_ReturnsFalse(string raw)
     {
         // arrange
-        var queryString = $"collectionId={raw}&{Required}";
+        var queryString = $"folderCollection={raw}&{Required}";
 
         // act
         var parsed = MovieQueryString.TryParse(queryString, out var query);
@@ -412,10 +411,10 @@ public sealed class MovieQueryStringSurvivorTests
     }
 
     [Fact]
-    public void TryParse_RepeatedCollectionId_ReturnsFalse()
+    public void TryParse_RepeatedFolderCollection_ReturnsFalse()
     {
         // arrange
-        var raw = $"collectionId=1&collectionId=2&{Required}";
+        var raw = $"folderCollection=One&folderCollection=Two&{Required}";
 
         // act
         var parsed = MovieQueryString.TryParse(raw, out var query);
@@ -426,20 +425,20 @@ public sealed class MovieQueryStringSurvivorTests
     }
 
     [Fact]
-    public void Format_PositiveCollectionId_EmitsCollectionIdKey()
+    public void Format_FolderCollection_EmitsFolderCollectionKey()
     {
         // arrange
-        var query = new MovieQuery { Sort = MovieSort.Title, Direction = SortDirection.Ascending, Page = new Page(1, 20), CollectionId = 42 };
+        var query = new MovieQuery { Sort = MovieSort.Title, Direction = SortDirection.Ascending, Page = new Page(1, 20), FolderCollection = "Dune Collection" };
 
         // act
         var formatted = MovieQueryString.Format(query);
 
         // assert
-        formatted.Split('&').ShouldContain("collectionId=42");
+        formatted.Split('&').ShouldContain("folderCollection=Dune%20Collection");
     }
 
     [Fact]
-    public void Format_AbsentCollectionId_OmitsCollectionIdKey()
+    public void Format_AbsentFolderCollection_OmitsFolderCollectionKey()
     {
         // arrange
         var query = new MovieQuery { Sort = MovieSort.Title, Direction = SortDirection.Ascending, Page = new Page(1, 20) };
@@ -448,21 +447,22 @@ public sealed class MovieQueryStringSurvivorTests
         var formatted = MovieQueryString.Format(query);
 
         // assert
-        formatted.ShouldNotContain("collectionId");
+        formatted.ShouldNotContain("folderCollection");
     }
 
     [Theory]
-    [InlineData(0)]
-    [InlineData(-3)]
-    public void Format_NonPositiveCollectionId_Throws(int collectionId)
+    [InlineData("")]
+    [InlineData("  ")]
+    [InlineData("Bond/Collection")]
+    public void Format_InvalidFolderCollection_Throws(string folderCollection)
     {
         // arrange
-        var query = new MovieQuery { Sort = MovieSort.Title, Direction = SortDirection.Ascending, Page = new Page(1, 20), CollectionId = collectionId };
+        var query = new MovieQuery { Sort = MovieSort.Title, Direction = SortDirection.Ascending, Page = new Page(1, 20), FolderCollection = folderCollection };
 
         // act
         var thrown = Should.Throw<ArgumentException>(() => MovieQueryString.Format(query));
 
         // assert
-        thrown.Message.ShouldStartWith("'collectionId' must be positive to format a query.");
+        thrown.Message.ShouldStartWith("'folderCollection' must be a non-empty folder name to format a query.");
     }
 }

@@ -195,7 +195,7 @@ public sealed class LibraryEndpointsTests(ApiHostFactory factory) : IClassFixtur
     }
 
     [Fact]
-    public async Task BrowseMovies_CollectionId_DispatchesTheFilter()
+    public async Task BrowseMovies_FolderCollection_DispatchesTheFilter()
     {
         // arrange
         await using var catalogFactory = WithCatalog();
@@ -203,15 +203,15 @@ public sealed class LibraryEndpointsTests(ApiHostFactory factory) : IClassFixtur
         var cancellationToken = TestContext.Current.CancellationToken;
 
         // act
-        var response = await client.GetAsync($"{BrowseRoute}?collectionId=42&{RequiredQuery}", cancellationToken);
+        var response = await client.GetAsync($"{BrowseRoute}?folderCollection=007%20James%20Bond%20Collection&{RequiredQuery}", cancellationToken);
 
         // assert
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        catalog.Queries.ShouldHaveSingleItem().CollectionId.ShouldBe(42);
+        catalog.Queries.ShouldHaveSingleItem().FolderCollection.ShouldBe("007 James Bond Collection");
     }
 
     [Fact]
-    public async Task BrowseMovies_AbsentCollectionId_LeavesCollectionIdNull()
+    public async Task BrowseMovies_AbsentFolderCollection_LeavesFolderCollectionNull()
     {
         // arrange
         await using var catalogFactory = WithCatalog();
@@ -223,17 +223,16 @@ public sealed class LibraryEndpointsTests(ApiHostFactory factory) : IClassFixtur
 
         // assert
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        catalog.Queries.ShouldHaveSingleItem().CollectionId.ShouldBeNull();
+        catalog.Queries.ShouldHaveSingleItem().FolderCollection.ShouldBeNull();
     }
 
     [Theory]
-    [InlineData("collectionId=", "collectionId")]
-    [InlineData("collectionId=abc", "collectionId")]
-    [InlineData("collectionId=0", "Query.CollectionId")]
-    [InlineData("collectionId=-3", "Query.CollectionId")]
-    [InlineData("collectionId=1&collectionId=2", "collectionId")]
-    public async Task BrowseMovies_InvalidCollectionId_FailsFieldKeyedWithoutReachingTheCatalog(
-        string collection,
+    [InlineData("folderCollection=", "folderCollection")]
+    [InlineData("folderCollection=%20%20", "folderCollection")]
+    [InlineData("folderCollection=Bond%2FCollection", "folderCollection")]
+    [InlineData("folderCollection=One&folderCollection=Two", "folderCollection")]
+    public async Task BrowseMovies_InvalidFolderCollection_FailsFieldKeyedWithoutReachingTheCatalog(
+        string folder,
         string field)
     {
         // arrange
@@ -242,7 +241,7 @@ public sealed class LibraryEndpointsTests(ApiHostFactory factory) : IClassFixtur
         var cancellationToken = TestContext.Current.CancellationToken;
 
         // act
-        var response = await client.GetAsync($"{BrowseRoute}?{collection}&{RequiredQuery}", cancellationToken);
+        var response = await client.GetAsync($"{BrowseRoute}?{folder}&{RequiredQuery}", cancellationToken);
         var problem = await ReadProblemAsync(response, cancellationToken);
 
         // assert
@@ -1036,7 +1035,7 @@ public sealed class LibraryEndpointsTests(ApiHostFactory factory) : IClassFixtur
                 "PlayMovie",
                 "GetPlaybackCapabilities",
                 "GetGenres",
-                "GetCollections",
+                "GetFolderCollections",
                 "GetPeople",
                 "GetDirectors",
                 "MarkWatched",
@@ -1312,10 +1311,10 @@ public sealed class LibraryEndpointsTests(ApiHostFactory factory) : IClassFixtur
             return Task.FromResult<IReadOnlyList<GenreFacet>>([]);
         }
 
-        public Task<IReadOnlyList<CollectionFacet>> GetCollectionsAsync(CancellationToken ct)
+        public Task<IReadOnlyList<FolderCollectionFacet>> GetFolderCollectionsAsync(CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
-            return Task.FromResult<IReadOnlyList<CollectionFacet>>([]);
+            return Task.FromResult<IReadOnlyList<FolderCollectionFacet>>([]);
         }
 
         public Task<GenreCounts> GetGenreCountsAsync(CancellationToken ct)

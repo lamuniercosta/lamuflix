@@ -152,10 +152,10 @@ public sealed class HiddenSeedEvaluationCopy
             return Task.FromResult<IReadOnlyList<GenreFacet>>([]);
         }
 
-        public Task<IReadOnlyList<CollectionFacet>> GetCollectionsAsync(CancellationToken ct)
+        public Task<IReadOnlyList<FolderCollectionFacet>> GetFolderCollectionsAsync(CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
-            return Task.FromResult<IReadOnlyList<CollectionFacet>>([]);
+            return Task.FromResult<IReadOnlyList<FolderCollectionFacet>>([]);
         }
 
         public Task<GenreCounts> GetGenreCountsAsync(CancellationToken ct)
@@ -194,7 +194,7 @@ public sealed class HiddenSeedEvaluationCopy
                 || query.Rating is not null
                 || !query.Statuses.IsDefaultOrEmpty
                 || query.InWatchlist is not null
-                || query.CollectionId is not null
+                || query.FolderCollection is not null
                 || query.DirectorId is not null)
             {
                 throw new NotSupportedException(

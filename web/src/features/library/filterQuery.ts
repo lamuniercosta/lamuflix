@@ -60,7 +60,6 @@ export const RATING_MAX_EXTENT = 10;
 export const DEBOUNCE_MS = 300;
 
 const RATING_BOUND_PATTERN = /^[0-9]+(?:\.[0-9])?$/;
-const COLLECTION_ID_PATTERN = /^[0-9]+$/;
 
 const RECOGNIZED_KEYS = new Set([
   'text',
@@ -75,7 +74,7 @@ const RECOGNIZED_KEYS = new Set([
   'minRating',
   'maxRating',
   'statuses',
-  'collectionId',
+  'folderCollection',
   'sort',
   'direction',
   'page',
@@ -96,7 +95,7 @@ export interface FilterQuery {
   minRating: string | number | null;
   maxRating: string | number | null;
   statuses: Array<string>;
-  collectionId: string | number | null;
+  folderCollection: string | null;
   sort: string;
   direction: string;
   page: string | number;
@@ -167,16 +166,15 @@ function toNumberOrNull(value: unknown): number | null {
   return Number.isFinite(number) ? number : null;
 }
 
-function readCollectionId(value: unknown): string | null {
+function readFolderCollection(value: unknown): string | null {
   if (value == null) {
     return null;
   }
-  const text = String(value).trim();
-  if (!COLLECTION_ID_PATTERN.test(text)) {
+  const text = String(value);
+  if (text.trim() === '' || text.includes('/') || text.includes('\\')) {
     return null;
   }
-  const number = Number(text);
-  return Number.isInteger(number) && number > 0 ? text : null;
+  return text;
 }
 
 function mapSort(value: unknown): string {
@@ -216,8 +214,8 @@ function fromParams(params: URLSearchParams): FilterQuery {
   const minRating = params.has('minRating') ? (params.get('minRating') ?? '') : null;
   const maxRating = params.has('maxRating') ? (params.get('maxRating') ?? '') : null;
   const statuses = params.getAll('statuses');
-  const collectionId = readCollectionId(
-    params.getAll('collectionId').length === 1 ? params.get('collectionId') : null,
+  const folderCollection = readFolderCollection(
+    params.getAll('folderCollection').length === 1 ? params.get('folderCollection') : null,
   );
   const sort = mapSort(params.has('sort') ? params.get('sort') : DEFAULT_SORT);
   const direction = mapDirection(
@@ -256,7 +254,7 @@ function fromParams(params: URLSearchParams): FilterQuery {
     minRating,
     maxRating,
     statuses,
-    collectionId,
+    folderCollection,
     sort,
     direction,
     page: normalizedPage,
@@ -284,7 +282,7 @@ function fromPartial(value: unknown): FilterQuery {
     minRating: partial.minRating == null ? null : (partial.minRating as string | number),
     maxRating: partial.maxRating == null ? null : (partial.maxRating as string | number),
     statuses: toStringArray(partial.statuses).map(String),
-    collectionId: readCollectionId(partial.collectionId),
+    folderCollection: readFolderCollection(partial.folderCollection),
     sort: mapSort(partial.sort),
     direction: mapDirection(partial.direction),
     page: partial.page == null ? DEFAULT_PAGE : (partial.page as string | number),
@@ -504,8 +502,8 @@ function serialize(input: unknown, options: SerializeOptions, yearExtentInput?: 
     }
   }
 
-  if (query.collectionId != null) {
-    pairs.push(['collectionId', String(query.collectionId)]);
+  if (query.folderCollection != null && query.folderCollection !== '') {
+    pairs.push(['folderCollection', query.folderCollection]);
   }
 
   const sort = mapSort(query.sort ?? DEFAULT_SORT);

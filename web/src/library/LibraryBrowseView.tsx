@@ -24,7 +24,7 @@ import { useAmbientPosters } from '../ui/ambient';
 type MovieSummary = components['schemas']['MovieSummaryResponse'];
 type BrowseMoviesResponse = components['schemas']['BrowseMoviesResponse'];
 type GenreDto = components['schemas']['GenreDto'];
-type CollectionDto = components['schemas']['CollectionDto'];
+type FolderCollectionDto = components['schemas']['FolderCollectionDto'];
 type PersonDto = components['schemas']['PersonDto'];
 type DirectorDto = components['schemas']['DirectorDto'];
 
@@ -49,7 +49,7 @@ function activeFilterGroups(query: FilterQuery, currentYear: number): number {
     isYearActive(query.yearMin, query.yearMax, currentYear),
     isRatingActive(query.minRating, query.maxRating),
     (query.statuses ?? []).length > 0,
-    query.collectionId != null,
+    query.folderCollection != null,
   ];
   return groups.filter(Boolean).length;
 }
@@ -87,11 +87,11 @@ export interface LibraryBrowseViewProps {
   integrated?: boolean;
   onOpenMovie?: (id: string | number) => void;
   genres: GenreDto[];
-  collections: CollectionDto[];
+  folderCollections: FolderCollectionDto[];
   actors: PersonDto[];
   directors: DirectorDto[];
   genresError?: unknown;
-  collectionsError?: unknown;
+  folderCollectionsError?: unknown;
   actorsError?: unknown;
   directorsError?: unknown;
   directorsLoading?: boolean;
@@ -111,11 +111,11 @@ export function LibraryBrowseView({
   integrated = false,
   onOpenMovie,
   genres,
-  collections,
+  folderCollections,
   actors,
   directors,
   genresError,
-  collectionsError,
+  folderCollectionsError,
   actorsError,
   directorsError,
   directorsLoading,
@@ -246,20 +246,14 @@ export function LibraryBrowseView({
     () => new Map(directors.map((director) => [String(director.id), String(director.name ?? '')])),
     [directors],
   );
-  const collectionNameById = useMemo(
-    () => new Map(collections.map((item) => [String(item.id), String(item.name ?? '')])),
-    [collections],
-  );
-
   const chips = useMemo(
     () =>
       buildFilterChips(query, currentYear, {
         genreNameById,
         actorNameById,
         directorNameById,
-        collectionNameById,
       }),
-    [query, currentYear, genreNameById, actorNameById, directorNameById, collectionNameById],
+    [query, currentYear, genreNameById, actorNameById, directorNameById],
   );
 
   const prevRoutePathRef = useRef(routePath);
@@ -296,12 +290,12 @@ export function LibraryBrowseView({
           <FilterPanel
             query={query}
             genres={genres}
-            collections={collections}
+            folderCollections={folderCollections}
             actors={actors}
             directors={directors}
             onChange={onQueryChange}
             genresError={genresError}
-            collectionsError={collectionsError}
+            folderCollectionsError={folderCollectionsError}
             actorsError={actorsError}
             directorError={directorsError}
             directorLoading={directorsLoading}

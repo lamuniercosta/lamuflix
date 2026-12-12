@@ -18,7 +18,7 @@ import './browse.css';
 
 type MovieSummary = components['schemas']['MovieSummaryResponse'];
 type GenreDto = components['schemas']['GenreDto'];
-type CollectionDto = components['schemas']['CollectionDto'];
+type FolderCollectionDto = components['schemas']['FolderCollectionDto'];
 type PersonDto = components['schemas']['PersonDto'];
 type DirectorDto = components['schemas']['DirectorDto'];
 
@@ -26,8 +26,8 @@ function GenreDtoList(value: unknown): GenreDto[] {
   return Array.isArray(value) ? (value as GenreDto[]) : [];
 }
 
-function CollectionDtoList(value: unknown): CollectionDto[] {
-  return Array.isArray(value) ? (value as CollectionDto[]) : [];
+function FolderCollectionDtoList(value: unknown): FolderCollectionDto[] {
+  return Array.isArray(value) ? (value as FolderCollectionDto[]) : [];
 }
 
 function PersonDtoList(value: unknown): PersonDto[] {
@@ -152,10 +152,10 @@ export default function LibraryView({
     },
   });
 
-  const collectionsQuery = useQuery({
-    queryKey: ['collections'],
+  const folderCollectionsQuery = useQuery({
+    queryKey: ['folderCollections'],
     queryFn: async () => {
-      const { data, error } = await client.GET('/api/collections');
+      const { data, error } = await client.GET('/api/folder-collections');
       if (error) {
         throw new Error('Collections could not be loaded.');
       }
@@ -202,11 +202,11 @@ export default function LibraryView({
         integrated={integrated}
         onOpenMovie={onOpenMovie}
         genres={GenreDtoList(genresQuery.data)}
-        collections={CollectionDtoList(collectionsQuery.data)}
+        folderCollections={FolderCollectionDtoList(folderCollectionsQuery.data)}
         actors={PersonDtoList(actorsQuery.data)}
         directors={DirectorDtoList(directorsQuery.data)}
         genresError={genresQuery.error}
-        collectionsError={collectionsQuery.error}
+        folderCollectionsError={folderCollectionsQuery.error}
         actorsError={actorsQuery.error}
         directorsError={directorsQuery.error}
         directorsLoading={directorsQuery.isLoading}

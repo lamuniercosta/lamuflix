@@ -14,7 +14,7 @@ public interface IMovieCatalog
 
     Task<IReadOnlyList<GenreFacet>> GetGenresAsync(CancellationToken ct);
 
-    Task<IReadOnlyList<CollectionFacet>> GetCollectionsAsync(CancellationToken ct);
+    Task<IReadOnlyList<FolderCollectionFacet>> GetFolderCollectionsAsync(CancellationToken ct);
 
     Task<GenreCounts> GetGenreCountsAsync(CancellationToken ct);
 
@@ -26,6 +26,6 @@ public interface IMovieCatalog
 }
 
 public sealed record GenreFacet(int Id, string Name, int MovieCount);
-public sealed record CollectionFacet(int Id, string Name, int MovieCount);
+public sealed record FolderCollectionFacet(string Name, int MovieCount);
 public sealed record PersonFacet(int Id, string Name);
 public sealed record DirectorFacet(int Id, string Name, int MovieCount);

@@ -151,25 +151,29 @@ public sealed class MovieQueryValidatorTests
     }
 
     [Fact]
-    public void CollectionId_Absent_IsValid()
+    public void FolderCollection_Absent_IsValid()
     {
-        validator.Validate(Accepted() with { CollectionId = null }).IsValid.ShouldBeTrue();
+        validator.Validate(Accepted() with { FolderCollection = null }).IsValid.ShouldBeTrue();
     }
 
     [Theory]
-    [InlineData(1)]
-    [InlineData(424)]
-    public void CollectionId_Positive_IsValid(int collectionId)
+    [InlineData("Dune Collection")]
+    [InlineData("007 James Bond Collection")]
+    public void FolderCollection_Name_IsValid(string folderCollection)
     {
-        validator.Validate(Accepted() with { CollectionId = collectionId }).IsValid.ShouldBeTrue();
+        validator.Validate(Accepted() with { FolderCollection = folderCollection }).IsValid.ShouldBeTrue();
     }
 
     [Theory]
-    [InlineData(0)]
-    [InlineData(-3)]
-    public void CollectionId_NonPositive_IsInvalid(int collectionId)
+    [InlineData("")]
+    [InlineData("  ")]
+    [InlineData("Bond/Collection")]
+    [InlineData("Bond\\Collection")]
+    [InlineData("/Bond Collection")]
+    [InlineData("Bond\nCollection")]
+    public void FolderCollection_InvalidName_IsInvalid(string folderCollection)
     {
-        validator.Validate(Accepted() with { CollectionId = collectionId }).IsValid.ShouldBeFalse();
+        validator.Validate(Accepted() with { FolderCollection = folderCollection }).IsValid.ShouldBeFalse();
     }
 
     private static MovieQuery Accepted() => new()

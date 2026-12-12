@@ -31,7 +31,7 @@ internal static class LibraryEndpoints
     private const string MaxRatingKey = "maxRating";
     private const string StatusesKey = "statuses";
     private const string InWatchlistKey = "inWatchlist";
-    private const string CollectionIdKey = "collectionId";
+    private const string FolderCollectionKey = "folderCollection";
     private const string SortKey = "sort";
     private const string DirectionKey = "direction";
     private const string PageKey = "page";
@@ -147,7 +147,7 @@ internal static class LibraryEndpoints
         ReadRating(rawQuery, MaxRatingKey, request.MaxRating, state);
         ReadBoolean(rawQuery, RuntimeIncludeUnknownKey, request.RuntimeIncludeUnknown, state);
         ReadBoolean(rawQuery, InWatchlistKey, request.InWatchlist, state);
-        ReadNumber(rawQuery, CollectionIdKey, request.CollectionId, EmptyMeansInvalid, state);
+        ReadFolderCollection(rawQuery, request.FolderCollection, state);
     }
 
     private static void ReadOrderingAndPagination(
@@ -160,6 +160,27 @@ internal static class LibraryEndpoints
         ReadNumber(rawQuery, PageKey, request.Page, EmptyMeansInvalid, state);
         ReadNumber(rawQuery, PageSizeKey, request.PageSize, EmptyMeansInvalid, state);
     }
+
+    private static void ReadFolderCollection(IQueryCollection rawQuery, string? raw, MappingState state)
+    {
+        if (raw is null || !MarkSeenOnce(rawQuery, FolderCollectionKey, state))
+        {
+            return;
+        }
+
+        if (!MovieQueryString.IsValidFolderCollectionName(raw))
+        {
+            state.Fail(FolderCollectionKey, FolderCollectionMessage(raw));
+            return;
+        }
+
+        state.FolderCollection = raw;
+    }
+
+    private static string FolderCollectionMessage(string raw) =>
+        string.IsNullOrWhiteSpace(raw)
+            ? EmptyMessage(FolderCollectionKey)
+            : $"'{FolderCollectionKey}' must be a folder name without a path separator.";
 
     private static void ReadText(IQueryCollection rawQuery, string? raw, MappingState state)
     {
@@ -367,6 +388,8 @@ internal static class LibraryEndpoints
 
         public string? Text { get; set; }
 
+        public string? FolderCollection { get; set; }
+
         public MovieSort? Sort { get; set; }
 
         public SortDirection? Direction { get; set; }
@@ -410,7 +433,7 @@ internal static class LibraryEndpoints
             Rating = Rating,
             Statuses = [.. Statuses],
             InWatchlist = LookupBoolean(InWatchlistKey),
-            CollectionId = LookupNumber(CollectionIdKey),
+            FolderCollection = FolderCollection,
             DirectorId = LookupNumber(DirectorIdKey),
             Sort = Sort,
             Direction = Direction,

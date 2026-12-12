@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { http, HttpResponse, delay } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
 import App from '../App';
-import { hostileCollections, overlongCollections } from '../mocks/fixtures';
+import { hostileFolderCollections, overlongFolderCollections } from '../mocks/fixtures';
 import { server } from '../test/server';
 
 function renderApp() {
@@ -409,8 +409,8 @@ describe('Library section heading', () => {
 });
 
 describe('Library collection filter', () => {
-  it('shows a removable Collection tag for a known id and clears the page', async () => {
-    window.history.replaceState({}, '', '/?collectionId=1&page=3&sort=Year');
+  it('shows a removable Collection tag for a known folder and clears the page', async () => {
+    window.history.replaceState({}, '', '/?folderCollection=Dune%20Collection&page=3&sort=Year');
     renderApp();
     await waitForLibrary();
 
@@ -422,7 +422,7 @@ describe('Library collection filter', () => {
     );
 
     const params = new URLSearchParams(window.location.search);
-    expect(params.get('collectionId')).toBeNull();
+    expect(params.get('folderCollection')).toBeNull();
     expect(params.get('sort')).toBe('Year');
     expect(params.get('page') ?? '1').toBe('1');
     expect(queryTagValue('Dune Collection')).not.toBeInTheDocument();
@@ -437,77 +437,79 @@ describe('Library collection filter', () => {
     fireEvent.click(await screen.findByRole('checkbox', { name: /Dune Collection/ }));
 
     const params = new URLSearchParams(window.location.search);
-    expect(params.get('collectionId')).toBe('1');
+    expect(params.get('folderCollection')).toBe('Dune Collection');
     expect(params.get('text')).toBe('dune');
     expect(params.get('sort')).toBe('Year');
     expect(params.get('page') ?? '1').toBe('1');
     expect(screen.getByRole('checkbox', { name: /Dune Collection/ })).toBeChecked();
   });
 
-  it('keeps the unknown-id fallback tag during fact loading', async () => {
+  it('keeps the unknown-name tag during facet loading', async () => {
     server.use(
-      http.get('*/api/collections', async () => {
+      http.get('*/api/folder-collections', async () => {
         await delay(100);
         return HttpResponse.json([]);
       }),
     );
-    window.history.replaceState({}, '', '/?collectionId=999');
+    window.history.replaceState({}, '', '/?folderCollection=Missing%20Collection');
     renderApp();
 
-    expect(tagValue('Collection 999')).toBeInTheDocument();
+    expect(tagValue('Missing Collection')).toBeInTheDocument();
     await waitForLibrary();
-    expect(tagValue('Collection 999')).toBeInTheDocument();
+    expect(tagValue('Missing Collection')).toBeInTheDocument();
   });
 
-  it('keeps the unknown-id fallback tag on an empty facet and hides the healthy-empty group', async () => {
-    server.use(http.get('*/api/collections', () => HttpResponse.json([])));
-    window.history.replaceState({}, '', '/?collectionId=999');
+  it('keeps the unknown-name tag on an empty facet and hides the healthy-empty group', async () => {
+    server.use(http.get('*/api/folder-collections', () => HttpResponse.json([])));
+    window.history.replaceState({}, '', '/?folderCollection=Missing%20Collection');
     renderApp();
     await waitForLibrary();
 
     expect(
-      await screen.findByText('Collection 999', { selector: '.lamu-tag-value' }),
+      await screen.findByText('Missing Collection', { selector: '.lamu-tag-value' }),
     ).toBeInTheDocument();
 
     openFilters();
-    expect(tagValue('Collection 999')).toBeInTheDocument();
+    expect(tagValue('Missing Collection')).toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Collection' })).not.toBeInTheDocument();
-    expect(new URLSearchParams(window.location.search).get('collectionId')).toBe('999');
+    expect(new URLSearchParams(window.location.search).get('folderCollection')).toBe(
+      'Missing Collection',
+    );
   });
 
-  it('keeps the unknown-id fallback tag and removes only the collection key', async () => {
-    server.use(http.get('*/api/collections', () => HttpResponse.json([])));
-    window.history.replaceState({}, '', '/?collectionId=999&sort=Year');
+  it('keeps the unknown-name tag and removes only the collection key', async () => {
+    server.use(http.get('*/api/folder-collections', () => HttpResponse.json([])));
+    window.history.replaceState({}, '', '/?folderCollection=Missing%20Collection&sort=Year');
     renderApp();
     await waitForLibrary();
 
     fireEvent.click(
-      screen.getByRole('button', { name: 'Remove collection filter Collection 999' }),
+      screen.getByRole('button', { name: 'Remove collection filter Missing Collection' }),
     );
     const params = new URLSearchParams(window.location.search);
-    expect(params.get('collectionId')).toBeNull();
+    expect(params.get('folderCollection')).toBeNull();
     expect(params.get('sort')).toBe('Year');
   });
 
-  it('keeps the unknown-id fallback tag when the facet fails', async () => {
+  it('keeps the unknown-name tag when the facet fails', async () => {
     server.use(
-      http.get('*/api/collections', () =>
+      http.get('*/api/folder-collections', () =>
         HttpResponse.json({ title: 'HTTP 500', status: 500 }, { status: 500 }),
       ),
     );
-    window.history.replaceState({}, '', '/?collectionId=999');
+    window.history.replaceState({}, '', '/?folderCollection=Missing%20Collection');
     renderApp();
     await waitForLibrary();
 
     expect(
-      await screen.findByText('Collection 999', { selector: '.lamu-tag-value' }),
+      await screen.findByText('Missing Collection', { selector: '.lamu-tag-value' }),
     ).toBeInTheDocument();
     openFilters();
     expect(screen.getByText(/Collections could not be loaded/i)).toBeInTheDocument();
   });
 
   it('clears the collection filter through Clear all while keeping unknown keys', async () => {
-    window.history.replaceState({}, '', '/?collectionId=1&foo=bar&page=2');
+    window.history.replaceState({}, '', '/?folderCollection=Dune%20Collection&foo=bar&page=2');
     const { container } = renderApp();
     await waitForLibrary();
     await screen.findByText('Dune Collection', { selector: '.lamu-tag-value' });
@@ -516,36 +518,44 @@ describe('Library collection filter', () => {
     fireEvent.click(within(tagRow as HTMLElement).getByRole('button', { name: 'Clear all' }));
 
     const params = new URLSearchParams(window.location.search);
-    expect(params.get('collectionId')).toBeNull();
+    expect(params.get('folderCollection')).toBeNull();
     expect(params.get('foo')).toBe('bar');
     expect(screen.queryByRole('list', { name: 'Active filters' })).not.toBeInTheDocument();
   });
 
   it('renders hostile collection names as plain text in the toolbar tag', async () => {
-    server.use(http.get('*/api/collections', () => HttpResponse.json(hostileCollections)));
-    window.history.replaceState({}, '', '/?collectionId=101');
+    server.use(
+      http.get('*/api/folder-collections', () => HttpResponse.json(hostileFolderCollections)),
+    );
+    window.history.replaceState(
+      {},
+      '',
+      `/?folderCollection=${encodeURIComponent(hostileFolderCollections[0].name)}`,
+    );
     const { container } = renderApp();
     await waitForLibrary();
 
     expect(
-      await screen.findByText(hostileCollections[0].name, { selector: '.lamu-tag-value' }),
+      await screen.findByText(hostileFolderCollections[0].name, { selector: '.lamu-tag-value' }),
     ).toBeInTheDocument();
     const tagRow = container.querySelector('.library-tags');
     expect(tagRow?.querySelector('img')).toBeNull();
     expect(
       screen.getByRole('button', {
-        name: `Remove collection filter ${hostileCollections[0].name}`,
+        name: `Remove collection filter ${hostileFolderCollections[0].name}`,
       }),
     ).toBeInTheDocument();
   });
 
   it('renders an overlong collection name in a single toolbar tag', async () => {
-    server.use(http.get('*/api/collections', () => HttpResponse.json(overlongCollections)));
-    window.history.replaceState({}, '', '/?collectionId=102');
+    server.use(
+      http.get('*/api/folder-collections', () => HttpResponse.json(overlongFolderCollections)),
+    );
+    window.history.replaceState({}, '', `/?folderCollection=${overlongFolderCollections[0].name}`);
     const { container } = renderApp();
     await waitForLibrary();
 
-    const tag = await screen.findByText(overlongCollections[0].name, {
+    const tag = await screen.findByText(overlongFolderCollections[0].name, {
       selector: '.lamu-tag-value',
     });
     expect(tag).toBeInTheDocument();
@@ -557,15 +567,17 @@ describe('Library collection filter', () => {
     // arrange
     const here = dirname(fileURLToPath(import.meta.url));
     const browseCss = readFileSync(join(here, 'browse.css'), 'utf8');
-    server.use(http.get('*/api/collections', () => HttpResponse.json(overlongCollections)));
-    window.history.replaceState({}, '', '/?collectionId=102');
+    server.use(
+      http.get('*/api/folder-collections', () => HttpResponse.json(overlongFolderCollections)),
+    );
+    window.history.replaceState({}, '', `/?folderCollection=${overlongFolderCollections[0].name}`);
 
     // act
     renderApp();
     await waitForLibrary();
 
     // assert
-    const tag = await screen.findByText(overlongCollections[0].name, {
+    const tag = await screen.findByText(overlongFolderCollections[0].name, {
       selector: '.lamu-tag-value',
     });
     expect(tag).toBeInTheDocument();

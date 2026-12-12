@@ -59,7 +59,7 @@ public sealed class EfMovieCatalog(LamuFlixDbContext dbContext) : IMovieCatalog
             .WhereRating(query.Rating)
             .WhereStatuses(query.Statuses)
             .WhereInWatchlist(query.InWatchlist)
-            .WhereCollection(query.CollectionId);
+            .WhereFolderCollection(query.FolderCollection);
         var totalCount = await filtered.CountAsync(ct);
         // ReSharper disable NullableWarningSuppressionIsUsed
         var items = await filtered.OrderByMovieSort(query.Sort!, query.Direction!)
@@ -162,15 +162,35 @@ public sealed class EfMovieCatalog(LamuFlixDbContext dbContext) : IMovieCatalog
         return facets;
     }
 
-    public async Task<IReadOnlyList<CollectionFacet>> GetCollectionsAsync(CancellationToken ct)
+    public async Task<IReadOnlyList<FolderCollectionFacet>> GetFolderCollectionsAsync(CancellationToken ct)
     {
-        var facets = await dbContext.Collections.AsNoTracking()
-            .Where(collection => collection.Movies.Any())
-            .OrderBy(collection => collection.Name)
-            .ThenBy(collection => collection.Id)
-            .Select(collection => new CollectionFacet(collection.Id, collection.Name, collection.Movies.Count))
+        var paths = await dbContext.Movies.AsNoTracking()
+            .Select(movie => movie.LibraryPath)
             .ToArrayAsync(ct);
-        return facets;
+        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var path in paths.Select(moviePath => moviePath.Value).OrderBy(value => value, StringComparer.Ordinal))
+        {
+            if (FolderCollectionName(path) is { } name)
+            {
+                counts[name] = counts.GetValueOrDefault(name) + 1;
+            }
+        }
+
+        return [.. counts
+            .OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(pair => pair.Key, StringComparer.Ordinal)
+            .Select(pair => new FolderCollectionFacet(pair.Key, pair.Value))];
+    }
+
+    private static string? FolderCollectionName(string path)
+    {
+        var segments = path
+            .Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries)
+            .Where(segment => segment != ".")
+            .ToArray();
+        return segments.Length >= 2 && segments[0].Contains("Collection", StringComparison.OrdinalIgnoreCase)
+            ? segments[0]
+            : null;
     }
 
     public async Task<GenreCounts> GetGenreCountsAsync(CancellationToken ct)
