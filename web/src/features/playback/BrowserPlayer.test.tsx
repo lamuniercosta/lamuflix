@@ -840,11 +840,44 @@ describe('BrowserPlayer settings keyboard ownership', () => {
     const controller = region().querySelector('media-controller');
     const play = playControl();
 
+    controller?.setAttribute('keyboardcontrol', '');
     play.focus();
     controller?.setAttribute('userinactive', '');
 
     await waitFor(() => expect(controller?.hasAttribute('userinactive')).toBe(false));
     expect(play).toHaveFocus();
+  });
+
+  it('lets the controls auto-hide after the subtitles button is used with a mouse', async () => {
+    renderPlayer();
+    const controller = region().querySelector('media-controller');
+
+    fireEvent.click(ccTrigger());
+    await openPanel();
+    fireEvent.click(ccTrigger());
+    await waitFor(() => expect(ccTrigger()).toHaveAttribute('aria-expanded', 'false'));
+    expect(ccTrigger()).toHaveFocus();
+
+    controller?.setAttribute('userinactive', '');
+
+    await act(async () => {});
+    expect(controller?.hasAttribute('userinactive')).toBe(true);
+  });
+
+  it('lets the controls auto-hide after the options button is used with a mouse', async () => {
+    renderPlayer();
+    const controller = region().querySelector('media-controller');
+
+    fireEvent.click(gearTrigger());
+    await openSettings();
+    fireEvent.click(gearTrigger());
+    await waitFor(() => expect(gearTrigger()).toHaveAttribute('aria-expanded', 'false'));
+    expect(gearTrigger()).toHaveFocus();
+
+    controller?.setAttribute('userinactive', '');
+
+    await act(async () => {});
+    expect(controller?.hasAttribute('userinactive')).toBe(true);
   });
 
   it('hands focus from a width-hidden volume slider to mute', async () => {
