@@ -8,26 +8,6 @@ namespace LamuFlix.Core.Features.Recommendations;
 
 public static class RecommendationSeeAllTargets
 {
-    public static Task<RecommendationSeeAllTarget> ForRecentAsync(
-        IMovieCatalog catalog,
-        CancellationToken cancellationToken) =>
-        CountAsync(
-            catalog,
-            new MovieQuery
-            {
-                Sort = MovieSort.Added,
-                Direction = SortDirection.Descending,
-                Page = new Page(1, 1),
-            },
-            query => new RecommendationSeeAllTarget(
-                null,
-                null,
-                null,
-                MovieSort.Added,
-                SortDirection.Descending,
-                query),
-            cancellationToken);
-
     public static Task<RecommendationSeeAllTarget> ForGenreAsync(
         IMovieCatalog catalog,
         int genreId,

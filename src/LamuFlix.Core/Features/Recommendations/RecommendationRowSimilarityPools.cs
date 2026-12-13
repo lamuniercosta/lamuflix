@@ -8,7 +8,6 @@ namespace LamuFlix.Core.Features.Recommendations;
 
 // ReSharper disable NotAccessedPositionalProperty.Global // Public pool contract consumed by the handler and tests
 public sealed record RecommendationSimilarityPool(
-    RecommendationLibraryEntry Seed,
     ImmutableList<RecommendedMovie> RawHits,
     RecommendationCandidateRow? Candidate);
 // ReSharper restore NotAccessedPositionalProperty.Global
@@ -32,26 +31,7 @@ public static class RecommendationRowSimilarityPools
 
         var rawHits = scorer.ScoreSeed(seed.Features, entries, seed.Id, RawHitTake, context, cancellationToken);
 
-        return new RecommendationSimilarityPool(seed, rawHits, BuildCandidate(seed, rawHits));
-    }
-
-    public static IReadOnlyList<RecommendationSimilarityPool> BuildForSeeds(
-        IReadOnlyList<RecommendationLibraryEntry> seeds,
-        IReadOnlyList<RecommendationLibraryEntry> entries,
-        PerSeedRecommendationScorer scorer,
-        PerSeedScoringContext context,
-        CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(seeds);
-
-        var pools = new List<RecommendationSimilarityPool>(seeds.Count);
-        foreach (var seed in seeds)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            pools.Add(BuildForSeed(seed, entries, scorer, context, cancellationToken));
-        }
-
-        return pools;
+        return new RecommendationSimilarityPool(rawHits, BuildCandidate(seed, rawHits));
     }
 
     public static RecommendationCandidateRow? BuildCandidate(
@@ -86,10 +66,4 @@ public static class RecommendationRowSimilarityPools
             items);
     }
 
-    public static bool HasUnwatchedHit(RecommendationCandidateRow candidate)
-    {
-        ArgumentNullException.ThrowIfNull(candidate);
-
-        return candidate.Items.Any(item => !item.Movie.IsWatched);
-    }
 }

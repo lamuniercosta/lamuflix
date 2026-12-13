@@ -359,12 +359,14 @@ export interface components {
       rows: components["schemas"]["RecommendationRowDto"][];
     };
     RecommendationRowSeeAllDto: {
-      genreIds: null | ((number | string)[]);
+      genreIds?: null | ((number | string)[]);
       /** Format: int32 */
-      directorId: null | number | string;
-      actorIds: null | ((number | string)[]);
-      sort: null | string;
-      direction: null | string;
+      directorId?: null | number | string;
+      actorIds?: null | ((number | string)[]);
+      /** @enum {string} */
+      sort?: "Added";
+      /** @enum {string} */
+      direction?: "Descending";
       /** Format: int32 */
       count: number | string;
     };

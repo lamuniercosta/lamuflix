@@ -70,8 +70,5 @@ public sealed record RecommendationCandidateRow(
     IReadOnlyList<RecommendationRowItem> Items)
 {
     public string Key => Subject is null ? Kind.Name : $"{Kind.Name}:{Subject.Id}";
-
-    public RecommendationCandidateRow WithSeeAll(RecommendationSeeAllTarget? seeAll) =>
-        this with { SeeAll = seeAll };
 }
 // ReSharper restore NotAccessedPositionalProperty.Global

@@ -3483,11 +3483,6 @@
       },
       "RecommendationRowSeeAllDto": {
         "required": [
-          "genreIds",
-          "directorId",
-          "actorIds",
-          "sort",
-          "direction",
           "count"
         ],
         "type": "object",
@@ -3530,16 +3525,16 @@
             }
           },
           "sort": {
-            "type": [
-              "null",
-              "string"
-            ]
+            "enum": [
+              "Added"
+            ],
+            "type": "string"
           },
           "direction": {
-            "type": [
-              "null",
-              "string"
-            ]
+            "enum": [
+              "Descending"
+            ],
+            "type": "string"
           },
           "count": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",

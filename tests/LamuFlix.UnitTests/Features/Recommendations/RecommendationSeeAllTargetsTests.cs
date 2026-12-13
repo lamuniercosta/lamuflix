@@ -16,26 +16,6 @@ public sealed class RecommendationSeeAllTargetsTests
     private static readonly DateTimeOffset Now = new(2026, 10, 21, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public async Task ForRecentAsync_UsesAddedDescendingQueryAndLibraryCount()
-    {
-        // arrange
-        var catalog = CatalogReturningCount(42, out var queries);
-
-        // act
-        var target = await RecommendationSeeAllTargets.ForRecentAsync(catalog, CancellationToken.None);
-
-        // assert
-        target.Sort.ShouldBe(MovieSort.Added);
-        target.Direction.ShouldBe(SortDirection.Descending);
-        target.Count.ShouldBe(42);
-        target.GenreIds.ShouldBeNull();
-        target.DirectorId.ShouldBeNull();
-        target.ActorIds.ShouldBeNull();
-        queries.Single().Sort.ShouldBe(MovieSort.Added);
-        queries.Single().Direction.ShouldBe(SortDirection.Descending);
-    }
-
-    [Fact]
     public async Task ForGenreAsync_UsesGenreIdsQueryAndCount()
     {
         // arrange

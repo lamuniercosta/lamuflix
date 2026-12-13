@@ -8,10 +8,6 @@ internal sealed record RecommendationRowsDto(
     bool HasSeeds,
     IReadOnlyList<RecommendationRowDto> Rows);
 
-/// <summary>
-/// One composed feed row. <see cref="Kind"/> is one of: series, becauseYouLiked, recent, short,
-/// genreToWatch, highlyRated, romcomsLoved, genreLoved, director, actor, highestRated, decadeLoved.
-/// </summary>
 internal sealed record RecommendationRowDto(
     string Key,
     string Kind,

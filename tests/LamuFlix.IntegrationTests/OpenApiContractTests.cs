@@ -1076,9 +1076,16 @@ public sealed class OpenApiContractTests(ApiHostFactory factory) : IClassFixture
 
         var seeAll = schemas.GetProperty("RecommendationRowSeeAllDto");
         seeAll.GetProperty("required").EnumerateArray().Select(property => property.GetString())
+            .ShouldBe(["count"], ignoreOrder: true);
+        var seeAllProperties = seeAll.GetProperty("properties");
+        seeAllProperties.EnumerateObject().Select(property => property.Name)
             .ShouldBe(["genreIds", "directorId", "actorIds", "sort", "direction", "count"], ignoreOrder: true);
-        seeAll.GetProperty("properties").EnumerateObject().Select(property => property.Name)
-            .ShouldBe(["genreIds", "directorId", "actorIds", "sort", "direction", "count"], ignoreOrder: true);
+        var seeAllSort = seeAllProperties.GetProperty("sort");
+        seeAllSort.GetProperty("type").GetString().ShouldBe("string");
+        seeAllSort.GetProperty("enum").EnumerateArray().Select(value => value.GetString()).ShouldBe(["Added"]);
+        var seeAllDirection = seeAllProperties.GetProperty("direction");
+        seeAllDirection.GetProperty("type").GetString().ShouldBe("string");
+        seeAllDirection.GetProperty("enum").EnumerateArray().Select(value => value.GetString()).ShouldBe(["Descending"]);
     }
 
     [Fact]

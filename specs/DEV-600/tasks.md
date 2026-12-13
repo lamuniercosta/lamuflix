@@ -225,3 +225,11 @@ Ordering per brief: **inventory → extraction → composition → wiring/regene
 - The conditional cache branch stays unopened unless T037 measures p95 > 1 s.
 - Exit 2 from a gate is never PASS.
 - Commit messages start `DEV-600 - {subject}`; PR titles take the same form.
+
+## Remediation round 1 (Phase 4 step 4, baseline `03ef08ab`)
+
+- [x] R1.1 [Sentry M1/Ledger F2, Medium] Remove unused `ForRecentAsync`, `BuildForSeeds`, public `HasUnwatchedHit`, `WithSeeAll` and unread `Seed` member; drop their tests, keep live `RecentAsync`, composer routing, cancellation and T018 `RawHits` coverage.
+- [x] R1.2 [Ledger F1, Medium] Delete the explanatory row-kind XML comment from `RecommendationRowsDto.cs`.
+- [x] R1.3 [Ledger F3, Medium] Share one embedding-validity predicate between `GetRecommendationRowsQueryHandler` and `GetRecommendationsQueryHandler`; preserve both caller guards and arithmetic.
+- [x] R1.4 [Compass C1, Low] Make `count` the only required `RecommendationRowSeeAllDto` field in OpenAPI; regenerate OpenAPI/TypeScript/snapshot and assert required keys.
+- [x] R1.5 [Sentry L5, Low] Constrain See all `sort` to `Added` and `direction` to `Descending` in OpenAPI; assert both constraints, keep wire values/omission intact.
