@@ -103,8 +103,7 @@ public sealed class EfRecommendationCandidateSource(
     }
 
     public async Task<OutsideLibraryRecommendationSnapshot> GetOutsideLibraryRecommendationsAsync(
-        CancellationToken ct,
-        int batch = 1)
+        CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
 
@@ -182,17 +181,12 @@ public sealed class EfRecommendationCandidateSource(
 
         if (evidenceResolver is null || quotaOptions is null)
         {
-            var cachedSelection = OutsideLibraryRanking.SelectAdmitted(
+            var admitted = OutsideLibraryRanking.RankAdmitted(
                 snapshot,
                 options.Value,
                 evidence,
-                batch,
                 clock);
-            return snapshot with
-            {
-                AdmittedCards = cachedSelection.Cards,
-                ServedBatch = cachedSelection.ServedBatch,
-            };
+            return snapshot with { AdmittedCards = admitted };
         }
 
         return await ResolveOutsideLibraryAsync(
@@ -201,7 +195,6 @@ public sealed class EfRecommendationCandidateSource(
             evidence,
             evidenceResolver,
             quotaOptions.Value,
-            batch,
             ct);
     }
 
@@ -267,18 +260,16 @@ public sealed class EfRecommendationCandidateSource(
         IReadOnlyDictionary<int, CandidateImdbEvidence> evidence,
         IOutsideLibraryEvidenceResolver resolver,
         OmdbQuotaOptions quota,
-        int batch,
         CancellationToken ct)
     {
         var budget = await CreateBudgetAsync(quota, ct);
         var resolvedEvidence = new Dictionary<int, CandidateImdbEvidence>();
         var imdbFloorRejected = 0;
         var evidenceDeferred = 0;
-        var selection = await OutsideLibraryRanking.SelectAdmittedAsync(
+        var admitted = await OutsideLibraryRanking.RankAdmittedAsync(
             snapshot,
             recommendationOptions,
             evidence,
-            batch,
             async (tmdbId, token) =>
             {
                 var resolved = await resolver.ResolveAsync(
@@ -304,9 +295,8 @@ public sealed class EfRecommendationCandidateSource(
 
         return snapshot with
         {
-            AdmittedCards = selection.Cards,
-            ServedBatch = selection.ServedBatch,
-            AdmissionDiagnostics = selection.Cards.Count == 0
+            AdmittedCards = admitted,
+            AdmissionDiagnostics = admitted.Count == 0
                 ? new OutsideLibraryAdmissionDiagnostics(
                     imdbFloorRejected,
                     evidenceDeferred,

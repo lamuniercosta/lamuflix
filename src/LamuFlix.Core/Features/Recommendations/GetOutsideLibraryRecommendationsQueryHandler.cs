@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -11,6 +12,7 @@ namespace LamuFlix.Core.Features.Recommendations;
 
 public sealed class GetOutsideLibraryRecommendationsQueryHandler(
     IRecommendationCandidateSource candidates,
+    OutsideLibraryVisitSnapshotStore visits,
     IOptions<RecommendationOptions> options,
     ILogger<GetOutsideLibraryRecommendationsQueryHandler> logger)
     : IQueryHandler<GetOutsideLibraryRecommendationsQuery, GetOutsideLibraryRecommendationsResult>
@@ -19,22 +21,41 @@ public sealed class GetOutsideLibraryRecommendationsQueryHandler(
         GetOutsideLibraryRecommendationsQuery query,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(visits);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var snapshot = await candidates.GetOutsideLibraryRecommendationsAsync(
-            cancellationToken,
-            query.Batch);
+        var visit = query.Page == 1
+            ? await visits.BuildAndPublishAsync(BuildPinnedListAsync, cancellationToken)
+            : await visits.GetOrBuildAsync(BuildPinnedListAsync, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var selection = snapshot.AdmittedCards is { } admitted
-            ? new OutsideLibraryBatchSelection(snapshot.ServedBatch, admitted)
-            : OutsideLibraryCollectionSelection.SelectRanked(snapshot, options.Value, query.Batch);
-        if (selection.Cards.Count == 0)
+        var page = OutsideLibraryPagePipeline.Apply(
+            visit.Items,
+            query.Page,
+            query.PageSize,
+            query.Sort ?? OutsideLibrarySort.Match,
+            query.Seed,
+            query.Decade);
+        return new GetOutsideLibraryRecommendationsResult(page);
+    }
+
+    private async Task<IReadOnlyList<OutsideLibraryRecommendation>> BuildPinnedListAsync(
+        long generation,
+        CancellationToken cancellationToken)
+    {
+        _ = generation;
+        var snapshot = await candidates.GetOutsideLibraryRecommendationsAsync(cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var pinned = snapshot.AdmittedCards
+            ?? OutsideLibraryCollectionSelection.SelectRankedWholeList(snapshot, options.Value);
+        if (pinned.Count == 0)
         {
-            LogEmpty(snapshot, selection.Cards);
+            LogEmpty(snapshot, pinned);
         }
 
-        return new GetOutsideLibraryRecommendationsResult(selection.ServedBatch, selection.Cards);
+        return pinned;
     }
 
     private void LogEmpty(OutsideLibraryRecommendationSnapshot snapshot, IReadOnlyList<OutsideLibraryRecommendation> served)

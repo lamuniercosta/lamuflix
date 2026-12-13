@@ -27,7 +27,11 @@ internal static class RecommendationEndpoints
     private const string TakeKey = "take";
     private const string OffsetKey = "offset";
     private const string ExcludeKey = "exclude";
-    private const string BatchKey = "batch";
+    private const string PageKey = "page";
+    private const string PageSizeKey = "pageSize";
+    private const string SortKey = "sort";
+    private const string SeedKey = "seed";
+    private const string DecadeKey = "decade";
 
     internal static RouteGroupBuilder MapRecommendationEndpoints(this RouteGroupBuilder api)
     {
@@ -80,23 +84,25 @@ internal static class RecommendationEndpoints
         ILoggerFactory loggerFactory,
         CancellationToken cancellationToken)
     {
-        var batch = ParseBatch(request.Query);
+        var query = ParseOutsideLibraryQuery(request.Query);
 
         cancellationToken.ThrowIfCancellationRequested();
 
         if (!tmdb.Value.Enabled || string.IsNullOrWhiteSpace(tmdb.Value.ApiKey))
         {
             RecommendationEndpointLog.TmdbDisabled(loggerFactory.CreateLogger(LoggerCategory));
-            return TypedResults.Ok(new OutsideLibraryRecommendationsResponseDto(1, []));
+            return TypedResults.Ok(new OutsideLibraryRecommendationsResponseDto(
+                [],
+                query.Page,
+                query.PageSize,
+                0,
+                new OutsideLibraryFacetsResponseDto([], [])));
         }
 
-        var result = await handler.HandleAsync(
-            new GetOutsideLibraryRecommendationsQuery(batch), cancellationToken);
+        var result = await handler.HandleAsync(query, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
 
-        return TypedResults.Ok(new OutsideLibraryRecommendationsResponseDto(
-            result.Batch,
-            [.. result.Cards]));
+        return TypedResults.Ok(ToResponseDto(result.Page));
     }
 
     private static async Task<Ok<RecommendationRowsDto>> GetRecommendationRowsAsync(
@@ -244,22 +250,187 @@ internal static class RecommendationEndpoints
         return TypedResults.Ok<List<RecommendedMovieDto>>([.. recommended.Select(item => ToDto(item))]);
     }
 
-    private static int ParseBatch(IQueryCollection query)
+    private static GetOutsideLibraryRecommendationsQuery ParseOutsideLibraryQuery(IQueryCollection query) =>
+        new(
+            ParseOutsideLibraryPage(query),
+            ParseOutsideLibraryPageSize(query),
+            ParseOutsideLibrarySort(query),
+            ParseOutsideLibrarySeed(query),
+            ParseOutsideLibraryDecade(query));
+
+    private static int ParseOutsideLibraryPage(IQueryCollection query)
     {
-        if (!query.TryGetValue(BatchKey, out var values))
+        var page = ParseOutsideLibraryInteger(query, PageKey, 1);
+        if (page < 1)
         {
-            return 1;
+            throw new BadHttpRequestException($"'{PageKey}' must be a single positive integer.");
         }
 
-        if (values.Count != 1
-            || !int.TryParse(values[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var batch)
-            || batch < 1)
-        {
-            throw new BadHttpRequestException("'batch' must be a single positive integer.");
-        }
-
-        return batch;
+        return page;
     }
+
+    private static int ParseOutsideLibraryPageSize(IQueryCollection query)
+    {
+        var pageSize = ParseOutsideLibraryInteger(query, PageSizeKey, 20);
+        if (pageSize is < 1 or > 100)
+        {
+            throw new BadHttpRequestException($"'{PageSizeKey}' must be a single integer between 1 and 100.");
+        }
+
+        return pageSize;
+    }
+
+    private static int ParseOutsideLibraryInteger(IQueryCollection query, string key, int defaultValue)
+    {
+        var raw = SingleOutsideLibraryValue(query, key);
+        if (raw is null)
+        {
+            return defaultValue;
+        }
+
+        if (!int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
+        {
+            throw new BadHttpRequestException($"'{key}' must be a single integer.");
+        }
+
+        return value;
+    }
+
+    private static OutsideLibrarySort ParseOutsideLibrarySort(IQueryCollection query)
+    {
+        var raw = SingleOutsideLibraryValue(query, SortKey);
+        if (raw is null)
+        {
+            return OutsideLibrarySort.Match;
+        }
+
+        if (!OutsideLibrarySort.TryFromName(raw, false, out var sort) || sort is null)
+        {
+            throw new BadHttpRequestException($"'{SortKey}' must be one of 'match', 'title' or 'year'.");
+        }
+
+        return sort;
+    }
+
+    private static string? ParseOutsideLibrarySeed(IQueryCollection query)
+    {
+        var raw = SingleOutsideLibraryValue(query, SeedKey);
+        if (raw is null)
+        {
+            return null;
+        }
+
+        if (!IsCanonicalOutsideLibrarySeed(raw))
+        {
+            throw new BadHttpRequestException(
+                $"'{SeedKey}' must be 'movie:' or 'tmdb:' followed by a canonical positive integer.");
+        }
+
+        return raw;
+    }
+
+    private static int? ParseOutsideLibraryDecade(IQueryCollection query)
+    {
+        var raw = SingleOutsideLibraryValue(query, DecadeKey);
+        if (raw is null)
+        {
+            return null;
+        }
+
+        if (!IsCanonicalOutsideLibraryDecade(raw, out var decade))
+        {
+            throw new BadHttpRequestException(
+                $"'{DecadeKey}' must be a canonical four-digit year divisible by ten.");
+        }
+
+        return decade;
+    }
+
+    private static string? SingleOutsideLibraryValue(IQueryCollection query, string key)
+    {
+        if (!query.TryGetValue(key, out var values))
+        {
+            return null;
+        }
+
+        if (values.Count != 1 || string.IsNullOrWhiteSpace(values[0]))
+        {
+            throw new BadHttpRequestException($"'{key}' must be a single non-empty value.");
+        }
+
+        return values[0];
+    }
+
+    private static bool IsCanonicalOutsideLibrarySeed(string raw)
+    {
+        var separator = raw.IndexOf(':');
+        if (separator <= 0)
+        {
+            return false;
+        }
+
+        var prefix = raw[..separator];
+        return prefix is "movie" or "tmdb"
+            && IsCanonicalPositiveId(raw[(separator + 1)..]);
+    }
+
+    private static bool IsCanonicalPositiveId(string value)
+    {
+        if (value.Length == 0 || value[0] == '0')
+        {
+            return false;
+        }
+
+        foreach (var character in value)
+        {
+            if (character is < '0' or > '9')
+            {
+                return false;
+            }
+        }
+
+        return int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0;
+    }
+
+    private static bool IsCanonicalOutsideLibraryDecade(string raw, out int decade)
+    {
+        decade = 0;
+        if (raw.Length != 4 || raw[0] == '0')
+        {
+            return false;
+        }
+
+        foreach (var character in raw)
+        {
+            if (character is < '0' or > '9')
+            {
+                return false;
+            }
+        }
+
+        return int.TryParse(raw, NumberStyles.None, CultureInfo.InvariantCulture, out decade)
+            && decade % 10 == 0;
+    }
+
+    private static OutsideLibraryRecommendationsResponseDto ToResponseDto(OutsideLibraryPageResult page) =>
+        new(
+            [.. page.Items.Select(ToOutsideLibraryCardDto)],
+            page.Page,
+            page.PageSize,
+            page.TotalCount,
+            new OutsideLibraryFacetsResponseDto(
+                [.. page.Facets.Seeds.Select(seed => new OutsideLibrarySeedFacetResponseDto(seed.Key, seed.Title, seed.Count))],
+                [.. page.Facets.Decades.Select(facet => new OutsideLibraryDecadeFacetResponseDto(facet.Decade, facet.Count))]));
+
+    private static OutsideLibraryRecommendationResponseDto ToOutsideLibraryCardDto(
+        OutsideLibraryRecommendation card) =>
+        new(
+            card.TmdbId,
+            card.Title,
+            card.ReleaseYear,
+            card.PosterPath,
+            card.Reason,
+            [.. card.Seeds.Select(seed => new OutsideLibrarySeedResponseDto(seed.Key, seed.Title))]);
 
     private static int ParseTake(IQueryCollection query, int candidatePoolSize)
     {
@@ -368,7 +539,28 @@ internal static class RecommendationEndpoints
 
     // ReSharper disable NotAccessedPositionalProperty.Local // Serialized by System.Text.Json as the wire shape, never read in code
     private sealed record OutsideLibraryRecommendationsResponseDto(
-        int Batch,
-        OutsideLibraryRecommendation[] Cards);
+        OutsideLibraryRecommendationResponseDto[] Items,
+        int Page,
+        int PageSize,
+        int TotalCount,
+        OutsideLibraryFacetsResponseDto Facets);
+
+    private sealed record OutsideLibraryRecommendationResponseDto(
+        int TmdbId,
+        string Title,
+        int? ReleaseYear,
+        string? PosterPath,
+        string Reason,
+        OutsideLibrarySeedResponseDto[] Seeds);
+
+    private sealed record OutsideLibrarySeedResponseDto(string Key, string Title);
+
+    private sealed record OutsideLibraryFacetsResponseDto(
+        OutsideLibrarySeedFacetResponseDto[] Seeds,
+        OutsideLibraryDecadeFacetResponseDto[] Decades);
+
+    private sealed record OutsideLibrarySeedFacetResponseDto(string Key, string Title, int Count);
+
+    private sealed record OutsideLibraryDecadeFacetResponseDto(int Decade, int Count);
     // ReSharper restore NotAccessedPositionalProperty.Local
 }

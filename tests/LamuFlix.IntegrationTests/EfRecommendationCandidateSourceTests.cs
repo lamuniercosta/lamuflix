@@ -9,6 +9,7 @@ using LamuFlix.Core.Domain;
 using LamuFlix.Core.Features.Recommendations;
 using LamuFlix.Core.Options;
 using LamuFlix.Core.Ports;
+using LamuFlix.Infrastructure.Adapters;
 using LamuFlix.Infrastructure.Persistence;
 using LamuFlix.Infrastructure.Persistence.Records;
 using LamuFlix.Tests.Common;
@@ -1090,6 +1091,186 @@ public sealed class EfRecommendationCandidateSourceTests(PostgresFixture fixture
         // assert
         snapshot.AdmittedCards.ShouldNotBeNull();
         snapshot.AdmittedCards.Select(card => card.TmdbId).ShouldBe([901]);
+    }
+
+    [Fact]
+    public async Task GetOutsideLibraryRecommendationsAsync_CachedEvidence_ImdbFloorsEnforcedAtTheBoundary()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        var firstSeed = Record(1, "Seed One", EnrichmentStatus.Enriched, tmdbId: 500);
+        var secondSeed = Record(2, "Seed Two", EnrichmentStatus.Enriched);
+        firstSeed.IsWatched = true;
+        secondSeed.IsWatched = true;
+        await SeedRecordsAsync(ct, firstSeed, secondSeed);
+        await using (var writeDb = fixture.CreateMigratedContext())
+        {
+            foreach (var tmdbId in new[] { 900, 901, 902, 903 })
+            {
+                foreach (var sourceId in new[] { 1, 2 })
+                {
+                    writeDb.Set<MovieRecommendationRecord>().Add(new MovieRecommendationRecord
+                    {
+                        SourceMovieId = new MovieId(sourceId),
+                        RecommendedTmdbId = tmdbId,
+                        Title = $"Candidate {tmdbId}",
+                        ReleaseYear = 2001,
+                    });
+                }
+            }
+
+            await writeDb.SaveChangesAsync(ct);
+            var store = new EfCandidateEvidenceStore(writeDb, new FixedTimeProvider(Now));
+            await store.WriteAsync(
+                900,
+                new CandidateImdbEvidence("tt0000900", null, 6.4m, 5000, CandidateEvidenceOutcome.Complete, Now.AddDays(30)),
+                ct);
+            await store.WriteAsync(
+                901,
+                new CandidateImdbEvidence("tt0000901", null, 6.5m, 999, CandidateEvidenceOutcome.Complete, Now.AddDays(30)),
+                ct);
+            await store.WriteAsync(
+                902,
+                new CandidateImdbEvidence("tt0000902", null, CandidateImdbEvidence.MinimumRating, CandidateImdbEvidence.MinimumVotes, CandidateEvidenceOutcome.Complete, Now.AddDays(30)),
+                ct);
+            await store.WriteAsync(
+                903,
+                new CandidateImdbEvidence("tt0000903", null, 8.0m, 5000, CandidateEvidenceOutcome.Complete, Now.AddDays(30)),
+                ct);
+        }
+
+        await using var db = fixture.CreateMigratedContext();
+        var source = new EfRecommendationCandidateSource(
+            db,
+            new EfCandidateEvidenceStore(db, new FixedTimeProvider(Now)),
+            Microsoft.Extensions.Options.Options.Create(new RecommendationOptions()),
+            new FixedTimeProvider(Now));
+
+        // act
+        var snapshot = await source.GetOutsideLibraryRecommendationsAsync(ct);
+
+        // assert: below either floor is rejected; exactly at both floors is admitted
+        snapshot.AdmittedCards.ShouldNotBeNull();
+        snapshot.AdmittedCards.Select(card => card.TmdbId).ShouldBe([902, 903]);
+        snapshot.Contributions.Count.ShouldBe(8);
+    }
+
+    [Fact]
+    public async Task GetOutsideLibraryRecommendationsAsync_ColdBuild_NeverExceedsTwentyLiveResolverSends()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        var seed = Record(1, "Seed One", EnrichmentStatus.Enriched, tmdbId: 500);
+        seed.IsWatched = true;
+        await SeedRecordsAsync(ct, seed);
+        var tmdbIds = Enumerable.Range(1001, 25).ToArray();
+        await using (var writeDb = fixture.CreateMigratedContext())
+        {
+            foreach (var tmdbId in tmdbIds)
+            {
+                writeDb.Set<MovieRecommendationRecord>().Add(new MovieRecommendationRecord
+                {
+                    SourceMovieId = new MovieId(1),
+                    RecommendedTmdbId = tmdbId,
+                    Title = $"Candidate {tmdbId}",
+                    ReleaseYear = 2001,
+                });
+            }
+
+            await writeDb.SaveChangesAsync(ct);
+        }
+
+        await using var db = fixture.CreateMigratedContext();
+        var resolver = new CountingEvidenceResolver();
+        var source = new EfRecommendationCandidateSource(
+            db,
+            new EfCandidateEvidenceStore(db, new FixedTimeProvider(Now)),
+            Microsoft.Extensions.Options.Options.Create(new RecommendationOptions()),
+            new FixedTimeProvider(Now),
+            resolver,
+            Microsoft.Extensions.Options.Options.Create(new OmdbQuotaOptions { DailyLimit = 100 }));
+
+        // act
+        var snapshot = await source.GetOutsideLibraryRecommendationsAsync(ct);
+
+        // assert: one cold build spends at most the 20-live-lookup admission budget
+        resolver.LiveSends.ShouldBe(20);
+        snapshot.AdmittedCards.ShouldNotBeNull();
+        snapshot.AdmittedCards.Select(card => card.TmdbId).ShouldBe(tmdbIds.Take(20));
+    }
+
+    [Fact]
+    public async Task GetOutsideLibraryRecommendationsAsync_CachedEvidence_TranslatedCardCarriesCandidateAndSeedMetadata()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        var firstSeed = Record(1, "Seed One", EnrichmentStatus.Enriched, tmdbId: 500);
+        var secondSeed = Record(2, "Seed Two", EnrichmentStatus.Enriched);
+        firstSeed.IsWatched = true;
+        secondSeed.IsWatched = true;
+        await SeedRecordsAsync(ct, firstSeed, secondSeed);
+        await using (var writeDb = fixture.CreateMigratedContext())
+        {
+            foreach (var sourceId in new[] { 1, 2 })
+            {
+                writeDb.Set<MovieRecommendationRecord>().Add(new MovieRecommendationRecord
+                {
+                    SourceMovieId = new MovieId(sourceId),
+                    RecommendedTmdbId = 901,
+                    Title = "Translated Title",
+                    ReleaseYear = 1999,
+                    PosterPath = "/poster.jpg",
+                });
+            }
+
+            await writeDb.SaveChangesAsync(ct);
+            await new EfCandidateEvidenceStore(writeDb, new FixedTimeProvider(Now)).WriteAsync(
+                901,
+                new CandidateImdbEvidence("tt0000901", null, 8.0m, 5000, CandidateEvidenceOutcome.Complete, Now.AddDays(30)),
+                ct);
+        }
+
+        await using var db = fixture.CreateMigratedContext();
+        var source = new EfRecommendationCandidateSource(
+            db,
+            new EfCandidateEvidenceStore(db, new FixedTimeProvider(Now)),
+            Microsoft.Extensions.Options.Options.Create(new RecommendationOptions()),
+            new FixedTimeProvider(Now));
+
+        // act
+        var snapshot = await source.GetOutsideLibraryRecommendationsAsync(ct);
+
+        // assert
+        snapshot.AdmittedCards.ShouldNotBeNull();
+        var card = snapshot.AdmittedCards.ShouldHaveSingleItem();
+        card.TmdbId.ShouldBe(901);
+        card.Title.ShouldBe("Translated Title");
+        card.ReleaseYear.ShouldBe(1999);
+        card.PosterPath.ShouldBe("/poster.jpg");
+        card.Reason.ShouldBe("Recommended for Seed One and Seed Two");
+        card.Seeds.Select(seed => seed.Key).ShouldBe(["movie:1", "movie:2"]);
+        card.Seeds.Select(seed => seed.Title).ShouldBe(["Seed One", "Seed Two"]);
+    }
+
+    private sealed class CountingEvidenceResolver : IOutsideLibraryEvidenceResolver
+    {
+        public int LiveSends { get; private set; }
+
+        public ValueTask<CandidateImdbEvidence?> ResolveAsync(
+            int tmdbId,
+            CandidateImdbEvidence? cached,
+            OutsideLibraryEvidenceBudget budget,
+            CancellationToken ct)
+        {
+            if (!budget.TryStartSend())
+            {
+                return ValueTask.FromResult<CandidateImdbEvidence?>(null);
+            }
+
+            LiveSends++;
+            return ValueTask.FromResult<CandidateImdbEvidence?>(
+                new CandidateImdbEvidence($"tt{tmdbId:0000000}", null, 8.0m, 5000, CandidateEvidenceOutcome.Complete, Now.AddDays(30)));
+        }
     }
 
     [Fact]
