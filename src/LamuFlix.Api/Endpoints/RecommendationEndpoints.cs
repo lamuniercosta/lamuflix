@@ -38,6 +38,11 @@ internal static class RecommendationEndpoints
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        api.MapGet("/recommendations/rows", GetRecommendationRowsAsync)
+            .WithName("GetRecommendationRows")
+            .WithSummary("Get the composed For You rows feed")
+            .Produces<RecommendationRowsDto>();
+
         api.MapGet("/recommendations/for-you", GetForYouRecommendationsAsync)
             .WithName("GetForYouRecommendations")
             .WithSummary("Get personalized recommendations from the taste profile")
@@ -93,6 +98,55 @@ internal static class RecommendationEndpoints
             result.Batch,
             [.. result.Cards]));
     }
+
+    private static async Task<Ok<RecommendationRowsDto>> GetRecommendationRowsAsync(
+        IQueryHandler<GetRecommendationRowsQuery, GetRecommendationRowsResult> handler,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var result = await handler.HandleAsync(new GetRecommendationRowsQuery(), cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        return TypedResults.Ok(ToDto(result));
+    }
+
+    private static RecommendationRowsDto ToDto(GetRecommendationRowsResult result) =>
+        new(result.HasSeeds, [.. result.Rows.Select(ToDto)]);
+
+    private static RecommendationRowDto ToDto(RecommendationComposedRow row) =>
+        new(
+            row.Key,
+            row.Kind.Name,
+            row.Rewatch,
+            row.Subject is null ? null : new RecommendationRowSubjectDto(row.Subject.Id, row.Subject.Name),
+            row.SeeAll is null ? null : ToDto(row.SeeAll),
+            [.. row.Items.Select(item => new RecommendationRowItemDto(ToDto(item.Movie), item.Evidence))]);
+
+    private static RecommendationRowSeeAllDto ToDto(RecommendationSeeAllTarget target) =>
+        new(
+            target.GenreIds,
+            target.DirectorId,
+            target.ActorIds,
+            target.Sort?.Name,
+            target.Direction?.Name,
+            target.Count);
+
+    private static MovieSummaryResponse ToDto(MovieSummary summary) =>
+        new(
+            summary.Id.Value,
+            summary.Title,
+            summary.PosterUrl,
+            summary.ReleaseYear,
+            summary.Runtime,
+            summary.ImdbRating,
+            summary.EnrichmentStatus,
+            summary.IsInWatchlist,
+            summary.IsWatched,
+            summary.IsNotInterested,
+            summary.Review.Name,
+            summary.FailedCategory?.Code,
+            summary.FailedCategory?.SafeDescription);
 
     private static async Task<Results<NoContent, BadRequest>> RecordOutsideLibraryChoiceAsync(
         int tmdbId,

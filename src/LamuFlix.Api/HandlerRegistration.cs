@@ -79,6 +79,10 @@ internal static class HandlerRegistration
         services.AddScoped<IValidator<GetForYouRecommendationsQuery>>(
             serviceProvider => serviceProvider.GetRequiredService<GetForYouRecommendationsQueryValidator>());
         services.AddHandler<GetForYouRecommendationsQueryHandler, GetForYouRecommendationsQuery, ForYouRecommendationsPage>();
+        services.AddScoped<GetRecommendationRowsQueryValidator>();
+        services.AddScoped<IValidator<GetRecommendationRowsQuery>>(
+            serviceProvider => serviceProvider.GetRequiredService<GetRecommendationRowsQueryValidator>());
+        services.AddHandler<GetRecommendationRowsQueryHandler, GetRecommendationRowsQuery, GetRecommendationRowsResult>();
         services.AddScoped<GetOutsideLibraryRecommendationsQueryValidator>();
         services.AddScoped<IValidator<GetOutsideLibraryRecommendationsQuery>>(
             serviceProvider => serviceProvider.GetRequiredService<GetOutsideLibraryRecommendationsQueryValidator>());
@@ -141,6 +145,7 @@ internal static class HandlerRegistration
             "v1",
             static options =>
             {
+                options.AddSchemaTransformer<RecommendationRowKindSchemaTransformer>();
                 options.AddSchemaTransformer<SubtitleProviderProblemDetailsSchemaTransformer>();
                 options.AddDocumentTransformer<SubtitleSearchStreamSchemaTransformer>();
             });

@@ -2338,6 +2338,27 @@
         }
       }
     },
+    "/api/recommendations/rows": {
+      "get": {
+        "tags": [
+          "RecommendationEndpoints"
+        ],
+        "summary": "Get the composed For You rows feed",
+        "operationId": "GetRecommendationRows",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecommendationRowsDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/recommendations/for-you": {
       "get": {
         "tags": [
@@ -3359,6 +3380,194 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "RecommendationRowDto": {
+        "required": [
+          "key",
+          "kind",
+          "rewatch",
+          "subject",
+          "seeAll",
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "actor",
+              "becauseYouLiked",
+              "decadeLoved",
+              "director",
+              "genreLoved",
+              "genreToWatch",
+              "highestRated",
+              "highlyRated",
+              "recent",
+              "romcomsLoved",
+              "series",
+              "short"
+            ],
+            "type": "string"
+          },
+          "rewatch": {
+            "type": "boolean"
+          },
+          "subject": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RecommendationRowSubjectDto"
+              }
+            ]
+          },
+          "seeAll": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RecommendationRowSeeAllDto"
+              }
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecommendationRowItemDto"
+            }
+          }
+        }
+      },
+      "RecommendationRowItemDto": {
+        "required": [
+          "movie",
+          "evidence"
+        ],
+        "type": "object",
+        "properties": {
+          "movie": {
+            "$ref": "#/components/schemas/MovieSummaryResponse"
+          },
+          "evidence": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "RecommendationRowsDto": {
+        "required": [
+          "hasSeeds",
+          "rows"
+        ],
+        "type": "object",
+        "properties": {
+          "hasSeeds": {
+            "type": "boolean"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecommendationRowDto"
+            }
+          }
+        }
+      },
+      "RecommendationRowSeeAllDto": {
+        "required": [
+          "genreIds",
+          "directorId",
+          "actorIds",
+          "sort",
+          "direction",
+          "count"
+        ],
+        "type": "object",
+        "properties": {
+          "genreIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          "directorId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "actorIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          "sort": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "direction": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "RecommendationRowSubjectDto": {
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "name": {
+            "type": "string"
           }
         }
       },

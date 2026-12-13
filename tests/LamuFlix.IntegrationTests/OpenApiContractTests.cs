@@ -56,6 +56,7 @@ public sealed class OpenApiContractTests(ApiHostFactory factory) : IClassFixture
         "GET /api/movies/{id}/subtitles/sidecar",
         "GET /api/movies/{id}/recommendations",
         "GET /api/recommendations/for-you",
+        "GET /api/recommendations/rows",
         "GET /api/recommendations/not-in-library",
         "PUT /api/recommendations/not-in-library/{tmdbId}/choice",
         "DELETE /api/recommendations/not-in-library/{tmdbId}/choice",
@@ -94,6 +95,11 @@ public sealed class OpenApiContractTests(ApiHostFactory factory) : IClassFixture
         "RecommendationSeedSignal",
         "RecommendationEvidenceDto",
         "OutsideLibraryRecommendation",
+        "RecommendationRowsDto",
+        "RecommendationRowDto",
+        "RecommendationRowSubjectDto",
+        "RecommendationRowSeeAllDto",
+        "RecommendationRowItemDto",
         "OutsideLibraryRecommendationsResponseDto",
         "GenreDto",
         "FolderCollectionDto",
@@ -1000,6 +1006,79 @@ public sealed class OpenApiContractTests(ApiHostFactory factory) : IClassFixture
                 .GetProperty("application/problem+json").GetProperty("schema");
             problemSchema.GetProperty("$ref").GetString().ShouldBe("#/components/schemas/ProblemDetails");
         }
+    }
+
+    [Fact]
+    public async Task Document_GetRecommendationRows_DocumentsEnvelopeAndKindStringSchema()
+    {
+        // arrange
+        await using var development = CreateDevelopmentHost();
+        using var client = development.CreateClient();
+
+        // act
+        var document = await GenerateDocumentAsync(client);
+        using var parsed = JsonDocument.Parse(document);
+
+        // assert
+        Operations(parsed.RootElement).ShouldBe(ExpectedOperations, ignoreOrder: true);
+        var operation = parsed.RootElement.GetProperty("paths")
+            .GetProperty("/api/recommendations/rows")
+            .GetProperty("get");
+        operation.GetProperty("operationId").GetString().ShouldBe("GetRecommendationRows");
+        operation.GetProperty("summary").GetString().ShouldBe("Get the composed For You rows feed");
+        if (operation.TryGetProperty("parameters", out var parameters))
+        {
+            parameters.EnumerateArray().ShouldBeEmpty();
+        }
+
+        var responses = operation.GetProperty("responses");
+        var successSchema = responses.GetProperty("200").GetProperty("content")
+            .GetProperty("application/json").GetProperty("schema");
+        successSchema.GetProperty("$ref").GetString()
+            .ShouldBe("#/components/schemas/RecommendationRowsDto");
+
+        var schemas = parsed.RootElement.GetProperty("components").GetProperty("schemas");
+        var envelope = schemas.GetProperty("RecommendationRowsDto");
+        envelope.GetProperty("required").EnumerateArray().Select(property => property.GetString())
+            .ShouldBe(["hasSeeds", "rows"], ignoreOrder: true);
+        var envelopeProperties = envelope.GetProperty("properties");
+        envelopeProperties.GetProperty("hasSeeds").GetProperty("type").GetString().ShouldBe("boolean");
+        envelopeProperties.GetProperty("rows").GetProperty("items").GetProperty("$ref").GetString()
+            .ShouldBe("#/components/schemas/RecommendationRowDto");
+
+        var row = schemas.GetProperty("RecommendationRowDto");
+        row.GetProperty("required").EnumerateArray().Select(property => property.GetString())
+            .ShouldBe(["key", "kind", "rewatch", "subject", "seeAll", "items"], ignoreOrder: true);
+        var rowProperties = row.GetProperty("properties");
+        var kind = rowProperties.GetProperty("kind");
+        kind.TryGetProperty("$ref", out _).ShouldBeFalse();
+        kind.GetProperty("type").GetString().ShouldBe("string");
+        var kindValues = kind.GetProperty("enum").EnumerateArray().ToList();
+        kindValues.ShouldAllBe(value => value.ValueKind == JsonValueKind.String);
+        kindValues.Select(value => value.GetString()).ShouldBe(
+            [
+                "series", "becauseYouLiked", "recent", "short", "genreToWatch", "highlyRated",
+                "romcomsLoved", "genreLoved", "director", "actor", "highestRated", "decadeLoved",
+            ],
+            ignoreOrder: true);
+
+        var item = schemas.GetProperty("RecommendationRowItemDto");
+        var itemProperties = item.GetProperty("properties");
+        itemProperties.GetProperty("movie").GetProperty("$ref").GetString()
+            .ShouldBe("#/components/schemas/MovieSummaryResponse");
+        var evidenceRaw = itemProperties.GetProperty("evidence").GetRawText();
+        evidenceRaw.ShouldContain("string");
+        evidenceRaw.ShouldContain("null");
+
+        var subject = schemas.GetProperty("RecommendationRowSubjectDto");
+        subject.GetProperty("required").EnumerateArray().Select(property => property.GetString())
+            .ShouldBe(["id", "name"], ignoreOrder: true);
+
+        var seeAll = schemas.GetProperty("RecommendationRowSeeAllDto");
+        seeAll.GetProperty("required").EnumerateArray().Select(property => property.GetString())
+            .ShouldBe(["genreIds", "directorId", "actorIds", "sort", "direction", "count"], ignoreOrder: true);
+        seeAll.GetProperty("properties").EnumerateObject().Select(property => property.Name)
+            .ShouldBe(["genreIds", "directorId", "actorIds", "sort", "direction", "count"], ignoreOrder: true);
     }
 
     [Fact]

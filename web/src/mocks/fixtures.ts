@@ -373,6 +373,12 @@ const importLibraryFoldersData = {
   failures: [],
 } satisfies Schemas['ImportLibraryResponse'];
 
+const recommendationRowsData = {
+  hasSeeds: false,
+  rows: [],
+} satisfies Schemas['RecommendationRowsDto'];
+
+export const recommendationRows = Object.freeze(recommendationRowsData);
 export const browseMovies = Object.freeze(browseMoviesData);
 export const movieDetails = Object.freeze(movieDetailsData);
 export const movieDetailsNoTrailer = Object.freeze(movieDetailsNoTrailerData);
@@ -481,6 +487,7 @@ export const success = Object.freeze({
   GetMovieDetails: movieDetails,
   GetRecommendations: recommendations,
   GetForYouRecommendations: forYouRecommendations,
+  GetRecommendationRows: recommendationRows,
   GetOutsideLibraryRecommendations: outsideLibraryRecommendations,
   GetGenres: genres,
   GetFolderCollections: folderCollections,

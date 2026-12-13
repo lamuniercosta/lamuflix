@@ -140,6 +140,10 @@ export interface paths {
     /** Get recommendations for a library movie */
     get: operations["GetRecommendations"];
   };
+  "/api/recommendations/rows": {
+    /** Get the composed For You rows feed */
+    get: operations["GetRecommendationRows"];
+  };
   "/api/recommendations/for-you": {
     /** Get personalized recommendations from the taste profile */
     get: operations["GetForYouRecommendations"];
@@ -336,6 +340,38 @@ export interface components {
       criterion: string;
       text: string;
       matchedNames: string[];
+    };
+    RecommendationRowDto: {
+      key: string;
+      /** @enum {string} */
+      kind: "actor" | "becauseYouLiked" | "decadeLoved" | "director" | "genreLoved" | "genreToWatch" | "highestRated" | "highlyRated" | "recent" | "romcomsLoved" | "series" | "short";
+      rewatch: boolean;
+      subject: null | components["schemas"]["RecommendationRowSubjectDto"];
+      seeAll: null | components["schemas"]["RecommendationRowSeeAllDto"];
+      items: components["schemas"]["RecommendationRowItemDto"][];
+    };
+    RecommendationRowItemDto: {
+      movie: components["schemas"]["MovieSummaryResponse"];
+      evidence: null | string;
+    };
+    RecommendationRowsDto: {
+      hasSeeds: boolean;
+      rows: components["schemas"]["RecommendationRowDto"][];
+    };
+    RecommendationRowSeeAllDto: {
+      genreIds: null | ((number | string)[]);
+      /** Format: int32 */
+      directorId: null | number | string;
+      actorIds: null | ((number | string)[]);
+      sort: null | string;
+      direction: null | string;
+      /** Format: int32 */
+      count: number | string;
+    };
+    RecommendationRowSubjectDto: {
+      /** Format: int32 */
+      id: number | string;
+      name: string;
     };
     RecommendationSeedDto: {
       /** Format: int32 */
@@ -1691,6 +1727,17 @@ export interface operations {
       404: {
         content: {
           "application/problem+json": components["schemas"]["ProblemDetails"];
+        };
+      };
+    };
+  };
+  /** Get the composed For You rows feed */
+  GetRecommendationRows: {
+    responses: {
+      /** @description OK */
+      200: {
+        content: {
+          "application/json": components["schemas"]["RecommendationRowsDto"];
         };
       };
     };
