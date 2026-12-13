@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import TmdbAttribution, { TMDB_TERMS_URL } from '../../ui/TmdbAttribution';
 import {
-  FIRST_OUTSIDE_LIBRARY_BATCH,
+  FIRST_OUTSIDE_LIBRARY_PAGE,
   fetchOutsideLibraryRecommendations,
   outsideLibraryQueryKey,
   recordOutsideLibraryChoice,
@@ -21,7 +21,7 @@ export { TMDB_TERMS_URL };
 const NOTICE_DURATION_MS = 10_000;
 const SAVE_ERROR = 'Choice was not saved';
 const UNDO_FAILURE = 'Undo failed';
-const NEXT_BATCH_LABEL = 'Show different picks';
+const NEXT_PAGE_LABEL = 'Show different picks';
 
 const CHOICE_CONTROLS = [
   { choice: 'liked', label: '👍 Liked it' },
@@ -92,10 +92,10 @@ function idOf(card: OutsideLibraryCard): number {
   return Number(card.tmdbId);
 }
 
-type ServedBatch = Omit<OutsideLibraryResponse, 'batch'> & { batch: number };
+type ServedPage = Omit<OutsideLibraryResponse, 'page'> & { page: number };
 
-function normalizeServedResponse(response: OutsideLibraryResponse): ServedBatch {
-  return { ...response, batch: Number(response.batch) };
+function normalizeServedResponse(response: OutsideLibraryResponse): ServedPage {
+  return { ...response, page: Number(response.page) };
 }
 
 function OutsideLibraryPoster({ card }: { card: OutsideLibraryCard }) {
@@ -161,13 +161,13 @@ function OutsideLibraryCardView({ card, error, onChoice }: OutsideLibraryCardVie
 export default function OutsideLibrarySection() {
   const headingId = useId();
   const queryClient = useQueryClient();
-  const [requestedBatch, setRequestedBatch] = useState(FIRST_OUTSIDE_LIBRARY_BATCH);
-  const { data, isPending, isError } = useOutsideLibraryRecommendations(requestedBatch);
-  const [served, setServed] = useState<ServedBatch | null>(null);
+  const [requestedPage, setRequestedPage] = useState(FIRST_OUTSIDE_LIBRARY_PAGE);
+  const { data, isPending, isError } = useOutsideLibraryRecommendations(requestedPage);
+  const [served, setServed] = useState<ServedPage | null>(null);
   const [advancePending, setAdvancePending] = useState(false);
   const advancePendingRef = useRef(false);
   const generation = useRef(0);
-  const servedRef = useRef<ServedBatch | null>(null);
+  const servedRef = useRef<ServedPage | null>(null);
   const [excluded, setExcluded] = useState<Record<number, number>>({});
   const [restored, setRestored] = useState<Record<number, RestoredCard>>({});
   const [cardErrors, setCardErrors] = useState<
@@ -183,9 +183,30 @@ export default function OutsideLibrarySection() {
   const activeNotice = useRef<number | null>(null);
   const sequence = useRef(0);
 
+  async function fetchPage(page: number): Promise<OutsideLibraryResponse> {
+    const response = await queryClient.fetchQuery({
+      queryKey: outsideLibraryQueryKey(page),
+      queryFn: ({ signal }) => fetchOutsideLibraryRecommendations({ page, signal }),
+      staleTime: 0,
+    });
+    if (
+      response.items.length === 0 &&
+      Number(response.totalCount) > 0 &&
+      page > FIRST_OUTSIDE_LIBRARY_PAGE
+    ) {
+      return queryClient.fetchQuery({
+        queryKey: outsideLibraryQueryKey(FIRST_OUTSIDE_LIBRARY_PAGE),
+        queryFn: ({ signal }) =>
+          fetchOutsideLibraryRecommendations({ page: FIRST_OUTSIDE_LIBRARY_PAGE, signal }),
+        staleTime: 0,
+      });
+    }
+    return response;
+  }
+
   function commitServed(response: OutsideLibraryResponse, expectedGeneration: number) {
     const servedResponse = normalizeServedResponse(response);
-    queryClient.setQueryData(outsideLibraryQueryKey(servedResponse.batch), servedResponse);
+    queryClient.setQueryData(outsideLibraryQueryKey(servedResponse.page), servedResponse);
     if (expectedGeneration !== generation.current) {
       return;
     }
@@ -194,15 +215,15 @@ export default function OutsideLibrarySection() {
   }
 
   async function refetchViewedBatch() {
-    const batch = servedRef.current?.batch ?? FIRST_OUTSIDE_LIBRARY_BATCH;
+    const page = servedRef.current?.page ?? FIRST_OUTSIDE_LIBRARY_PAGE;
     const expectedGeneration = ++generation.current;
     try {
-      const response = await queryClient.fetchQuery({
-        queryKey: outsideLibraryQueryKey(batch),
-        queryFn: ({ signal }) => fetchOutsideLibraryRecommendations({ batch, signal }),
-        staleTime: 0,
-      });
+      const response = await fetchPage(page);
       commitServed(response, expectedGeneration);
+      const servedPage = Number(response.page);
+      if (servedPage !== page) {
+        setRequestedPage(servedPage);
+      }
     } catch {
       // Keep the served cards and indicator until the viewer chooses again.
     }
@@ -213,24 +234,20 @@ export default function OutsideLibrarySection() {
     if (current === null || advancePendingRef.current) {
       return;
     }
-    const nextBatch = current.batch + 1;
+    const nextPage = current.page + 1;
     const expectedGeneration = ++generation.current;
     advancePendingRef.current = true;
     setAdvancePending(true);
-    setRequestedBatch(nextBatch);
+    setRequestedPage(nextPage);
     try {
-      const response = await queryClient.fetchQuery({
-        queryKey: outsideLibraryQueryKey(nextBatch),
-        queryFn: ({ signal }) => fetchOutsideLibraryRecommendations({ batch: nextBatch, signal }),
-        staleTime: 0,
-      });
+      const response = await fetchPage(nextPage);
       commitServed(response, expectedGeneration);
-      const servedBatch = Number(response.batch);
-      if (servedBatch !== nextBatch) {
-        setRequestedBatch(servedBatch);
+      const servedPage = Number(response.page);
+      if (servedPage !== nextPage) {
+        setRequestedPage(servedPage);
       }
     } catch {
-      // Keep the prior cards and indicator; the next click retries this batch.
+      // Keep the prior cards and indicator; the next click retries this page.
     } finally {
       advancePendingRef.current = false;
       setAdvancePending(false);
@@ -242,14 +259,14 @@ export default function OutsideLibrarySection() {
       return;
     }
     const servedResponse = normalizeServedResponse(data);
-    queryClient.setQueryData(outsideLibraryQueryKey(servedResponse.batch), servedResponse);
+    queryClient.setQueryData(outsideLibraryQueryKey(servedResponse.page), servedResponse);
     if (generation.current === 0) {
       servedRef.current = servedResponse;
       setServed(servedResponse);
     }
-    latestData.current = data.cards;
+    latestData.current = data.items;
 
-    const incoming = new Set(data.cards.map(idOf));
+    const incoming = new Set(data.items.map(idOf));
     if (serverIds.current === null) {
       serverIds.current = incoming;
       return;
@@ -312,7 +329,7 @@ export default function OutsideLibrarySection() {
   }, [notice]);
 
   const cards = useMemo(() => {
-    const source = served?.cards ?? [];
+    const source = served?.items ?? [];
     const blocked = new Set(Object.keys(excluded).map(Number));
     for (const id of Object.keys(restored).map(Number)) {
       blocked.add(id);
@@ -487,9 +504,9 @@ export default function OutsideLibrarySection() {
           {OUTSIDE_LIBRARY_HEADING}
         </h2>
         <div className="outside-library-controls">
-          {served.batch === FIRST_OUTSIDE_LIBRARY_BATCH ? null : (
+          {served.page === FIRST_OUTSIDE_LIBRARY_PAGE ? null : (
             <span className="outside-library-batch" role="status" aria-live="polite">
-              Batch {served.batch}
+              Batch {served.page}
             </span>
           )}
           <button
@@ -498,7 +515,7 @@ export default function OutsideLibrarySection() {
             onClick={() => void handleAdvance()}
             disabled={advancePending}
           >
-            {NEXT_BATCH_LABEL}
+            {NEXT_PAGE_LABEL}
           </button>
           <div className="outside-library-credit">
             <TmdbAttribution />

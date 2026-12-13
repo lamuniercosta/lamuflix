@@ -2,16 +2,16 @@ import { useQuery } from '@tanstack/react-query';
 import { client } from '../../api/client';
 import type { components } from '../../api/types';
 
-export type OutsideLibraryCard = components['schemas']['OutsideLibraryRecommendation'];
+export type OutsideLibraryCard = components['schemas']['OutsideLibraryRecommendationResponseDto'];
 export type OutsideLibraryResponse =
   components['schemas']['OutsideLibraryRecommendationsResponseDto'];
 export type OutsideLibraryChoice =
   components['schemas']['SetOutsideLibraryChoiceRequest']['choice'];
 
-export const FIRST_OUTSIDE_LIBRARY_BATCH = 1;
+export const FIRST_OUTSIDE_LIBRARY_PAGE = 1;
 
-export function outsideLibraryQueryKey(batch: number) {
-  return ['outsideLibraryRecommendations', batch] as const;
+export function outsideLibraryQueryKey(page: number) {
+  return ['outsideLibraryRecommendations', page] as const;
 }
 
 export class OutsideLibraryError extends Error {
@@ -24,11 +24,11 @@ export class OutsideLibraryError extends Error {
 }
 
 export async function fetchOutsideLibraryRecommendations({
-  batch = FIRST_OUTSIDE_LIBRARY_BATCH,
+  page = FIRST_OUTSIDE_LIBRARY_PAGE,
   signal,
-}: { batch?: number; signal?: AbortSignal } = {}): Promise<OutsideLibraryResponse> {
+}: { page?: number; signal?: AbortSignal } = {}): Promise<OutsideLibraryResponse> {
   const { data, error, response } = await client.GET('/api/recommendations/not-in-library', {
-    params: { query: { batch } },
+    params: { query: { page } },
     signal,
   });
   const status = response.status;
@@ -38,12 +38,12 @@ export async function fetchOutsideLibraryRecommendations({
   return data;
 }
 
-export function useOutsideLibraryRecommendations(batch: number = FIRST_OUTSIDE_LIBRARY_BATCH) {
+export function useOutsideLibraryRecommendations(page: number = FIRST_OUTSIDE_LIBRARY_PAGE) {
   return useQuery<OutsideLibraryResponse, OutsideLibraryError>({
-    queryKey: outsideLibraryQueryKey(batch),
+    queryKey: outsideLibraryQueryKey(page),
     retry: false,
     staleTime: Infinity,
-    queryFn: async ({ signal }) => fetchOutsideLibraryRecommendations({ batch, signal }),
+    queryFn: async ({ signal }) => fetchOutsideLibraryRecommendations({ page, signal }),
   });
 }
 

@@ -18,10 +18,23 @@ const card: OutsideLibraryCard = {
   releaseYear: 1995,
   posterPath: null,
   reason: 'Recommended for Heat and Collateral',
+  seeds: [],
 };
 
-const response: OutsideLibraryResponse = { batch: 1, cards: [card] };
-const emptyResponse: OutsideLibraryResponse = { batch: 1, cards: [] };
+const response: OutsideLibraryResponse = {
+  items: [card],
+  page: 1,
+  pageSize: 20,
+  totalCount: 1,
+  facets: { seeds: [], decades: [] },
+};
+const emptyResponse: OutsideLibraryResponse = {
+  items: [],
+  page: 1,
+  pageSize: 20,
+  totalCount: 0,
+  facets: { seeds: [], decades: [] },
+};
 
 function renderDiscovery(existingClient?: QueryClient) {
   const queryClient =
@@ -108,14 +121,22 @@ describe('useOutsideLibraryRecommendations', () => {
     expect(result.current.error?.status).toBe(503);
   });
 
-  it('sends the requested batch and consumes the generated envelope', async () => {
+  it('sends the requested page and consumes the generated envelope', async () => {
     // arrange
+    let requestedPage: string | null = null;
     let requestedBatch: string | null = null;
-    const batchTwo: OutsideLibraryResponse = { batch: 2, cards: [card] };
+    const pageTwo: OutsideLibraryResponse = {
+      items: [card],
+      page: 2,
+      pageSize: 20,
+      totalCount: 21,
+      facets: { seeds: [], decades: [] },
+    };
     server.use(
       http.get('*/api/recommendations/not-in-library', ({ request }) => {
+        requestedPage = new URL(request.url).searchParams.get('page');
         requestedBatch = new URL(request.url).searchParams.get('batch');
-        return HttpResponse.json(batchTwo);
+        return HttpResponse.json(pageTwo);
       }),
     );
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -128,19 +149,23 @@ describe('useOutsideLibraryRecommendations', () => {
 
     // assert
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(requestedBatch).toBe('2');
-    expect(result.current.data).toEqual(batchTwo);
-    expect(queryClient.getQueryData(outsideLibraryQueryKey(2))).toEqual(batchTwo);
+    expect(requestedPage).toBe('2');
+    expect(requestedBatch).toBeNull();
+    expect(result.current.data).toEqual(pageTwo);
+    expect(queryClient.getQueryData(outsideLibraryQueryKey(2))).toEqual(pageTwo);
   });
 
-  it('keys cached responses by batch so later requests do not overwrite earlier batches', async () => {
+  it('keys cached responses by page so later requests do not overwrite earlier pages', async () => {
     // arrange
     server.use(
       http.get('*/api/recommendations/not-in-library', ({ request }) => {
-        const batch = Number(new URL(request.url).searchParams.get('batch') ?? '1');
+        const page = Number(new URL(request.url).searchParams.get('page') ?? '1');
         return HttpResponse.json({
-          batch,
-          cards: [{ ...card, tmdbId: batch, title: `Batch ${batch} Movie` }],
+          items: [{ ...card, tmdbId: page, title: `Page ${page} Movie` }],
+          page,
+          pageSize: 20,
+          totalCount: 2,
+          facets: { seeds: [], decades: [] },
         } satisfies OutsideLibraryResponse);
       }),
     );
@@ -157,12 +182,18 @@ describe('useOutsideLibraryRecommendations', () => {
     // assert
     await waitFor(() => expect(second.result.current.isSuccess).toBe(true));
     expect(queryClient.getQueryData(outsideLibraryQueryKey(1))).toEqual({
-      batch: 1,
-      cards: [{ ...card, tmdbId: 1, title: 'Batch 1 Movie' }],
+      items: [{ ...card, tmdbId: 1, title: 'Page 1 Movie' }],
+      page: 1,
+      pageSize: 20,
+      totalCount: 2,
+      facets: { seeds: [], decades: [] },
     });
     expect(queryClient.getQueryData(outsideLibraryQueryKey(2))).toEqual({
-      batch: 2,
-      cards: [{ ...card, tmdbId: 2, title: 'Batch 2 Movie' }],
+      items: [{ ...card, tmdbId: 2, title: 'Page 2 Movie' }],
+      page: 2,
+      pageSize: 20,
+      totalCount: 2,
+      facets: { seeds: [], decades: [] },
     });
   });
 

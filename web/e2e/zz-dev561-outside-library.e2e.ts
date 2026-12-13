@@ -13,7 +13,7 @@ interface E2EContext {
   };
 }
 
-type OutsideLibraryCard = components['schemas']['OutsideLibraryRecommendation'];
+type OutsideLibraryCard = components['schemas']['OutsideLibraryRecommendationResponseDto'];
 type OutsideLibraryResponse = components['schemas']['OutsideLibraryRecommendationsResponseDto'];
 
 function loadContext(): E2EContext {
@@ -45,7 +45,7 @@ async function markSeedsWatched(request: APIRequestContext): Promise<void> {
 async function discoveryCards(): Promise<OutsideLibraryCard[]> {
   const response = await fetch(`${context.baseURL}/api/recommendations/not-in-library`);
   expect(response.status).toBe(200);
-  return ((await response.json()) as OutsideLibraryResponse).cards;
+  return ((await response.json()) as OutsideLibraryResponse).items;
 }
 
 test.describe('DEV-561 outside-library discovery', () => {
@@ -118,7 +118,13 @@ test.describe('DEV-561 outside-library discovery', () => {
       route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ batch: 1, cards: [] }),
+        body: JSON.stringify({
+          items: [],
+          page: 1,
+          pageSize: 20,
+          totalCount: 0,
+          facets: { seeds: [], decades: [] },
+        }),
       }),
     );
 

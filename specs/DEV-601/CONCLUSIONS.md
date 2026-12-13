@@ -148,9 +148,18 @@ Reviewed head `038d7ef37e0111e135ac2fdf8ecd5f0af6b0f811` on base `424e225f3fd9ee
 
 ---
 
-## Gate 1 � Patron provisional ruling
+## Gate 1 � Patron provisional ruling
 
-[from Patron] DEV-601 gate1: provisional � APPROVED, with 0 structural checkboxes.
+[from Patron] DEV-601 gate1: provisional � APPROVED, with 0 structural checkboxes.
 - **Gate 1 bar (task note DEV-601 Phase 2 step 3.3 analyze r5; brief.md:8-10):** analyze r5 CLEAN (0 CRITICAL/HIGH/MEDIUM/LOW), all 14 FRs and 8 SCs mapped, and plan challenge adjudicated (9 accepted, 1 deferred for Ledger M1, 0 rejected) with 9 of 9 fixes applied, item 1 per Patron Option (a).
 - **Section 2.3 rulings recorded (CONCLUSIONS.md Q1-Q7 and Ledger M1 ruling):** in-place paged GET API shape, visit snapshot, transforms, validation, DEV-600 independence, size:M no ADR, and optional 15-minute validated visit-lifetime default with the six config/fixture files dropped; no new dependency, project, layer, or schema beyond the ticket tables.
 - **User-Visible Outcome and assumptions (spec.md:13; ASSUMPTIONS.md):** spec states Nothing visible with reason (Explore and UI work is the follow-up), so the requirements checklist tick is satisfied on that basis; the item 1 15-minute validated default and item 4 seed-order entries are now logged [assumed] in ASSUMPTIONS.md.
+
+---
+
+## Phase 3 step 2 — Keel ruling on P6 `web/e2e` transport-only exception (at `cf5cc48`)
+
+[from Keel] DEV-601 P6 `web/e2e` ruling: APPROVED — bounded transport-only exception for the 4 existing `web/e2e` files only (`dev588`, `dev589`, `zz-dev561`, `zz-dev571`), per Charter §2.3 item 6 and Patron Q1 above (`CONCLUSIONS.md` Q1; `brief.md` frozen scope and approach item 3).
+- **Gate-forced basis:** Phase 5 (`cf5cc48`) cut the contract over to the generated paged types; the four named e2e files still use the old `OutsideLibraryRecommendation` item schema and the `batch`/`cards` wire names, so `scripts/run-web-gates.ps1` fails `typecheck:e2e` on them alone. A forced edit is in scope under §2.3 item 6: cite the gate and move on.
+- **Bounded adaptation:** use the generated item and paged response schemas, map `batch` to `page` and `cards` to `items`, and update fixture envelopes (`page`, `pageSize`, `totalCount`, `facets`, required `seeds` per FR-001/FR-002). Preserve scenarios, selectors, behavioural assertions and choice `PUT`/`DELETE` coverage; update wire assertions only where the contract changed.
+- **Exclusions:** no new scenarios, no app/API/gate changes, and no other caller files. The exception is recorded in `brief.md`, aligned in `plan.md` (Source Code note) and `tasks.md` Phase 6, and rerun evidence (full web gate, the 4 affected e2e specs, For You row regression) closes T027 before Phase 7. No structural escalation.
