@@ -727,6 +727,9 @@ public sealed class GetOutsideLibraryRecommendationsQueryHandlerTests
         public Task<RecommendationLibrarySnapshot> GetLibraryFeaturesAsync(CancellationToken ct) =>
             throw new NotSupportedException();
 
+        public Task<IReadOnlyList<RecommendationLibraryEntryIdentities>> GetLibraryEntityIdentitiesAsync(CancellationToken ct) =>
+            throw new NotSupportedException();
+
         public Task RecordOutsideLibraryChoiceAsync(int tmdbId, OutsideLibraryChoice choice, CancellationToken ct)
         {
             if (RecordFailure is { } failure)
