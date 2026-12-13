@@ -8,6 +8,8 @@ import { server } from '../../test/server';
 import {
   OutsideLibraryError,
   outsideLibraryQueryKey,
+  recordOutsideLibraryChoice,
+  removeOutsideLibraryChoice,
   useOutsideLibraryRecommendations,
 } from './outsideLibraryApi';
 import type { OutsideLibraryCard, OutsideLibraryResponse } from './outsideLibraryApi';
@@ -153,6 +155,10 @@ describe('useOutsideLibraryRecommendations', () => {
     expect(requestedBatch).toBeNull();
     expect(result.current.data).toEqual(pageTwo);
     expect(queryClient.getQueryData(outsideLibraryQueryKey(2))).toEqual(pageTwo);
+    expect(outsideLibraryQueryKey(2)).toEqual([
+      'outsideLibraryRecommendations',
+      { page: 2, pageSize: 20, sort: 'match', seeds: [], decades: [] },
+    ]);
   });
 
   it('keys cached responses by page so later requests do not overwrite earlier pages', async () => {
@@ -208,8 +214,100 @@ describe('useOutsideLibraryRecommendations', () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     // assert
-    expect(outsideLibraryQueryKey(1)).toEqual(['outsideLibraryRecommendations', 1]);
+    expect(outsideLibraryQueryKey(1)).toEqual([
+      'outsideLibraryRecommendations',
+      { page: 1, pageSize: 20, sort: 'match', seeds: [], decades: [] },
+    ]);
     expect(queryClient.getQueryData(outsideLibraryQueryKey(1))).toEqual(response);
     expect(queryClient.getQueryData(['forYou', 10])).toEqual([{ id: 7, title: 'The Batman' }]);
+  });
+
+  it('sends page, pageSize, sort and repeated seed and decade parameters', async () => {
+    // arrange
+    const captured: { params: URLSearchParams | null } = { params: null };
+    server.use(
+      http.get('*/api/recommendations/not-in-library', ({ request }) => {
+        captured.params = new URL(request.url).searchParams;
+        return HttpResponse.json(response);
+      }),
+    );
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    function Wrapper({ children }: { children: ReactNode }) {
+      return createElement(QueryClientProvider, { client: queryClient }, children);
+    }
+
+    // act
+    const { result } = renderHook(
+      () =>
+        useOutsideLibraryRecommendations({
+          page: 2,
+          pageSize: 20,
+          sort: 'year',
+          seeds: ['movie:11', 'tmdb:22'],
+          decades: [1990, 2000],
+        }),
+      { wrapper: Wrapper },
+    );
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    // assert
+    expect(captured.params?.get('page')).toBe('2');
+    expect(captured.params?.get('pageSize')).toBe('20');
+    expect(captured.params?.get('sort')).toBe('year');
+    expect(captured.params?.getAll('seed')).toEqual(['movie:11', 'tmdb:22']);
+    expect(captured.params?.getAll('decade')).toEqual(['1990', '2000']);
+    expect(captured.params?.get('batch')).toBeNull();
+  });
+
+  it('keys cached responses by sort and filters as well as page', () => {
+    const filtered = outsideLibraryQueryKey({
+      page: 1,
+      pageSize: 20,
+      sort: 'title',
+      seeds: ['movie:11'],
+      decades: [1990],
+    });
+    expect(filtered).toEqual([
+      'outsideLibraryRecommendations',
+      { page: 1, pageSize: 20, sort: 'title', seeds: ['movie:11'], decades: [1990] },
+    ]);
+    expect(filtered).not.toEqual(outsideLibraryQueryKey(1));
+    expect(
+      outsideLibraryQueryKey({
+        seeds: ['movie:11'],
+        decades: [1990],
+        sort: 'title',
+      }),
+    ).toEqual(filtered);
+  });
+
+  it('keeps the choice PUT and DELETE wrappers unchanged', async () => {
+    // arrange
+    let method: string | null = null;
+    let body: unknown = null;
+    server.use(
+      http.put('*/api/recommendations/not-in-library/:tmdbId/choice', async ({ request }) => {
+        method = request.method;
+        body = await request.json();
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.delete('*/api/recommendations/not-in-library/:tmdbId/choice', ({ request }) => {
+        method = request.method;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    // act
+    await recordOutsideLibraryChoice(945961, 'watched');
+
+    // assert
+    expect(method).toBe('PUT');
+    expect(body).toEqual({ choice: 'watched' });
+
+    // act
+    await removeOutsideLibraryChoice(945961);
+
+    // assert
+    expect(method).toBe('DELETE');
   });
 });
