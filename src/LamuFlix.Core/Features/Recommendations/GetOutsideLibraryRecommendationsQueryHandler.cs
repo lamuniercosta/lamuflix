@@ -34,7 +34,7 @@ public sealed class GetOutsideLibraryRecommendationsQueryHandler(
             visit.Items,
             query.Page,
             query.PageSize,
-            query.Sort ?? OutsideLibrarySort.Match,
+            query.Sort,
             query.Seed,
             query.Decade);
         return new GetOutsideLibraryRecommendationsResult(page);

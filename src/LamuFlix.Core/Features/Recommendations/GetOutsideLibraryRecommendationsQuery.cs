@@ -1,5 +1,3 @@
-using System.Collections.Generic;
-
 namespace LamuFlix.Core.Features.Recommendations;
 
 public sealed record GetOutsideLibraryRecommendationsQuery

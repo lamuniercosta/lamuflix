@@ -15,7 +15,7 @@ public static class OutsideLibraryCollectionSelection
 {
     public const int MaxAdmitted = 20;
 
-    public static IReadOnlyList<OutsideLibraryRecommendation> SelectWholeList(
+    private static IReadOnlyList<OutsideLibraryRecommendation> SelectWholeList(
         OutsideLibraryRecommendationSnapshot snapshot,
         RecommendationOptions options,
         OutsideLibraryEvidenceLookup evidence)
@@ -35,16 +35,16 @@ public static class OutsideLibraryCollectionSelection
             }
 
             var resolved = peeked ?? evidence.Resolve(candidate.TmdbId);
-            if (!IsAdmitted(resolved) || !TryRepresent(candidate.Card, CollectionOf(resolved), represented, selected))
+            if (IsAdmitted(resolved))
             {
-                continue;
+                _ = TryRepresent(candidate.Card, CollectionOf(resolved), represented, selected);
             }
         }
 
         return selected;
     }
 
-    public static async Task<IReadOnlyList<OutsideLibraryRecommendation>> SelectWholeListAsync(
+    private static async Task<IReadOnlyList<OutsideLibraryRecommendation>> SelectWholeListAsync(
         OutsideLibraryRecommendationSnapshot snapshot,
         RecommendationOptions options,
         OutsideLibraryEvidenceLookup evidence,
@@ -68,10 +68,9 @@ public static class OutsideLibraryCollectionSelection
             var resolved = await evidence.ResolveAsync(candidate.TmdbId, ct);
             var verdict = OutsideLibraryEligibility.Evaluate(resolved);
             recordVerdict?.Invoke(verdict);
-            if (verdict != OutsideLibraryVerdict.Admit
-                || !TryRepresent(candidate.Card, CollectionOf(resolved), represented, selected))
+            if (verdict == OutsideLibraryVerdict.Admit)
             {
-                continue;
+                _ = TryRepresent(candidate.Card, CollectionOf(resolved), represented, selected);
             }
         }
 

@@ -21,6 +21,7 @@ public sealed record OutsideLibraryVisitSnapshot(
         IReadOnlyList<OutsideLibraryRecommendation> items)
     {
         ArgumentNullException.ThrowIfNull(items);
+        // ReSharper disable once ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract // runtime guard against null entries from oblivious callers
         if (items.Any(item => item is null))
         {
             throw new ArgumentException("The visit snapshot must not contain null entries.", nameof(items));
