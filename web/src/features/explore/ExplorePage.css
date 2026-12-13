@@ -198,3 +198,20 @@
   font-size: 0.75rem;
   overflow-wrap: anywhere;
 }
+
+/* Phase 4: List variant rows reuse the Library movie-row classes from library.css. */
+.explore-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.explore-rows .movie-row {
+  grid-template-columns: 3rem minmax(0, 1fr) auto minmax(0, 2fr) auto auto;
+}
+
+.explore-row-reason {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

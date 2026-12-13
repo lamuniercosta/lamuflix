@@ -1,8 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { subscribeToRouteChange } from '../app-navigation/appNavigation';
+import LibraryResultsToolbar, { type LibrarySortOption } from '../../library/LibraryResultsToolbar';
+import type { LibraryVariant } from '../../library/LibraryTile';
 import Pagination from '../../library/Pagination';
 import TmdbAttribution, { TMDB_TERMS_URL } from '../../ui/TmdbAttribution';
 import ExploreCard from './ExploreCard';
+import ExploreFilterRail from './ExploreFilterRail';
 import {
   fetchOutsideLibraryRecommendations,
   outsideLibraryQueryKey,
@@ -13,8 +17,35 @@ import {
   type OutsideLibraryChoice,
   type OutsideLibraryResponse,
 } from './outsideLibraryApi';
-import { normalizeExploreQuery, type ExploreQueryState } from './exploreQuery';
+import {
+  normalizeExploreQuery,
+  parseExploreQuery,
+  serializeExploreQuery,
+  toggleExploreDecade,
+  toggleExploreSeed,
+  withExplorePage,
+  withExploreSort,
+  type ExploreQueryState,
+} from './exploreQuery';
+import '../../library/browse.css';
+import '../../library/library.css';
 import './ExplorePage.css';
+
+const EXPLORE_SORT_OPTIONS: readonly LibrarySortOption[] = [
+  { label: 'Best match', value: 'match' },
+  { label: 'Title (A-Z)', value: 'title' },
+  { label: 'Year (newest)', value: 'year' },
+];
+
+function replaceExploreQuery(next: ExploreQueryState): void {
+  try {
+    const search = serializeExploreQuery(next);
+    const path = window.location.pathname || '/explore';
+    window.history.replaceState(null, '', search ? `${path}?${search}` : path);
+  } catch {
+    /* history is unavailable in this environment */
+  }
+}
 
 export const EXPLORE_HEADING = 'Explore picks';
 export { TMDB_TERMS_URL };
@@ -101,22 +132,32 @@ export interface ExplorePageProps {
 
 export default function ExplorePage({ initialQuery }: ExplorePageProps) {
   const headingId = useId();
+  const panelId = useId();
+  const toggleRef = useRef<HTMLButtonElement>(null);
   const queryClient = useQueryClient();
-  const [initial] = useState(() => normalizeExploreQuery(initialQuery));
-  const [requestedPage, setRequestedPage] = useState(initial.page);
+  const urlDriven = initialQuery === undefined;
+  const [query, setQuery] = useState<ExploreQueryState>(() =>
+    initialQuery !== undefined
+      ? normalizeExploreQuery(initialQuery)
+      : parseExploreQuery(window.location.search),
+  );
+  const queryRef = useRef(query);
+  const [variant, setVariant] = useState<LibraryVariant>('grid');
+  const [panelOpen, setPanelOpen] = useState(
+    () =>
+      typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 64rem)').matches,
+  );
   const paramsForPage = useCallback(
     (page: number) => ({
       page,
-      pageSize: initial.pageSize,
-      sort: initial.sort,
-      seeds: initial.seeds,
-      decades: initial.decades,
+      pageSize: query.pageSize,
+      sort: query.sort,
+      seeds: query.seeds,
+      decades: query.decades,
     }),
-    [initial],
+    [query],
   );
-  const { data, isPending, isError } = useOutsideLibraryRecommendations(
-    paramsForPage(requestedPage),
-  );
+  const { data, isPending, isError } = useOutsideLibraryRecommendations(paramsForPage(query.page));
   const [served, setServed] = useState<ServedPage | null>(null);
   const generation = useRef(0);
   const servedRef = useRef<ServedPage | null>(null);
@@ -134,6 +175,27 @@ export default function ExplorePage({ initialQuery }: ExplorePageProps) {
   const refillOwners = useRef<Record<number, number>>({});
   const activeNotice = useRef<number | null>(null);
   const sequence = useRef(0);
+  const servedKey = useRef<string | null>(null);
+
+  function applyQuery(nextRaw: ExploreQueryState) {
+    const next = normalizeExploreQuery(nextRaw);
+    const changed =
+      JSON.stringify(outsideLibraryQueryKey(queryRef.current)) !==
+      JSON.stringify(outsideLibraryQueryKey(next));
+    queryRef.current = next;
+    setQuery(next);
+    if (changed) {
+      generation.current = 0;
+    }
+    replaceExploreQuery(next);
+  }
+
+  useEffect(() => {
+    if (!urlDriven) {
+      return;
+    }
+    return subscribeToRouteChange(() => applyQuery(parseExploreQuery(window.location.search)));
+  }, [urlDriven]);
 
   async function fetchPage(page: number): Promise<OutsideLibraryResponse> {
     return queryClient.fetchQuery({
@@ -153,42 +215,28 @@ export default function ExplorePage({ initialQuery }: ExplorePageProps) {
     if (expectedGeneration !== generation.current) {
       return;
     }
+    servedKey.current = JSON.stringify(outsideLibraryQueryKey(paramsForPage(servedResponse.page)));
     servedRef.current = servedResponse;
     setServed(servedResponse);
   }
 
   async function refetchCurrentPage() {
-    const page = servedRef.current?.page ?? initial.page;
+    const page = servedRef.current?.page ?? queryRef.current.page;
     const expectedGeneration = ++generation.current;
     try {
       const response = await fetchPage(page);
       commitServed(response, expectedGeneration);
       const servedPage = Number(response.page);
       if (servedPage !== page) {
-        setRequestedPage(servedPage);
+        applyQuery(withExplorePage(queryRef.current, servedPage));
       }
     } catch {
       // Keep the served cards and summary until the viewer chooses again.
     }
   }
 
-  async function handlePageChange(page: number) {
-    const current = servedRef.current;
-    if (current === null || page === current.page) {
-      return;
-    }
-    const expectedGeneration = ++generation.current;
-    setRequestedPage(page);
-    try {
-      const response = await fetchPage(page);
-      commitServed(response, expectedGeneration);
-      const servedPage = Number(response.page);
-      if (servedPage !== page) {
-        setRequestedPage(servedPage);
-      }
-    } catch {
-      // Keep the prior cards and summary; the viewer can choose the page again.
-    }
+  function handlePageChange(page: number) {
+    applyQuery(withExplorePage(queryRef.current, page));
   }
 
   useEffect(() => {
@@ -196,11 +244,25 @@ export default function ExplorePage({ initialQuery }: ExplorePageProps) {
       return;
     }
     const servedResponse = normalizeServedResponse(data);
+    const dataKey = JSON.stringify(outsideLibraryQueryKey(paramsForPage(servedResponse.page)));
+    const keyChanged = servedKey.current !== null && servedKey.current !== dataKey;
     queryClient.setQueryData(
       outsideLibraryQueryKey(paramsForPage(servedResponse.page)),
       servedResponse,
     );
-    if (generation.current === 0) {
+    if (generation.current === 0 || keyChanged) {
+      if (keyChanged) {
+        operations.current.clear();
+        serverIds.current = null;
+        refillOwners.current = {};
+        activeNotice.current = null;
+        setExcluded({});
+        setRestored({});
+        setCardErrors({});
+        setNotice(null);
+        setAnnouncement('');
+      }
+      servedKey.current = dataKey;
       servedRef.current = servedResponse;
       setServed(servedResponse);
     }
@@ -434,7 +496,7 @@ export default function ExplorePage({ initialQuery }: ExplorePageProps) {
     return null;
   }
 
-  const hasActiveFilters = initial.seeds.length > 0 || initial.decades.length > 0;
+  const hasActiveFilters = query.seeds.length > 0 || query.decades.length > 0;
   const isEmpty = cards.length === 0 && served.items.length === 0;
 
   return (
@@ -462,21 +524,64 @@ export default function ExplorePage({ initialQuery }: ExplorePageProps) {
       <p className="sr-only" role="status" aria-live="polite">
         {announcement}
       </p>
-      <p role="status">{Number(served.totalCount)} picks from TMDB</p>
-      {isEmpty ? (
-        <p>{hasActiveFilters ? EMPTY_WITH_FILTERS : EMPTY_WITHOUT_FILTERS}</p>
-      ) : cards.length === 0 ? null : (
-        <ul className="outside-library-cards">
-          {cards.map((card) => (
-            <ExploreCard
-              key={card.tmdbId}
-              card={card}
-              error={cardErrors[idOf(card)]?.message}
-              onChoice={handleChoice}
-            />
-          ))}
-        </ul>
-      )}
+      <div className="library-body" data-rail={panelOpen ? 'open' : 'closed'}>
+        <aside
+          id={panelId}
+          className="filter-collapse"
+          data-open={String(panelOpen)}
+          inert={!panelOpen}
+        >
+          <ExploreFilterRail
+            facets={served.facets}
+            selectedSeeds={query.seeds}
+            selectedDecades={query.decades}
+            onToggleSeed={(key) => applyQuery(toggleExploreSeed(queryRef.current, key))}
+            onToggleDecade={(decade) => applyQuery(toggleExploreDecade(queryRef.current, decade))}
+          />
+        </aside>
+        <div className="library-main">
+          <LibraryResultsToolbar
+            toggleRef={toggleRef}
+            panelOpen={panelOpen}
+            panelId={panelId}
+            groupCount={(query.seeds.length > 0 ? 1 : 0) + (query.decades.length > 0 ? 1 : 0)}
+            countText={`${Number(served.totalCount)} picks from TMDB`}
+            sort={query.sort}
+            direction=""
+            variant={variant}
+            sortOptions={EXPLORE_SORT_OPTIONS}
+            onTogglePanel={() => setPanelOpen((open) => !open)}
+            onSortChange={(value) => applyQuery(withExploreSort(queryRef.current, value))}
+            onVariantChange={setVariant}
+          />
+          {isEmpty ? (
+            <p>{hasActiveFilters ? EMPTY_WITH_FILTERS : EMPTY_WITHOUT_FILTERS}</p>
+          ) : cards.length === 0 ? null : variant === 'grid' ? (
+            <ul className="outside-library-cards">
+              {cards.map((card) => (
+                <ExploreCard
+                  key={card.tmdbId}
+                  card={card}
+                  error={cardErrors[idOf(card)]?.message}
+                  onChoice={handleChoice}
+                />
+              ))}
+            </ul>
+          ) : (
+            <ul className="explore-rows">
+              {cards.map((card) => (
+                <ExploreCard
+                  key={card.tmdbId}
+                  variant="list"
+                  card={card}
+                  error={cardErrors[idOf(card)]?.message}
+                  onChoice={handleChoice}
+                />
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
       <Pagination
         page={served.page}
         pageSize={Number(served.pageSize)}
