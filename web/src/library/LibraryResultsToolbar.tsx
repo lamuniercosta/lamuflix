@@ -18,6 +18,11 @@ function sortLabel(sort: unknown, direction: unknown): string {
   return SORT_LABELS[sortValueOf(sort, direction)];
 }
 
+export interface LibrarySortOption {
+  label: string;
+  value: string;
+}
+
 export interface LibraryResultsToolbarProps {
   toggleRef: RefObject<HTMLButtonElement | null>;
   panelOpen: boolean;
@@ -27,6 +32,7 @@ export interface LibraryResultsToolbarProps {
   sort: unknown;
   direction: unknown;
   variant: LibraryVariant;
+  sortOptions?: readonly LibrarySortOption[];
   onTogglePanel: () => void;
   onSortChange: (value: string) => void;
   onVariantChange: (variant: LibraryVariant) => void;
@@ -41,10 +47,20 @@ export function LibraryResultsToolbar({
   sort,
   direction,
   variant,
+  sortOptions,
   onTogglePanel,
   onSortChange,
   onVariantChange,
 }: LibraryResultsToolbarProps) {
+  const customSort = sortOptions !== undefined && sortOptions.length > 0;
+  const customValue = customSort
+    ? sortOptions.some((option) => option.value === String(sort))
+      ? String(sort)
+      : sortOptions[0].value
+    : null;
+  const customLabel = customSort
+    ? sortOptions.find((option) => option.value === customValue)?.label
+    : undefined;
   return (
     <div className="library-tools">
       <button
@@ -76,21 +92,27 @@ export function LibraryResultsToolbar({
         <span className="library-sort-label">Sort by</span>
         <select
           className="library-sort-select"
-          value={sortValueOf(sort, direction)}
+          value={customValue ?? sortValueOf(sort, direction)}
           onChange={(event) => onSortChange(event.target.value)}
         >
-          {SORT_OPTIONS.map((option) => (
-            <option
-              key={`${option.sort}|${option.direction}`}
-              value={`${option.sort}|${option.direction}`}
-            >
-              {option.label}
-            </option>
-          ))}
+          {customSort
+            ? sortOptions.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))
+            : SORT_OPTIONS.map((option) => (
+                <option
+                  key={`${option.sort}|${option.direction}`}
+                  value={`${option.sort}|${option.direction}`}
+                >
+                  {option.label}
+                </option>
+              ))}
         </select>
       </label>
       <span className="sr-only" aria-live="polite">
-        Sort: {sortLabel(sort, direction)}
+        Sort: {customLabel ?? sortLabel(sort, direction)}
       </span>
       <div className="view-toggle" role="group" aria-label="Result layout">
         <button

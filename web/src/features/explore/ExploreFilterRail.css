@@ -1,0 +1,26 @@
+/* Explore-only rail additions; shared rail classes live in filterPanel.css. */
+
+.explore-filter-group-toggle {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+.explore-filter-group-toggle:hover {
+  color: var(--color-ink);
+}
+
+.explore-filter-rail .lamu-filter-options[hidden] {
+  display: none;
+}
+
+.explore-filter-rail .lamu-filter-option .lamu-filter-row-name {
+  flex: 1 1 auto;
+  min-width: 0;
+}

@@ -100,6 +100,33 @@ describe('Library results toolbar', () => {
     expect(getSortSelect()).toHaveValue('Title|Ascending');
   });
 
+  it('keeps the Library sort list and labels unchanged after the shared toolbar gains sortOptions', async () => {
+    window.history.replaceState({}, '', '/');
+    renderApp();
+    await waitForLibrary();
+
+    const select = getSortSelect();
+    expect(
+      Array.from(select.querySelectorAll('option')).map((option) => [
+        option.value,
+        option.textContent,
+      ]),
+    ).toEqual([
+      ['Title|Ascending', 'Title (A-Z)'],
+      ['Title|Descending', 'Title (Z-A)'],
+      ['Year|Ascending', 'Year (oldest)'],
+      ['Year|Descending', 'Year (newest)'],
+      ['Rating|Ascending', 'IMDb (lowest)'],
+      ['Rating|Descending', 'IMDb (highest)'],
+      ['Runtime|Ascending', 'Runtime (shortest)'],
+      ['Runtime|Descending', 'Runtime (longest)'],
+      ['Added|Descending', 'Added (newest)'],
+      ['Added|Ascending', 'Added (oldest)'],
+    ]);
+    expect(select).toHaveValue('Title|Ascending');
+    expect(screen.getByText('Sort: Title (A-Z)')).toBeInTheDocument();
+  });
+
   it('shows the result count and the current sort summary', async () => {
     window.history.replaceState({}, '', '/');
     renderApp();
