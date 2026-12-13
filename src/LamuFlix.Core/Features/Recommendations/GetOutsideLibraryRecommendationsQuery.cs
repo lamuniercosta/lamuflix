@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using LamuFlix.Core.Library;
 
 namespace LamuFlix.Core.Features.Recommendations;
@@ -8,14 +9,14 @@ public sealed record GetOutsideLibraryRecommendationsQuery
         int page = 1,
         int pageSize = 20,
         OutsideLibrarySort? sort = null,
-        string? seed = null,
-        int? decade = null)
+        IReadOnlyList<string>? seeds = null,
+        IReadOnlyList<int>? decades = null)
     {
         Page = page;
         PageSize = pageSize;
         Sort = sort ?? OutsideLibrarySort.Match;
-        Seed = seed;
-        Decade = decade;
+        Seeds = seeds ?? [];
+        Decades = decades ?? [];
     }
 
     public int Page { get; init; }
@@ -24,9 +25,9 @@ public sealed record GetOutsideLibraryRecommendationsQuery
 
     public OutsideLibrarySort Sort { get; init; }
 
-    public string? Seed { get; init; }
+    public IReadOnlyList<string> Seeds { get; init; }
 
-    public int? Decade { get; init; }
+    public IReadOnlyList<int> Decades { get; init; }
 }
 
 public sealed record GetOutsideLibraryRecommendationsResult(

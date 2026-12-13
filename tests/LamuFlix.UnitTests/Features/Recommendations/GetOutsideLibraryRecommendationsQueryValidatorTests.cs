@@ -1,3 +1,4 @@
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 using LamuFlix.Core.Features.Recommendations;
@@ -90,7 +91,7 @@ public sealed class GetOutsideLibraryRecommendationsQueryValidatorTests
     public async Task Validate_CanonicalSeed_IsValid(string seed)
     {
         // act
-        var result = await Validate(new GetOutsideLibraryRecommendationsQuery(seed: seed));
+        var result = await Validate(new GetOutsideLibraryRecommendationsQuery(seeds: [seed]));
 
         // assert
         result.IsValid.ShouldBeTrue();
@@ -118,12 +119,12 @@ public sealed class GetOutsideLibraryRecommendationsQueryValidatorTests
     public async Task Validate_NoncanonicalSeed_IsInvalid(string seed)
     {
         // act
-        var result = await Validate(new GetOutsideLibraryRecommendationsQuery(seed: seed));
+        var result = await Validate(new GetOutsideLibraryRecommendationsQuery(seeds: [seed]));
 
         // assert
         result.IsValid.ShouldBeFalse();
         result.Errors.ShouldContain(failure =>
-            failure.PropertyName == nameof(GetOutsideLibraryRecommendationsQuery.Seed));
+            failure.PropertyName.StartsWith(nameof(GetOutsideLibraryRecommendationsQuery.Seeds), StringComparison.Ordinal));
     }
 
     [Theory]
@@ -134,7 +135,7 @@ public sealed class GetOutsideLibraryRecommendationsQueryValidatorTests
     public async Task Validate_CanonicalDecade_IsValid(int decade)
     {
         // act
-        var result = await Validate(new GetOutsideLibraryRecommendationsQuery(decade: decade));
+        var result = await Validate(new GetOutsideLibraryRecommendationsQuery(decades: [decade]));
 
         // assert
         result.IsValid.ShouldBeTrue();
@@ -152,12 +153,12 @@ public sealed class GetOutsideLibraryRecommendationsQueryValidatorTests
     public async Task Validate_NoncanonicalDecade_IsInvalid(int decade)
     {
         // act
-        var result = await Validate(new GetOutsideLibraryRecommendationsQuery(decade: decade));
+        var result = await Validate(new GetOutsideLibraryRecommendationsQuery(decades: [decade]));
 
         // assert
         result.IsValid.ShouldBeFalse();
         result.Errors.ShouldContain(failure =>
-            failure.PropertyName == nameof(GetOutsideLibraryRecommendationsQuery.Decade));
+            failure.PropertyName.StartsWith(nameof(GetOutsideLibraryRecommendationsQuery.Decades), StringComparison.Ordinal));
     }
 
     private static Task<FluentValidation.Results.ValidationResult> Validate(

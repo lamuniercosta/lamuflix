@@ -127,7 +127,7 @@ public sealed class GetOutsideLibraryRecommendationsQueryHandlerTests
             new GetOutsideLibraryRecommendationsQuery(sort: OutsideLibrarySort.Title),
             TestContext.Current.CancellationToken);
         var filtered = await handler.HandleAsync(
-            new GetOutsideLibraryRecommendationsQuery(seed: "movie:1"),
+            new GetOutsideLibraryRecommendationsQuery(seeds: ["movie:1"]),
             TestContext.Current.CancellationToken);
 
         // assert

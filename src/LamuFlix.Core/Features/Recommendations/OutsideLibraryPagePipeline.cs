@@ -27,8 +27,8 @@ public static class OutsideLibraryPagePipeline
         int page,
         int pageSize,
         OutsideLibrarySort sort,
-        string? seed,
-        int? decade)
+        IReadOnlyList<string>? seeds,
+        IReadOnlyList<int>? decades)
     {
         ArgumentNullException.ThrowIfNull(pinnedList);
         ArgumentNullException.ThrowIfNull(sort);
@@ -45,12 +45,18 @@ public static class OutsideLibraryPagePipeline
                 "The page size must be between 1 and 100.");
         }
 
+        var seedSet = seeds is { Count: > 0 }
+            ? new HashSet<string>(seeds, StringComparer.Ordinal)
+            : new HashSet<string>(StringComparer.Ordinal);
+        var decadeSet = decades is { Count: > 0 }
+            ? new HashSet<int>(decades)
+            : new HashSet<int>();
         var filtered = new List<(int MatchRank, OutsideLibraryRecommendation Card)>();
         var seedCounts = new Dictionary<string, (string Title, int Count)>(StringComparer.Ordinal);
         var decadeCounts = new Dictionary<int, int>();
         for (var matchRank = 0; matchRank < pinnedList.Count; matchRank++)
         {
-            Collect(pinnedList[matchRank], matchRank, seed, decade, filtered, seedCounts, decadeCounts);
+            Collect(pinnedList[matchRank], matchRank, seedSet, decadeSet, filtered, seedCounts, decadeCounts);
         }
 
         var sorted = SortFiltered(filtered, sort);
@@ -65,15 +71,15 @@ public static class OutsideLibraryPagePipeline
     private static void Collect(
         OutsideLibraryRecommendation card,
         int matchRank,
-        string? seed,
-        int? decade,
+        HashSet<string> seeds,
+        HashSet<int> decades,
         List<(int MatchRank, OutsideLibraryRecommendation Card)> filtered,
         Dictionary<string, (string Title, int Count)> seedCounts,
         Dictionary<int, int> decadeCounts)
     {
-        var matchesSeed = MatchesSeed(card, seed);
+        var matchesSeed = MatchesSeed(card, seeds);
         var cardDecade = DecadeOf(card);
-        var matchesDecade = MatchesDecade(cardDecade, decade);
+        var matchesDecade = MatchesDecade(cardDecade, decades);
         if (matchesDecade)
         {
             AddSeedCounts(card, seedCounts);
@@ -86,11 +92,11 @@ public static class OutsideLibraryPagePipeline
         }
     }
 
-    private static bool MatchesSeed(OutsideLibraryRecommendation card, string? seed) =>
-        seed is null || HasSeed(card, seed);
+    private static bool MatchesSeed(OutsideLibraryRecommendation card, HashSet<string> seeds) =>
+        seeds.Count == 0 || HasSeed(card, seeds);
 
-    private static bool MatchesDecade(int? cardDecade, int? decade) =>
-        decade is null || cardDecade == decade;
+    private static bool MatchesDecade(int? cardDecade, HashSet<int> decades) =>
+        decades.Count == 0 || (cardDecade is { } decade && decades.Contains(decade));
 
     private static void AddDecadeCount(
         bool matchesSeed,
@@ -103,8 +109,8 @@ public static class OutsideLibraryPagePipeline
         }
     }
 
-    private static bool HasSeed(OutsideLibraryRecommendation card, string seed) =>
-        card.Seeds.Any(cardSeed => string.Equals(cardSeed.Key, seed, StringComparison.Ordinal));
+    private static bool HasSeed(OutsideLibraryRecommendation card, HashSet<string> seeds) =>
+        card.Seeds.Any(cardSeed => seeds.Contains(cardSeed.Key));
 
     private static int? DecadeOf(OutsideLibraryRecommendation card) =>
         card.ReleaseYear is { } year ? (year / 10) * 10 : null;

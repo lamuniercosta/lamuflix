@@ -258,14 +258,17 @@ public sealed class OutsideLibraryRankingPropertyTests
         };
         var pageSize = (Math.Abs(pageSizePick) % 4) + 1;
 
+        string[]? seedList = seed is null ? null : [seed];
+        int[]? decadeList = decade is null ? null : [decade.Value];
+
         // act
-        var reference = OutsideLibraryPagePipeline.Apply(pinned, 1, 100, sort, seed, decade);
+        var reference = OutsideLibraryPagePipeline.Apply(pinned, 1, 100, sort, seedList, decadeList);
         var pageCount = reference.TotalCount == 0 ? 0 : (reference.TotalCount + pageSize - 1) / pageSize;
         var pages = Enumerable.Range(1, pageCount)
-            .Select(page => OutsideLibraryPagePipeline.Apply(pinned, page, pageSize, sort, seed, decade))
+            .Select(page => OutsideLibraryPagePipeline.Apply(pinned, page, pageSize, sort, seedList, decadeList))
             .ToArray();
         var concatenated = pages.SelectMany(page => page.Items).ToArray();
-        var pastEnd = OutsideLibraryPagePipeline.Apply(pinned, pageCount + 1, pageSize, sort, seed, decade);
+        var pastEnd = OutsideLibraryPagePipeline.Apply(pinned, pageCount + 1, pageSize, sort, seedList, decadeList);
 
         // assert
         return concatenated.Select(card => card.TmdbId).SequenceEqual(reference.Items.Select(card => card.TmdbId))

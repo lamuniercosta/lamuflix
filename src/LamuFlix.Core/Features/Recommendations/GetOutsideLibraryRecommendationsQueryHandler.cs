@@ -35,8 +35,8 @@ public sealed class GetOutsideLibraryRecommendationsQueryHandler(
             query.Page,
             query.PageSize,
             query.Sort,
-            query.Seed,
-            query.Decade);
+            query.Seeds,
+            query.Decades);
         return new GetOutsideLibraryRecommendationsResult(page);
     }
 

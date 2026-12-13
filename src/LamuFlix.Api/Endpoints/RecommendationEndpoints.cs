@@ -256,8 +256,8 @@ internal static class RecommendationEndpoints
             ParseOutsideLibraryPage(query),
             ParseOutsideLibraryPageSize(query),
             ParseOutsideLibrarySort(query),
-            ParseOutsideLibrarySeed(query),
-            ParseOutsideLibraryDecade(query));
+            ParseOutsideLibrarySeeds(query),
+            ParseOutsideLibraryDecades(query));
 
     private static int ParseOutsideLibraryPage(IQueryCollection query)
     {
@@ -313,38 +313,48 @@ internal static class RecommendationEndpoints
         return sort;
     }
 
-    private static string? ParseOutsideLibrarySeed(IQueryCollection query)
+    private static IReadOnlyList<string> ParseOutsideLibrarySeeds(IQueryCollection query)
     {
-        var raw = SingleOutsideLibraryValue(query, SeedKey);
-        if (raw is null)
+        if (!query.TryGetValue(SeedKey, out var values))
         {
-            return null;
+            return [];
         }
 
-        if (!IsCanonicalOutsideLibrarySeed(raw))
+        var seeds = new List<string>();
+        foreach (var raw in values)
         {
-            throw new BadHttpRequestException(
-                $"'{SeedKey}' must be 'movie:' or 'tmdb:' followed by a canonical positive integer.");
+            if (string.IsNullOrWhiteSpace(raw) || !IsCanonicalOutsideLibrarySeed(raw))
+            {
+                throw new BadHttpRequestException(
+                    $"'{SeedKey}' must be 'movie:' or 'tmdb:' followed by a canonical positive integer.");
+            }
+
+            seeds.Add(raw);
         }
 
-        return raw;
+        return seeds;
     }
 
-    private static int? ParseOutsideLibraryDecade(IQueryCollection query)
+    private static IReadOnlyList<int> ParseOutsideLibraryDecades(IQueryCollection query)
     {
-        var raw = SingleOutsideLibraryValue(query, DecadeKey);
-        if (raw is null)
+        if (!query.TryGetValue(DecadeKey, out var values))
         {
-            return null;
+            return [];
         }
 
-        if (!IsCanonicalOutsideLibraryDecade(raw, out var decade))
+        var decades = new List<int>();
+        foreach (var raw in values)
         {
-            throw new BadHttpRequestException(
-                $"'{DecadeKey}' must be a canonical four-digit year divisible by ten.");
+            if (string.IsNullOrWhiteSpace(raw) || !IsCanonicalOutsideLibraryDecade(raw, out var decade))
+            {
+                throw new BadHttpRequestException(
+                    $"'{DecadeKey}' must be a canonical four-digit year divisible by ten.");
+            }
+
+            decades.Add(decade);
         }
 
-        return decade;
+        return decades;
     }
 
     private static string? SingleOutsideLibraryValue(IQueryCollection query, string key)

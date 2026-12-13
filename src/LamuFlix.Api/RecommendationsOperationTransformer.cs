@@ -119,20 +119,28 @@ internal sealed class RecommendationsOperationTransformer : IOpenApiOperationTra
         });
         AddParameterIfMissing(operation, "seed", new OpenApiSchema
         {
-            Type = JsonSchemaType.String,
-            Pattern = "^(movie|tmdb):[1-9][0-9]*$",
-            Description = "Canonical 'movie:<id>' or 'tmdb:<id>' seed filter with a positive Int32 id. Omitted means no seed filter; repeated, empty or malformed values are rejected with 400.",
-        });
+            Type = JsonSchemaType.Array,
+            Items = new OpenApiSchema
+            {
+                Type = JsonSchemaType.String,
+                Pattern = "^(movie|tmdb):[1-9][0-9]*$",
+            },
+            Description = "Canonical 'movie:<id>' or 'tmdb:<id>' seed filter with a positive Int32 id. Repeatable: a card matches if it carries any supplied seed. Omitted means no seed filter; empty or malformed values are rejected with 400.",
+        }, repeatable: true);
         AddParameterIfMissing(operation, "decade", new OpenApiSchema
         {
-            Type = JsonSchemaType.Integer,
-            Minimum = "1000",
-            Maximum = "9990",
-            Description = "Canonical four-digit decade divisible by ten (for example 1990). Omitted means no decade filter; repeated, empty or malformed values are rejected with 400.",
-        });
+            Type = JsonSchemaType.Array,
+            Items = new OpenApiSchema
+            {
+                Type = JsonSchemaType.Integer,
+                Minimum = "1000",
+                Maximum = "9990",
+            },
+            Description = "Canonical four-digit decade divisible by ten (for example 1990). Repeatable: a card matches if its decade is any supplied decade. Omitted means no decade filter; empty or malformed values are rejected with 400.",
+        }, repeatable: true);
     }
 
-    private static void AddParameterIfMissing(OpenApiOperation operation, string name, OpenApiSchema schema)
+    private static void AddParameterIfMissing(OpenApiOperation operation, string name, OpenApiSchema schema, bool repeatable = false)
     {
         var parameters = operation.Parameters ??= [];
         if (ContainsParameter(parameters, name))
@@ -140,13 +148,20 @@ internal sealed class RecommendationsOperationTransformer : IOpenApiOperationTra
             return;
         }
 
-        parameters.Add(new OpenApiParameter
+        var parameter = new OpenApiParameter
         {
             Name = name,
             In = ParameterLocation.Query,
             Required = false,
             Schema = schema,
-        });
+        };
+        if (repeatable)
+        {
+            parameter.Style = ParameterStyle.Form;
+            parameter.Explode = true;
+        }
+
+        parameters.Add(parameter);
     }
 
     private static bool ContainsParameter(IList<IOpenApiParameter> parameters, string name) =>
