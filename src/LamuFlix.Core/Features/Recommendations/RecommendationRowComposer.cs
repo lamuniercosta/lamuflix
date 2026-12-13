@@ -69,21 +69,10 @@ public static class RecommendationRowComposer
 
         var stats = BuildStats(input, cancellationToken);
         var orderedBecause = OrderBecauseYouLiked(PrepareAll(input.BecauseYouLiked, cancellationToken), cancellationToken);
-        var genreToWatch = OrderByLikedCount(
-            PrepareAll(input.GenreToWatch, cancellationToken),
-            row => stats.LikedByGenre.GetValueOrDefault(row.Subject?.Id ?? 0),
-            cancellationToken);
+        var genreToWatch = OrderGenreToWatch(input, stats, cancellationToken);
         var genreLoved = OrderByPoolSize(PrepareAll(input.GenreLoved, cancellationToken), cancellationToken);
-        var director = OrderPeople(
-            PrepareAll(input.Director, cancellationToken),
-            row => stats.DirectorLiked.GetValueOrDefault(row.Subject?.Id ?? 0),
-            row => stats.DirectorLibrary.GetValueOrDefault(row.Subject?.Id ?? 0),
-            cancellationToken);
-        var actor = OrderPeople(
-            PrepareAll(input.Actor, cancellationToken),
-            row => stats.ActorLiked.GetValueOrDefault(row.Subject?.Id ?? 0),
-            row => stats.ActorLibrary.GetValueOrDefault(row.Subject?.Id ?? 0),
-            cancellationToken);
+        var director = OrderPeopleStream(input.Director, stats.DirectorLiked, stats.DirectorLibrary, cancellationToken);
+        var actor = OrderPeopleStream(input.Actor, stats.ActorLiked, stats.ActorLibrary, cancellationToken);
         var decadeLoved = OrderDecadeLoved(PrepareAll(input.DecadeLoved, cancellationToken), cancellationToken);
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -150,6 +139,26 @@ public static class RecommendationRowComposer
 
         return result;
     }
+
+    private static IReadOnlyList<RecommendationCandidateRow> OrderGenreToWatch(
+        RecommendationRowFeedInput input,
+        OrderingStats stats,
+        CancellationToken cancellationToken) =>
+        OrderByLikedCount(
+            PrepareAll(input.GenreToWatch, cancellationToken),
+            row => stats.LikedByGenre.GetValueOrDefault(row.Subject?.Id ?? 0),
+            cancellationToken);
+
+    private static IReadOnlyList<RecommendationCandidateRow> OrderPeopleStream(
+        IReadOnlyList<RecommendationCandidateRow> rows,
+        Dictionary<int, int> likedBy,
+        Dictionary<int, int> libraryBy,
+        CancellationToken cancellationToken) =>
+        OrderPeople(
+            PrepareAll(rows, cancellationToken),
+            row => likedBy.GetValueOrDefault(row.Subject?.Id ?? 0),
+            row => libraryBy.GetValueOrDefault(row.Subject?.Id ?? 0),
+            cancellationToken);
 
     private static IReadOnlyList<RecommendationCandidateRow> OrderBecauseYouLiked(
         List<RecommendationCandidateRow> rows,
@@ -421,11 +430,14 @@ public static class RecommendationRowComposer
             return watched * 2 > emitted.Count;
         }
 
-        return kind.Equals(RecommendationRowKind.RomcomsLoved)
-            || kind.Equals(RecommendationRowKind.GenreLoved)
-            || kind.Equals(RecommendationRowKind.HighestRated)
-            || kind.Equals(RecommendationRowKind.DecadeLoved);
+        return IsAlwaysRewatchKind(kind);
     }
+
+    private static bool IsAlwaysRewatchKind(RecommendationRowKind kind) =>
+        kind.Equals(RecommendationRowKind.RomcomsLoved)
+        || kind.Equals(RecommendationRowKind.GenreLoved)
+        || kind.Equals(RecommendationRowKind.HighestRated)
+        || kind.Equals(RecommendationRowKind.DecadeLoved);
 
     private static List<RecommendationCandidateRow> PrepareAll(
         IReadOnlyList<RecommendationCandidateRow> rows,
