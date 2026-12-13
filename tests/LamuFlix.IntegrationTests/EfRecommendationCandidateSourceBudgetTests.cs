@@ -196,7 +196,7 @@ public sealed class EfRecommendationCandidateSourceBudgetTests(PostgresFixture f
     }
 
     [Fact]
-    public async Task GetOutsideLibraryRecommendationsAsync_BatchTwoAndWrap_UseTheCachedEvidencePartition()
+    public async Task GetOutsideLibraryRecommendationsAsync_RepeatedBuilds_ReturnTheWholeAdmittedList()
     {
         // arrange
         var ct = TestContext.Current.CancellationToken;
@@ -235,19 +235,15 @@ public sealed class EfRecommendationCandidateSourceBudgetTests(PostgresFixture f
 
         // act
         var first = await source.GetOutsideLibraryRecommendationsAsync(ct);
-        var second = await source.GetOutsideLibraryRecommendationsAsync(ct, 2);
-        var wrapped = await source.GetOutsideLibraryRecommendationsAsync(ct, 3);
+        var second = await source.GetOutsideLibraryRecommendationsAsync(ct);
+        var third = await source.GetOutsideLibraryRecommendationsAsync(ct);
 
-        // assert
-        first.ServedBatch.ShouldBe(1);
-        first.AdmittedCards.ShouldNotBeNull();
-        first.AdmittedCards.Select(card => card.TmdbId).ShouldBe(tmdbIds.Take(20));
-        second.ServedBatch.ShouldBe(2);
-        second.AdmittedCards.ShouldNotBeNull();
-        second.AdmittedCards.Select(card => card.TmdbId).ShouldBe(tmdbIds.Skip(20));
-        wrapped.ServedBatch.ShouldBe(1);
-        wrapped.AdmittedCards.ShouldNotBeNull();
-        wrapped.AdmittedCards.Select(card => card.TmdbId).ShouldBe(tmdbIds.Take(20));
+        // assert: the whole admitted list comes back on every build; paging is the pipeline's job
+        foreach (var snapshot in new[] { first, second, third })
+        {
+            snapshot.AdmittedCards.ShouldNotBeNull();
+            snapshot.AdmittedCards.Select(card => card.TmdbId).ShouldBe(tmdbIds);
+        }
     }
 
     private static CandidateImdbEvidence Complete() =>

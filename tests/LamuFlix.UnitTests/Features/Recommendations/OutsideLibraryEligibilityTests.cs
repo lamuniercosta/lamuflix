@@ -165,7 +165,7 @@ public sealed class OutsideLibraryEligibilityTests
     }
 
     [Fact]
-    public void RankAdmitted_CompleteEvidence_HonoursTheTwentyCardCutOff()
+    public void RankAdmitted_CompleteEvidence_ReturnsTheWholeAdmittedList()
     {
         // arrange
         var contributions = Enumerable.Range(1, 25)
@@ -186,10 +186,9 @@ public sealed class OutsideLibraryEligibilityTests
         // assert
         var expected = Enumerable.Range(101, 25)
             .OrderByDescending(id => (id - 100) % 2 == 0 ? 4L : 2L)
-            .ThenBy(id => id)
-            .Take(20);
+            .ThenBy(id => id);
 
-        cards.Count.ShouldBe(20);
+        cards.Count.ShouldBe(25);
         cards.Select(card => card.TmdbId).ShouldBe(expected);
     }
 
