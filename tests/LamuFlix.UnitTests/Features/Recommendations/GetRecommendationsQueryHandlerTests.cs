@@ -1747,6 +1747,64 @@ public sealed class GetRecommendationsQueryHandlerTests
         result.Select(item => item.Summary.Id.Value).ShouldBe([2, 3]);
     }
 
+    [Fact]
+    public async Task HandleAsync_SelectedVectorWrongLength_ReturnsEmpty()
+    {
+        // arrange
+        var handler = NewHandler();
+        var selected = NewMovie(1, genres: ["Drama"]);
+        movies.GetAsync(Arg.Any<MovieId>(), Arg.Any<CancellationToken>()).Returns(selected);
+        candidateSource.GetLibraryFeaturesAsync(Arg.Any<CancellationToken>()).Returns(Snapshot(
+        [
+            Entry(selected, System.Collections.Immutable.ImmutableArray.Create(1.0f, 0.0f)),
+            Entry(NewMovie(2, genres: ["Drama"]), PlotVector(primary: 1.0f)),
+        ]));
+
+        // act
+        var result = await handler.HandleAsync(new GetRecommendationsQuery(selected.Id), CancellationToken.None);
+
+        // assert
+        result.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task HandleAsync_SelectedVectorAllZero_ReturnsEmpty()
+    {
+        // arrange
+        var handler = NewHandler();
+        var selected = NewMovie(1, genres: ["Drama"]);
+        movies.GetAsync(Arg.Any<MovieId>(), Arg.Any<CancellationToken>()).Returns(selected);
+        candidateSource.GetLibraryFeaturesAsync(Arg.Any<CancellationToken>()).Returns(Snapshot(
+        [
+            Entry(selected, PlotVector(primary: 0.0f)),
+            Entry(NewMovie(2, genres: ["Drama"]), PlotVector(primary: 1.0f)),
+        ]));
+
+        // act
+        var result = await handler.HandleAsync(new GetRecommendationsQuery(selected.Id), CancellationToken.None);
+
+        // assert
+        result.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task HandleAsync_LibraryCancellationWithEmptyPool_ThrowsBeforeReturningEmpty()
+    {
+        // arrange
+        var handler = NewHandler();
+        movies.GetAsync(Arg.Any<MovieId>(), Arg.Any<CancellationToken>()).Returns(Selected());
+        var source = new CancellationTokenSource();
+        candidateSource.GetLibraryFeaturesAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            source.Cancel();
+            return Task.FromResult(Snapshot(Array.Empty<RecommendationLibraryEntry>()));
+        });
+
+        // act / assert
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => handler.HandleAsync(new GetRecommendationsQuery(Selected().Id), source.Token));
+    }
+
     private void Arrange(Movie selected, IReadOnlyList<RecommendationLibraryEntry> pool) =>
         Arrange(selected, pool, CrowdLinks.Empty);
 
