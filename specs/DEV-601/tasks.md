@@ -55,13 +55,13 @@
 
 ## Phase 6: Gate-forced existing caller adaptation
 
-**Purpose**: Keep the existing row working under the new contract without adding visible behaviour.
+**Purpose**: Keep the existing row working under the new contract without adding visible behaviour. Includes Keel's bounded transport-only exception (recorded in `brief.md` and `CONCLUSIONS.md`, aligned in `plan.md`): the 4 existing `web/e2e` files `dev588`, `dev589`, `zz-dev561`, `zz-dev571` are adapted to the generated paged schemas only — `batch` to `page`, `cards` to `items`, fixture envelopes with `page`/`pageSize`/`totalCount`/`facets`/`seeds` — preserving scenarios, selectors, behavioural assertions and choice `PUT`/`DELETE` coverage. No new scenarios, and no app/API/gate or other caller changes.
 
-- [ ] T023 [US4] In `web/src/features/for-you/outsideLibraryApi.ts`, map the request to `page` and consume generated paged types; update query keys accordingly.
-- [ ] T024 [US4] In `web/src/features/for-you/OutsideLibrarySection.tsx`, map the response to `page`/`items` and handle a past-end page cleanly, keeping the current interaction, copy and layout exactly as they are.
-- [ ] T025 [US4] Update the handwritten `web/src/mocks/fixtures.ts` to the paged envelope using the generated types. `web/src/mocks/handlers.ts` is generator-owned and is not edited here.
-- [ ] T026 [US4] Update `web/src/features/for-you/outsideLibraryApi.test.ts` and `OutsideLibrarySection.test.tsx` for the paged transport, including a past-end response, without adding new interaction assertions.
-- [ ] T027 [US4] Run `scripts/run-web-gates.ps1` and the existing For You row regression.
+- [X] T023 [US4] In `web/src/features/for-you/outsideLibraryApi.ts`, map the request to `page` and consume generated paged types; update query keys accordingly.
+- [X] T024 [US4] In `web/src/features/for-you/OutsideLibrarySection.tsx`, map the response to `page`/`items` and handle a past-end page cleanly, keeping the current interaction, copy and layout exactly as they are.
+- [X] T025 [US4] Update the handwritten `web/src/mocks/fixtures.ts` to the paged envelope using the generated types. `web/src/mocks/handlers.ts` is generator-owned and is not edited here.
+- [X] T026 [US4] Update `web/src/features/for-you/outsideLibraryApi.test.ts` and `OutsideLibrarySection.test.tsx` for the paged transport, including a past-end response, without adding new interaction assertions.
+- [X] T027 [US4] Run `scripts/run-web-gates.ps1`, the 4 affected e2e specs (`dev588`, `dev589`, `zz-dev561`, `zz-dev571`) and the existing For You row regression.
 
 ## Phase 7: Delivery gates and receipt
 

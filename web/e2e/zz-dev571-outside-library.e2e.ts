@@ -13,7 +13,7 @@ interface E2EContext {
   };
 }
 
-type OutsideLibraryCard = components['schemas']['OutsideLibraryRecommendation'];
+type OutsideLibraryCard = components['schemas']['OutsideLibraryRecommendationResponseDto'];
 type OutsideLibraryResponse = components['schemas']['OutsideLibraryRecommendationsResponseDto'];
 
 function loadContext(): E2EContext {
@@ -50,7 +50,7 @@ async function markSeedsWatched(request: APIRequestContext): Promise<void> {
 async function discoveryCards(): Promise<OutsideLibraryCard[]> {
   const response = await fetch(`${context.baseURL}/api/recommendations/not-in-library`);
   expect(response.status).toBe(200);
-  return ((await response.json()) as OutsideLibraryResponse).cards;
+  return ((await response.json()) as OutsideLibraryResponse).items;
 }
 
 async function visibleTitles(page: Page): Promise<string[]> {
@@ -79,28 +79,35 @@ async function openForYouWithDiscovery(
 const firstBatchTitles = ['Batch One First Pick', 'Batch One Second Pick'];
 const secondBatchTitles = ['Batch Two First Pick', 'Batch Two Second Pick'];
 const thirdBatchTitles = ['Batch Three Final Pick'];
-const navigationBatches = new Map<number, string[]>([
+const navigationPages = new Map<number, string[]>([
   [1, firstBatchTitles],
   [2, secondBatchTitles],
   [3, thirdBatchTitles],
 ]);
 
-function navigationCard(batch: number, index: number, title: string): OutsideLibraryCard {
+function navigationCard(page: number, index: number, title: string): OutsideLibraryCard {
   return {
-    tmdbId: 946100 + batch * 10 + index,
+    tmdbId: 946100 + page * 10 + index,
     title,
-    releaseYear: 2000 + batch,
+    releaseYear: 2000 + page,
     posterPath: null,
-    reason: `Navigation fixture for batch ${batch}`,
+    reason: `Navigation fixture for page ${page}`,
+    seeds: [],
   };
 }
 
-function navigationResponse(batch: number): OutsideLibraryResponse {
-  const served = navigationBatches.has(batch) ? batch : 1;
-  const cards = (navigationBatches.get(served) ?? []).map((title, index) =>
-    navigationCard(served, index, title),
+function navigationResponse(page: number): OutsideLibraryResponse {
+  const totalCount = [...navigationPages.values()].reduce((sum, titles) => sum + titles.length, 0);
+  const items = (navigationPages.get(page) ?? []).map((title, index) =>
+    navigationCard(page, index, title),
   );
-  return { batch: served, cards };
+  return {
+    items,
+    page,
+    pageSize: 20,
+    totalCount,
+    facets: { seeds: [], decades: [] },
+  };
 }
 
 test.describe('DEV-571 outside-library discovery parity', () => {
@@ -123,7 +130,7 @@ test.describe('DEV-571 outside-library discovery parity', () => {
     const fields = cards.flatMap((card) => Object.keys(card));
     expect(
       fields.every((field) =>
-        ['tmdbId', 'title', 'releaseYear', 'posterPath', 'reason'].includes(field),
+        ['tmdbId', 'title', 'releaseYear', 'posterPath', 'reason', 'seeds'].includes(field),
       ),
     ).toBe(true);
 
@@ -179,7 +186,13 @@ test.describe('DEV-571 outside-library discovery parity', () => {
           await route.fulfill({
             status: 200,
             contentType: 'application/json',
-            body: JSON.stringify({ batch: 1, cards: [] }),
+            body: JSON.stringify({
+              items: [],
+              page: 1,
+              pageSize: 20,
+              totalCount: 0,
+              facets: { seeds: [], decades: [] },
+            }),
           });
         },
       },
@@ -189,7 +202,13 @@ test.describe('DEV-571 outside-library discovery parity', () => {
           route.fulfill({
             status: 200,
             contentType: 'application/json',
-            body: JSON.stringify({ batch: 1, cards: [] }),
+            body: JSON.stringify({
+              items: [],
+              page: 1,
+              pageSize: 20,
+              totalCount: 0,
+              facets: { seeds: [], decades: [] },
+            }),
           }),
       },
       {
@@ -226,13 +245,13 @@ test.describe('DEV-571 outside-library discovery parity', () => {
     test.setTimeout(context.waitBudgetMs * 3);
     const requested: number[] = [];
     await page.route(/\/api\/recommendations\/not-in-library(?:\?|$)/, (route) => {
-      const rawBatch = new URL(route.request().url()).searchParams.get('batch');
-      const batch = rawBatch === null ? 1 : Number(rawBatch);
-      requested.push(batch);
+      const rawPage = new URL(route.request().url()).searchParams.get('page');
+      const pageRequested = rawPage === null ? 1 : Number(rawPage);
+      requested.push(pageRequested);
       return route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify(navigationResponse(batch)),
+        body: JSON.stringify(navigationResponse(pageRequested)),
       });
     });
 
@@ -249,13 +268,13 @@ test.describe('DEV-571 outside-library discovery parity', () => {
     await expect.poll(titles).toEqual(firstBatchTitles);
     await expect(indicator).toHaveCount(0);
 
-    for (const [batch, expected] of [
+    for (const [page, expected] of [
       [2, secondBatchTitles],
       [3, thirdBatchTitles],
     ] as const) {
       await next.click();
       await expect.poll(titles).toEqual(expected);
-      await expect(section.getByText(`Batch ${String(batch)}`, { exact: true })).toBeVisible();
+      await expect(section.getByText(`Batch ${String(page)}`, { exact: true })).toBeVisible();
     }
 
     await next.click();
@@ -265,6 +284,6 @@ test.describe('DEV-571 outside-library discovery parity', () => {
     await next.click();
     await expect.poll(titles).toEqual(secondBatchTitles);
     await expect(section.getByText('Batch 2', { exact: true })).toBeVisible();
-    expect(requested).toEqual([1, 2, 3, 4, 2]);
+    expect(requested).toEqual([1, 2, 3, 4, 1, 2]);
   });
 });

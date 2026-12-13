@@ -11,7 +11,7 @@ interface E2EContext {
   };
 }
 
-type OutsideLibraryCard = components['schemas']['OutsideLibraryRecommendation'];
+type OutsideLibraryCard = components['schemas']['OutsideLibraryRecommendationResponseDto'];
 type OutsideLibraryResponse = components['schemas']['OutsideLibraryRecommendationsResponseDto'];
 
 function loadContext(): E2EContext {
@@ -50,7 +50,7 @@ async function resetChoice(request: APIRequestContext): Promise<void> {
 async function discoveryCards(): Promise<OutsideLibraryCard[]> {
   const response = await fetch(`${context.baseURL}/api/recommendations/not-in-library`);
   expect(response.status).toBe(200);
-  return ((await response.json()) as OutsideLibraryResponse).cards;
+  return ((await response.json()) as OutsideLibraryResponse).items;
 }
 
 async function visibleTitles(page: Page): Promise<string[]> {

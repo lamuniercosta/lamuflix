@@ -88,7 +88,7 @@ web/src/features/for-you/OutsideLibrarySection.tsx
 web/src/features/for-you/{outsideLibraryApi.test.ts,OutsideLibrarySection.test.tsx}
 ```
 
-`web/e2e/*` files are not in this envelope: this ticket adds no visible behaviour, so the existing row e2e assertions are run as a regression and not modified. Any other caller requires a cited ruling before edit.
+`web/e2e/*` files are not in this envelope, with one bounded transport-only exception ruled by Keel at Phase 3 step 2 (recorded in `brief.md` and `CONCLUSIONS.md`): the four existing files `web/e2e/dev588-outside-library-choice.e2e.ts`, `web/e2e/dev589-marked-title-seed.e2e.ts`, `web/e2e/zz-dev561-outside-library.e2e.ts` and `web/e2e/zz-dev571-outside-library.e2e.ts` are adapted to the generated paged schemas (`batch` to `page`, `cards` to `items`, fixture envelopes with `page`/`pageSize`/`totalCount`/`facets`/`seeds`) because they break `typecheck:e2e` under `scripts/run-web-gates.ps1`. Scenarios, selectors, behavioural assertions and choice `PUT`/`DELETE` coverage are preserved; no new scenarios and no other `web/e2e` file is modified. Any other caller requires a cited ruling before edit.
 
 **Structure Decision**: Extend the existing outside-library recommendation slice, its transport, its generated contract and the gate-forced existing caller in place. No architectural layer, project, schema, dependency or top-level folder is added.
 

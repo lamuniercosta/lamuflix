@@ -18,6 +18,7 @@ const card: OutsideLibraryCard = {
   releaseYear: 1995,
   posterPath: '/outside-library.jpg',
   reason: 'Recommended for Heat and Collateral',
+  seeds: [],
 };
 
 function renderWithQuery(children: ReactNode) {
@@ -33,8 +34,18 @@ function deferred<T = OutsideLibraryResponse>() {
   return { promise, release };
 }
 
-function outsideResponse(cards: OutsideLibraryCard[], batch = 1): OutsideLibraryResponse {
-  return { batch, cards };
+function outsideResponse(
+  cards: OutsideLibraryCard[],
+  page = 1,
+  totalCount?: number,
+): OutsideLibraryResponse {
+  return {
+    items: cards,
+    page,
+    pageSize: 20,
+    totalCount: totalCount ?? cards.length,
+    facets: { seeds: [], decades: [] },
+  };
 }
 
 function heading() {
@@ -99,6 +110,7 @@ describe('OutsideLibrarySection', () => {
       releaseYear: null,
       posterPath: '/../secret.jpg',
       reason: '<b>Recommended</b> for Dune and Arrival',
+      seeds: [],
     };
     server.use(
       http.get('*/api/recommendations/not-in-library', () =>
@@ -849,9 +861,9 @@ describe('ForYouPage with discovery', () => {
 });
 
 describe('OutsideLibrarySection batch navigation', () => {
-  const first = { ...card, tmdbId: 1, title: 'Batch One Pick' };
-  const second = { ...card, tmdbId: 2, title: 'Batch Two Pick' };
-  const third = { ...card, tmdbId: 3, title: 'Batch Three Pick' };
+  const first = { ...card, tmdbId: 1, title: 'Page One Pick' };
+  const second = { ...card, tmdbId: 2, title: 'Page Two Pick' };
+  const third = { ...card, tmdbId: 3, title: 'Page Three Pick' };
 
   function titles() {
     return screen
@@ -867,29 +879,30 @@ describe('OutsideLibrarySection batch navigation', () => {
     return screen.queryByText(/^Batch \d+$/)?.textContent ?? null;
   }
 
-  function serveBatches(
-    batches: Record<number, OutsideLibraryCard[]>,
+  function servePages(
+    pages: Record<number, OutsideLibraryCard[]>,
     gate?: Promise<OutsideLibraryResponse>,
   ) {
     const requests: number[] = [];
+    const totalCount = Object.values(pages).reduce((sum, cards) => sum + cards.length, 0);
     server.use(
       http.get('*/api/recommendations/not-in-library', async ({ request }) => {
-        const batch = Number(new URL(request.url).searchParams.get('batch') ?? '1');
-        requests.push(batch);
-        if (gate !== undefined && batch !== 1) {
+        const page = Number(new URL(request.url).searchParams.get('page') ?? '1');
+        requests.push(page);
+        if (gate !== undefined && page !== 1) {
           return HttpResponse.json(await gate);
         }
-        return batch in batches
-          ? HttpResponse.json(outsideResponse(batches[batch], batch))
-          : HttpResponse.json(outsideResponse(batches[1], 1));
+        return page in pages
+          ? HttpResponse.json(outsideResponse(pages[page], page, totalCount))
+          : HttpResponse.json(outsideResponse([], page, totalCount));
       }),
     );
     return requests;
   }
 
-  it('requests the next batch and shows cards and indicator from that served response', async () => {
+  it('requests the next page and shows cards and indicator from that served response', async () => {
     // arrange
-    const requests = serveBatches({ 1: [first], 2: [second], 3: [third] });
+    const requests = servePages({ 1: [first], 2: [second], 3: [third] });
     renderWithQuery(<OutsideLibrarySection />);
     await screen.findByRole('heading', { name: first.title, level: 3 });
 
@@ -903,9 +916,9 @@ describe('OutsideLibrarySection batch navigation', () => {
     expect(requests).toEqual([1, 2]);
   });
 
-  it('starts every mount at batch 1 and clears the indicator', async () => {
+  it('starts every mount at page 1 and clears the indicator', async () => {
     // arrange
-    const requests = serveBatches({ 1: [first], 2: [second] });
+    const requests = servePages({ 1: [first], 2: [second] });
     const firstRender = renderWithQuery(<OutsideLibrarySection />);
     await screen.findByRole('heading', { name: first.title, level: 3 });
     fireEvent.click(nextButton());
@@ -921,9 +934,9 @@ describe('OutsideLibrarySection batch navigation', () => {
     expect(requests).toEqual([1, 2, 1]);
   });
 
-  it('refetches the batch currently being viewed after a choice', async () => {
+  it('refetches the page currently being viewed after a choice', async () => {
     // arrange
-    const requests = serveBatches({ 1: [first], 2: [second] });
+    const requests = servePages({ 1: [first], 2: [second] });
     renderWithQuery(<OutsideLibrarySection />);
     await screen.findByRole('heading', { name: first.title, level: 3 });
     fireEvent.click(nextButton());
@@ -946,10 +959,10 @@ describe('OutsideLibrarySection batch navigation', () => {
     await waitFor(() => expect(requests).toEqual([1, 2, 2]));
   });
 
-  it('suppresses a duplicate advance while the next batch is pending', async () => {
+  it('suppresses a duplicate advance while the next page is pending', async () => {
     // arrange
     const gate = deferred();
-    const requests = serveBatches({ 1: [first], 2: [second] }, gate.promise);
+    const requests = servePages({ 1: [first], 2: [second] }, gate.promise);
     renderWithQuery(<OutsideLibrarySection />);
     await screen.findByRole('heading', { name: first.title, level: 3 });
 
@@ -965,15 +978,15 @@ describe('OutsideLibrarySection batch navigation', () => {
     expect(nextButton()).toBeEnabled();
   });
 
-  it('keeps the prior cards and retries the same next batch after a failed advance', async () => {
+  it('keeps the prior cards and retries the same next page after a failed advance', async () => {
     // arrange
     const requests: number[] = [];
     let failBatchTwo = true;
     server.use(
       http.get('*/api/recommendations/not-in-library', ({ request }) => {
-        const batch = Number(new URL(request.url).searchParams.get('batch') ?? '1');
-        requests.push(batch);
-        if (batch === 1) {
+        const page = Number(new URL(request.url).searchParams.get('page') ?? '1');
+        requests.push(page);
+        if (page === 1) {
           return HttpResponse.json(outsideResponse([first], 1));
         }
         if (failBatchTwo) {
@@ -999,19 +1012,22 @@ describe('OutsideLibrarySection batch navigation', () => {
     expect(requests).toEqual([1, 2, 2]);
   });
 
-  it('wraps without a second request, overwrites batch 1 and requests batch 2 again', async () => {
+  it('wraps a past-end page to page 1, overwrites page 1 and requests page 2 again', async () => {
     // arrange
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     queryClient.setQueryData(outsideLibraryQueryKey(1), outsideResponse([third]));
     const requests: number[] = [];
-    let batchTwoCalls = 0;
+    let pageTwoCalls = 0;
     server.use(
       http.get('*/api/recommendations/not-in-library', ({ request }) => {
-        const batch = Number(new URL(request.url).searchParams.get('batch') ?? '1');
-        requests.push(batch);
-        batchTwoCalls += 1;
+        const page = Number(new URL(request.url).searchParams.get('page') ?? '1');
+        requests.push(page);
+        if (page === 1) {
+          return HttpResponse.json(outsideResponse([first], 1, 2));
+        }
+        pageTwoCalls += 1;
         return HttpResponse.json(
-          batchTwoCalls === 1 ? outsideResponse([first], 1) : outsideResponse([second], 2),
+          pageTwoCalls === 1 ? outsideResponse([], 2, 2) : outsideResponse([second], 2, 2),
         );
       }),
     );
@@ -1028,20 +1044,20 @@ describe('OutsideLibrarySection batch navigation', () => {
     // assert
     expect(await screen.findByRole('heading', { name: first.title, level: 3 })).toBeVisible();
     expect(indicator()).toBeNull();
-    expect(requests).toEqual([2]);
+    expect(requests).toEqual([2, 1]);
     expect(queryClient.getQueryData(outsideLibraryQueryKey(1))).toEqual(
-      outsideResponse([first], 1),
+      outsideResponse([first], 1, 2),
     );
     fireEvent.click(nextButton());
     expect(await screen.findByRole('heading', { name: second.title, level: 3 })).toBeVisible();
     expect(indicator()).toBe('Batch 2');
-    expect(requests).toEqual([2, 2]);
+    expect(requests).toEqual([2, 1, 2]);
   });
 
-  it('keeps the advance action for a single visible batch and hides an empty served batch', async () => {
+  it('keeps the advance action for a single visible page and hides an empty served page', async () => {
     // arrange
-    const requests = serveBatches({ 1: [first] });
-    const singleBatch = renderWithQuery(<OutsideLibrarySection />);
+    const requests = servePages({ 1: [first] });
+    const singlePage = renderWithQuery(<OutsideLibrarySection />);
     await screen.findByRole('heading', { name: first.title, level: 3 });
     expect(nextButton()).toBeVisible();
 
@@ -1051,28 +1067,28 @@ describe('OutsideLibrarySection batch navigation', () => {
     // assert
     expect(await screen.findByRole('heading', { name: first.title, level: 3 })).toBeVisible();
     expect(indicator()).toBeNull();
-    expect(requests).toEqual([1, 2]);
+    await waitFor(() => expect(requests).toEqual([1, 2, 1]));
 
     // act + assert
-    singleBatch.unmount();
-    const emptyRequests = serveBatches({ 1: [] });
+    singlePage.unmount();
+    const emptyRequests = servePages({ 1: [] });
     const emptyRender = renderWithQuery(<OutsideLibrarySection />);
     await waitFor(() => expect(heading()).not.toBeInTheDocument());
     expect(emptyRender.queryByRole('button', { name: 'Show different picks' })).toBeNull();
     expect(emptyRequests).toEqual([1]);
   });
 
-  it('ignores a late choice refetch for the previously viewed batch after advancing', async () => {
+  it('ignores a late choice refetch for the previously viewed page after advancing', async () => {
     // arrange
     const late = deferred();
-    let holdFirstBatch = false;
+    let holdFirstPage = false;
     const requests: number[] = [];
     server.use(
       http.get('*/api/recommendations/not-in-library', async ({ request }) => {
-        const batch = Number(new URL(request.url).searchParams.get('batch') ?? '1');
-        requests.push(batch);
-        if (batch === 1) {
-          if (holdFirstBatch) {
+        const page = Number(new URL(request.url).searchParams.get('page') ?? '1');
+        requests.push(page);
+        if (page === 1) {
+          if (holdFirstPage) {
             return HttpResponse.json(await late.promise);
           }
           return HttpResponse.json(outsideResponse([first], 1));
@@ -1086,13 +1102,13 @@ describe('OutsideLibrarySection batch navigation', () => {
     );
     renderWithQuery(<OutsideLibrarySection />);
     await screen.findByRole('heading', { name: first.title, level: 3 });
-    holdFirstBatch = true;
+    holdFirstPage = true;
     fireEvent.click(
       within(screen.getByRole('listitem')).getByRole('button', {
         name: `👍 Liked it ${first.title}`,
       }),
     );
-    await waitFor(() => expect(requests.filter((batch) => batch === 1)).toHaveLength(2));
+    await waitFor(() => expect(requests.filter((page) => page === 1)).toHaveLength(2));
 
     // act
     fireEvent.click(nextButton());
