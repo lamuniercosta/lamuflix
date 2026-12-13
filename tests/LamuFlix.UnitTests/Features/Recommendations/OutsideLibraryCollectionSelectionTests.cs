@@ -323,7 +323,7 @@ public sealed class OutsideLibraryCollectionSelectionTests
         var pinned = PinnedPipelineList();
 
         // act
-        var result = OutsideLibraryPagePipeline.Apply(pinned, 1, 20, OutsideLibrarySort.Match, "movie:9", 1990);
+        var result = OutsideLibraryPagePipeline.Apply(pinned, 1, 20, OutsideLibrarySort.Match, ["movie:9"], [1990]);
 
         // assert
         result.Items.ShouldBeEmpty();
@@ -343,7 +343,7 @@ public sealed class OutsideLibraryCollectionSelectionTests
         var pinned = PinnedPipelineList();
 
         // act
-        var result = OutsideLibraryPagePipeline.Apply(pinned, 1, 20, OutsideLibrarySort.Match, "movie:9", null);
+        var result = OutsideLibraryPagePipeline.Apply(pinned, 1, 20, OutsideLibrarySort.Match, ["movie:9"], null);
 
         // assert
         result.Items.Select(card => card.TmdbId).ShouldBe([203]);
@@ -365,7 +365,7 @@ public sealed class OutsideLibraryCollectionSelectionTests
         var pinned = PinnedPipelineList();
 
         // act
-        var result = OutsideLibraryPagePipeline.Apply(pinned, 1, 20, OutsideLibrarySort.Match, null, 1990);
+        var result = OutsideLibraryPagePipeline.Apply(pinned, 1, 20, OutsideLibrarySort.Match, null, [1990]);
 
         // assert
         result.Items.Select(card => card.TmdbId).ShouldBe([201]);
@@ -400,8 +400,8 @@ public sealed class OutsideLibraryCollectionSelectionTests
         ];
 
         // act
-        var truncated = OutsideLibraryPagePipeline.Apply(pinned, 1, 1, OutsideLibrarySort.Match, "movie:1", null);
-        var pastEnd = OutsideLibraryPagePipeline.Apply(pinned, 99, 1, OutsideLibrarySort.Match, "movie:1", null);
+        var truncated = OutsideLibraryPagePipeline.Apply(pinned, 1, 1, OutsideLibrarySort.Match, ["movie:1"], null);
+        var pastEnd = OutsideLibraryPagePipeline.Apply(pinned, 99, 1, OutsideLibrarySort.Match, ["movie:1"], null);
 
         // assert
         truncated.Items.Select(card => card.TmdbId).ShouldBe([201]);
@@ -422,7 +422,7 @@ public sealed class OutsideLibraryCollectionSelectionTests
 
         // act
         var unfiltered = OutsideLibraryPagePipeline.Apply(pinned, 1, 20, OutsideLibrarySort.Match, null, null);
-        var decadeFiltered = OutsideLibraryPagePipeline.Apply(pinned, 1, 20, OutsideLibrarySort.Match, null, 1990);
+        var decadeFiltered = OutsideLibraryPagePipeline.Apply(pinned, 1, 20, OutsideLibrarySort.Match, null, [1990]);
 
         // assert
         unfiltered.Items.Select(card => card.TmdbId).ShouldBe([201, 203, 204]);

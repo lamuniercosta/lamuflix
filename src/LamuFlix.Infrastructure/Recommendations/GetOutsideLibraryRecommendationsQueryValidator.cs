@@ -12,16 +12,12 @@ public sealed class GetOutsideLibraryRecommendationsQueryValidator
         RuleFor(query => query.Page).GreaterThan(0);
         RuleFor(query => query.PageSize).InclusiveBetween(1, 100);
         RuleFor(query => query.Sort).NotNull();
-        RuleFor(query => query.Seed)
-            .Must(IsCanonicalSeed)
-            .When(query => query.Seed is not null);
-        RuleFor(query => query.Decade)
-            .Must(IsCanonicalDecade)
-            .When(query => query.Decade is not null);
+        RuleForEach(query => query.Seeds).Must(IsCanonicalSeed);
+        RuleForEach(query => query.Decades).Must(IsCanonicalDecade);
     }
 
-    private static bool IsCanonicalDecade(int? decade) =>
-        decade is >= 1000 and <= 9990 && decade.Value % 10 == 0;
+    private static bool IsCanonicalDecade(int decade) =>
+        decade is >= 1000 and <= 9990 && decade % 10 == 0;
 
     private static bool IsCanonicalSeed(string? seed)
     {

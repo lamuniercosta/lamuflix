@@ -25,9 +25,12 @@ public sealed class OutsideLibraryPagePipelinePropertyTests
         string? seed = PickSeed(seedPick);
         int? decade = PickDecade(decadePick);
 
+        string[]? seedList = seed is null ? null : [seed];
+        int[]? decadeList = decade is null ? null : [decade.Value];
+
         // act
         var result = OutsideLibraryPagePipeline.Apply(
-            pinned, 1, 100, OutsideLibrarySort.Match, seed, decade);
+            pinned, 1, 100, OutsideLibrarySort.Match, seedList, decadeList);
 
         // assert
         result.Facets.Seeds.ShouldBe(ExpectedSeedFacets(pinned, decade));

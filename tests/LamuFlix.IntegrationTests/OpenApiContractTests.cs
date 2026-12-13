@@ -1142,17 +1142,23 @@ public sealed class OpenApiContractTests(ApiHostFactory factory) : IClassFixture
             .ShouldBe(["match", "title", "year"], ignoreOrder: true);
 
         var seedSchema = parameters["seed"].GetProperty("schema");
-        seedSchema.GetProperty("type").GetString().ShouldBe("string");
-        seedSchema.GetProperty("pattern").GetString().ShouldBe("^(movie|tmdb):[1-9][0-9]*$");
+        seedSchema.GetProperty("type").GetString().ShouldBe("array");
+        var seedItems = seedSchema.GetProperty("items");
+        seedItems.GetProperty("type").GetString().ShouldBe("string");
+        seedItems.GetProperty("pattern").GetString().ShouldBe("^(movie|tmdb):[1-9][0-9]*$");
         (seedSchema.GetProperty("description").GetString() ?? string.Empty).ShouldContain("movie:<id>");
         (seedSchema.GetProperty("description").GetString() ?? string.Empty).ShouldContain("tmdb:<id>");
+        (seedSchema.GetProperty("description").GetString() ?? string.Empty).ShouldContain("Repeatable");
 
         var decadeSchema = parameters["decade"].GetProperty("schema");
-        decadeSchema.GetProperty("type").GetString().ShouldBe("integer");
-        decadeSchema.GetProperty("minimum").GetInt32().ShouldBe(1000);
-        decadeSchema.GetProperty("maximum").GetInt32().ShouldBe(9990);
+        decadeSchema.GetProperty("type").GetString().ShouldBe("array");
+        var decadeItems = decadeSchema.GetProperty("items");
+        decadeItems.GetProperty("type").GetString().ShouldBe("integer");
+        decadeItems.GetProperty("minimum").GetInt32().ShouldBe(1000);
+        decadeItems.GetProperty("maximum").GetInt32().ShouldBe(9990);
         (decadeSchema.GetProperty("description").GetString() ?? string.Empty).ShouldContain("four-digit");
         (decadeSchema.GetProperty("description").GetString() ?? string.Empty).ShouldContain("divisible by ten");
+        (decadeSchema.GetProperty("description").GetString() ?? string.Empty).ShouldContain("Repeatable");
 
         var responses = operation.GetProperty("responses");
         responses.EnumerateObject().Select(response => response.Name)

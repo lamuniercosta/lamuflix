@@ -1808,8 +1808,8 @@ export interface operations {
         page?: number;
         pageSize?: number;
         sort?: "match" | "title" | "year";
-        seed?: string;
-        decade?: number;
+        seed?: string[];
+        decade?: number[];
       };
     };
     responses: {

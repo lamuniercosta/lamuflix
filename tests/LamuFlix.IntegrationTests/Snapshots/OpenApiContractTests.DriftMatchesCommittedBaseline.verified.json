@@ -2478,19 +2478,25 @@
             "name": "seed",
             "in": "query",
             "schema": {
-              "pattern": "^(movie|tmdb):[1-9][0-9]*$",
-              "type": "string",
-              "description": "Canonical 'movie:<id>' or 'tmdb:<id>' seed filter with a positive Int32 id. Omitted means no seed filter; repeated, empty or malformed values are rejected with 400."
+              "type": "array",
+              "items": {
+                "pattern": "^(movie|tmdb):[1-9][0-9]*$",
+                "type": "string"
+              },
+              "description": "Canonical 'movie:<id>' or 'tmdb:<id>' seed filter with a positive Int32 id. Repeatable: a card matches if it carries any supplied seed. Omitted means no seed filter; empty or malformed values are rejected with 400."
             }
           },
           {
             "name": "decade",
             "in": "query",
             "schema": {
-              "maximum": 9990,
-              "minimum": 1000,
-              "type": "integer",
-              "description": "Canonical four-digit decade divisible by ten (for example 1990). Omitted means no decade filter; repeated, empty or malformed values are rejected with 400."
+              "type": "array",
+              "items": {
+                "maximum": 9990,
+                "minimum": 1000,
+                "type": "integer"
+              },
+              "description": "Canonical four-digit decade divisible by ten (for example 1990). Repeatable: a card matches if its decade is any supplied decade. Omitted means no decade filter; empty or malformed values are rejected with 400."
             }
           }
         ],

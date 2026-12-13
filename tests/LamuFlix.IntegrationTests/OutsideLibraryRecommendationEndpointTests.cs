@@ -76,7 +76,8 @@ public sealed class OutsideLibraryRecommendationEndpointTests(ApiHostFactory fac
         "?seed=foo%3A1",
         "?seed=movie%3A999999999999999999999",
         "?seed=movie%3A2147483648",
-        "?seed=movie%3A1&seed=tmdb%3A2",
+        "?seed=movie%3A1&seed=foo%3A2",
+        "?seed=movie%3A1&seed=",
         "?decade=",
         "?decade=202",
         "?decade=2025",
@@ -85,7 +86,8 @@ public sealed class OutsideLibraryRecommendationEndpointTests(ApiHostFactory fac
         "?decade=10000",
         "?decade=0199",
         "?decade=-1990",
-        "?decade=1990&decade=2000",
+        "?decade=1990&decade=2025",
+        "?decade=1990&decade=",
     };
 
     public static TheoryData<string> InvalidRequestsWhileTmdbDisabled => new()
@@ -206,8 +208,8 @@ public sealed class OutsideLibraryRecommendationEndpointTests(ApiHostFactory fac
                 query.Page == 1
                 && query.PageSize == 20
                 && query.Sort == OutsideLibrarySort.Match
-                && query.Seed == null
-                && query.Decade == null),
+                && query.Seeds.Count == 0
+                && query.Decades.Count == 0),
             Arg.Any<CancellationToken>());
     }
 
@@ -234,8 +236,8 @@ public sealed class OutsideLibraryRecommendationEndpointTests(ApiHostFactory fac
                 query.Page == 2
                 && query.PageSize == 5
                 && query.Sort == OutsideLibrarySort.Year
-                && query.Seed == "tmdb:9"
-                && query.Decade == 2000),
+                && query.Seeds.SequenceEqual(new[] { "tmdb:9" })
+                && query.Decades.SequenceEqual(new[] { 2000 })),
             Arg.Any<CancellationToken>());
     }
 
@@ -561,6 +563,77 @@ public sealed class OutsideLibraryRecommendationEndpointTests(ApiHostFactory fac
             .ShouldBe([("movie:1", 2), ("tmdb:9", 1)]);
         body.GetProperty("facets").GetProperty("decades").EnumerateArray()
             .Select(facet => facet.GetProperty("decade").GetInt32()).ShouldBe([1990]);
+    }
+
+    [Fact]
+    public async Task GetNotInLibrary_RepeatedSeeds_MatchesAnySeedThroughTheRealHandler()
+    {
+        // arrange
+        await using var host = CreateRealHost(RealSource());
+        using var client = host.CreateClient();
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        // act
+        var body = await GetJsonAsync(client, $"{Route}?seed=movie%3A1&seed=movie%3A2", cancellationToken);
+
+        // assert
+        ItemIds(body).ShouldBe([101, 102, 104]);
+        body.GetProperty("totalCount").GetInt32().ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task GetNotInLibrary_RepeatedDecades_MatchesAnyDecadeThroughTheRealHandler()
+    {
+        // arrange
+        await using var host = CreateRealHost(RealSource());
+        using var client = host.CreateClient();
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        // act
+        var body = await GetJsonAsync(client, $"{Route}?decade=1990&decade=2020", cancellationToken);
+
+        // assert
+        ItemIds(body).ShouldBe([101, 102, 104]);
+        body.GetProperty("totalCount").GetInt32().ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task GetNotInLibrary_RepeatedSeedsAndDecades_MatchesAnyWithinGroupAndBothGroupsThroughTheRealHandler()
+    {
+        // arrange
+        await using var host = CreateRealHost(RealSource());
+        using var client = host.CreateClient();
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        // act
+        var bothGroups = await GetJsonAsync(client, $"{Route}?seed=movie%3A1&seed=movie%3A2&decade=1990&decade=2020", cancellationToken);
+        var seedOnlyGroup = await GetJsonAsync(client, $"{Route}?seed=movie%3A1&decade=1990&decade=2020", cancellationToken);
+        var decadeOnlyGroup = await GetJsonAsync(client, $"{Route}?seed=movie%3A1&seed=movie%3A2&decade=1990", cancellationToken);
+
+        // assert
+        ItemIds(bothGroups).ShouldBe([101, 102, 104]);
+        ItemIds(seedOnlyGroup).ShouldBe([101, 104]);
+        ItemIds(decadeOnlyGroup).ShouldBe([101, 104]);
+    }
+
+    [Fact]
+    public async Task GetNotInLibrary_RepeatedFilters_PaginatesFilteredResultsThroughTheRealHandler()
+    {
+        // arrange
+        await using var host = CreateRealHost(RealSource());
+        using var client = host.CreateClient();
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        // act
+        var pageOne = await GetJsonAsync(client, $"{Route}?seed=movie%3A1&seed=movie%3A2&page=1&pageSize=2", cancellationToken);
+        var pageTwo = await GetJsonAsync(client, $"{Route}?seed=movie%3A1&seed=movie%3A2&page=2&pageSize=2", cancellationToken);
+
+        // assert
+        ItemIds(pageOne).ShouldBe([101, 102]);
+        pageOne.GetProperty("totalCount").GetInt32().ShouldBe(3);
+        ItemIds(pageTwo).ShouldBe([104]);
+        pageTwo.GetProperty("totalCount").GetInt32().ShouldBe(3);
+        pageTwo.GetProperty("page").GetInt32().ShouldBe(2);
     }
 
     [Fact]

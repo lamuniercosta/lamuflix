@@ -297,7 +297,7 @@ public sealed class OutsideLibraryRankingTests
         ];
 
         // act
-        var result = OutsideLibraryPagePipeline.Apply(pinned, 1, 20, OutsideLibrarySort.Match, "movie:1", 1990);
+        var result = OutsideLibraryPagePipeline.Apply(pinned, 1, 20, OutsideLibrarySort.Match, ["movie:1"], [1990]);
 
         // assert
         result.Items.Select(card => card.TmdbId).ShouldBe([100]);
