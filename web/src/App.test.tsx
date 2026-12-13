@@ -342,6 +342,29 @@ describe('App layout shell', () => {
     expect(screen.getByRole('button', { name: 'Bulk import' })).toBeInTheDocument();
   });
 
+  it('places Explore immediately after For You, marks it current on /explore, and hides shell search there', async () => {
+    window.history.replaceState({}, '', '/');
+    renderApp();
+    await screen.findByText('Dune', {}, { timeout: 10_000 });
+
+    const nav = screen.getByRole('navigation', { name: 'Primary' });
+    const navLabels = Array.from(nav.children).map((child) => child.textContent?.trim());
+    const forYouIndex = navLabels.indexOf('For You');
+    expect(forYouIndex).toBeGreaterThanOrEqual(0);
+    expect(navLabels[forYouIndex + 1]).toBe('Explore');
+
+    const exploreLink = screen.getByRole('link', { name: 'Explore' });
+    expect(exploreLink).toHaveAttribute('href', '/explore');
+
+    fireEvent.click(exploreLink);
+
+    expect(window.location.pathname).toBe('/explore');
+    expect(await screen.findByRole('region', { name: 'Explore picks' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Explore' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'For You' })).not.toHaveAttribute('aria-current');
+    expect(screen.queryByPlaceholderText('Search titles')).not.toBeInTheDocument();
+  });
+
   it('reflects a shared ?watchlist=true link in the shell toggle', async () => {
     window.history.replaceState({}, '', '/?watchlist=true');
     renderApp();
