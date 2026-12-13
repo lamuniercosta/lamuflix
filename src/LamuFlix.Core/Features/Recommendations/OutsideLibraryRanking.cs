@@ -52,24 +52,6 @@ public static class OutsideLibraryRanking
                 (timeProvider ?? TimeProvider.System).GetUtcNow()));
     }
 
-    public static OutsideLibraryBatchSelection SelectAdmitted(
-        OutsideLibraryRecommendationSnapshot snapshot,
-        RecommendationOptions options,
-        IReadOnlyDictionary<int, CandidateImdbEvidence> evidenceByTmdbId,
-        int requestedBatch,
-        TimeProvider? timeProvider = null)
-    {
-        ArgumentNullException.ThrowIfNull(evidenceByTmdbId);
-
-        return OutsideLibraryCollectionSelection.Select(
-            snapshot,
-            options,
-            new OutsideLibraryEvidenceLookup(
-                evidenceByTmdbId,
-                (timeProvider ?? TimeProvider.System).GetUtcNow()),
-            requestedBatch);
-    }
-
     public static async Task<IReadOnlyList<OutsideLibraryRecommendation>> RankAdmittedAsync(
         OutsideLibraryRecommendationSnapshot snapshot,
         RecommendationOptions options,
@@ -90,32 +72,6 @@ public static class OutsideLibraryRanking
                 (timeProvider ?? TimeProvider.System).GetUtcNow(),
                 fresherEvidence: fresherEvidence,
                 resolveEvidenceAsync: resolveEvidenceAsync),
-            ct,
-            recordVerdict);
-    }
-
-    public static async Task<OutsideLibraryBatchSelection> SelectAdmittedAsync(
-        OutsideLibraryRecommendationSnapshot snapshot,
-        RecommendationOptions options,
-        IReadOnlyDictionary<int, CandidateImdbEvidence> evidenceByTmdbId,
-        int requestedBatch,
-        Func<int, CancellationToken, ValueTask<CandidateImdbEvidence?>>? resolveEvidenceAsync,
-        CancellationToken ct,
-        TimeProvider? timeProvider = null,
-        IReadOnlyDictionary<int, CandidateImdbEvidence>? fresherEvidence = null,
-        Action<OutsideLibraryVerdict>? recordVerdict = null)
-    {
-        ArgumentNullException.ThrowIfNull(evidenceByTmdbId);
-
-        return await OutsideLibraryCollectionSelection.SelectAsync(
-            snapshot,
-            options,
-            new OutsideLibraryEvidenceLookup(
-                evidenceByTmdbId,
-                (timeProvider ?? TimeProvider.System).GetUtcNow(),
-                fresherEvidence: fresherEvidence,
-                resolveEvidenceAsync: resolveEvidenceAsync),
-            requestedBatch,
             ct,
             recordVerdict);
     }

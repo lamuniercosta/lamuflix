@@ -41,10 +41,8 @@ public sealed class GetOutsideLibraryRecommendationsQueryHandler(
     }
 
     private async Task<IReadOnlyList<OutsideLibraryRecommendation>> BuildPinnedListAsync(
-        long generation,
         CancellationToken cancellationToken)
     {
-        _ = generation;
         var snapshot = await candidates.GetOutsideLibraryRecommendationsAsync(cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
 

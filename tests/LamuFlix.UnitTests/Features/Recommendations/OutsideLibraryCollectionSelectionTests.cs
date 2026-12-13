@@ -653,74 +653,21 @@ public sealed class OutsideLibraryCollectionSelectionTests
         filteredScore.ShouldBe(4);
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-1)]
-    public void Select_NonPositiveBatch_ThrowsArgumentOutOfRange(int requestedBatch)
-    {
-        // act
-        var failure = Should.Throw<ArgumentOutOfRangeException>(() =>
-            OutsideLibraryCollectionSelection.Select(
-                Snapshot(Contributions(201, 2)),
-                Options(),
-                new OutsideLibraryEvidenceLookup(new Dictionary<int, CandidateImdbEvidence>(), Now),
-                requestedBatch));
-
-        // assert
-        failure.ParamName.ShouldBe("requestedBatch");
-    }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-1)]
-    public async Task SelectAsync_NonPositiveBatch_ThrowsArgumentOutOfRange(int requestedBatch)
-    {
-        // act
-        var failure = await Should.ThrowAsync<ArgumentOutOfRangeException>(() =>
-            OutsideLibraryCollectionSelection.SelectAsync(
-                Snapshot(Contributions(201, 2)),
-                Options(),
-                new OutsideLibraryEvidenceLookup(new Dictionary<int, CandidateImdbEvidence>(), Now),
-                requestedBatch,
-                TestContext.Current.CancellationToken));
-
-        // assert
-        failure.ParamName.ShouldBe("requestedBatch");
-    }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-1)]
-    public void SelectRanked_NonPositiveBatch_ThrowsArgumentOutOfRange(int requestedBatch)
-    {
-        // act
-        var failure = Should.Throw<ArgumentOutOfRangeException>(() =>
-            OutsideLibraryCollectionSelection.SelectRanked(
-                Snapshot(Contributions(201, 2)),
-                Options(),
-                requestedBatch));
-
-        // assert
-        failure.ParamName.ShouldBe("requestedBatch");
-    }
-
     [Fact]
-    public void Select_AllRejected_ReturnsEmptyFirstBatch()
+    public void Admit_AllRejected_ReturnsEmptyList()
     {
         // arrange
         var evidence = Enumerable.Range(400, 5).ToDictionary(id => id, _ => Failure());
         var lookup = new OutsideLibraryEvidenceLookup(evidence, Now);
 
         // act
-        var selection = OutsideLibraryCollectionSelection.Select(
+        var cards = OutsideLibraryCollectionSelection.Admit(
             Snapshot(Contributions(400, 5)),
             Options(),
-            lookup,
-            2);
+            lookup);
 
         // assert
-        selection.ServedBatch.ShouldBe(1);
-        selection.Cards.ShouldBeEmpty();
+        cards.ShouldBeEmpty();
     }
 
     [Fact]
@@ -831,7 +778,7 @@ public sealed class OutsideLibraryCollectionSelectionTests
     }
 
     [Fact]
-    public async Task SelectAsync_WholeList_RejectedDuplicateDoesNotClaimItsCollection()
+    public async Task AdmitAsync_WholeList_RejectedDuplicateDoesNotClaimItsCollection()
     {
         // arrange
         var ids = Enumerable.Range(900, 22).ToArray();
@@ -841,16 +788,14 @@ public sealed class OutsideLibraryCollectionSelectionTests
         var lookup = new OutsideLibraryEvidenceLookup(evidence, Now);
 
         // act
-        var selection = await OutsideLibraryCollectionSelection.SelectAsync(
+        var cards = await OutsideLibraryCollectionSelection.AdmitAsync(
             Snapshot(Contributions(ids[0], ids.Length)),
             Options(),
             lookup,
-            2,
             TestContext.Current.CancellationToken);
 
         // assert
-        selection.ServedBatch.ShouldBe(1);
-        selection.Cards.Select(card => card.TmdbId).ShouldBe([900]);
+        cards.Select(card => card.TmdbId).ShouldBe([900]);
     }
 
     [Fact]
@@ -932,7 +877,7 @@ public sealed class OutsideLibraryCollectionSelectionTests
     }
 
     [Fact]
-    public void Select_ReturnsTheWholeListWithOneTitlePerCollection()
+    public void Admit_ReturnsTheWholeListWithOneTitlePerCollection()
     {
         // arrange
         var ids = Enumerable.Range(500, 45).ToArray();
@@ -943,16 +888,15 @@ public sealed class OutsideLibraryCollectionSelectionTests
         var lookup = new OutsideLibraryEvidenceLookup(evidence, Now);
 
         // act
-        var selection = OutsideLibraryCollectionSelection.Select(snapshot, Options(), lookup, 2);
+        var cards = OutsideLibraryCollectionSelection.Admit(snapshot, Options(), lookup);
 
         // assert
-        selection.ServedBatch.ShouldBe(1);
-        selection.Cards.Select(card => card.TmdbId)
+        cards.Select(card => card.TmdbId)
             .ShouldBe([.. ids.Take(10), .. ids.Skip(30)]);
     }
 
     [Fact]
-    public void Select_WholeList_RetainsSuffixBeyondTwentyWithoutReResolution()
+    public void Admit_WholeList_RetainsSuffixBeyondTwentyWithoutReResolution()
     {
         // arrange
         var ids = Enumerable.Range(700, 25).ToArray();
@@ -970,20 +914,18 @@ public sealed class OutsideLibraryCollectionSelectionTests
             });
 
         // act
-        var selection = OutsideLibraryCollectionSelection.Select(
+        var cards = OutsideLibraryCollectionSelection.Admit(
             Snapshot(Contributions(ids[0], ids.Length)),
             Options(),
-            lookup,
-            2);
+            lookup);
 
         // assert
-        selection.ServedBatch.ShouldBe(1);
-        selection.Cards.Select(card => card.TmdbId).ShouldBe(ids.Where(id => id != 720));
+        cards.Select(card => card.TmdbId).ShouldBe(ids.Where(id => id != 720));
         resolutions.ShouldBeEmpty();
     }
 
     [Fact]
-    public void Select_ColdDeepWrap_ReusesBatchOneBuiltWithinTheSameRequestBudget()
+    public void Admit_ColdDeepWrap_ReusesResolvedEvidenceWithinTheSameRequestBudget()
     {
         // arrange
         var ids = Enumerable.Range(1, 25).ToArray();
@@ -1005,36 +947,32 @@ public sealed class OutsideLibraryCollectionSelectionTests
 
         // act
         var secondPassResolutions = 0;
-        var first = OutsideLibraryCollectionSelection.Select(
+        var first = OutsideLibraryCollectionSelection.Admit(
             snapshot,
             Options(),
-            new OutsideLibraryEvidenceLookup(new Dictionary<int, CandidateImdbEvidence>(), Now, ResolveWithinBudget),
-            1);
-        var wrap = OutsideLibraryCollectionSelection.Select(
+            new OutsideLibraryEvidenceLookup(new Dictionary<int, CandidateImdbEvidence>(), Now, ResolveWithinBudget));
+        var wrap = OutsideLibraryCollectionSelection.Admit(
             snapshot,
             Options(),
             new OutsideLibraryEvidenceLookup(resolved, Now, _ =>
             {
                 secondPassResolutions++;
                 return null;
-            }),
-            int.MaxValue);
+            }));
 
         // assert
-        first.Cards.Select(card => card.TmdbId).ShouldBe(ids.Take(20));
+        first.Select(card => card.TmdbId).ShouldBe(ids.Take(20));
         charges.ShouldBe(20);
-        wrap.ServedBatch.ShouldBe(1);
-        wrap.Cards.Select(card => card.TmdbId)
-            .ShouldBe(first.Cards.Select(card => card.TmdbId));
+        wrap.Select(card => card.TmdbId)
+            .ShouldBe(first.Select(card => card.TmdbId));
         secondPassResolutions.ShouldBe(5);
     }
 
     [Property(MaxTest = 100)]
     [Trait("Category", "Property")]
-    public bool Select_WholeList_RespectsUniquenessAndMembership(
+    public bool Admit_WholeList_RespectsUniquenessAndMembership(
         int[] candidateSeeds,
-        int[] collectionSeeds,
-        int requestedSeed)
+        int[] collectionSeeds)
     {
         // arrange
         var ids = candidateSeeds
@@ -1047,20 +985,16 @@ public sealed class OutsideLibraryCollectionSelectionTests
             .ToDictionary(
                 item => item.id,
                 item => Complete(CollectionFor(item.index, collectionSeeds)));
-        var requestedBatch = (int)(Math.Abs((long)requestedSeed) % 4) + 1;
-
         // act
-        var selection = OutsideLibraryCollectionSelection.Select(
+        var cards = OutsideLibraryCollectionSelection.Admit(
             Snapshot(Contributions(ids)),
             Options(),
-            new OutsideLibraryEvidenceLookup(evidence, Now),
-            requestedBatch);
+            new OutsideLibraryEvidenceLookup(evidence, Now));
 
         // assert
-        return selection.ServedBatch == 1
-            && selection.Cards.Select(card => card.TmdbId).Distinct().Count() == selection.Cards.Count
-            && selection.Cards.All(card => evidence.ContainsKey(card.TmdbId))
-            && AdmittedCollectionsAreUnique(selection.Cards, evidence);
+        return cards.Select(card => card.TmdbId).Distinct().Count() == cards.Count
+            && cards.All(card => evidence.ContainsKey(card.TmdbId))
+            && AdmittedCollectionsAreUnique(cards, evidence);
     }
 
     private static int? CollectionFor(int index, int[] collectionSeeds)
