@@ -31,7 +31,7 @@ const survivorTitle = 'Next Eligible Survivor';
 const firstCollectionTitle = 'Collection Representative';
 const duplicateCollectionTitle = 'Collection Follow-up';
 const expectedTitles = [context.outsideLibrary.title, survivorTitle, firstCollectionTitle];
-const sectionName = 'Not in your library yet';
+const sectionName = 'Explore picks';
 
 async function markSeedsWatched(request: APIRequestContext): Promise<void> {
   const response = await request.get(
@@ -68,21 +68,21 @@ async function expectChoiceButtons(page: Page, titles: string[]): Promise<void> 
   }
 }
 
-async function openForYouWithDiscovery(
+async function openExploreWithDiscovery(
   page: Page,
   handler: (route: Route) => Promise<void> | void,
 ): Promise<void> {
   await page.route(/\/api\/recommendations\/not-in-library(?:\?|$)/, handler);
-  await page.goto(new URL('/for-you', context.baseURL).href, { waitUntil: 'domcontentloaded' });
+  await page.goto(new URL('/explore', context.baseURL).href, { waitUntil: 'domcontentloaded' });
 }
 
-const firstBatchTitles = ['Batch One First Pick', 'Batch One Second Pick'];
-const secondBatchTitles = ['Batch Two First Pick', 'Batch Two Second Pick'];
-const thirdBatchTitles = ['Batch Three Final Pick'];
+const firstPageTitles = ['Page One First Pick', 'Page One Second Pick'];
+const secondPageTitles = ['Page Two First Pick', 'Page Two Second Pick'];
+const thirdPageTitles = ['Page Three Final Pick'];
 const navigationPages = new Map<number, string[]>([
-  [1, firstBatchTitles],
-  [2, secondBatchTitles],
-  [3, thirdBatchTitles],
+  [1, firstPageTitles],
+  [2, secondPageTitles],
+  [3, thirdPageTitles],
 ]);
 
 function navigationCard(page: number, index: number, title: string): OutsideLibraryCard {
@@ -104,7 +104,7 @@ function navigationResponse(page: number): OutsideLibraryResponse {
   return {
     items,
     page,
-    pageSize: 20,
+    pageSize: 2,
     totalCount,
     facets: { seeds: [], decades: [] },
   };
@@ -134,13 +134,10 @@ test.describe('DEV-571 outside-library discovery parity', () => {
       ),
     ).toBe(true);
 
-    await page.goto(new URL('/for-you', context.baseURL).href);
+    await page.goto(new URL('/explore', context.baseURL).href);
     expect(await visibleTitles(page)).toEqual(expectedTitles);
     await expectChoiceButtons(page, expectedTitles);
-    await expect(page.getByRole('heading', { level: 1, name: 'For You' })).toBeVisible();
-    await expect(page.locator('.for-you-row .movie-card-title').first()).toBeVisible({
-      timeout: context.waitBudgetMs,
-    });
+    await expect(page.getByText(`${String(expectedTitles.length)} picks from TMDB`)).toBeVisible();
   });
 
   test('SMOKE-002 (DEV-571) a known TMDb collection shows at most one representative', async ({
@@ -162,7 +159,7 @@ test.describe('DEV-571 outside-library discovery parity', () => {
     expect(collectionTitles).toEqual([firstCollectionTitle]);
     expect(titles.map((card) => card.title)).not.toContain(duplicateCollectionTitle);
 
-    await page.goto(new URL('/for-you', context.baseURL).href);
+    await page.goto(new URL('/explore', context.baseURL).href);
     const rendered = await visibleTitles(page);
     await expectChoiceButtons(page, rendered);
     expect(rendered.filter((title) => title.startsWith('Collection '))).toEqual([
@@ -170,7 +167,7 @@ test.describe('DEV-571 outside-library discovery parity', () => {
     ]);
   });
 
-  test('SMOKE-003 (DEV-571) discovery loading empty and error keep the section hidden and the grid usable', async ({
+  test('SMOKE-003 (DEV-571) discovery loading, empty and error render on Explore', async ({
     page,
   }) => {
     test.setTimeout(context.waitBudgetMs * 3);
@@ -225,21 +222,26 @@ test.describe('DEV-571 outside-library discovery parity', () => {
     for (const scenario of scenarios) {
       const scenarioPage = await page.context().newPage();
       try {
-        await openForYouWithDiscovery(scenarioPage, scenario.handler);
-        await expect(
-          scenarioPage.getByRole('heading', { level: 1, name: 'For You' }),
-        ).toBeVisible();
-        await expect(scenarioPage.locator('.for-you-row .movie-card-title').first()).toBeVisible({
-          timeout: context.waitBudgetMs,
-        });
-        await expect(scenarioPage.getByRole('region', { name: sectionName })).toHaveCount(0);
+        await openExploreWithDiscovery(scenarioPage, scenario.handler);
+        const section = scenarioPage.getByRole('region', { name: sectionName });
+        if (scenario.label === 'error') {
+          await expect(section).toHaveCount(0, { timeout: context.waitBudgetMs });
+        } else {
+          await expect(section).toBeVisible({ timeout: context.waitBudgetMs });
+          await expect(
+            section.getByText(
+              'No picks yet \u2014 like or watch more films in your library, then check back.',
+            ),
+          ).toBeVisible();
+          await expect(section.getByText('0 picks from TMDB')).toBeVisible();
+        }
       } finally {
         await scenarioPage.close();
       }
     }
   });
 
-  test('SMOKE-001 (DEV-590) Show different picks shows distinct titles, wraps and advances to batch 2 again', async ({
+  test('SMOKE-001 (DEV-590) paging from page 1 to page 2 and back shows the titles and Showing summary per page', async ({
     page,
   }) => {
     test.setTimeout(context.waitBudgetMs * 3);
@@ -255,35 +257,33 @@ test.describe('DEV-571 outside-library discovery parity', () => {
       });
     });
 
-    await page.goto(new URL('/for-you', context.baseURL).href, {
+    await page.goto(new URL('/explore', context.baseURL).href, {
       waitUntil: 'domcontentloaded',
     });
     const section = page.getByRole('region', { name: sectionName });
     await expect(section).toBeVisible({ timeout: context.waitBudgetMs });
-    const next = section.getByRole('button', { name: 'Show different picks' });
-    const indicator = section.getByText(/^Batch \d+$/);
+    const next = section.getByRole('button', { name: 'Next' });
+    const previous = section.getByRole('button', { name: 'Previous' });
     const titles = () =>
       section.getByRole('listitem').getByRole('heading', { level: 3 }).allTextContents();
+    const totalTitles = [...navigationPages.values()].reduce(
+      (sum, titlesOnPage) => sum + titlesOnPage.length,
+      0,
+    );
 
-    await expect.poll(titles).toEqual(firstBatchTitles);
-    await expect(indicator).toHaveCount(0);
-
-    for (const [page, expected] of [
-      [2, secondBatchTitles],
-      [3, thirdBatchTitles],
-    ] as const) {
-      await next.click();
-      await expect.poll(titles).toEqual(expected);
-      await expect(section.getByText(`Batch ${String(page)}`, { exact: true })).toBeVisible();
-    }
+    await expect.poll(titles).toEqual(firstPageTitles);
+    await expect(section.getByText(`Showing 1\u20132 of ${String(totalTitles)}`)).toBeVisible();
+    await expect(previous).toBeDisabled();
+    await expect(next).toBeEnabled();
 
     await next.click();
-    await expect.poll(titles).toEqual(firstBatchTitles);
-    await expect(indicator).toHaveCount(0);
+    await expect.poll(titles).toEqual(secondPageTitles);
+    await expect(section.getByText(`Showing 3\u20134 of ${String(totalTitles)}`)).toBeVisible();
+    expect(requested).toContain(2);
 
-    await next.click();
-    await expect.poll(titles).toEqual(secondBatchTitles);
-    await expect(section.getByText('Batch 2', { exact: true })).toBeVisible();
-    expect(requested).toEqual([1, 2, 3, 4, 1, 2]);
+    await previous.click();
+    await expect.poll(titles).toEqual(firstPageTitles);
+    await expect(section.getByText(`Showing 1\u20132 of ${String(totalTitles)}`)).toBeVisible();
+    await expect(previous).toBeDisabled();
   });
 });

@@ -49,7 +49,7 @@ async function discoveryCards(): Promise<OutsideLibraryCard[]> {
 }
 
 test.describe('DEV-561 outside-library discovery', () => {
-  test('SMOKE-001 (DEV-561) For You shows Not in your library yet with title, two-seed reason and TMDb link', async ({
+  test('SMOKE-001 (DEV-561) Explore shows Explore picks with title, two-seed reason and TMDb link', async ({
     page,
     request,
   }) => {
@@ -69,16 +69,13 @@ test.describe('DEV-561 outside-library discovery', () => {
     expect(card?.reason).toBe(fixture.reason);
     expect(card?.reason).toMatch(/Big Buck Bunny.*Elephants Dream/);
 
-    // act: open the For You route from the browser
-    await page.goto(new URL('/for-you', context.baseURL).href);
-    const section = page.getByRole('region', { name: 'Not in your library yet' });
+    // act: open the Explore route from the browser
+    await page.goto(new URL('/explore', context.baseURL).href);
+    const section = page.getByRole('region', { name: 'Explore picks' });
 
-    // assert: SMOKE-001 visible section and unchanged library heading
+    // assert: SMOKE-001 visible section and its Explore picks heading
     await expect(section).toBeVisible({ timeout: context.waitBudgetMs });
-    await expect(
-      section.getByRole('heading', { level: 2, name: 'Not in your library yet' }),
-    ).toBeVisible();
-    await expect(page.getByRole('heading', { level: 1, name: 'For You' })).toBeVisible();
+    await expect(section.getByRole('heading', { level: 2, name: 'Explore picks' })).toBeVisible();
     const discoveryCard = section.getByRole('listitem').filter({ hasText: fixture.title });
     await discoveryCard.scrollIntoViewIfNeeded();
     await expect(discoveryCard.getByRole('heading', { level: 3 })).toHaveText(fixture.title);
@@ -110,7 +107,7 @@ test.describe('DEV-561 outside-library discovery', () => {
     ).toBeVisible();
   });
 
-  test('SMOKE-002 (DEV-561) an empty discovery response hides the section and leaves the library grid usable', async ({
+  test('SMOKE-002 (DEV-561) an empty paged response renders the no-picks empty state with toolbar and pagination summary', async ({
     page,
   }) => {
     test.setTimeout(context.waitBudgetMs * 2);
@@ -128,12 +125,16 @@ test.describe('DEV-561 outside-library discovery', () => {
       }),
     );
 
-    await page.goto(new URL('/for-you', context.baseURL).href);
+    await page.goto(new URL('/explore', context.baseURL).href);
 
-    await expect(page.getByRole('heading', { level: 1, name: 'For You' })).toBeVisible();
-    await expect(page.locator('.for-you-row .movie-card-title').first()).toBeVisible({
-      timeout: context.waitBudgetMs,
-    });
-    await expect(page.getByRole('region', { name: 'Not in your library yet' })).toHaveCount(0);
+    const section = page.getByRole('region', { name: 'Explore picks' });
+    await expect(section).toBeVisible({ timeout: context.waitBudgetMs });
+    await expect(
+      section.getByText(
+        'No picks yet \u2014 like or watch more films in your library, then check back.',
+      ),
+    ).toBeVisible();
+    await expect(section.getByText('0 picks from TMDB')).toBeVisible();
+    await expect(section.getByText('Showing 0\u20130 of 0')).toBeVisible();
   });
 });
