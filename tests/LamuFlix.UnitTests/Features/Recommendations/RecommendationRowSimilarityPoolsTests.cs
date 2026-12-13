@@ -97,6 +97,108 @@ public sealed class RecommendationRowSimilarityPoolsTests
     }
 
     [Fact]
+    public async Task BuildForSeed_RealScorer_RawHitsEqualTake50EndpointResultInOrder() // T018
+    {
+        // arrange
+        var scorer = NewScorer(out var contextTask);
+        var context = await contextTask;
+        var seed = Entry(1, "Seed", watched: true, liked: true, genres: ["Drama"], vector: PlotVector(1.0f));
+        var entries = new List<RecommendationLibraryEntry> { seed };
+        for (var id = 2; id <= 61; id++)
+        {
+            entries.Add(Entry(id, $"Candidate {id}", genres: ["Drama"], vector: PlotVector(1.0f)));
+        }
+
+        // act
+        var pool = RecommendationRowSimilarityPools.BuildForSeed(
+            seed, entries, scorer, context, CancellationToken.None);
+        var reference = scorer.ScoreSeed(seed.Features, entries, seed.Id, 50, context, CancellationToken.None);
+
+        // assert
+        reference.Count.ShouldBe(50);
+        pool.RawHits.Count.ShouldBe(50);
+        pool.RawHits.Select(hit => hit.Summary.Id).ShouldBe(reference.Select(hit => hit.Summary.Id));
+        pool.RawHits.Select(hit => hit.Score).ShouldBe(reference.Select(hit => hit.Score));
+        pool.RawHits.Select(hit => hit.Evidence).ShouldBe(reference.Select(hit => hit.Evidence));
+    }
+
+    [Fact]
+    public async Task BuildForSeed_RealScorer_CandidatePoolIsStablePartitionOfRawHits() // T018
+    {
+        // arrange
+        var scorer = NewScorer(out var contextTask);
+        var seed = Entry(1, "Seed", watched: true, liked: true, genres: ["Drama"], vector: PlotVector(1.0f));
+        var entries = new[]
+        {
+            seed,
+            Entry(2, "Unwatched Strong", genres: ["Drama"], vector: PlotVector(1.0f)),
+            Entry(3, "Watched Strong", watched: true, genres: ["Drama", "Action"], vector: PlotVector(1.0f)),
+            Entry(4, "Unwatched Weak", genres: ["Mystery"], vector: PlotVector(1.0f)),
+            Entry(5, "Watched Weak", watched: true, genres: ["Drama"], vector: PlotVector(1.0f)),
+            Entry(6, "Disliked Strong", review: Review.Disliked, genres: ["Drama"], vector: PlotVector(1.0f)),
+            Entry(7, "Unwatched Mid", genres: ["Drama", "Comedy"], vector: PlotVector(1.0f)),
+        };
+
+        // act
+        var pool = RecommendationRowSimilarityPools.BuildForSeed(
+            seed, entries, scorer, await contextTask, CancellationToken.None);
+
+        // assert
+        pool.RawHits.Select(hit => hit.Summary.Id.Value).ShouldNotContain(1);
+        pool.RawHits.Select(hit => hit.Summary.Id.Value).ShouldNotContain(6);
+        pool.RawHits.ShouldContain(hit => hit.Summary.IsWatched);
+        pool.RawHits.ShouldContain(hit => !hit.Summary.IsWatched);
+        var expected = pool.RawHits.Where(hit => !hit.Summary.IsWatched)
+            .Concat(pool.RawHits.Where(hit => hit.Summary.IsWatched))
+            .Select(hit => hit.Summary.Id.Value).ToArray();
+        pool.Candidate.ShouldNotBeNull();
+        ItemIds(pool.Candidate).ShouldBe(expected);
+        ItemIds(pool.Candidate).ShouldNotContain(1);
+        ItemIds(pool.Candidate).ShouldNotContain(6);
+    }
+
+    [Fact]
+    public async Task BuildForSeed_RealScorer_CarriesTopEvidenceThroughPartitionAndNullWhenNoEvidence() // T019
+    {
+        // arrange
+        var options = new RecommendationOptions { MinimumSimilarity = 0.0 };
+        var scorer = NewScorer(out var contextTask, options);
+        var seed = Entry(1, "Seed", watched: true, liked: true, genres: ["Drama"], vector: PlotVector(1.0f));
+        var entries = new[]
+        {
+            seed,
+            Entry(2, "Unwatched Hit", genres: ["Drama"], vector: PlotVector(1.0f)),
+            Entry(3, "Watched Evidence Hit", watched: true, genres: ["Drama"], vector: PlotVector(1.0f)),
+            Entry(4, "No Evidence Hit", genres: ["Mystery"]),
+        };
+
+        // act
+        var pool = RecommendationRowSimilarityPools.BuildForSeed(
+            seed, entries, scorer, await contextTask, CancellationToken.None);
+
+        // assert
+        pool.Candidate.ShouldNotBeNull();
+        var rawById = pool.RawHits.ToDictionary(hit => hit.Summary.Id.Value);
+        rawById[3].Evidence.ShouldNotBeEmpty();
+        rawById[4].Evidence.ShouldBeEmpty();
+        foreach (var item in pool.Candidate.Items)
+        {
+            var raw = rawById[item.Movie.Id.Value];
+            item.Evidence.ShouldBe(raw.Evidence.Count > 0 ? raw.Evidence[0].Text : null);
+            item.Score.ShouldBe(raw.Score);
+        }
+
+        var evidenceItem = pool.Candidate.Items.Single(item => item.Movie.Id.Value == 3);
+        evidenceItem.Evidence.ShouldBe(rawById[3].Evidence[0].Text);
+        evidenceItem.Evidence.ShouldNotBeNullOrWhiteSpace();
+        pool.Candidate.Items.Single(item => item.Movie.Id.Value == 4).Evidence.ShouldBeNull();
+        // the watched evidence hit partitions after every unwatched hit, text unchanged
+        pool.Candidate.Items.Select(item => item.Movie.Id.Value).ShouldBe(
+            pool.RawHits.Where(hit => !hit.Summary.IsWatched).Select(hit => hit.Summary.Id.Value)
+                .Concat(pool.RawHits.Where(hit => hit.Summary.IsWatched).Select(hit => hit.Summary.Id.Value)));
+    }
+
+    [Fact]
     public void BuildForSeeds_CancelledToken_ThrowsBeforeScoring()
     {
         // arrange
@@ -115,7 +217,9 @@ public sealed class RecommendationRowSimilarityPoolsTests
                 source.Token));
     }
 
-    private static PerSeedRecommendationScorer NewScorer(out Task<PerSeedScoringContext> context)
+    private static PerSeedRecommendationScorer NewScorer(
+        out Task<PerSeedScoringContext> context,
+        RecommendationOptions? recommendationOptions = null)
     {
         var catalog = Substitute.For<IMovieCatalog>();
         catalog.GetGenreCountsAsync(Arg.Any<CancellationToken>())
@@ -127,7 +231,7 @@ public sealed class RecommendationRowSimilarityPoolsTests
             .Returns(Task.FromResult(new RecommendationProfileInputs(
                 [],
                 ImmutableDictionary<MovieId, ImmutableArray<float>>.Empty)));
-        var options = Microsoft.Extensions.Options.Options.Create(new RecommendationOptions());
+        var options = Microsoft.Extensions.Options.Options.Create(recommendationOptions ?? new RecommendationOptions());
         var scorer = new PerSeedRecommendationScorer(
             new GenreWeightsCalculator(catalog, new GenreWeightsCache()),
             new KeywordWeightsCalculator(catalog, new KeywordWeightsCache()),
