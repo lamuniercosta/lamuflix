@@ -479,7 +479,7 @@ public sealed class ArchitectureTests
                     "LamuFlix.Core.Library", "LamuFlix.Core.Options", "System",
                     "Microsoft.Extensions.AI", "Microsoft.Extensions.Logging",
                     "Microsoft.Extensions.Logging.Abstractions",
-                    "Microsoft.Extensions.Options")
+                    "Microsoft.Extensions.Options", "Ardalis.SmartEnum")
                 .GetResult()
             where !result.IsSuccessful
             select featureType.FullName ?? featureType.Name
