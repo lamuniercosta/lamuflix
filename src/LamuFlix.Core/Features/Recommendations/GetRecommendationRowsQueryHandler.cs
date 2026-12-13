@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Collections.Immutable;
 using System.Threading;
 using System.Threading.Tasks;
 using LamuFlix.Core.Domain;
@@ -176,26 +175,6 @@ public sealed class GetRecommendationRowsQueryHandler(
     private static bool IsEligibleSeed(RecommendationLibraryEntry entry) =>
         entry.Review.IsLiked
         && entry.Summary.EnrichmentStatus != EnrichmentStatus.Pending
-        && IsUsable(entry.Features.PlotEmbedding);
+        && EmbeddingValidity.IsUsable(entry.Features.PlotEmbedding);
 
-    private static bool IsUsable(ImmutableArray<float> vector)
-    {
-        if (vector.IsDefaultOrEmpty || vector.Length != EmbeddingDimensions.Value)
-        {
-            return false;
-        }
-
-        var normSquared = 0.0;
-        foreach (var value in vector)
-        {
-            if (!float.IsFinite(value))
-            {
-                return false;
-            }
-
-            normSquared += value * value;
-        }
-
-        return normSquared > 0.0;
-    }
 }

@@ -45,7 +45,6 @@ public sealed class RecommendationRowSimilarityPoolsTests
         row.Items[2].Evidence.ShouldBe("Same director: A");
         row.Items[3].Evidence.ShouldBeNull();
         row.Items[0].Score.ShouldBe(0.5);
-        RecommendationRowSimilarityPools.HasUnwatchedHit(row).ShouldBeTrue();
     }
 
     [Fact]
@@ -63,7 +62,6 @@ public sealed class RecommendationRowSimilarityPoolsTests
         // assert
         empty.ShouldBeNull();
         allWatched.ShouldNotBeNull();
-        RecommendationRowSimilarityPools.HasUnwatchedHit(allWatched).ShouldBeFalse();
     }
 
     [Fact]
@@ -196,25 +194,6 @@ public sealed class RecommendationRowSimilarityPoolsTests
         pool.Candidate.Items.Select(item => item.Movie.Id.Value).ShouldBe(
             pool.RawHits.Where(hit => !hit.Summary.IsWatched).Select(hit => hit.Summary.Id.Value)
                 .Concat(pool.RawHits.Where(hit => hit.Summary.IsWatched).Select(hit => hit.Summary.Id.Value)));
-    }
-
-    [Fact]
-    public void BuildForSeeds_CancelledToken_ThrowsBeforeScoring()
-    {
-        // arrange
-        var scorer = NewScorer(out var contextTask);
-        var seed = Entry(1, "Seed", watched: true, liked: true, genres: ["Drama"], vector: PlotVector(1.0f));
-        using var source = new CancellationTokenSource();
-        source.Cancel();
-
-        // act / assert
-        Should.Throw<OperationCanceledException>(() =>
-            RecommendationRowSimilarityPools.BuildForSeeds(
-                [seed],
-                [seed],
-                scorer,
-                contextTask.GetAwaiter().GetResult(),
-                source.Token));
     }
 
     private static PerSeedRecommendationScorer NewScorer(

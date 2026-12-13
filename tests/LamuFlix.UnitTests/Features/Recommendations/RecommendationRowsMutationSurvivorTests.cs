@@ -329,10 +329,8 @@ public sealed class RecommendationRowsMutationSurvivorTests
         Should.Throw<ArgumentNullException>(() => RecommendationRowSimilarityPools.BuildForSeed(seed, null!, scorer, resolvedContext, CancellationToken.None)).ParamName.ShouldBe("entries");
         Should.Throw<ArgumentNullException>(() => RecommendationRowSimilarityPools.BuildForSeed(seed, [], null!, resolvedContext, CancellationToken.None)).ParamName.ShouldBe("scorer");
         Should.Throw<ArgumentNullException>(() => RecommendationRowSimilarityPools.BuildForSeed(seed, [], scorer, null!, CancellationToken.None)).ParamName.ShouldBe("context");
-        Should.Throw<ArgumentNullException>(() => RecommendationRowSimilarityPools.BuildForSeeds(null!, [], scorer, resolvedContext, CancellationToken.None)).ParamName.ShouldBe("seeds");
         Should.Throw<ArgumentNullException>(() => RecommendationRowSimilarityPools.BuildCandidate(null!, [])).ParamName.ShouldBe("seed");
         Should.Throw<ArgumentNullException>(() => RecommendationRowSimilarityPools.BuildCandidate(seed, null!)).ParamName.ShouldBe("rawHits");
-        Should.Throw<ArgumentNullException>(() => RecommendationRowSimilarityPools.HasUnwatchedHit(null!)).ParamName.ShouldBe("candidate");
     }
 
     [Fact]

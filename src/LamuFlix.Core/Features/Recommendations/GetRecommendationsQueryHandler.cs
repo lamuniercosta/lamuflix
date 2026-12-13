@@ -109,7 +109,7 @@ public sealed class GetRecommendationsQueryHandler(
             return true;
         }
 
-        return partitioned.SelectedVector is { } selectedVector && !IsUsable(selectedVector);
+        return partitioned.SelectedVector is { } selectedVector && !EmbeddingValidity.IsUsable(selectedVector);
     }
 
     private static float[]? ResolveSelectedVector(
@@ -125,28 +125,8 @@ public sealed class GetRecommendationsQueryHandler(
         var fallback = new List<float>(profileInputs.CandidateEmbeddings.GetValueOrDefault(
             selectedMovieId,
             ImmutableArray<float>.Empty));
-        return IsUsable([.. fallback]) ? [.. fallback] : null;
-    }
-
-    private static bool IsUsable(float[]? vector)
-    {
-        if (vector is null || vector.Length != EmbeddingDimensions.Value)
-        {
-            return false;
-        }
-
-        var normSquared = 0.0;
-        foreach (var value in vector)
-        {
-            if (!float.IsFinite(value))
-            {
-                return false;
-            }
-
-            normSquared += value * value;
-        }
-
-        return normSquared > 0.0;
+        float[] fallbackVector = [.. fallback];
+        return EmbeddingValidity.IsUsable(fallbackVector) ? fallbackVector : null;
     }
 
     private readonly record struct PartitionedLibrary(
