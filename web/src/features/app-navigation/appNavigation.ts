@@ -19,8 +19,14 @@ export interface OpenMovieOptions {
 const listeners = new Set<RouteChangeListener>();
 let lastRouteKey = 0;
 
+export const EXPLORE_ROUTE = '/explore';
+
 export function isLibraryRoute(pathname: string): boolean {
   return pathname === '/';
+}
+
+export function isExploreRoute(pathname: string): boolean {
+  return pathname === EXPLORE_ROUTE;
 }
 
 export function validateLibraryReturnUrl(value: unknown): string | null {
