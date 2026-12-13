@@ -46,6 +46,7 @@ export const handlers = [
   http.delete('*/api/movies/:id/not-interested', () => new HttpResponse(null, { status: 204 })),
   http.put('*/api/movies/:id/review', () => new HttpResponse(null, { status: 204 })),
   http.get('*/api/movies/:id/recommendations', () => HttpResponse.json(success.GetRecommendations, { status: 200 })),
+  http.get('*/api/recommendations/rows', () => HttpResponse.json(success.GetRecommendationRows, { status: 200 })),
   http.get('*/api/recommendations/for-you', () => HttpResponse.json(success.GetForYouRecommendations, { status: 200 })),
   http.get('*/api/recommendations/not-in-library', () => HttpResponse.json(success.GetOutsideLibraryRecommendations, { status: 200 })),
   http.put('*/api/recommendations/not-in-library/:tmdbId/choice', () => new HttpResponse(null, { status: 204 })),

@@ -485,6 +485,81 @@ public sealed class ApiEndToEndRecommendationTests(ApiEndToEndFixture fixture) :
             .Select(card => card.GetProperty("tmdbId").GetInt32()).ShouldNotContain(900);
     }
 
+    [Fact]
+    public async Task GetRecommendationRows_SeededLibrary_ReturnsComposedFeedEndToEnd()
+    {
+        // arrange
+        var client = await StartHostAsync(additionalSettings: NeutralStrongMatchBar());
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var data = new Fixture();
+        var genre = Faker.Lorem.GetFirstWord();
+        var western = $"{genre} Western";
+
+        var director = Faker.Name.FullName();
+        var seed = EnrichedMovie(data.Create<string>(), "rows-seed", genre, director, 2000, 100, 8.0m);
+        seed.IsWatched = true;
+        seed.Review = Review.Liked;
+        var seedId = (await SeedAsync(seed)).Id.ShouldNotBeNull().Value;
+        await SeedVectorAsync(seedId, primary: 1f, secondary: 0f);
+
+        var hitIds = new List<int>();
+        foreach (var suffix in new[] { "rows-hit-one", "rows-hit-two", "rows-hit-three" })
+        {
+            var hit = EnrichedMovie(data.Create<string>(), suffix, genre, director, 2000, 100, 8.0m);
+            var hitId = (await SeedAsync(hit)).Id.ShouldNotBeNull().Value;
+            await SeedVectorAsync(hitId, primary: 0f, secondary: 1f);
+            hitIds.Add(hitId);
+        }
+
+        foreach (var suffix in new[] { "rows-filler-one", "rows-filler-two", "rows-filler-three" })
+        {
+            var filler = EnrichedMovie(data.Create<string>(), suffix, western, Faker.Name.FullName(), 2010, 90, 7.0m);
+            filler.Status = EnrichmentStatus.Pending;
+            await SeedAsync(filler);
+        }
+
+        var disliked = EnrichedMovie(data.Create<string>(), "rows-disliked", genre, director, 2000, 100, 9.0m);
+        disliked.Review = Review.Disliked;
+        var dislikedId = (await SeedAsync(disliked)).Id.ShouldNotBeNull().Value;
+
+        // act
+        var response = await client.GetAsync("/api/recommendations/rows", cancellationToken);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
+
+        // assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        body.GetProperty("hasSeeds").GetBoolean().ShouldBeTrue();
+        var rows = body.GetProperty("rows").EnumerateArray().ToList();
+        var kinds = rows.Select(row => row.GetProperty("kind").GetString()).ToList();
+        kinds.ShouldContain("becauseYouLiked");
+        kinds.ShouldContain("recent");
+
+        var becauseRow = rows.Single(row => row.GetProperty("kind").GetString() == "becauseYouLiked");
+        becauseRow.GetProperty("key").GetString().ShouldBe($"becauseYouLiked:{seedId}");
+        becauseRow.GetProperty("subject").GetProperty("id").GetInt32().ShouldBe(seedId);
+        becauseRow.GetProperty("seeAll").ValueKind.ShouldBe(JsonValueKind.Null);
+        var becauseIds = becauseRow.GetProperty("items").EnumerateArray()
+            .Select(item => item.GetProperty("movie").GetProperty("id").GetInt32()).ToList();
+        becauseIds.ShouldBe(hitIds, ignoreOrder: true);
+        becauseRow.GetProperty("items").EnumerateArray()
+            .Select(item => item.GetProperty("evidence").ValueKind)
+            .ShouldContain(JsonValueKind.String);
+
+        var recentRow = rows.Single(row => row.GetProperty("kind").GetString() == "recent");
+        var recentSeeAll = recentRow.GetProperty("seeAll");
+        recentSeeAll.GetProperty("sort").GetString().ShouldBe("Added");
+        recentSeeAll.GetProperty("direction").GetString().ShouldBe("Descending");
+        recentSeeAll.GetProperty("count").GetInt32().ShouldBe(8);
+
+        foreach (var row in rows)
+        {
+            var ids = row.GetProperty("items").EnumerateArray()
+                .Select(item => item.GetProperty("movie").GetProperty("id").GetInt32()).ToList();
+            ids.ShouldNotContain(dislikedId);
+            ids.Distinct().Count().ShouldBe(ids.Count);
+        }
+    }
+
     private static IEnumerable<KeyValuePair<string, string?>> NeutralStrongMatchBar() =>
     [
         new(
