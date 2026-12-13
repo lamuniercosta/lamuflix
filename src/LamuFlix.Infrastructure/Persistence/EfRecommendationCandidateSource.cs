@@ -70,6 +70,38 @@ public sealed class EfRecommendationCandidateSource(
         return new RecommendationLibrarySnapshot(entries, ResolveCrowdLinks(rows, pairs));
     }
 
+    public async Task<IReadOnlyList<RecommendationLibraryEntryIdentities>> GetLibraryEntityIdentitiesAsync(CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+
+        var rows = await db.Movies
+                .AsNoTracking()
+                .Where(movie => movie.Status == EnrichmentStatus.Enriched)
+                .Include(movie => movie.Genres)
+                .Include(movie => movie.Directors)
+                .Include(movie => movie.Actors)
+                .AsSplitQuery()
+                .OrderBy(movie => movie.Id)
+                .ToListAsync(ct);
+
+        ct.ThrowIfCancellationRequested();
+
+        var identities = new List<RecommendationLibraryEntryIdentities>(rows.Count);
+        foreach (var row in rows)
+        {
+            ct.ThrowIfCancellationRequested();
+            var movieId = row.Id
+                ?? throw new InvalidOperationException("The database returned a movie row without an id.");
+            identities.Add(new RecommendationLibraryEntryIdentities(
+                movieId,
+                [.. row.Genres.OrderBy(genre => genre.Id).Select(genre => new RecommendationEntityIdentity(genre.Id, genre.Name))],
+                [.. row.Directors.OrderBy(director => director.Id).Select(director => new RecommendationEntityIdentity(director.Id, director.Name))],
+                [.. row.Actors.OrderBy(actor => actor.Id).Select(actor => new RecommendationEntityIdentity(actor.Id, actor.Name))]));
+        }
+
+        return identities;
+    }
+
     public async Task<OutsideLibraryRecommendationSnapshot> GetOutsideLibraryRecommendationsAsync(
         CancellationToken ct,
         int batch = 1)
