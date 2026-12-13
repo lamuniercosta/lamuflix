@@ -290,8 +290,9 @@ public sealed class GetOutsideLibraryRecommendationsQueryHandlerTests
 
         // assert: the cold page-2 read rebuilds and the prior winner is back as representative
         after.Page.TotalCount.ShouldBe(2);
-        store.CaptureActive().ShouldNotBeNull();
-        store.CaptureActive()!.Items.Select(card => card.TmdbId).ShouldBe([901, 903]);
+        var active = store.CaptureActive();
+        active.ShouldNotBeNull();
+        active.Items.Select(card => card.TmdbId).ShouldBe([901, 903]);
         after.Page.Items.Select(card => card.TmdbId).ShouldBe([903]);
     }
 
@@ -353,8 +354,9 @@ public sealed class GetOutsideLibraryRecommendationsQueryHandlerTests
         // assert: the pre-choice candidate never publishes; the read rebuilds post-choice
         source.BuildCount.ShouldBe(2);
         result.Page.Items.Select(card => card.TmdbId).ShouldBe([903]);
-        store.CaptureActive().ShouldNotBeNull();
-        store.CaptureActive()!.Items.Select(card => card.TmdbId).ShouldBe([902, 903]);
+        var active = store.CaptureActive();
+        active.ShouldNotBeNull();
+        active.Items.Select(card => card.TmdbId).ShouldBe([902, 903]);
     }
 
     [Fact]

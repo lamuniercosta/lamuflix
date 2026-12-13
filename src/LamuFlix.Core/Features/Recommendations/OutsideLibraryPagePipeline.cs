@@ -70,21 +70,35 @@ public static class OutsideLibraryPagePipeline
         Dictionary<string, (string Title, int Count)> seedCounts,
         Dictionary<int, int> decadeCounts)
     {
-        var matchesSeed = seed is null || HasSeed(card, seed);
-        var matchesDecade = decade is null || DecadeOf(card) == decade;
+        var matchesSeed = MatchesSeed(card, seed);
+        var cardDecade = DecadeOf(card);
+        var matchesDecade = MatchesDecade(cardDecade, decade);
         if (matchesDecade)
         {
             AddSeedCounts(card, seedCounts);
         }
 
-        if (matchesSeed && DecadeOf(card) is { } cardDecade)
-        {
-            decadeCounts[cardDecade] = decadeCounts.GetValueOrDefault(cardDecade) + 1;
-        }
-
+        AddDecadeCount(matchesSeed, cardDecade, decadeCounts);
         if (matchesSeed && matchesDecade)
         {
             filtered.Add((matchRank, card));
+        }
+    }
+
+    private static bool MatchesSeed(OutsideLibraryRecommendation card, string? seed) =>
+        seed is null || HasSeed(card, seed);
+
+    private static bool MatchesDecade(int? cardDecade, int? decade) =>
+        decade is null || cardDecade == decade;
+
+    private static void AddDecadeCount(
+        bool matchesSeed,
+        int? cardDecade,
+        Dictionary<int, int> decadeCounts)
+    {
+        if (matchesSeed && cardDecade is { } decade)
+        {
+            decadeCounts[decade] = decadeCounts.GetValueOrDefault(decade) + 1;
         }
     }
 

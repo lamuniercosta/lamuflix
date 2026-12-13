@@ -776,7 +776,7 @@ public sealed class OutsideLibraryRecommendationEndpointTests(ApiHostFactory fac
                 services.Replace(ServiceDescriptor.Singleton(movies));
                 services.Replace(realHandler is null
                     ? ServiceDescriptor.Singleton(handler)
-                    : ServiceDescriptor.Singleton<IQueryHandler<GetOutsideLibraryRecommendationsQuery, GetOutsideLibraryRecommendationsResult>>(realHandler));
+                    : ServiceDescriptor.Singleton(realHandler));
                 services.Replace(ServiceDescriptor.Singleton(forYouHandler));
                 services.Replace(ServiceDescriptor.Singleton(relatedHandler));
                 if (enforceAuthentication)

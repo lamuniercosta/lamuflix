@@ -39,17 +39,20 @@ public sealed record OutsideLibraryRecommendation
     public IReadOnlyList<OutsideLibrarySeed> Seeds
     {
         get => seeds;
-        init => seeds = Materialize(value);
+        private init => seeds = Materialize(value);
     }
 
     public bool Equals(OutsideLibraryRecommendation? other) =>
         other is not null
-        && TmdbId == other.TmdbId
+        && ScalarsEqual(other)
+        && Seeds.SequenceEqual(other.Seeds);
+
+    private bool ScalarsEqual(OutsideLibraryRecommendation other) =>
+        TmdbId == other.TmdbId
         && string.Equals(Title, other.Title, StringComparison.Ordinal)
         && ReleaseYear == other.ReleaseYear
         && string.Equals(PosterPath, other.PosterPath, StringComparison.Ordinal)
-        && string.Equals(Reason, other.Reason, StringComparison.Ordinal)
-        && Seeds.SequenceEqual(other.Seeds);
+        && string.Equals(Reason, other.Reason, StringComparison.Ordinal);
 
     public override int GetHashCode()
     {
@@ -75,6 +78,7 @@ public sealed record OutsideLibraryRecommendation
             return [];
         }
 
+        // ReSharper disable once ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract // runtime guard against null entries from oblivious callers
         if (value.Any(seed => seed is null))
         {
             throw new ArgumentException("Seed provenance entries must not be null.", nameof(value));

@@ -360,6 +360,7 @@ public sealed class OutsideLibraryVisitSnapshotTests
     [Fact]
     public void Store_Constructor_NullTimeProvider_Throws() =>
         // arrange / act / assert
+        // ReSharper disable once NullableWarningSuppressionIsUsed // deliberate null exercises the guard
         Should.Throw<ArgumentNullException>(() => new OutsideLibraryVisitSnapshotStore(null!, Lifetime))
             .ParamName.ShouldBe("timeProvider");
 

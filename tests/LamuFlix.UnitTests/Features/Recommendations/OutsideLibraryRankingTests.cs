@@ -480,7 +480,8 @@ public sealed class OutsideLibraryRankingTests
 
         // assert
         found.ShouldBeTrue();
-        sort!.Name.ShouldBe(token);
+        sort.ShouldNotBeNull();
+        sort.Name.ShouldBe(token);
     }
 
     [Theory]
