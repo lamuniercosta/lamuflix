@@ -37,7 +37,7 @@ function loadContext(): E2EContext {
 
 const context = loadContext();
 const proof = context.dev589;
-const sectionName = 'Not in your library yet';
+const sectionName = 'Explore picks';
 const seedTitles = ['Big Buck Bunny', 'Elephants Dream'];
 const choiceUrl = `${context.baseURL}/api/recommendations/not-in-library/${String(proof.markedTmdbId)}/choice`;
 
@@ -99,7 +99,7 @@ test.describe('DEV-589 marked-title seeds in outside-library discovery', () => {
     expect(beforeTitles).toContain(proof.decoyTitle);
     const decoyBefore = before.find((card) => card.title === proof.decoyTitle);
     expect(decoyBefore?.reason).toBe(`Recommended for ${proof.seedTitle}`);
-    await page.goto(new URL('/for-you', context.baseURL).href);
+    await page.goto(new URL('/explore', context.baseURL).href);
     const visibleBefore = await visibleTitles(page);
     expect(visibleBefore).not.toContain(proof.candidateTitle);
     expect(visibleBefore).toContain(proof.decoyTitle);
@@ -120,7 +120,7 @@ test.describe('DEV-589 marked-title seeds in outside-library discovery', () => {
     expect(candidateAfter?.releaseYear).toBe(proof.candidateReleaseYear);
     expect(candidateAfter?.reason).toBe(proof.expectedReason);
     expect(after.map((card) => card.title)).not.toContain(proof.decoyTitle);
-    await page.goto(new URL('/for-you', context.baseURL).href);
+    await page.goto(new URL('/explore', context.baseURL).href);
     const visibleAfter = await visibleTitles(page);
     expect(visibleAfter).toContain(proof.candidateTitle);
     expect(visibleAfter).not.toContain(proof.decoyTitle);

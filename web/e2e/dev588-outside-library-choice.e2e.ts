@@ -24,7 +24,7 @@ function loadContext(): E2EContext {
 
 const context = loadContext();
 const fixture = context.outsideLibrary;
-const sectionName = 'Not in your library yet';
+const sectionName = 'Explore picks';
 const seedTitles = ['Big Buck Bunny', 'Elephants Dream'];
 const choiceUrl = `${context.baseURL}/api/recommendations/not-in-library/${String(fixture.tmdbId)}/choice`;
 
@@ -60,7 +60,7 @@ async function visibleTitles(page: Page): Promise<string[]> {
   return section.getByRole('listitem').getByRole('heading', { level: 3 }).allTextContents();
 }
 
-async function openForYouWithFixture(page: Page, request: APIRequestContext): Promise<void> {
+async function openExploreWithFixture(page: Page, request: APIRequestContext): Promise<void> {
   await resetChoice(request);
   await markSeedsWatched(request);
   await expect
@@ -68,7 +68,7 @@ async function openForYouWithFixture(page: Page, request: APIRequestContext): Pr
       timeout: context.waitBudgetMs,
     })
     .toContain(fixture.title);
-  await page.goto(new URL('/for-you', context.baseURL).href);
+  await page.goto(new URL('/explore', context.baseURL).href);
   await expect
     .poll(async () => visibleTitles(page), { timeout: context.waitBudgetMs })
     .toContain(fixture.title);
@@ -82,7 +82,7 @@ test.describe('DEV-588 outside-library choice and Undo', () => {
     test.setTimeout(context.waitBudgetMs * 2);
 
     // arrange: a fresh choice-free row with the fixture card
-    await openForYouWithFixture(page, request);
+    await openExploreWithFixture(page, request);
     const section = page.getByRole('region', { name: sectionName });
     const card = section.getByRole('listitem').filter({ hasText: fixture.title });
 
@@ -111,7 +111,7 @@ test.describe('DEV-588 outside-library choice and Undo', () => {
     test.setTimeout(context.waitBudgetMs * 2);
 
     // arrange: capture the original order before marking
-    await openForYouWithFixture(page, request);
+    await openExploreWithFixture(page, request);
     const section = page.getByRole('region', { name: sectionName });
     const originalOrder = await visibleTitles(page);
     const originalIndex = originalOrder.indexOf(fixture.title);
