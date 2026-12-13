@@ -169,6 +169,67 @@ public sealed class OutsideLibraryRankingPropertyTests
         return ranked.Count == 0;
     }
 
+    [Property(MaxTest = 100)]
+    [Trait("Category", "Property")]
+    public bool Admit_WholeListSelection_AtMostOnePerCollectionAllUncollectedPresentAndStableUnderReorder(
+        int[] sourceSeeds,
+        int[] tmdbSeeds,
+        int shuffleSeed)
+    {
+        // arrange
+        var now = new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero);
+        var contributions = BuildContributions(sourceSeeds, tmdbSeeds).ToArray();
+        var snapshot = Snapshot(contributions);
+        var rankedIds = OutsideLibraryRanking.Ranked(snapshot, Options())
+            .Select(candidate => candidate.TmdbId)
+            .ToArray();
+        var evidence = rankedIds.Distinct()
+            .ToDictionary(id => id, id => CompleteEvidence(CollectionFor(id), now));
+        var expectedIds = ExpectedWholeListIds(rankedIds);
+        var shuffled = contributions
+            .OrderBy(contribution => (contribution.SourceMovieId.Value * 397) ^ contribution.TmdbId ^ shuffleSeed)
+            .ThenBy(contribution => contribution.SeedTitle, StringComparer.Ordinal)
+            .ToArray();
+
+        // act
+        var selected = OutsideLibraryCollectionSelection.Admit(
+            snapshot,
+            Options(),
+            new OutsideLibraryEvidenceLookup(evidence, now));
+        var reselected = OutsideLibraryCollectionSelection.Admit(
+            Snapshot(shuffled),
+            Options(),
+            new OutsideLibraryEvidenceLookup(evidence, now));
+
+        // assert
+        return selected.Select(card => card.TmdbId).SequenceEqual(expectedIds)
+               && selected.Select(card => card.TmdbId).Distinct().Count() == selected.Count
+               && selected.GroupBy(card => CollectionFor(card.TmdbId))
+                   .Where(group => group.Key is { } id && id > 0)
+                   .All(group => group.Count() == 1)
+               && rankedIds.Where(id => CollectionFor(id) is null)
+                   .All(id => selected.Any(card => card.TmdbId == id))
+               && reselected.Select(card => card.TmdbId).SequenceEqual(selected.Select(card => card.TmdbId))
+               && reselected.SequenceEqual(selected);
+    }
+
+    private static int[] ExpectedWholeListIds(int[] rankedIds)
+    {
+        var seenCollections = new HashSet<int>();
+        var expected = new List<int>();
+        foreach (var id in rankedIds)
+        {
+            if (CollectionFor(id) is { } collection && !seenCollections.Add(collection))
+            {
+                continue;
+            }
+
+            expected.Add(id);
+        }
+
+        return [.. expected];
+    }
+
     [Fact]
     public void RankAll_TwoUnmarkedSeeds_ReasonListsBothSeedTitles()
     {

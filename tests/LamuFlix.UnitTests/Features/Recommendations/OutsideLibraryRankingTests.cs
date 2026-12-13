@@ -239,6 +239,51 @@ public sealed class OutsideLibraryRankingTests
         ranked.ShouldHaveSingleItem().SeedCount.ShouldBe(3);
     }
 
+    [Fact]
+    public void RankAll_LibraryAndMarkedSeeds_CarryProvenanceInExistingPreferenceOrder()
+    {
+        // arrange
+        OutsideLibraryRecommendationContribution[] contributions =
+        [
+            Contribution(1, 900, Review.Liked, false, false, "Candidate 900"),
+            Contribution(2, 900, Review.None, true, false, "Candidate 900"),
+            Marked(700, 900, OutsideLibraryChoice.Watched, "Marked Watched"),
+            Marked(701, 900, OutsideLibraryChoice.Liked, "Marked Liked"),
+        ];
+
+        // act
+        var candidate = OutsideLibraryRanking.RankAll(Snapshot(contributions), Options())
+            .ShouldHaveSingleItem();
+
+        // assert
+        candidate.Card.Seeds.Select(seed => seed.Key)
+            .ShouldBe(["movie:1", "tmdb:701", "movie:2", "tmdb:700"]);
+        candidate.Card.Seeds.Select(seed => seed.Title)
+            .ShouldBe(["Seed 1", "Marked Liked", "Seed 2", "Marked Watched"]);
+        candidate.Card.Reason.ShouldBe("Recommended for Seed 1 and Marked Liked");
+    }
+
+    [Fact]
+    public void RankAll_DuplicateSeedContributions_ProvenanceIsDeduplicated()
+    {
+        // arrange
+        OutsideLibraryRecommendationContribution[] contributions =
+        [
+            Contribution(1, 900, Review.Liked, false, false, "Candidate 900"),
+            Contribution(1, 900, Review.Liked, false, false, "Candidate 900"),
+            Marked(700, 900, OutsideLibraryChoice.Liked, "Marked Title"),
+            Marked(700, 900, OutsideLibraryChoice.Liked, "Marked Title"),
+        ];
+
+        // act
+        var candidate = OutsideLibraryRanking.RankAll(Snapshot(contributions), Options())
+            .ShouldHaveSingleItem();
+
+        // assert
+        candidate.SeedCount.ShouldBe(2);
+        candidate.Card.Seeds.Select(seed => seed.Key).ShouldBe(["movie:1", "tmdb:700"]);
+    }
+
     private static OutsideLibraryRecommendationContribution Marked(
         int markedTmdbId,
         int candidateTmdbId,

@@ -49,10 +49,14 @@ public sealed class OutsideLibraryCollectionSelectionTests
 
         // assert
         cards.ShouldBe([
-            new OutsideLibraryRecommendation(300, "Candidate 300", 2001, null, "Recommended for Seed 1 and Marked Choice"),
-            new OutsideLibraryRecommendation(302, "Candidate 302", 2001, null, "Recommended for Seed 5 and Seed 6"),
-            new OutsideLibraryRecommendation(303, "Candidate 303", 2001, null, "Recommended for Seed 7 and Seed 8"),
-            new OutsideLibraryRecommendation(306, "Candidate 306", 2001, null, "Recommended for Seed 12"),
+            new OutsideLibraryRecommendation(300, "Candidate 300", 2001, null, "Recommended for Seed 1 and Marked Choice",
+                [new OutsideLibrarySeed("movie:1", "Seed 1"), new OutsideLibrarySeed("tmdb:700", "Marked Choice")]),
+            new OutsideLibraryRecommendation(302, "Candidate 302", 2001, null, "Recommended for Seed 5 and Seed 6",
+                [new OutsideLibrarySeed("movie:5", "Seed 5"), new OutsideLibrarySeed("movie:6", "Seed 6")]),
+            new OutsideLibraryRecommendation(303, "Candidate 303", 2001, null, "Recommended for Seed 7 and Seed 8",
+                [new OutsideLibrarySeed("movie:7", "Seed 7"), new OutsideLibrarySeed("movie:8", "Seed 8")]),
+            new OutsideLibraryRecommendation(306, "Candidate 306", 2001, null, "Recommended for Seed 12",
+                [new OutsideLibrarySeed("movie:12", "Seed 12")]),
         ]);
     }
 
@@ -211,7 +215,7 @@ public sealed class OutsideLibraryCollectionSelectionTests
     }
 
     [Fact]
-    public void Admit_TwentyRepresentatives_IsTheVisibleCap()
+    public void Admit_TwentyFiveRepresentatives_ReturnsTheWholeListWithoutACap()
     {
         // arrange
         var evidence = Enumerable.Range(300, 25)
@@ -225,8 +229,90 @@ public sealed class OutsideLibraryCollectionSelectionTests
             lookup);
 
         // assert
-        cards.Count.ShouldBe(20);
-        cards.Select(card => card.TmdbId).ShouldBe(Enumerable.Range(300, 20));
+        cards.Count.ShouldBe(25);
+        cards.Select(card => card.TmdbId).ShouldBe(Enumerable.Range(300, 25));
+    }
+
+    [Fact]
+    public void Admit_WholeList_OneTitlePerCollectionBestRankedRetainedAndEveryUncollectedKept()
+    {
+        // arrange
+        var evidence = Enumerable.Range(100, 50)
+            .ToDictionary(id => id, id => Complete(id < 130 ? 5000 + (id % 5) : null));
+        var lookup = new OutsideLibraryEvidenceLookup(evidence, Now);
+
+        // act
+        var cards = OutsideLibraryCollectionSelection.Admit(
+            Snapshot(Contributions(100, 50)),
+            Options(),
+            lookup);
+
+        // assert
+        cards.Select(card => card.TmdbId).ShouldBe(
+            [100, 101, 102, 103, 104, .. Enumerable.Range(130, 20)]);
+        Enumerable.Range(130, 20).ShouldAllBe(id => cards.Any(card => card.TmdbId == id));
+        cards.GroupBy(card => evidence[card.TmdbId].CollectionId)
+            .Where(group => group.Key is { } id && id > 0)
+            .ShouldAllBe(group => group.Count() == 1);
+    }
+
+    [Fact]
+    public void Admit_WholeList_FilterOrSortAfterwardsNeverReselectsACollectionRepresentative()
+    {
+        // arrange
+        Dictionary<int, CandidateImdbEvidence> evidence = new()
+        {
+            [201] = Complete(77),
+            [202] = Complete(77),
+            [203] = Complete(null),
+        };
+        var lookup = new OutsideLibraryEvidenceLookup(evidence, Now);
+        OutsideLibraryRecommendationContribution[] contributions =
+        [
+            Contribution(1, 201, liked: true),
+            Contribution(2, 201, liked: true),
+            Contribution(9, 202, liked: true),
+            Contribution(9, 203, liked: true),
+        ];
+
+        // act
+        var selected = OutsideLibraryCollectionSelection.Admit(
+            Snapshot(contributions),
+            Options(),
+            lookup);
+        var bySeed9 = selected.Where(card => card.Seeds.Any(seed => seed.Key == "movie:9")).ToArray();
+        var sorted = selected.OrderByDescending(card => card.Title, StringComparer.Ordinal).ToArray();
+
+        // assert
+        selected.Select(card => card.TmdbId).ShouldBe([201, 203]);
+        bySeed9.Select(card => card.TmdbId).ShouldBe([203]);
+        sorted.Select(card => card.TmdbId).ShouldBe([203, 201]);
+        selected.Where(card => card.Seeds.Any(seed => seed.Key == "movie:1"))
+            .Select(card => card.TmdbId).ShouldBe([201]);
+    }
+
+    [Fact]
+    public void Admit_LibraryAndMarkedSeeds_CarryProvenanceAlongsideTheUnchangedReason()
+    {
+        // arrange
+        Dictionary<int, CandidateImdbEvidence> evidence = new() { [300] = Complete(null) };
+        var lookup = new OutsideLibraryEvidenceLookup(evidence, Now);
+        OutsideLibraryRecommendationContribution[] contributions =
+        [
+            Contribution(1, 300, liked: true),
+            Marked(700, 300, "Marked Choice"),
+        ];
+
+        // act
+        var card = OutsideLibraryCollectionSelection.Admit(
+            Snapshot(contributions),
+            Options(),
+            lookup).ShouldHaveSingleItem();
+
+        // assert
+        card.Reason.ShouldBe("Recommended for Seed 1 and Marked Choice");
+        card.Seeds.Select(seed => seed.Key).ShouldBe(["movie:1", "tmdb:700"]);
+        card.Seeds.Select(seed => seed.Title).ShouldBe(["Seed 1", "Marked Choice"]);
     }
 
     [Fact]
@@ -583,7 +669,7 @@ public sealed class OutsideLibraryCollectionSelectionTests
     }
 
     [Fact]
-    public async Task AdmitAsync_TwentyRepresentatives_IsTheVisibleCap()
+    public async Task AdmitAsync_TwentyFiveRepresentatives_ReturnsTheWholeListWithoutACap()
     {
         // arrange
         var evidence = Enumerable.Range(300, 25)
@@ -598,12 +684,12 @@ public sealed class OutsideLibraryCollectionSelectionTests
             TestContext.Current.CancellationToken);
 
         // assert
-        cards.Count.ShouldBe(20);
-        cards.Select(card => card.TmdbId).ShouldBe(Enumerable.Range(300, 20));
+        cards.Count.ShouldBe(25);
+        cards.Select(card => card.TmdbId).ShouldBe(Enumerable.Range(300, 25));
     }
 
     [Fact]
-    public async Task SelectAsync_RejectedCollectionDuplicate_IsNotRetainedForLaterBatches()
+    public async Task SelectAsync_WholeList_RejectedDuplicateDoesNotClaimItsCollection()
     {
         // arrange
         var ids = Enumerable.Range(900, 22).ToArray();
@@ -621,8 +707,8 @@ public sealed class OutsideLibraryCollectionSelectionTests
             TestContext.Current.CancellationToken);
 
         // assert
-        selection.ServedBatch.ShouldBe(2);
-        selection.Cards.Select(card => card.TmdbId).ShouldBe([902]);
+        selection.ServedBatch.ShouldBe(1);
+        selection.Cards.Select(card => card.TmdbId).ShouldBe([900]);
     }
 
     [Fact]
@@ -704,7 +790,7 @@ public sealed class OutsideLibraryCollectionSelectionTests
     }
 
     [Fact]
-    public void Select_RequestedBatchAndWrap_ReturnThePartitionedCards()
+    public void Select_ReturnsTheWholeListWithOneTitlePerCollection()
     {
         // arrange
         var ids = Enumerable.Range(500, 45).ToArray();
@@ -715,18 +801,16 @@ public sealed class OutsideLibraryCollectionSelectionTests
         var lookup = new OutsideLibraryEvidenceLookup(evidence, Now);
 
         // act
-        var second = OutsideLibraryCollectionSelection.Select(snapshot, Options(), lookup, 2);
-        var wrapped = OutsideLibraryCollectionSelection.Select(snapshot, Options(), lookup, 99);
+        var selection = OutsideLibraryCollectionSelection.Select(snapshot, Options(), lookup, 2);
 
         // assert
-        second.ServedBatch.ShouldBe(2);
-        second.Cards.Select(card => card.TmdbId).ShouldBe([.. ids.Skip(10).Take(10), .. ids.Skip(40)]);
-        wrapped.ServedBatch.ShouldBe(1);
-        wrapped.Cards.Select(card => card.TmdbId).ShouldBe([.. ids.Take(10), .. ids.Skip(30).Take(10)]);
+        selection.ServedBatch.ShouldBe(1);
+        selection.Cards.Select(card => card.TmdbId)
+            .ShouldBe([.. ids.Take(10), .. ids.Skip(30)]);
     }
 
     [Fact]
-    public void Select_RetainedCollectionPrefix_IsPlacedBeforeSuffixWithoutReResolution()
+    public void Select_WholeList_RetainsSuffixBeyondTwentyWithoutReResolution()
     {
         // arrange
         var ids = Enumerable.Range(700, 25).ToArray();
@@ -751,8 +835,8 @@ public sealed class OutsideLibraryCollectionSelectionTests
             2);
 
         // assert
-        selection.ServedBatch.ShouldBe(2);
-        selection.Cards.Select(card => card.TmdbId).ShouldBe(ids.Skip(20));
+        selection.ServedBatch.ShouldBe(1);
+        selection.Cards.Select(card => card.TmdbId).ShouldBe(ids.Where(id => id != 720));
         resolutions.ShouldBeEmpty();
     }
 
@@ -805,7 +889,7 @@ public sealed class OutsideLibraryCollectionSelectionTests
 
     [Property(MaxTest = 100)]
     [Trait("Category", "Property")]
-    public bool Select_ServedBatch_RespectsCapUniquenessAndMembership(
+    public bool Select_WholeList_RespectsUniquenessAndMembership(
         int[] candidateSeeds,
         int[] collectionSeeds,
         int requestedSeed)
@@ -831,8 +915,7 @@ public sealed class OutsideLibraryCollectionSelectionTests
             requestedBatch);
 
         // assert
-        return selection.ServedBatch >= 1
-            && selection.Cards.Count <= OutsideLibraryCollectionSelection.MaxAdmitted
+        return selection.ServedBatch == 1
             && selection.Cards.Select(card => card.TmdbId).Distinct().Count() == selection.Cards.Count
             && selection.Cards.All(card => evidence.ContainsKey(card.TmdbId))
             && AdmittedCollectionsAreUnique(selection.Cards, evidence);

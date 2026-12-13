@@ -10,10 +10,10 @@
 
 **Purpose**: Replace the batch partition with one ranked, collection-deduplicated list before anything filters, sorts or pages it. These tasks assert pure selection only; every assertion that needs a committed choice write to reach a GET runs where the handler is wired (T015–T016).
 
-- [ ] T001 [US1] Add selection examples in `tests/LamuFlix.UnitTests/Features/Recommendations/OutsideLibraryCollectionSelectionTests.cs`: one title per collection over the whole list, the best-ranked representative retained, every uncollected admitted film kept, and no re-selection when a filter or sort is applied afterwards.
-- [ ] T002 [US1] Add seed-provenance examples in the same file and in `OutsideLibraryRankingTests.cs`: `movie:<id>` for a library source film, `tmdb:<id>` for a marked liked/watched title, deduplicated, in existing preference order, alongside the unchanged `reason` sentence.
-- [ ] T003 [US1] Implement whole-list selection and seed provenance in `src/LamuFlix.Core/Features/Recommendations/OutsideLibraryCollectionSelection.cs`, `OutsideLibraryRanking.cs` and `OutsideLibraryRecommendation.cs`, removing the batch partition and batch capacity rule. Keep the existing eligibility evaluation and the candidate source boundary.
-- [ ] T004 [P] [US1] Add a property test for the selected list invariant in `tests/LamuFlix.UnitTests/Features/Recommendations/OutsideLibraryRankingPropertyTests.cs`: at most one card per positive collection, all uncollected admitted cards present, no duplicates, and order stable under input reordering of equal-ranked contributions.
+- [X] T001 [US1] Add selection examples in `tests/LamuFlix.UnitTests/Features/Recommendations/OutsideLibraryCollectionSelectionTests.cs`: one title per collection over the whole list, the best-ranked representative retained, every uncollected admitted film kept, and no re-selection when a filter or sort is applied afterwards.
+- [X] T002 [US1] Add seed-provenance examples in the same file and in `OutsideLibraryRankingTests.cs`: `movie:<id>` for a library source film, `tmdb:<id>` for a marked liked/watched title, deduplicated, in existing preference order, alongside the unchanged `reason` sentence.
+- [X] T003 [US1] Implement whole-list selection and seed provenance in `src/LamuFlix.Core/Features/Recommendations/OutsideLibraryCollectionSelection.cs`, `OutsideLibraryRanking.cs` and `OutsideLibraryRecommendation.cs`, removing the batch partition and batch capacity rule. Keep the existing eligibility evaluation and the candidate source boundary.
+- [X] T004 [P] [US1] Add a property test for the selected list invariant in `tests/LamuFlix.UnitTests/Features/Recommendations/OutsideLibraryRankingPropertyTests.cs`: at most one card per positive collection, all uncollected admitted cards present, no duplicates, and order stable under input reordering of equal-ranked contributions.
 
 ## Phase 2: Pinned list pipeline — facets, filters, sorts, paging
 
