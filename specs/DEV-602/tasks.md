@@ -29,7 +29,7 @@ Web app under `web/src/` and `web/e2e/`; product docs under `specs/`.
 
 **Purpose**: Add the route helper; the ticket-named feature folder is created in T004.
 
-- [ ] T002 [P] Add the `/explore` route helper/constant and its parsing in the existing `web/src/features/app-navigation/appNavigation.ts`, with unit coverage in the existing `web/src/features/app-navigation/appNavigation.test.ts`.
+- [X] T002 [P] Add the `/explore` route helper/constant and its parsing in the existing `web/src/features/app-navigation/appNavigation.ts`, with unit coverage in the existing `web/src/features/app-navigation/appNavigation.test.ts`.
 
 ---
 

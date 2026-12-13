@@ -2,7 +2,9 @@ import { StrictMode } from 'react';
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  EXPLORE_ROUTE,
   currentReturnUrl,
+  isExploreRoute,
   navigate,
   notifyRouteChange,
   openMovie,
@@ -28,6 +30,21 @@ function popstateSpy() {
 function popstateCalls(spy: ReturnType<typeof popstateSpy>): number {
   return spy.mock.calls.filter(([event]) => event instanceof PopStateEvent).length;
 }
+
+describe('isExploreRoute', () => {
+  it('names the explore route constant', () => {
+    expect(EXPLORE_ROUTE).toBe('/explore');
+  });
+
+  it('accepts only the explore path', () => {
+    expect(isExploreRoute(EXPLORE_ROUTE)).toBe(true);
+    expect(isExploreRoute('/explore/')).toBe(false);
+    expect(isExploreRoute('/explore/picks')).toBe(false);
+    expect(isExploreRoute('/for-you')).toBe(false);
+    expect(isExploreRoute('/')).toBe(false);
+    expect(isExploreRoute('/movies/1')).toBe(false);
+  });
+});
 
 describe('appNavigation openMovie', () => {
   it('pushes the details route and notifies subscribers without a synthetic popstate', () => {
