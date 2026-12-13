@@ -1,6 +1,6 @@
 using Ardalis.SmartEnum;
 
-namespace LamuFlix.Core.Features.Recommendations;
+namespace LamuFlix.Core.Library;
 
 public sealed class OutsideLibrarySort : SmartEnum<OutsideLibrarySort, int>
 {

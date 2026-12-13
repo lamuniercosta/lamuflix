@@ -1,3 +1,4 @@
+using LamuFlix.Core.Library;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -145,14 +146,14 @@ public static class OutsideLibraryPagePipeline
         OutsideLibrarySort sort)
     {
         IEnumerable<(int MatchRank, OutsideLibraryRecommendation Card)> sorted;
-        if (sort == OutsideLibrarySort.Title)
+        if (ReferenceEquals(sort, OutsideLibrarySort.Title))
         {
             sorted = filtered
                 .OrderBy(item => item.Card.Title, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(item => item.MatchRank)
                 .ThenBy(item => item.Card.TmdbId);
         }
-        else if (sort == OutsideLibrarySort.Year)
+        else if (ReferenceEquals(sort, OutsideLibrarySort.Year))
         {
             sorted = filtered
                 .OrderBy(item => item.Card.ReleaseYear is null)
