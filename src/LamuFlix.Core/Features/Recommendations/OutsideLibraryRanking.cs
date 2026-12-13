@@ -40,8 +40,17 @@ public static class OutsideLibraryRanking
         OutsideLibraryRecommendationSnapshot snapshot,
         RecommendationOptions options,
         IReadOnlyDictionary<int, CandidateImdbEvidence> evidenceByTmdbId,
-        TimeProvider? timeProvider = null) =>
-        SelectAdmitted(snapshot, options, evidenceByTmdbId, 1, timeProvider).Cards;
+        TimeProvider? timeProvider = null)
+    {
+        ArgumentNullException.ThrowIfNull(evidenceByTmdbId);
+
+        return OutsideLibraryCollectionSelection.Admit(
+            snapshot,
+            options,
+            new OutsideLibraryEvidenceLookup(
+                evidenceByTmdbId,
+                (timeProvider ?? TimeProvider.System).GetUtcNow()));
+    }
 
     public static OutsideLibraryBatchSelection SelectAdmitted(
         OutsideLibraryRecommendationSnapshot snapshot,
@@ -69,17 +78,21 @@ public static class OutsideLibraryRanking
         CancellationToken ct,
         TimeProvider? timeProvider = null,
         IReadOnlyDictionary<int, CandidateImdbEvidence>? fresherEvidence = null,
-        Action<OutsideLibraryVerdict>? recordVerdict = null) =>
-        (await SelectAdmittedAsync(
+        Action<OutsideLibraryVerdict>? recordVerdict = null)
+    {
+        ArgumentNullException.ThrowIfNull(evidenceByTmdbId);
+
+        return await OutsideLibraryCollectionSelection.AdmitAsync(
             snapshot,
             options,
-            evidenceByTmdbId,
-            1,
-            resolveEvidenceAsync,
+            new OutsideLibraryEvidenceLookup(
+                evidenceByTmdbId,
+                (timeProvider ?? TimeProvider.System).GetUtcNow(),
+                fresherEvidence: fresherEvidence,
+                resolveEvidenceAsync: resolveEvidenceAsync),
             ct,
-            timeProvider,
-            fresherEvidence,
-            recordVerdict)).Cards;
+            recordVerdict);
+    }
 
     public static async Task<OutsideLibraryBatchSelection> SelectAdmittedAsync(
         OutsideLibraryRecommendationSnapshot snapshot,
@@ -145,7 +158,10 @@ public static class OutsideLibraryRanking
                 SimilarityScorer.SanitizeDisplayText(canonical.CandidateTitle),
                 canonical.CandidateReleaseYear,
                 canonical.CandidatePosterPath,
-                reason);
+                reason,
+                [.. seeds.Select(seed => new OutsideLibrarySeed(
+                    seed.IsMarkedSeed ? $"tmdb:{seed.SourceMovieId}" : $"movie:{seed.SourceMovieId}",
+                    seed.SeedTitle))]);
             results.Add(new OutsideLibraryRankedCandidate(
                 canonical.TmdbId,
                 seeds.Sum(seed => seed.Weight),
