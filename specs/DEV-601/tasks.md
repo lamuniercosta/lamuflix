@@ -49,9 +49,9 @@
 
 **Purpose**: Lock the cutover in the generated contract before touching any consumer.
 
-- [ ] T020 [US4] Update `tests/LamuFlix.IntegrationTests/OpenApiContractTests.cs` to lock the GET parameter set with its documented domain (positive `Int32` `page`, `pageSize` `1..100`, the three sort tokens, both `seed` namespaces, the four-digit decade), the paged response schema, the `400` response and the unchanged `PUT`/`DELETE` choice operations, and to assert `batch` is absent from the binding, from any alias of it and from the advertised parameters.
-- [ ] T021 [US4] Refresh `web/src/api/openapi.json` and `tests/LamuFlix.IntegrationTests/Snapshots/OpenApiContractTests.DriftMatchesCommittedBaseline.verified.json` through the existing `LAMUFLIX_REGENERATE_OPENAPI=true` workflow after T020, and review both diffs.
-- [ ] T022 [US4] After T021, run `npm run generate:api` to regenerate `web/src/api/types.ts` and the generator-owned `web/src/mocks/handlers.ts`, and review the generated diff. This task is the only writer of `handlers.ts`; never hand-edit either generated file.
+- [X] T020 [US4] Update `tests/LamuFlix.IntegrationTests/OpenApiContractTests.cs` to lock the GET parameter set with its documented domain (positive `Int32` `page`, `pageSize` `1..100`, the three sort tokens, both `seed` namespaces, the four-digit decade), the paged response schema, the `400` response and the unchanged `PUT`/`DELETE` choice operations, and to assert `batch` is absent from the binding, from any alias of it and from the advertised parameters.
+- [X] T021 [US4] Refresh `web/src/api/openapi.json` and `tests/LamuFlix.IntegrationTests/Snapshots/OpenApiContractTests.DriftMatchesCommittedBaseline.verified.json` through the existing `LAMUFLIX_REGENERATE_OPENAPI=true` workflow after T020, and review both diffs.
+- [X] T022 [US4] After T021, run `npm run generate:api` to regenerate `web/src/api/types.ts` and the generator-owned `web/src/mocks/handlers.ts`, and review the generated diff. This task is the only writer of `handlers.ts`; never hand-edit either generated file.
 
 ## Phase 6: Gate-forced existing caller adaptation
 
