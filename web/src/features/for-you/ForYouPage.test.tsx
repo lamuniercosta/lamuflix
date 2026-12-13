@@ -217,6 +217,25 @@ describe('ForYouPage', () => {
     expect(renderedTitles()).toEqual(['The Batman', 'Enemy', 'Sicario', 'Nightcrawler']);
   });
 
+  it('does not render the outside-library section, Show different picks, or a batch label', async () => {
+    // arrange
+    stubRanking(range(1, 3));
+
+    // act
+    renderPage();
+
+    // assert
+    await waitFor(() => expect(rowLabels()).toEqual(['More for you']));
+    expect(
+      screen.queryByRole('region', { name: 'Not in your library yet' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { level: 2, name: 'Not in your library yet' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show different picks' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Batch \d+$/)).not.toBeInTheDocument();
+  });
+
   it('shows an error alert with a Retry button that refetches', async () => {
     // arrange
     let calls = 0;
@@ -668,7 +687,9 @@ describe('ForYouPage replacement', () => {
 
     // assert
     await findGrid(10);
-    await screen.findByRole('region', { name: 'Not in your library yet' });
+    expect(
+      screen.queryByRole('region', { name: 'Not in your library yet' }),
+    ).not.toBeInTheDocument();
     expect(renderedTitles()).toEqual(titles([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]));
     expect(requests[requests.length - 1].exclude).toEqual([]);
     vi.restoreAllMocks();

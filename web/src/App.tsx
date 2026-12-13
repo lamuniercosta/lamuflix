@@ -10,6 +10,7 @@ import {
   subscribeToRouteChange,
   useAppNavigation,
 } from './features/app-navigation/useAppNavigation';
+import { EXPLORE_ROUTE, isExploreRoute } from './features/app-navigation/appNavigation';
 import {
   DEBOUNCE_MS,
   DEFAULT_PAGE,
@@ -21,6 +22,7 @@ import { useDebouncedSearch } from './features/library/useDebouncedSearch';
 import DetailsBackLink from './features/movie-details/DetailsBackLink';
 import MovieDetailsView from './features/movie-details/MovieDetailsView';
 import ForYouPage from './features/for-you/ForYouPage';
+import ExplorePage from './features/explore/ExplorePage';
 import BulkImportDialog from './library/BulkImportDialog';
 import LibraryErrorBoundary from './library/LibraryErrorBoundary';
 import LibraryView from './library/LibraryView';
@@ -212,6 +214,7 @@ export default function App({ enrichmentStatus }: AppProps) {
   const movieId = parseMovieId(route.pathname);
   const isDetails = movieId !== null;
   const isForYou = route.pathname === '/for-you';
+  const isExplore = isExploreRoute(route.pathname);
   const isStatus = route.pathname === '/status';
   const libraryQuery = useMemo<FilterQuery>(() => parseFilterQuery(route.search), [route.search]);
   const watchlistActive = useMemo(
@@ -313,7 +316,9 @@ export default function App({ enrichmentStatus }: AppProps) {
                   className="lamu-nav-tab"
                   href="/"
                   aria-current={
-                    isDetails || isForYou || isStatus || watchlistActive ? undefined : 'page'
+                    isDetails || isForYou || isExplore || isStatus || watchlistActive
+                      ? undefined
+                      : 'page'
                   }
                   onClick={(event) => {
                     event.preventDefault();
@@ -325,8 +330,8 @@ export default function App({ enrichmentStatus }: AppProps) {
                 <button
                   type="button"
                   className="lamu-nav-tab"
-                  aria-pressed={isForYou ? false : watchlistActive}
-                  onClick={() => goLibrary(isForYou ? true : !watchlistActive)}
+                  aria-pressed={isForYou || isExplore ? false : watchlistActive}
+                  onClick={() => goLibrary(isForYou || isExplore ? true : !watchlistActive)}
                 >
                   Watchlist
                 </button>
@@ -340,6 +345,17 @@ export default function App({ enrichmentStatus }: AppProps) {
                   }}
                 >
                   For You
+                </a>
+                <a
+                  className="lamu-nav-tab"
+                  href={EXPLORE_ROUTE}
+                  aria-current={isExplore ? 'page' : undefined}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    navigate(EXPLORE_ROUTE, {});
+                  }}
+                >
+                  Explore
                 </a>
                 <a
                   className="lamu-nav-tab"
@@ -370,7 +386,7 @@ export default function App({ enrichmentStatus }: AppProps) {
                 Bulk import
               </button>
             </header>
-            {!isDetails && !isForYou && !isStatus ? (
+            {!isDetails && !isForYou && !isExplore && !isStatus ? (
               <div className="lamu-query">
                 <ShellSearch
                   id={headerSearchId}
@@ -388,6 +404,10 @@ export default function App({ enrichmentStatus }: AppProps) {
             ) : isForYou ? (
               <main>
                 <ForYouPage onOpenMovie={openMovie} />
+              </main>
+            ) : isExplore ? (
+              <main>
+                <ExplorePage />
               </main>
             ) : isStatus ? (
               <main>

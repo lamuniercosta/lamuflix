@@ -238,11 +238,11 @@ describe('check-vocabulary fixtures', () => {
       'utf8',
     );
     const outsideSource = await readFile(
-      join(process.cwd(), 'src', 'features', 'for-you', 'OutsideLibrarySection.tsx'),
+      join(process.cwd(), 'src', 'features', 'explore', 'ExploreCard.tsx'),
       'utf8',
     );
     const movieFile = 'web/src/features/movie-details/MoviePoster.tsx';
-    const outsideFile = 'web/src/features/for-you/OutsideLibrarySection.tsx';
+    const outsideFile = 'web/src/features/explore/ExploreCard.tsx';
     // act
     const movieHits = scanSourceText(movieSource, movieFile, [posterEntry], true);
     const outsideHits = scanSourceText(outsideSource, outsideFile, [posterEntry], true);

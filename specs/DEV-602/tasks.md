@@ -56,7 +56,7 @@ Web app under `web/src/` and `web/e2e/`; product docs under `specs/`.
 
 ### Tests for User Story 1
 
-- [ ] T007 [US1] Test in `web/src/App.test.tsx` that the **Explore** header link sits immediately after **For You**, navigates to `/explore`, and carries `aria-current="page"` there, and that the shell search is not rendered on `/explore` (depends on T028, where the route and header link land).
+- [X] T007 [US1] Test in `web/src/App.test.tsx` that the **Explore** header link sits immediately after **For You**, navigates to `/explore`, and carries `aria-current="page"` there, and that the shell search is not rendered on `/explore` (depends on T028, where the route and header link land).
 - [X] T008 [P] [US1] Test in `web/src/features/explore/ExplorePage.test.tsx` that the toolbar reads "{N} picks from TMDB" from `totalCount` and that pagination renders "Showing x–y of z" at 20 per page.
 
 ### Implementation for User Story 1
@@ -128,13 +128,13 @@ Web app under `web/src/` and `web/e2e/`; product docs under `specs/`.
 
 ### Tests for User Story 4
 
-- [ ] T025 [US4] Update `web/src/features/for-you/ForYouPage.test.tsx` to assert the **Not in your library yet** section, the **Show different picks** button and the batch label are absent.
+- [X] T025 [US4] Update `web/src/features/for-you/ForYouPage.test.tsx` to assert the **Not in your library yet** section, the **Show different picks** button and the batch label are absent.
 
 ### Implementation for User Story 4
 
-- [ ] T026 [US4] Remove the `OutsideLibrarySection` import and render from `web/src/features/for-you/ForYouPage.tsx`, along with any batch-label plumbing that only served the section.
-- [ ] T027 [US4] Delete the for-you originals in the same PR — `web/src/features/for-you/OutsideLibrarySection.tsx`, `OutsideLibrarySection.css`, `OutsideLibrarySection.test.tsx`, `outsideLibraryApi.ts`, `outsideLibraryApi.test.ts`, `outsideLibraryUrls.ts`, `outsideLibraryUrls.test.ts` — leaving no re-export shim (depends on T004, T005, T010, T012).
-- [ ] T028 [US4] Add the `/explore` route and the **Explore** header link (immediately after **For you**, `aria-current` on `/explore`) in `web/src/App.tsx`, and hide the shell search on `/explore` exactly as on `/for-you`; this is Patron Q10 ordering step 4 and lands after the For You removal (T025, T026, T027).
+- [X] T026 [US4] Remove the `OutsideLibrarySection` import and render from `web/src/features/for-you/ForYouPage.tsx`, along with any batch-label plumbing that only served the section.
+- [X] T027 [US4] Delete the for-you originals in the same PR — `web/src/features/for-you/OutsideLibrarySection.tsx`, `OutsideLibrarySection.css`, `OutsideLibrarySection.test.tsx`, `outsideLibraryApi.ts`, `outsideLibraryApi.test.ts`, `outsideLibraryUrls.ts`, `outsideLibraryUrls.test.ts` — leaving no re-export shim (depends on T004, T005, T010, T012).
+- [X] T028 [US4] Add the `/explore` route and the **Explore** header link (immediately after **For you**, `aria-current` on `/explore`) in `web/src/App.tsx`, and hide the shell search on `/explore` exactly as on `/for-you`; this is Patron Q10 ordering step 4 and lands after the For You removal (T025, T026, T027).
 
 **Checkpoint**: For You carries no outside-library surface; Explore is the only one and the header reaches it.
 
