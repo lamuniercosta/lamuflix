@@ -871,6 +871,9 @@ public sealed class OutsideLibraryRecommendationEndpointTests(ApiHostFactory fac
         public Task<RecommendationLibrarySnapshot> GetLibraryFeaturesAsync(CancellationToken ct) =>
             throw new NotSupportedException();
 
+        public Task<IReadOnlyList<RecommendationLibraryEntryIdentities>> GetLibraryEntityIdentitiesAsync(CancellationToken ct) =>
+            throw new NotSupportedException();
+
         public Task RecordOutsideLibraryChoiceAsync(int tmdbId, OutsideLibraryChoice choice, CancellationToken ct) =>
             Task.CompletedTask;
 
