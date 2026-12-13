@@ -214,3 +214,13 @@ Adjudicated the three Phase 2 step 6 axis reports (Sentry 2, Ledger 8, Compass 0
 
 - `web/src/library/MovieListRow.tsx` takes `MovieCardProps` and renders `MovieFeedbackActions`, so reusing it would import library Play/feedback affordances that `spec.md` FR-018 and PRODUCT line 16 exclude from Explore, and would widen a file the ticket's Where-it-lands set does not name (Q7).
 - The List view is `ExploreCard`'s own list variant with the four Explore fields (`title`, `releaseYear`, `posterPath`, `reason`) using the existing `movie-row*` classes from `web/src/library/library.css`; no `MovieListRow` import and no library file edit, so no §2.3 ruling is required.
+
+---
+
+## Phase 3 T003 ruling — DEV-601 merged contract mismatch (scalar vs repeatable `seed`/`decade`)
+
+> Verdict: Option A — pause DEV-602 on a separate DEV-601 backend follow-up ticket restoring repeatable `seed` and `decade`; Charter §2.3 owner escalation: NO.
+
+- **Option A chosen (Options B and C rejected):** Merged DEV-601 (`#618`) exposes scalar `seed?: string` and `decade?: number` (`web/src/api/types.ts:1811-1812`) and rejects repeated `seed`/`decade` with HTTP 400 (`RecommendationEndpoints.cs:318,335,357`), breaking the multi-select OR-within-group / AND-across-groups contract required by `spec.md:58-59,115-116,132` (`US2`, `FR-003`, `FR-004`, merged in Spec PR `#613`), `plan.md:117-125`, `tasks.md:42`, and `CONCLUSIONS.md` Q4/Q6 (`T Wanted 2-3`, `T601 Wanted 1, 4-5`). Option B is rejected because scalar-only drops `FR-004`/`US2` multi-select checkbox behavior; Option C is rejected because backend `.cs`/API edits violate `DEV-602` frozen scope (`CONCLUSIONS.md` Q1/Q6/Q7 citing `T Out-of-scope + Needs`).
+- **Charter §2.3 owner escalation — NO:** Option A preserves `DEV-602`'s approved scope, acceptance criteria, and constitution contract chain (`C# DTO -> openapi.json -> types.ts`), and remedies an out-of-scope High/broken-contract gap via a follow-up ticket under Patron §2.3 authority (whereas Options B or C would require §2.3(a) escalation; verbatim ticket text not found in `<F:/Dev/LamuFlix.worktrees/DEV-602, note DEV-602, note recon-DEV-602>`).
+- **Instruction for DEV-602 & follow-up:** Keep `T003` open, `T005` (and Phases 3–7) blocked on `T003`, and defer `T006` (and `T004`) until a separate backend follow-up ticket under parent `DEV-490` (`Type: Task`, `size:S`, estimate `2h`, filed/folded via Rigger after checking open `DEV-490` tickets) restores repeatable `seed`/`decade` (OR within group, AND across groups) on `GET /api/recommendations/not-in-library` and merges, after which `feature/DEV-602` rebases onto `origin/main` and re-runs `T003`.
