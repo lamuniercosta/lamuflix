@@ -9,8 +9,8 @@ import { __resetMovieFeedbackStore } from '../../library/movieFeedbackStore';
 import { __resetWatchlistStore } from '../../library/watchlistStore';
 import ForYouPage from './ForYouPage';
 import OutsideLibrarySection from './OutsideLibrarySection';
-import { outsideLibraryQueryKey } from './outsideLibraryApi';
-import type { OutsideLibraryCard, OutsideLibraryResponse } from './outsideLibraryApi';
+import { outsideLibraryQueryKey } from '../explore/outsideLibraryApi';
+import type { OutsideLibraryCard, OutsideLibraryResponse } from '../explore/outsideLibraryApi';
 
 const card: OutsideLibraryCard = {
   tmdbId: 945961,

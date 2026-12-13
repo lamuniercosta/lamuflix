@@ -11,8 +11,8 @@ import {
   type OutsideLibraryCard,
   type OutsideLibraryChoice,
   type OutsideLibraryResponse,
-} from './outsideLibraryApi';
-import { tmdbMoviePageUrl, tmdbPosterUrl } from './outsideLibraryUrls';
+} from '../explore/outsideLibraryApi';
+import { tmdbMoviePageUrl, tmdbPosterUrl } from '../explore/outsideLibraryUrls';
 import './OutsideLibrarySection.css';
 
 export const OUTSIDE_LIBRARY_HEADING = 'Not in your library yet';
