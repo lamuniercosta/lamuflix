@@ -107,14 +107,14 @@ Web app under `web/src/` and `web/e2e/`; product docs under `specs/`.
 
 ### Tests for User Story 3
 
-- [ ] T020 [P] [US3] Test in `web/src/features/explore/useExploreChoices.test.ts` that **Liked it**, **Watched it** and **Not interested** each send the unchanged choice request and refetch the current page without paging back.
-- [ ] T021 [P] [US3] Test in `useExploreChoices.test.ts` that Undo within 10 seconds reverses the choice and restores the card, and that Undo after the window does not restore it.
-- [ ] T022 [P] [US3] Test in `ExplorePage.test.tsx` both empty states: `No picks yet — like or watch more films in your library, then check back.` and `No picks match these filters — clear a filter to see more.`
+- [X] T020 [P] [US3] Test in `web/src/features/explore/useExploreChoices.test.ts` that **Liked it**, **Watched it** and **Not interested** each send the unchanged choice request and refetch the current page without paging back.
+- [X] T021 [P] [US3] Test in `useExploreChoices.test.ts` that Undo within 10 seconds reverses the choice and restores the card, and that Undo after the window does not restore it.
+- [X] T022 [P] [US3] Test in `ExplorePage.test.tsx` both empty states: `No picks yet — like or watch more films in your library, then check back.` and `No picks match these filters — clear a filter to see more.`
 
 ### Implementation for User Story 3
 
-- [ ] T023 [US3] Extract the card-choice logic out of `OutsideLibrarySection` into `web/src/features/explore/useExploreChoices.ts`: the three choices, per-card in-flight state, 10-second Undo notice that restores the card at its index, per-card save and undo errors, and the current-page refetch after a choice.
-- [ ] T024 [US3] Connect the hook to `ExploreCard.tsx` and `ExplorePage.tsx`, keeping the existing accessible names, notice markup and the unchanged choice request.
+- [X] T023 [US3] Extract the card-choice logic out of `OutsideLibrarySection` into `web/src/features/explore/useExploreChoices.ts`: the three choices, per-card in-flight state, 10-second Undo notice that restores the card at its index, per-card save and undo errors, and the current-page refetch after a choice.
+- [X] T024 [US3] Connect the hook to `ExploreCard.tsx` and `ExplorePage.tsx`, keeping the existing accessible names, notice markup and the unchanged choice request.
 
 **Checkpoint**: All three choices and Undo behave as today, on `/explore`.
 
