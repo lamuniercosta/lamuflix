@@ -116,6 +116,14 @@ public sealed record RecommendationOptions : IValidatableObject
 
     public double? CrowdActiveStrongMatchThreshold { get; init; }
 
+    private static readonly TimeSpan DefaultOutsideLibraryVisitLifetime = TimeSpan.FromMinutes(15);
+
+    // Bounded lifetime of one pinned outside-library visit snapshot, evaluated against
+    // the injected TimeProvider. Optional in configuration: omitting the key uses the
+    // valid 15-minute default; explicit values at or below TimeSpan.Zero, and the
+    // non-finite TimeSpan.MaxValue, fail startup validation.
+    public TimeSpan OutsideLibraryVisitLifetime { get; init; } = DefaultOutsideLibraryVisitLifetime;
+
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         foreach (var result in ValidateCore())
@@ -137,6 +145,27 @@ public sealed record RecommendationOptions : IValidatableObject
         {
             yield return result;
         }
+
+        foreach (var result in ValidateOutsideLibraryVisitLifetime())
+        {
+            yield return result;
+        }
+    }
+
+    private IEnumerable<ValidationResult> ValidateOutsideLibraryVisitLifetime()
+    {
+        if (OutsideLibraryVisitLifetime > TimeSpan.Zero && OutsideLibraryVisitLifetime != TimeSpan.MaxValue)
+        {
+            yield break;
+        }
+
+        yield return new ValidationResult(
+            string.Format(
+                CultureInfo.InvariantCulture,
+                "{0} must be greater than TimeSpan.Zero and not TimeSpan.MaxValue; got {1}.",
+                nameof(OutsideLibraryVisitLifetime),
+                OutsideLibraryVisitLifetime),
+            [nameof(OutsideLibraryVisitLifetime)]);
     }
 
     private IEnumerable<ValidationResult> ValidateDiscoveryWeights()

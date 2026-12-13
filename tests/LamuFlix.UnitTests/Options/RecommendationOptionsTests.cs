@@ -80,6 +80,43 @@ public sealed class RecommendationOptionsTests
     }
 
     [Fact]
+    public void Defaults_OutsideLibraryVisitLifetime_IsFifteenMinutes()
+    {
+        // arrange
+        var options = new RecommendationOptions();
+
+        // act
+        var lifetime = options.OutsideLibraryVisitLifetime;
+
+        // assert
+        lifetime.ShouldBe(TimeSpan.FromMinutes(15));
+    }
+
+    public static TheoryData<TimeSpan, bool> OutsideLibraryVisitLifetimeEdges => new()
+    {
+        { TimeSpan.FromMinutes(15), true },
+        { TimeSpan.FromTicks(1), true },
+        { TimeSpan.Zero, false },
+        { TimeSpan.FromMinutes(-1), false },
+        { TimeSpan.MaxValue, false },
+    };
+
+    [Theory]
+    [MemberData(nameof(OutsideLibraryVisitLifetimeEdges))]
+    public void TryValidateObject_OutsideLibraryVisitLifetime_AtEachEdge_MatchesTheBoundedRule(
+        TimeSpan lifetime, bool expectedValid)
+    {
+        // arrange
+        var options = new RecommendationOptions { OutsideLibraryVisitLifetime = lifetime };
+
+        // act
+        var results = Validate(options);
+
+        // assert
+        AssertEdge(results, nameof(RecommendationOptions.OutsideLibraryVisitLifetime), expectedValid);
+    }
+
+    [Fact]
     public void Defaults_DiscoveryWeights_AreLikedTwoAndWatchedOne()
     {
         // arrange
