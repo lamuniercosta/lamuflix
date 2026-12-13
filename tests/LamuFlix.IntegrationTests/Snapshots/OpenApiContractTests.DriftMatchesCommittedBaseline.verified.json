@@ -2438,6 +2438,62 @@
         ],
         "summary": "Get recommendations outside the library",
         "operationId": "GetOutsideLibraryRecommendations",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "type": "integer",
+              "description": "Positive Int32 page number. Omitted defaults to 1; repeated, empty or malformed values are rejected with 400.",
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer",
+              "description": "Items per page, from 1 to 100. Omitted defaults to 20; repeated, empty or malformed values are rejected with 400.",
+              "default": 20
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "match",
+                "title",
+                "year"
+              ],
+              "type": "string",
+              "description": "Exact lowercase sort token. Omitted defaults to 'match'; repeated, empty or malformed values are rejected with 400.",
+              "default": "match"
+            }
+          },
+          {
+            "name": "seed",
+            "in": "query",
+            "schema": {
+              "pattern": "^(movie|tmdb):[1-9][0-9]*$",
+              "type": "string",
+              "description": "Canonical 'movie:<id>' or 'tmdb:<id>' seed filter with a positive Int32 id. Omitted means no seed filter; repeated, empty or malformed values are rejected with 400."
+            }
+          },
+          {
+            "name": "decade",
+            "in": "query",
+            "schema": {
+              "maximum": 9990,
+              "minimum": 1000,
+              "type": "integer",
+              "description": "Canonical four-digit decade divisible by ten (for example 1990). Omitted means no decade filter; repeated, empty or malformed values are rejected with 400."
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -3186,13 +3242,60 @@
           }
         }
       },
-      "OutsideLibraryRecommendation": {
+      "OutsideLibraryDecadeFacetResponseDto": {
+        "required": [
+          "decade",
+          "count"
+        ],
+        "type": "object",
+        "properties": {
+          "decade": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "OutsideLibraryFacetsResponseDto": {
+        "required": [
+          "seeds",
+          "decades"
+        ],
+        "type": "object",
+        "properties": {
+          "seeds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OutsideLibrarySeedFacetResponseDto"
+            }
+          },
+          "decades": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OutsideLibraryDecadeFacetResponseDto"
+            }
+          }
+        }
+      },
+      "OutsideLibraryRecommendationResponseDto": {
         "required": [
           "tmdbId",
           "title",
           "releaseYear",
           "posterPath",
-          "reason"
+          "reason",
+          "seeds"
         ],
         "type": "object",
         "properties": {
@@ -3224,17 +3327,32 @@
           },
           "reason": {
             "type": "string"
+          },
+          "seeds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OutsideLibrarySeedResponseDto"
+            }
           }
         }
       },
       "OutsideLibraryRecommendationsResponseDto": {
         "required": [
-          "batch",
-          "cards"
+          "items",
+          "page",
+          "pageSize",
+          "totalCount",
+          "facets"
         ],
         "type": "object",
         "properties": {
-          "batch": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OutsideLibraryRecommendationResponseDto"
+            }
+          },
+          "page": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "integer",
@@ -3242,11 +3360,63 @@
             ],
             "format": "int32"
           },
-          "cards": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/OutsideLibraryRecommendation"
-            }
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "totalCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "facets": {
+            "$ref": "#/components/schemas/OutsideLibraryFacetsResponseDto"
+          }
+        }
+      },
+      "OutsideLibrarySeedFacetResponseDto": {
+        "required": [
+          "key",
+          "title",
+          "count"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "OutsideLibrarySeedResponseDto": {
+        "required": [
+          "key",
+          "title"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
           }
         }
       },

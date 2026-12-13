@@ -294,7 +294,17 @@ export interface components {
       failureCategory: null | string;
       failureMessage: null | string;
     };
-    OutsideLibraryRecommendation: {
+    OutsideLibraryDecadeFacetResponseDto: {
+      /** Format: int32 */
+      decade: number | string;
+      /** Format: int32 */
+      count: number | string;
+    };
+    OutsideLibraryFacetsResponseDto: {
+      seeds: components["schemas"]["OutsideLibrarySeedFacetResponseDto"][];
+      decades: components["schemas"]["OutsideLibraryDecadeFacetResponseDto"][];
+    };
+    OutsideLibraryRecommendationResponseDto: {
       /** Format: int32 */
       tmdbId: number | string;
       title: string;
@@ -302,11 +312,27 @@ export interface components {
       releaseYear: null | number | string;
       posterPath: null | string;
       reason: string;
+      seeds: components["schemas"]["OutsideLibrarySeedResponseDto"][];
     };
     OutsideLibraryRecommendationsResponseDto: {
+      items: components["schemas"]["OutsideLibraryRecommendationResponseDto"][];
       /** Format: int32 */
-      batch: number | string;
-      cards: components["schemas"]["OutsideLibraryRecommendation"][];
+      page: number | string;
+      /** Format: int32 */
+      pageSize: number | string;
+      /** Format: int32 */
+      totalCount: number | string;
+      facets: components["schemas"]["OutsideLibraryFacetsResponseDto"];
+    };
+    OutsideLibrarySeedFacetResponseDto: {
+      key: string;
+      title: string;
+      /** Format: int32 */
+      count: number | string;
+    };
+    OutsideLibrarySeedResponseDto: {
+      key: string;
+      title: string;
     };
     PersonDto: {
       /** Format: int32 */
@@ -1777,6 +1803,15 @@ export interface operations {
   };
   /** Get recommendations outside the library */
   GetOutsideLibraryRecommendations: {
+    parameters: {
+      query?: {
+        page?: number;
+        pageSize?: number;
+        sort?: "match" | "title" | "year";
+        seed?: string;
+        decade?: number;
+      };
+    };
     responses: {
       /** @description OK */
       200: {

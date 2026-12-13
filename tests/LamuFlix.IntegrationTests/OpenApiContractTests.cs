@@ -94,7 +94,11 @@ public sealed class OpenApiContractTests(ApiHostFactory factory) : IClassFixture
         "RecommendationSeedDto",
         "RecommendationSeedSignal",
         "RecommendationEvidenceDto",
-        "OutsideLibraryRecommendation",
+        "OutsideLibraryRecommendationResponseDto",
+        "OutsideLibrarySeedResponseDto",
+        "OutsideLibraryFacetsResponseDto",
+        "OutsideLibrarySeedFacetResponseDto",
+        "OutsideLibraryDecadeFacetResponseDto",
         "RecommendationRowsDto",
         "RecommendationRowDto",
         "RecommendationRowSubjectDto",
@@ -1089,7 +1093,7 @@ public sealed class OpenApiContractTests(ApiHostFactory factory) : IClassFixture
     }
 
     [Fact]
-    public async Task Document_GetOutsideLibraryRecommendations_DocumentsBatchEnvelope()
+    public async Task Document_GetOutsideLibraryRecommendations_DocumentsPagedEnvelopeAndParameters()
     {
         // arrange
         await using var development = CreateDevelopmentHost();
@@ -1101,11 +1105,58 @@ public sealed class OpenApiContractTests(ApiHostFactory factory) : IClassFixture
 
         // assert
         Operations(parsed.RootElement).ShouldBe(ExpectedOperations, ignoreOrder: true);
-        var operation = parsed.RootElement.GetProperty("paths")
+        var paths = parsed.RootElement.GetProperty("paths");
+        var operation = paths
             .GetProperty("/api/recommendations/not-in-library")
             .GetProperty("get");
         operation.GetProperty("operationId").GetString().ShouldBe("GetOutsideLibraryRecommendations");
+
+        var parameters = operation.GetProperty("parameters").EnumerateArray()
+            .ToDictionary(
+                parameter => parameter.GetProperty("name").GetString()
+                    ?? throw new InvalidOperationException("OpenAPI parameter is missing a name."),
+                StringComparer.Ordinal);
+        parameters.Keys.ShouldBe(["page", "pageSize", "sort", "seed", "decade"], ignoreOrder: true);
+        parameters.ShouldNotContainKey("batch");
+        foreach (var parameter in parameters.Values)
+        {
+            OptionalQuery(parameter);
+        }
+
+        var pageSchema = parameters["page"].GetProperty("schema");
+        pageSchema.GetProperty("type").GetString().ShouldBe("integer");
+        pageSchema.GetProperty("default").GetInt32().ShouldBe(1);
+        pageSchema.GetProperty("minimum").GetInt32().ShouldBe(1);
+        pageSchema.GetProperty("description").GetString()!.ShouldContain("Positive Int32");
+
+        var pageSizeSchema = parameters["pageSize"].GetProperty("schema");
+        pageSizeSchema.GetProperty("type").GetString().ShouldBe("integer");
+        pageSizeSchema.GetProperty("default").GetInt32().ShouldBe(20);
+        pageSizeSchema.GetProperty("minimum").GetInt32().ShouldBe(1);
+        pageSizeSchema.GetProperty("maximum").GetInt32().ShouldBe(100);
+
+        var sortSchema = parameters["sort"].GetProperty("schema");
+        sortSchema.GetProperty("type").GetString().ShouldBe("string");
+        sortSchema.GetProperty("default").GetString().ShouldBe("match");
+        sortSchema.GetProperty("enum").EnumerateArray().Select(item => item.GetString())
+            .ShouldBe(["match", "title", "year"], ignoreOrder: true);
+
+        var seedSchema = parameters["seed"].GetProperty("schema");
+        seedSchema.GetProperty("type").GetString().ShouldBe("string");
+        seedSchema.GetProperty("pattern").GetString().ShouldBe("^(movie|tmdb):[1-9][0-9]*$");
+        seedSchema.GetProperty("description").GetString()!.ShouldContain("movie:<id>");
+        seedSchema.GetProperty("description").GetString()!.ShouldContain("tmdb:<id>");
+
+        var decadeSchema = parameters["decade"].GetProperty("schema");
+        decadeSchema.GetProperty("type").GetString().ShouldBe("integer");
+        decadeSchema.GetProperty("minimum").GetInt32().ShouldBe(1000);
+        decadeSchema.GetProperty("maximum").GetInt32().ShouldBe(9990);
+        decadeSchema.GetProperty("description").GetString()!.ShouldContain("four-digit");
+        decadeSchema.GetProperty("description").GetString()!.ShouldContain("divisible by ten");
+
         var responses = operation.GetProperty("responses");
+        responses.EnumerateObject().Select(response => response.Name)
+            .ShouldBe(["200", "400"], ignoreOrder: true);
         responses.GetProperty("400").GetProperty("content")
             .GetProperty("application/problem+json").GetProperty("schema").GetProperty("$ref").GetString()
             .ShouldBe("#/components/schemas/ProblemDetails");
@@ -1117,20 +1168,26 @@ public sealed class OpenApiContractTests(ApiHostFactory factory) : IClassFixture
         var schemas = parsed.RootElement.GetProperty("components").GetProperty("schemas");
         var envelope = schemas.GetProperty("OutsideLibraryRecommendationsResponseDto");
         envelope.GetProperty("required").EnumerateArray().Select(property => property.GetString())
-            .ShouldBe(["batch", "cards"], ignoreOrder: true);
-        envelope.GetProperty("properties").EnumerateObject().Select(property => property.Name)
-            .ShouldBe(["batch", "cards"], ignoreOrder: true);
-        envelope.GetProperty("properties").GetProperty("cards").GetProperty("type").GetString().ShouldBe("array");
-        envelope.GetProperty("properties").GetProperty("cards").GetProperty("items").GetProperty("$ref").GetString()
-            .ShouldBe("#/components/schemas/OutsideLibraryRecommendation");
-        envelope.GetProperty("properties").GetProperty("batch").GetProperty("format").GetString().ShouldBe("int32");
+            .ShouldBe(["items", "page", "pageSize", "totalCount", "facets"], ignoreOrder: true);
+        var envelopeProperties = envelope.GetProperty("properties");
+        envelopeProperties.EnumerateObject().Select(property => property.Name)
+            .ShouldBe(["items", "page", "pageSize", "totalCount", "facets"], ignoreOrder: true);
+        envelopeProperties.GetProperty("items").GetProperty("type").GetString().ShouldBe("array");
+        envelopeProperties.GetProperty("items").GetProperty("items").GetProperty("$ref").GetString()
+            .ShouldBe("#/components/schemas/OutsideLibraryRecommendationResponseDto");
+        envelopeProperties.GetProperty("facets").GetProperty("$ref").GetString()
+            .ShouldBe("#/components/schemas/OutsideLibraryFacetsResponseDto");
+        foreach (var name in new[] { "page", "pageSize", "totalCount" })
+        {
+            envelopeProperties.GetProperty(name).GetProperty("format").GetString().ShouldBe("int32");
+        }
 
-        var dto = schemas.GetProperty("OutsideLibraryRecommendation");
+        var dto = schemas.GetProperty("OutsideLibraryRecommendationResponseDto");
         dto.GetProperty("required").EnumerateArray().Select(property => property.GetString())
-            .ShouldBe(["tmdbId", "title", "releaseYear", "posterPath", "reason"], ignoreOrder: true);
+            .ShouldBe(["tmdbId", "title", "releaseYear", "posterPath", "reason", "seeds"], ignoreOrder: true);
         var properties = dto.GetProperty("properties");
         properties.EnumerateObject().Select(property => property.Name)
-            .ShouldBe(["tmdbId", "title", "releaseYear", "posterPath", "reason"], ignoreOrder: true);
+            .ShouldBe(["tmdbId", "title", "releaseYear", "posterPath", "reason", "seeds"], ignoreOrder: true);
         properties.GetProperty("title").GetProperty("type").GetString().ShouldBe("string");
         properties.GetProperty("reason").GetProperty("type").GetString().ShouldBe("string");
         properties.GetProperty("posterPath").GetProperty("type").EnumerateArray()
@@ -1138,6 +1195,43 @@ public sealed class OpenApiContractTests(ApiHostFactory factory) : IClassFixture
         properties.GetProperty("releaseYear").GetProperty("type").EnumerateArray()
             .Select(item => item.GetString()).ShouldContain("null");
         properties.GetProperty("tmdbId").GetProperty("format").GetString().ShouldBe("int32");
+        properties.GetProperty("seeds").GetProperty("type").GetString().ShouldBe("array");
+        properties.GetProperty("seeds").GetProperty("items").GetProperty("$ref").GetString()
+            .ShouldBe("#/components/schemas/OutsideLibrarySeedResponseDto");
+
+        var seedDto = schemas.GetProperty("OutsideLibrarySeedResponseDto");
+        seedDto.GetProperty("required").EnumerateArray().Select(property => property.GetString())
+            .ShouldBe(["key", "title"], ignoreOrder: true);
+        seedDto.GetProperty("properties").GetProperty("key").GetProperty("type").GetString().ShouldBe("string");
+        seedDto.GetProperty("properties").GetProperty("title").GetProperty("type").GetString().ShouldBe("string");
+
+        var facets = schemas.GetProperty("OutsideLibraryFacetsResponseDto");
+        facets.GetProperty("required").EnumerateArray().Select(property => property.GetString())
+            .ShouldBe(["seeds", "decades"], ignoreOrder: true);
+        var facetProperties = facets.GetProperty("properties");
+        facetProperties.GetProperty("seeds").GetProperty("items").GetProperty("$ref").GetString()
+            .ShouldBe("#/components/schemas/OutsideLibrarySeedFacetResponseDto");
+        facetProperties.GetProperty("decades").GetProperty("items").GetProperty("$ref").GetString()
+            .ShouldBe("#/components/schemas/OutsideLibraryDecadeFacetResponseDto");
+
+        var seedFacet = schemas.GetProperty("OutsideLibrarySeedFacetResponseDto");
+        seedFacet.GetProperty("required").EnumerateArray().Select(property => property.GetString())
+            .ShouldBe(["key", "title", "count"], ignoreOrder: true);
+        seedFacet.GetProperty("properties").GetProperty("count").GetProperty("format").GetString().ShouldBe("int32");
+
+        var decadeFacet = schemas.GetProperty("OutsideLibraryDecadeFacetResponseDto");
+        decadeFacet.GetProperty("required").EnumerateArray().Select(property => property.GetString())
+            .ShouldBe(["decade", "count"], ignoreOrder: true);
+        decadeFacet.GetProperty("properties").GetProperty("decade").GetProperty("format").GetString().ShouldBe("int32");
+        decadeFacet.GetProperty("properties").GetProperty("count").GetProperty("format").GetString().ShouldBe("int32");
+
+        var choice = paths.GetProperty("/api/recommendations/not-in-library/{tmdbId}/choice");
+        choice.GetProperty("put").GetProperty("operationId").GetString().ShouldBe("RecordOutsideLibraryChoice");
+        choice.GetProperty("put").GetProperty("responses").EnumerateObject().Select(response => response.Name)
+            .ShouldBe(["204", "400", "422"], ignoreOrder: true);
+        choice.GetProperty("delete").GetProperty("operationId").GetString().ShouldBe("RemoveOutsideLibraryChoice");
+        choice.GetProperty("delete").GetProperty("responses").EnumerateObject().Select(response => response.Name)
+            .ShouldBe(["204", "400", "422"], ignoreOrder: true);
     }
 
     [Fact]
