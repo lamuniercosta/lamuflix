@@ -75,7 +75,13 @@
       "banned": "Watch",
       "canonical": "Playback",
       "term": "Playback",
-      "exceptions": []
+      "exceptions": [
+        {
+          "file": "web/src/features/explore/ExplorePage.tsx",
+          "phrase": "like or watch more films in your library",
+          "reason": "Patron-fixed Explore empty-state copy (DEV-602 Q5/ASSUMPTIONS): 'watch' is marking library titles as watched, not Playback."
+        }
+      ]
     },
     {
       "banned": "Assistir",
@@ -114,6 +120,16 @@
           "file": "web/src/features/for-you/OutsideLibrarySection.tsx",
           "phrase": "${card.title} poster",
           "reason": "TMDb poster artwork (posterPath) img alt for an outside-library movie, not a Thumbnail. Owner-approved on PR #517."
+        },
+        {
+          "file": "web/src/features/explore/ExploreCard.tsx",
+          "phrase": "Poster unavailable",
+          "reason": "TMDb poster artwork (posterPath) for an outside-library movie, not a Thumbnail. Owner-approved on PR #517; carried over when the card moved to Explore in DEV-602."
+        },
+        {
+          "file": "web/src/features/explore/ExploreCard.tsx",
+          "phrase": "${card.title} poster",
+          "reason": "TMDb poster artwork (posterPath) img alt for an outside-library movie, not a Thumbnail. Owner-approved on PR #517; carried over when the card moved to Explore in DEV-602."
         }
       ]
     },
