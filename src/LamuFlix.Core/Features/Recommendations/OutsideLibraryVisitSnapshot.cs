@@ -6,15 +6,11 @@ using System.Threading.Tasks;
 
 namespace LamuFlix.Core.Features.Recommendations;
 
-// One immutable admitted list pinned for a single visit, stamped with the moment it was
-// built and the choice generation it was read in. The generation lets publication reject
-// a build that read pre-choice state after a choice write has committed.
 public sealed record OutsideLibraryVisitSnapshot(
     IReadOnlyList<OutsideLibraryRecommendation> Items,
     DateTimeOffset BuiltAtUtc,
     long ChoiceGeneration)
 {
-    // Copy the admitted list so later mutation of the caller's list cannot tear a visit.
     public IReadOnlyList<OutsideLibraryRecommendation> Items { get; } = Materialize(Items);
 
     private static IReadOnlyList<OutsideLibraryRecommendation> Materialize(
@@ -31,11 +27,6 @@ public sealed record OutsideLibraryVisitSnapshot(
     }
 }
 
-// Holds the one active visit snapshot as a DI singleton (registered in Phase 4; no static
-// mutable state). Publication is an atomic, generation-checked swap: a candidate built
-// from state captured before a committed choice write cannot replace the active visit,
-// so choice invalidation wins over any in-flight build. Readers capture one reference
-// per response and never observe a partially replaced list.
 public sealed class OutsideLibraryVisitSnapshotStore
 {
     private readonly object stateGate = new();
@@ -47,6 +38,8 @@ public sealed class OutsideLibraryVisitSnapshotStore
     private readonly TimeSpan lifetime;
 
     private OutsideLibraryVisitSnapshot? active;
+
+    private long activeTimestamp;
 
     private long choiceGeneration;
 
@@ -73,8 +66,6 @@ public sealed class OutsideLibraryVisitSnapshotStore
         }
     }
 
-    // Returns the single captured active snapshot, or null when there is none or it has
-    // expired against the injected clock. An expired snapshot is dropped, never served.
     public OutsideLibraryVisitSnapshot? CaptureActive()
     {
         lock (stateGate)
@@ -84,7 +75,7 @@ public sealed class OutsideLibraryVisitSnapshotStore
                 return null;
             }
 
-            if (IsExpired(active, timeProvider.GetUtcNow()))
+            if (IsExpired(active))
             {
                 active = null;
                 return null;
@@ -94,9 +85,6 @@ public sealed class OutsideLibraryVisitSnapshotStore
         }
     }
 
-    // Atomically publishes the candidate when its captured generation is still current.
-    // Returns false (and publishes nothing) when a choice write committed after the
-    // candidate's state was read. Within one generation the last writer wins.
     public bool TryPublish(OutsideLibraryVisitSnapshot candidate)
     {
         ArgumentNullException.ThrowIfNull(candidate);
@@ -108,12 +96,11 @@ public sealed class OutsideLibraryVisitSnapshotStore
             }
 
             active = candidate;
+            activeTimestamp = timeProvider.GetTimestamp();
             return true;
         }
     }
 
-    // Invalidates the active visit after a committed choice write and advances the
-    // generation so any in-flight pre-choice build is rejected at publication.
     public void Invalidate()
     {
         lock (stateGate)
@@ -123,24 +110,19 @@ public sealed class OutsideLibraryVisitSnapshotStore
         }
     }
 
-    // Serves the active visit when one is live; otherwise builds, pins and returns one
-    // fresh snapshot. Builds are serialized so a cold or expired read pins exactly one
-    // list, and a build that throws propagates without pinning or serving stale state.
     public Task<OutsideLibraryVisitSnapshot> GetOrBuildAsync(
-        Func<long, CancellationToken, Task<IReadOnlyList<OutsideLibraryRecommendation>>> build,
+        Func<CancellationToken, Task<IReadOnlyList<OutsideLibraryRecommendation>>> build,
         CancellationToken cancellationToken) =>
         BuildAsync(reuseActive: true, build, cancellationToken);
 
-    // Always builds a fresh list (the page == 1 visit boundary) and atomically replaces
-    // the active snapshot with it. A throwing build leaves the previous visit untouched.
     public Task<OutsideLibraryVisitSnapshot> BuildAndPublishAsync(
-        Func<long, CancellationToken, Task<IReadOnlyList<OutsideLibraryRecommendation>>> build,
+        Func<CancellationToken, Task<IReadOnlyList<OutsideLibraryRecommendation>>> build,
         CancellationToken cancellationToken) =>
         BuildAsync(reuseActive: false, build, cancellationToken);
 
     private async Task<OutsideLibraryVisitSnapshot> BuildAsync(
         bool reuseActive,
-        Func<long, CancellationToken, Task<IReadOnlyList<OutsideLibraryRecommendation>>> build,
+        Func<CancellationToken, Task<IReadOnlyList<OutsideLibraryRecommendation>>> build,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(build);
@@ -155,15 +137,12 @@ public sealed class OutsideLibraryVisitSnapshotStore
                 }
 
                 var generation = CaptureChoiceGeneration();
-                var items = await build(generation, cancellationToken);
+                var items = await build(cancellationToken);
                 var candidate = new OutsideLibraryVisitSnapshot(items, timeProvider.GetUtcNow(), generation);
                 if (TryPublish(candidate))
                 {
                     return candidate;
                 }
-
-                // A choice committed while this build ran: the candidate holds pre-choice
-                // state and must not publish. Rebuild under the new generation.
             }
         }
         finally
@@ -172,6 +151,14 @@ public sealed class OutsideLibraryVisitSnapshotStore
         }
     }
 
-    private bool IsExpired(OutsideLibraryVisitSnapshot snapshot, DateTimeOffset now) =>
-        now >= snapshot.BuiltAtUtc && now - snapshot.BuiltAtUtc >= lifetime;
+    private bool IsExpired(OutsideLibraryVisitSnapshot snapshot)
+    {
+        if (timeProvider.GetElapsedTime(activeTimestamp) >= lifetime)
+        {
+            return true;
+        }
+
+        var now = timeProvider.GetUtcNow();
+        return now >= snapshot.BuiltAtUtc && now - snapshot.BuiltAtUtc >= lifetime;
+    }
 }

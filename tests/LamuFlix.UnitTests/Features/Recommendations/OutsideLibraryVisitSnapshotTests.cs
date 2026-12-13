@@ -20,7 +20,7 @@ public sealed class OutsideLibraryVisitSnapshotTests
         var store = CreateStore(clock);
         var firstCount = 0;
         var firstBuild = await store.GetOrBuildAsync(
-            (_, _) =>
+            _ =>
             {
                 firstCount++;
                 return Task.FromResult<IReadOnlyList<OutsideLibraryRecommendation>>([Card(1, "First")]);
@@ -30,7 +30,7 @@ public sealed class OutsideLibraryVisitSnapshotTests
 
         // act
         var secondBuild = await store.BuildAndPublishAsync(
-            (_, _) => Task.FromResult<IReadOnlyList<OutsideLibraryRecommendation>>([Card(2, "Second")]),
+            _ => Task.FromResult<IReadOnlyList<OutsideLibraryRecommendation>>([Card(2, "Second")]),
             TestContext.Current.CancellationToken);
 
         // assert
@@ -50,14 +50,14 @@ public sealed class OutsideLibraryVisitSnapshotTests
 
         // act
         var first = await store.GetOrBuildAsync(
-            (_, _) =>
+            _ =>
             {
                 buildCount++;
                 return Task.FromResult<IReadOnlyList<OutsideLibraryRecommendation>>([Card(1, "Only")]);
             },
             TestContext.Current.CancellationToken);
         var second = await store.GetOrBuildAsync(
-            (_, _) =>
+            _ =>
             {
                 buildCount++;
                 return Task.FromResult<IReadOnlyList<OutsideLibraryRecommendation>>([Card(2, "Other")]);
@@ -82,7 +82,7 @@ public sealed class OutsideLibraryVisitSnapshotTests
 
         // act
         var result = await store.GetOrBuildAsync(
-            (_, _) =>
+            _ =>
             {
                 buildCount++;
                 return Task.FromResult<IReadOnlyList<OutsideLibraryRecommendation>>([Card(2, "Fresh")]);
@@ -106,7 +106,7 @@ public sealed class OutsideLibraryVisitSnapshotTests
 
         // act
         var fresh = await store.GetOrBuildAsync(
-            (_, _) =>
+            _ =>
             {
                 buildCount++;
                 return Task.FromResult<IReadOnlyList<OutsideLibraryRecommendation>>([Card(3, "Fresh")]);
@@ -135,6 +135,24 @@ public sealed class OutsideLibraryVisitSnapshotTests
 
         // act / assert: at the lifetime the visit is expired and no longer served
         clock.Advance(TimeSpan.FromTicks(1));
+        store.CaptureActive().ShouldBeNull();
+    }
+
+    [Fact]
+    public void CaptureActive_ElapsedBeyondLifetimeDespiteUtcRollback_Expires()
+    {
+        // arrange
+        var clock = new RollbackTimeProvider(StartedAt);
+        var store = new OutsideLibraryVisitSnapshotStore(clock, Lifetime);
+        var active = Publish(store, StartedAt, "Bounded");
+        clock.AdvanceElapsed(TimeSpan.FromMinutes(10));
+        clock.RollBackUtc(TimeSpan.FromMinutes(10));
+
+        // act / assert: ten elapsed minutes with the UTC clock back at the build time is still live
+        store.CaptureActive().ShouldBeSameAs(active);
+
+        // act / assert: twenty elapsed minutes expires the visit even though UTC shows no age
+        clock.AdvanceElapsed(TimeSpan.FromMinutes(10));
         store.CaptureActive().ShouldBeNull();
     }
 
@@ -176,7 +194,7 @@ public sealed class OutsideLibraryVisitSnapshotTests
 
         // act
         var result = await store.GetOrBuildAsync(
-            (_, _) =>
+            _ =>
             {
                 buildCount++;
                 if (buildCount == 1)
@@ -207,7 +225,7 @@ public sealed class OutsideLibraryVisitSnapshotTests
         // act
         var failure = await Should.ThrowAsync<InvalidOperationException>(
             () => store.GetOrBuildAsync(
-                (_, _) => throw new InvalidOperationException("evidence failed"),
+                _ => throw new InvalidOperationException("evidence failed"),
                 TestContext.Current.CancellationToken));
 
         // assert
@@ -227,7 +245,7 @@ public sealed class OutsideLibraryVisitSnapshotTests
         // act
         await Should.ThrowAsync<InvalidOperationException>(
             () => store.GetOrBuildAsync(
-                (_, _) => throw new InvalidOperationException("evidence failed"),
+                _ => throw new InvalidOperationException("evidence failed"),
                 TestContext.Current.CancellationToken));
 
         // assert
@@ -245,7 +263,7 @@ public sealed class OutsideLibraryVisitSnapshotTests
         // act
         await Should.ThrowAsync<InvalidOperationException>(
             () => store.BuildAndPublishAsync(
-                (_, _) => throw new InvalidOperationException("evidence failed"),
+                _ => throw new InvalidOperationException("evidence failed"),
                 TestContext.Current.CancellationToken));
 
         // assert
@@ -382,4 +400,23 @@ public sealed class OutsideLibraryVisitSnapshotTests
 
     private static OutsideLibraryRecommendation Card(int tmdbId, string title) =>
         new(tmdbId, title, 2024, null, "Because you liked a similar film.");
+
+    private sealed class RollbackTimeProvider : TimeProvider
+    {
+        private DateTimeOffset utcNow;
+
+        private long timestamp;
+
+        public RollbackTimeProvider(DateTimeOffset utcNow) => this.utcNow = utcNow;
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override DateTimeOffset GetUtcNow() => utcNow;
+
+        public override long GetTimestamp() => timestamp;
+
+        public void AdvanceElapsed(TimeSpan elapsed) => timestamp += elapsed.Ticks;
+
+        public void RollBackUtc(TimeSpan rollback) => utcNow -= rollback;
+    }
 }

@@ -21,8 +21,6 @@ public sealed class RemoveOutsideLibraryChoiceCommandHandler(
 
         await candidates.RemoveOutsideLibraryChoiceAsync(command.TmdbId, cancellationToken);
 
-        // Only a committed choice removal invalidates the pinned visit; a failed write
-        // leaves the active snapshot valid.
         visits.Invalidate();
         return Unit.Value;
     }

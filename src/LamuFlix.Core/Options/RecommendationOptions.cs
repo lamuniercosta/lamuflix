@@ -118,10 +118,6 @@ public sealed record RecommendationOptions : IValidatableObject
 
     private static readonly TimeSpan DefaultOutsideLibraryVisitLifetime = TimeSpan.FromMinutes(15);
 
-    // Bounded lifetime of one pinned outside-library visit snapshot, evaluated against
-    // the injected TimeProvider. Optional in configuration: omitting the key uses the
-    // valid 15-minute default; explicit values at or below TimeSpan.Zero, and the
-    // non-finite TimeSpan.MaxValue, fail startup validation.
     public TimeSpan OutsideLibraryVisitLifetime { get; init; } = DefaultOutsideLibraryVisitLifetime;
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)

@@ -7,10 +7,6 @@ using LamuFlix.Core.Options;
 
 namespace LamuFlix.Core.Features.Recommendations;
 
-public sealed record OutsideLibraryBatchSelection(
-    int ServedBatch,
-    IReadOnlyList<OutsideLibraryRecommendation> Cards);
-
 public static class OutsideLibraryCollectionSelection
 {
     public const int MaxAdmitted = 20;
@@ -88,39 +84,6 @@ public static class OutsideLibraryCollectionSelection
             .Select(candidate => candidate.Card)];
     }
 
-    public static OutsideLibraryBatchSelection Select(
-        OutsideLibraryRecommendationSnapshot snapshot,
-        RecommendationOptions options,
-        OutsideLibraryEvidenceLookup evidence,
-        int requestedBatch)
-    {
-        ValidateRequestedBatch(requestedBatch);
-        return new OutsideLibraryBatchSelection(1, SelectWholeList(snapshot, options, evidence));
-    }
-
-    public static async Task<OutsideLibraryBatchSelection> SelectAsync(
-        OutsideLibraryRecommendationSnapshot snapshot,
-        RecommendationOptions options,
-        OutsideLibraryEvidenceLookup evidence,
-        int requestedBatch,
-        CancellationToken ct,
-        Action<OutsideLibraryVerdict>? recordVerdict = null)
-    {
-        ValidateRequestedBatch(requestedBatch);
-        return new OutsideLibraryBatchSelection(
-            1,
-            await SelectWholeListAsync(snapshot, options, evidence, ct, recordVerdict));
-    }
-
-    public static OutsideLibraryBatchSelection SelectRanked(
-        OutsideLibraryRecommendationSnapshot snapshot,
-        RecommendationOptions options,
-        int requestedBatch)
-    {
-        ValidateRequestedBatch(requestedBatch);
-        return new OutsideLibraryBatchSelection(1, SelectRankedWholeList(snapshot, options));
-    }
-
     public static IReadOnlyList<OutsideLibraryRecommendation> Admit(
         OutsideLibraryRecommendationSnapshot snapshot,
         RecommendationOptions options,
@@ -160,16 +123,5 @@ public static class OutsideLibraryCollectionSelection
 
         selected.Add(card);
         return true;
-    }
-
-    private static void ValidateRequestedBatch(int requestedBatch)
-    {
-        if (requestedBatch < 1)
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(requestedBatch),
-                requestedBatch,
-                "The requested batch must be positive.");
-        }
     }
 }
