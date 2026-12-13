@@ -405,6 +405,34 @@ public sealed class OptionsStartupValidationTests
         exception.Message.ShouldContain(nameof(LibraryOptions.MaxConcurrency));
     }
 
+    [Fact]
+    public void MissingOutsideLibraryVisitLifetime_BindsTheValidFifteenMinuteDefault()
+    {
+        using var provider = Build(ValidRequired());
+
+        foreach (var validator in provider.GetServices<IStartupValidator>())
+        {
+            validator.Validate();
+        }
+
+        provider.GetRequiredService<IOptions<RecommendationOptions>>().Value
+            .OutsideLibraryVisitLifetime.ShouldBe(TimeSpan.FromMinutes(15));
+    }
+
+    [Theory]
+    [InlineData("00:00:00")]
+    [InlineData("-00:01:00")]
+    [InlineData("10675199.02:48:05.4775807")]
+    public void OutsideLibraryVisitLifetime_ZeroNegativeOrMaxValue_FailsStartupValidation(string raw)
+    {
+        var values = ValidRequired();
+        values[$"{RecommendationOptions.SectionName}:{nameof(RecommendationOptions.OutsideLibraryVisitLifetime)}"] = raw;
+
+        var exception = Validate(values);
+
+        exception.Message.ShouldContain(nameof(RecommendationOptions.OutsideLibraryVisitLifetime));
+    }
+
     private static OptionsValidationException Validate(Dictionary<string, string?> values)
     {
         using var provider = Build(values);
