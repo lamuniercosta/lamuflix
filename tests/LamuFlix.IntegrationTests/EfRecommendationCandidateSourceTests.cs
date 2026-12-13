@@ -175,6 +175,37 @@ public sealed class EfRecommendationCandidateSourceTests(PostgresFixture fixture
     }
 
     [Fact]
+    public async Task GetLibraryEntityIdentitiesAsync_EnrichedMovies_ReturnsGenreDirectorAndMainCastIdentitiesOnly()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        var enriched = Record(1, "Enriched", EnrichmentStatus.Enriched);
+        enriched.Genres.Add(new GenreRecord { Name = "Drama" });
+        enriched.Directors.Add(new DirectorRecord { Name = "Ridley Scott" });
+        enriched.Actors.Add(new ActorRecord { Name = "Harrison Ford" });
+        enriched.FullCast.Add(new ActorRecord { Name = "Guest Actor" });
+        var pending = Record(2, "Pending", EnrichmentStatus.Pending);
+        pending.Genres.Add(new GenreRecord { Name = "Comedy" });
+        pending.Actors.Add(new ActorRecord { Name = "Pending Actor" });
+        await SeedRecordsAsync(ct, enriched, pending);
+        await using var db = fixture.CreateMigratedContext();
+        var source = Source(db);
+
+        // act
+        var identities = await source.GetLibraryEntityIdentitiesAsync(ct);
+
+        // assert
+        var entry = identities.ShouldHaveSingleItem();
+        entry.MovieId.ShouldBe(new MovieId(1));
+        entry.Genres.Select(genre => genre.Name).ShouldBe(["Drama"]);
+        entry.Genres[0].Id.ShouldBeGreaterThan(0);
+        entry.Directors.Select(director => director.Name).ShouldBe(["Ridley Scott"]);
+        entry.Directors[0].Id.ShouldBeGreaterThan(0);
+        entry.Actors.Select(actor => actor.Name).ShouldBe(["Harrison Ford"]);
+        entry.Actors[0].Id.ShouldBeGreaterThan(0);
+    }
+
+    [Fact]
     public async Task GetLibraryFeaturesAsync_UncappedEnrichedLoad_KeepsOptionalEmbeddings()
     {
         // arrange

@@ -15,6 +15,8 @@ public interface IRecommendationCandidateSource
 
     Task<RecommendationLibrarySnapshot> GetLibraryFeaturesAsync(CancellationToken ct);
 
+    Task<IReadOnlyList<RecommendationLibraryEntryIdentities>> GetLibraryEntityIdentitiesAsync(CancellationToken ct);
+
     Task<OutsideLibraryRecommendationSnapshot> GetOutsideLibraryRecommendationsAsync(
         CancellationToken ct,
         int batch = 1);
