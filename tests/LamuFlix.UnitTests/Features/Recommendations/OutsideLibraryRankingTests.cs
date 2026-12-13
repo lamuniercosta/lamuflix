@@ -284,6 +284,239 @@ public sealed class OutsideLibraryRankingTests
         candidate.Card.Seeds.Select(seed => seed.Key).ShouldBe(["movie:1", "tmdb:700"]);
     }
 
+    [Fact]
+    public void Apply_CrossFilteredFacets_CoverThePinnedListUnderTheOtherFilterOnly()
+    {
+        // arrange
+        OutsideLibraryRecommendation[] pinned =
+        [
+            Card(100, "Film 100", 1994, "movie:1", "tmdb:700"),
+            Card(101, "Film 101", 1987, "movie:1", "movie:2"),
+            Card(102, "Film 102", null, "movie:2", "movie:2"),
+        ];
+
+        // act
+        var result = OutsideLibraryPagePipeline.Apply(pinned, 1, 20, OutsideLibrarySort.Match, "movie:1", 1990);
+
+        // assert
+        result.Items.Select(card => card.TmdbId).ShouldBe([100]);
+        result.TotalCount.ShouldBe(1);
+        result.Facets.Seeds.ShouldBe(
+        [
+            new OutsideLibrarySeedFacet("movie:1", "movie:1", 1),
+            new OutsideLibrarySeedFacet("tmdb:700", "tmdb:700", 1),
+        ]);
+        result.Facets.Decades.ShouldBe(
+        [
+            new OutsideLibraryDecadeFacet(1980, 1),
+            new OutsideLibraryDecadeFacet(1990, 1),
+        ]);
+    }
+
+    [Fact]
+    public void Apply_NoFilters_SeedCountsAreDeduplicatedPerCardAndOrderedByCountThenKey()
+    {
+        // arrange
+        OutsideLibraryRecommendation[] pinned =
+        [
+            Card(100, "Film 100", 1994, "movie:1", "tmdb:700"),
+            Card(101, "Film 101", 1987, "movie:1", "movie:2"),
+            Card(102, "Film 102", null, "movie:2", "movie:2"),
+        ];
+
+        // act
+        var result = OutsideLibraryPagePipeline.Apply(pinned, 1, 20, OutsideLibrarySort.Match, null, null);
+
+        // assert
+        result.Facets.Seeds.ShouldBe(
+        [
+            new OutsideLibrarySeedFacet("movie:1", "movie:1", 2),
+            new OutsideLibrarySeedFacet("movie:2", "movie:2", 2),
+            new OutsideLibrarySeedFacet("tmdb:700", "tmdb:700", 1),
+        ]);
+        result.Facets.Decades.ShouldBe(
+        [
+            new OutsideLibraryDecadeFacet(1980, 1),
+            new OutsideLibraryDecadeFacet(1990, 1),
+        ]);
+    }
+
+    [Fact]
+    public void Apply_SortMatch_PreservesThePinnedMatchRankOrder()
+    {
+        // act
+        var result = OutsideLibraryPagePipeline.Apply(PinnedForSort(), 1, 20, OutsideLibrarySort.Match, null, null);
+
+        // assert
+        result.Items.Select(card => card.TmdbId).ShouldBe([400, 100, 200, 300]);
+        result.TotalCount.ShouldBe(4);
+    }
+
+    [Fact]
+    public void Apply_SortTitle_UsesOrdinalIgnoreCaseThenMatchRank()
+    {
+        // act
+        var result = OutsideLibraryPagePipeline.Apply(PinnedForSort(), 1, 20, OutsideLibrarySort.Title, null, null);
+
+        // assert
+        result.Items.Select(card => card.TmdbId).ShouldBe([100, 200, 400, 300]);
+    }
+
+    [Fact]
+    public void Apply_SortYear_NewestFirstWithUnknownYearsLastThenMatchRankBeforeTmdbId()
+    {
+        // act
+        var result = OutsideLibraryPagePipeline.Apply(PinnedForSort(), 1, 20, OutsideLibrarySort.Year, null, null);
+
+        // assert
+        result.Items.Select(card => card.TmdbId).ShouldBe([400, 300, 100, 200]);
+    }
+
+    [Fact]
+    public void Apply_Paging_SlicesTheSortedListWithoutOverlap()
+    {
+        // arrange
+        var pinned = PinnedForSort();
+
+        // act
+        var first = OutsideLibraryPagePipeline.Apply(pinned, 1, 2, OutsideLibrarySort.Match, null, null);
+        var second = OutsideLibraryPagePipeline.Apply(pinned, 2, 2, OutsideLibrarySort.Match, null, null);
+
+        // assert
+        first.Items.Select(card => card.TmdbId).ShouldBe([400, 100]);
+        second.Items.Select(card => card.TmdbId).ShouldBe([200, 300]);
+        first.TotalCount.ShouldBe(4);
+        second.TotalCount.ShouldBe(4);
+    }
+
+    [Fact]
+    public void Apply_PastEndAndExtremePages_ReturnNoItemsWithRealTotalAndFacets()
+    {
+        // arrange
+        var pinned = PinnedForSort();
+
+        // act
+        var pastEnd = OutsideLibraryPagePipeline.Apply(pinned, 3, 2, OutsideLibrarySort.Match, null, null);
+        var extreme = OutsideLibraryPagePipeline.Apply(pinned, int.MaxValue, 100, OutsideLibrarySort.Match, null, null);
+
+        // assert
+        pastEnd.Items.ShouldBeEmpty();
+        pastEnd.TotalCount.ShouldBe(4);
+        pastEnd.Facets.Seeds.ShouldBe(
+        [
+            new OutsideLibrarySeedFacet("movie:1", "movie:1", 2),
+            new OutsideLibrarySeedFacet("movie:2", "movie:2", 2),
+        ]);
+        pastEnd.Facets.Decades.ShouldBe(
+        [
+            new OutsideLibraryDecadeFacet(1990, 1),
+            new OutsideLibraryDecadeFacet(2000, 2),
+        ]);
+        extreme.Items.ShouldBeEmpty();
+        extreme.TotalCount.ShouldBe(4);
+        extreme.Facets.Seeds.ShouldBe(pastEnd.Facets.Seeds);
+        extreme.Facets.Decades.ShouldBe(pastEnd.Facets.Decades);
+    }
+
+    [Theory]
+    [InlineData(0, 20)]
+    [InlineData(-1, 20)]
+    public void Apply_NonPositivePage_ThrowsArgumentOutOfRange(int page, int pageSize)
+    {
+        // act
+        var failure = Should.Throw<ArgumentOutOfRangeException>(() =>
+            OutsideLibraryPagePipeline.Apply(PinnedForSort(), page, pageSize, OutsideLibrarySort.Match, null, null));
+
+        // assert
+        failure.ParamName.ShouldBe("page");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(101)]
+    public void Apply_PageSizeOutsideOneToHundred_ThrowsArgumentOutOfRange(int pageSize)
+    {
+        // act
+        var failure = Should.Throw<ArgumentOutOfRangeException>(() =>
+            OutsideLibraryPagePipeline.Apply(PinnedForSort(), 1, pageSize, OutsideLibrarySort.Match, null, null));
+
+        // assert
+        failure.ParamName.ShouldBe("pageSize");
+    }
+
+    [Fact]
+    public void Apply_NullPinnedList_ThrowsArgumentNullException()
+    {
+        // act
+        var failure = Should.Throw<ArgumentNullException>(() =>
+            // ReSharper disable once NullableWarningSuppressionIsUsed // deliberate null exercises the guard
+            OutsideLibraryPagePipeline.Apply(null!, 1, 20, OutsideLibrarySort.Match, null, null));
+
+        // assert
+        failure.ParamName.ShouldBe("pinnedList");
+    }
+
+    [Fact]
+    public void Apply_NullSort_ThrowsArgumentNullException()
+    {
+        // act
+        var failure = Should.Throw<ArgumentNullException>(() =>
+            // ReSharper disable once NullableWarningSuppressionIsUsed // deliberate null exercises the guard
+            OutsideLibraryPagePipeline.Apply(PinnedForSort(), 1, 20, null!, null, null));
+
+        // assert
+        failure.ParamName.ShouldBe("sort");
+    }
+
+    [Theory]
+    [InlineData("match")]
+    [InlineData("title")]
+    [InlineData("year")]
+    public void OutsideLibrarySort_TryFromName_ExactLowercaseTokenSucceeds(string token)
+    {
+        // act
+        var found = OutsideLibrarySort.TryFromName(token, false, out var sort);
+
+        // assert
+        found.ShouldBeTrue();
+        sort!.Name.ShouldBe(token);
+    }
+
+    [Theory]
+    [InlineData("Match")]
+    [InlineData("TITLE")]
+    [InlineData("unknown")]
+    public void OutsideLibrarySort_TryFromName_NonExactTokenFails(string token)
+    {
+        // act
+        var found = OutsideLibrarySort.TryFromName(token, false, out _);
+
+        // assert
+        found.ShouldBeFalse();
+    }
+
+    private static OutsideLibraryRecommendation[] PinnedForSort() =>
+    [
+        Card(400, "beta", 2001, "movie:1"),
+        Card(100, "Alpha", 1999, "movie:1"),
+        Card(200, "alpha", null, "movie:2"),
+        Card(300, "Gamma", 2001, "movie:2"),
+    ];
+
+    private static OutsideLibraryRecommendation Card(
+        int tmdbId,
+        string title,
+        int? releaseYear,
+        params string[] seedKeys) =>
+        new(
+            tmdbId,
+            title,
+            releaseYear,
+            null,
+            "Recommended",
+            [.. seedKeys.Select(key => new OutsideLibrarySeed(key, key))]);
+
     private static OutsideLibraryRecommendationContribution Marked(
         int markedTmdbId,
         int candidateTmdbId,

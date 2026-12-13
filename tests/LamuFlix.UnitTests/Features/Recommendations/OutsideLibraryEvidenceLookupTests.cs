@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using LamuFlix.Core.Domain;
 using LamuFlix.Core.Features.Recommendations;
 using LamuFlix.Core.Options;
+using LamuFlix.Infrastructure.Adapters;
 
 namespace LamuFlix.UnitTests.Features.Recommendations;
 
@@ -231,6 +232,63 @@ public sealed class OutsideLibraryEvidenceLookupTests
         // assert
         resolved.ShouldBe(Fresh());
         lookups.ShouldBe([201]);
+    }
+
+    [Fact]
+    public void Admit_AdmissionBuild_NeverExceedsTwentyLiveLookups()
+    {
+        // arrange
+        var tmdbIds = Enumerable.Range(100, 25).ToArray();
+        var budget = new OutsideLibraryEvidenceBudget(1000, DateOnly.FromDateTime(Now.UtcDateTime));
+        List<int> liveLookups = [];
+        var lookup = new OutsideLibraryEvidenceLookup(
+            new Dictionary<int, CandidateImdbEvidence>(),
+            Now,
+            tmdbId =>
+            {
+                if (!budget.TryStartSend())
+                {
+                    return null;
+                }
+
+                liveLookups.Add(tmdbId);
+                return CompleteEvidence(null);
+            });
+
+        // act
+        var cards = OutsideLibraryCollectionSelection.Admit(Snapshot(tmdbIds), Options(), lookup);
+
+        // assert
+        budget.Ceiling.ShouldBe(OutsideLibraryCollectionSelection.MaxAdmitted);
+        budget.UsedSends.ShouldBeLessThanOrEqualTo(20);
+        liveLookups.Count.ShouldBe(20);
+        cards.Select(card => card.TmdbId).ShouldBe(tmdbIds.Take(20));
+    }
+
+    [Fact]
+    public void Admit_UsableCachedEvidence_AdmitsWithoutALiveLookupForThatCandidate()
+    {
+        // arrange
+        Dictionary<int, CandidateImdbEvidence> cached = new()
+        {
+            [201] = CompleteEvidence(null),
+        };
+        List<int> liveLookups = [];
+        var lookup = new OutsideLibraryEvidenceLookup(
+            cached,
+            Now,
+            tmdbId =>
+            {
+                liveLookups.Add(tmdbId);
+                return CompleteEvidence(null);
+            });
+
+        // act
+        var cards = OutsideLibraryCollectionSelection.Admit(Snapshot([201, 202]), Options(), lookup);
+
+        // assert
+        cards.Select(card => card.TmdbId).ShouldBe([201, 202]);
+        liveLookups.ShouldBe([202]);
     }
 
     private static OutsideLibraryRecommendationSnapshot Snapshot(int[] tmdbIds) =>

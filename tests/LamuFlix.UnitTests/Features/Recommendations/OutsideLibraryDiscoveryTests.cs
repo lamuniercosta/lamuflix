@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using LamuFlix.Core.Domain;
@@ -349,6 +350,39 @@ public sealed class OutsideLibraryDiscoveryTests
 
         // assert
         card.Reason.ShouldBe("Recommended for Same  Title and Same Title");
+    }
+
+    [Theory]
+    [InlineData(6.5, 1000, true)]
+    [InlineData(6.4, 5000, false)]
+    [InlineData(8.0, 999, false)]
+    public void Admit_ImdbFloors_RemainAtSixPointFiveRatingAndOneThousandVotes(
+        decimal rating,
+        int votes,
+        bool admitted)
+    {
+        // arrange
+        var now = new DateTimeOffset(2026, 5, 1, 0, 0, 0, TimeSpan.Zero);
+        Dictionary<int, CandidateImdbEvidence> evidence = new()
+        {
+            [100] = new CandidateImdbEvidence(
+                "tt0111161",
+                null,
+                rating,
+                votes,
+                CandidateEvidenceOutcome.Complete,
+                now.AddDays(30)),
+        };
+        var lookup = new OutsideLibraryEvidenceLookup(evidence, now);
+        var snapshot = Snapshot([Seed(1, 100), Seed(2, 100)]);
+
+        // act
+        var cards = OutsideLibraryCollectionSelection.Admit(snapshot, Options(), lookup);
+
+        // assert
+        CandidateImdbEvidence.MinimumRating.ShouldBe(6.5m);
+        CandidateImdbEvidence.MinimumVotes.ShouldBe(1000);
+        (cards.Count == 1).ShouldBe(admitted);
     }
 
     private static RecommendationOptions Options(int liked = 2, int watched = 1) =>

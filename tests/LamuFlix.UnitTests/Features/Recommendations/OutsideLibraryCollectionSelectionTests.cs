@@ -316,6 +316,147 @@ public sealed class OutsideLibraryCollectionSelectionTests
     }
 
     [Fact]
+    public void Apply_SeedAndDecade_ItemsAreConjunctiveAndFacetsAreCrossFiltered()
+    {
+        // arrange
+        var pinned = PinnedPipelineList();
+
+        // act
+        var result = OutsideLibraryPagePipeline.Apply(pinned, 1, 20, OutsideLibrarySort.Match, "movie:9", 1990);
+
+        // assert
+        result.Items.ShouldBeEmpty();
+        result.TotalCount.ShouldBe(0);
+        result.Facets.Seeds.ShouldBe(
+        [
+            new OutsideLibrarySeedFacet("movie:1", "Seed 1", 1),
+            new OutsideLibrarySeedFacet("movie:2", "Seed 2", 1),
+        ]);
+        result.Facets.Decades.ShouldBe([new OutsideLibraryDecadeFacet(1980, 1)]);
+    }
+
+    [Fact]
+    public void Apply_SeedOnly_DecadeFacetsCoverTheSeedFilteredPinnedList()
+    {
+        // arrange
+        var pinned = PinnedPipelineList();
+
+        // act
+        var result = OutsideLibraryPagePipeline.Apply(pinned, 1, 20, OutsideLibrarySort.Match, "movie:9", null);
+
+        // assert
+        result.Items.Select(card => card.TmdbId).ShouldBe([203]);
+        result.TotalCount.ShouldBe(1);
+        result.Facets.Seeds.ShouldBe(
+        [
+            new OutsideLibrarySeedFacet("movie:1", "Seed 1", 2),
+            new OutsideLibrarySeedFacet("movie:2", "Seed 2", 1),
+            new OutsideLibrarySeedFacet("movie:9", "Seed 9", 1),
+            new OutsideLibrarySeedFacet("tmdb:700", "Marked Choice", 1),
+        ]);
+        result.Facets.Decades.ShouldBe([new OutsideLibraryDecadeFacet(1980, 1)]);
+    }
+
+    [Fact]
+    public void Apply_DecadeOnly_SeedFacetsCoverTheDecadeFilteredPinnedList()
+    {
+        // arrange
+        var pinned = PinnedPipelineList();
+
+        // act
+        var result = OutsideLibraryPagePipeline.Apply(pinned, 1, 20, OutsideLibrarySort.Match, null, 1990);
+
+        // assert
+        result.Items.Select(card => card.TmdbId).ShouldBe([201]);
+        result.TotalCount.ShouldBe(1);
+        result.Facets.Seeds.ShouldBe(
+        [
+            new OutsideLibrarySeedFacet("movie:1", "Seed 1", 1),
+            new OutsideLibrarySeedFacet("movie:2", "Seed 2", 1),
+        ]);
+        result.Facets.Decades.ShouldBe(
+        [
+            new OutsideLibraryDecadeFacet(1980, 1),
+            new OutsideLibraryDecadeFacet(1990, 1),
+        ]);
+    }
+
+    [Fact]
+    public void Apply_TruncatedAndPastEndPages_FacetsAndTotalCoverTheWholePinnedList()
+    {
+        // arrange
+        var pinned = PinnedPipelineList();
+        OutsideLibrarySeedFacet[] expectedSeeds =
+        [
+            new("movie:1", "Seed 1", 2),
+            new("movie:2", "Seed 2", 1),
+            new("movie:9", "Seed 9", 1),
+            new("tmdb:700", "Marked Choice", 1),
+        ];
+        OutsideLibraryDecadeFacet[] expectedDecades =
+        [
+            new(1990, 1),
+        ];
+
+        // act
+        var truncated = OutsideLibraryPagePipeline.Apply(pinned, 1, 1, OutsideLibrarySort.Match, "movie:1", null);
+        var pastEnd = OutsideLibraryPagePipeline.Apply(pinned, 99, 1, OutsideLibrarySort.Match, "movie:1", null);
+
+        // assert
+        truncated.Items.Select(card => card.TmdbId).ShouldBe([201]);
+        truncated.TotalCount.ShouldBe(2);
+        truncated.Facets.Seeds.ShouldBe(expectedSeeds);
+        truncated.Facets.Decades.ShouldBe(expectedDecades);
+        pastEnd.Items.ShouldBeEmpty();
+        pastEnd.TotalCount.ShouldBe(2);
+        pastEnd.Facets.Seeds.ShouldBe(expectedSeeds);
+        pastEnd.Facets.Decades.ShouldBe(expectedDecades);
+    }
+
+    [Fact]
+    public void Apply_NoFilters_UnknownYearCardCountsInSeedFacetsButNotDecadesOrDecadeFilter()
+    {
+        // arrange
+        var pinned = PinnedPipelineList();
+
+        // act
+        var unfiltered = OutsideLibraryPagePipeline.Apply(pinned, 1, 20, OutsideLibrarySort.Match, null, null);
+        var decadeFiltered = OutsideLibraryPagePipeline.Apply(pinned, 1, 20, OutsideLibrarySort.Match, null, 1990);
+
+        // assert
+        unfiltered.Items.Select(card => card.TmdbId).ShouldBe([201, 203, 204]);
+        unfiltered.Facets.Seeds.ShouldContain(new OutsideLibrarySeedFacet("movie:1", "Seed 1", 2));
+        unfiltered.Facets.Decades.Select(facet => facet.Count).Sum().ShouldBe(2);
+        decadeFiltered.Items.Select(card => card.TmdbId).ShouldBe([201]);
+    }
+
+    private static IReadOnlyList<OutsideLibraryRecommendation> PinnedPipelineList()
+    {
+        Dictionary<int, CandidateImdbEvidence> evidence = new()
+        {
+            [201] = Complete(77),
+            [202] = Complete(77),
+            [203] = Complete(null),
+            [204] = Complete(null),
+        };
+        var lookup = new OutsideLibraryEvidenceLookup(evidence, Now);
+        OutsideLibraryRecommendationContribution[] contributions =
+        [
+            Contribution(1, 201, liked: true, year: 1994),
+            Contribution(2, 201, liked: true, year: 1994),
+            Contribution(9, 202, liked: true, year: 1994),
+            Contribution(10, 202, liked: true, year: 1994),
+            Contribution(9, 203, liked: true, year: 1987),
+            Marked(700, 203, "Marked Choice", year: 1987),
+            Contribution(1, 204, liked: true, year: null),
+        ];
+
+        var pinned = OutsideLibraryCollectionSelection.Admit(Snapshot(contributions), Options(), lookup);
+        pinned.Select(card => card.TmdbId).ShouldBe([201, 203, 204]);
+        return pinned;
+    }
+
+    [Fact]
     public void Admit_BackfillsBeyondTheFormerTopTwentyCutOff()
     {
         // arrange
@@ -962,7 +1103,8 @@ public sealed class OutsideLibraryCollectionSelectionTests
     private static OutsideLibraryRecommendationContribution Marked(
         int markedTmdbId,
         int candidateTmdbId,
-        string choiceTitle) =>
+        string choiceTitle,
+        int? year = 2001) =>
         new(
             new MovieId(markedTmdbId),
             "Marked",
@@ -971,7 +1113,7 @@ public sealed class OutsideLibraryCollectionSelectionTests
             false,
             candidateTmdbId,
             $"Candidate {candidateTmdbId}",
-            2001,
+            year,
             null,
             new OutsideLibraryMarkedSeed(markedTmdbId, choiceTitle, OutsideLibraryChoice.Liked));
 
@@ -1000,7 +1142,8 @@ public sealed class OutsideLibraryCollectionSelectionTests
     private static OutsideLibraryRecommendationContribution Contribution(
         int sourceId,
         int tmdbId,
-        bool liked) =>
+        bool liked,
+        int? year = 2001) =>
         new(
             new MovieId(sourceId),
             $"Seed {sourceId}",
@@ -1009,7 +1152,7 @@ public sealed class OutsideLibraryCollectionSelectionTests
             IsInWatchlist: false,
             tmdbId,
             $"Candidate {tmdbId}",
-            2001,
+            year,
             null);
 
     private static OutsideLibraryRecommendationSnapshot Snapshot(

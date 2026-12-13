@@ -213,6 +213,92 @@ public sealed class OutsideLibraryRankingPropertyTests
                && reselected.SequenceEqual(selected);
     }
 
+    [Property(MaxTest = 100)]
+    [Trait("Category", "Property")]
+    public bool Apply_PagesPartitionTheSortedFilteredList(
+        int[] tmdbSeeds,
+        int seedPick,
+        int decadePick,
+        int sortPick,
+        int pageSizePick)
+    {
+        // arrange
+        var ids = tmdbSeeds
+            .Select(value => (int)(Math.Abs((long)value) % 40) + 100)
+            .Distinct()
+            .Take(12)
+            .ToArray();
+        var pinned = ids.Select((id, index) => new OutsideLibraryRecommendation(
+            id,
+            $"Title {id % 5}",
+            id % 7 == 0 ? null : 1975 + (id % 40),
+            null,
+            "Recommended",
+            SeedsFor(index))).ToArray();
+        string? seed = ((Math.Abs(seedPick) % 4) switch
+        {
+            0 => null,
+            1 => "movie:1",
+            2 => "movie:2",
+            _ => "tmdb:700",
+        });
+        int? decade = (Math.Abs(decadePick) % 4) switch
+        {
+            0 => null,
+            1 => 1980,
+            2 => 1990,
+            _ => 2000,
+        };
+        var sort = (Math.Abs(sortPick) % 3) switch
+        {
+            0 => OutsideLibrarySort.Match,
+            1 => OutsideLibrarySort.Title,
+            _ => OutsideLibrarySort.Year,
+        };
+        var pageSize = (Math.Abs(pageSizePick) % 4) + 1;
+
+        // act
+        var reference = OutsideLibraryPagePipeline.Apply(pinned, 1, 100, sort, seed, decade);
+        var pageCount = reference.TotalCount == 0 ? 0 : (reference.TotalCount + pageSize - 1) / pageSize;
+        var pages = Enumerable.Range(1, pageCount)
+            .Select(page => OutsideLibraryPagePipeline.Apply(pinned, page, pageSize, sort, seed, decade))
+            .ToArray();
+        var concatenated = pages.SelectMany(page => page.Items).ToArray();
+        var pastEnd = OutsideLibraryPagePipeline.Apply(pinned, pageCount + 1, pageSize, sort, seed, decade);
+
+        // assert
+        return concatenated.Select(card => card.TmdbId).SequenceEqual(reference.Items.Select(card => card.TmdbId))
+            && concatenated.Select(card => card.TmdbId).Distinct().Count() == concatenated.Length
+            && pages.All(page => page.TotalCount == reference.TotalCount)
+            && pages.All(page => page.Facets.Seeds.SequenceEqual(reference.Facets.Seeds))
+            && pages.All(page => page.Facets.Decades.SequenceEqual(reference.Facets.Decades))
+            && pastEnd.Items.Count == 0
+            && pastEnd.TotalCount == reference.TotalCount
+            && pastEnd.Facets.Seeds.SequenceEqual(reference.Facets.Seeds)
+            && pastEnd.Facets.Decades.SequenceEqual(reference.Facets.Decades);
+    }
+
+    private static OutsideLibrarySeed[] SeedsFor(int index)
+    {
+        var seeds = new List<OutsideLibrarySeed>();
+        if (index % 2 == 0)
+        {
+            seeds.Add(new OutsideLibrarySeed("movie:1", "Seed 1"));
+        }
+
+        if (index % 3 == 0)
+        {
+            seeds.Add(new OutsideLibrarySeed("movie:2", "Seed 2"));
+        }
+
+        if (index % 5 == 0)
+        {
+            seeds.Add(new OutsideLibrarySeed("tmdb:700", "Marked Choice"));
+        }
+
+        return [.. seeds];
+    }
+
     private static int[] ExpectedWholeListIds(int[] rankedIds)
     {
         var seenCollections = new HashSet<int>();
