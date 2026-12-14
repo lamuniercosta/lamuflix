@@ -19,6 +19,7 @@
     <ProjectReference Include="..\..\src\LamuFlix.Infrastructure\LamuFlix.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\LamuFlix.Api\LamuFlix.Api.csproj" />
     <ProjectReference Include="..\..\src\LamuFlix.ServiceDefaults\LamuFlix.ServiceDefaults.csproj" />
+    <ProjectReference Include="..\..\src\LamuFlix.AppHost\LamuFlix.AppHost.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
 </Project>
