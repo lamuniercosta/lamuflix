@@ -29,7 +29,7 @@ type Bounds = {
 const FITTED_BOUNDS: Bounds = { canScroll: false, atStart: true, atEnd: true };
 
 function readBounds(viewport: HTMLElement): Bounds {
-  const maxScroll = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+  const maxScroll = maxScrollOf(viewport);
   return {
     canScroll: maxScroll > EDGE_TOLERANCE,
     atStart: viewport.scrollLeft <= EDGE_TOLERANCE,
@@ -96,9 +96,52 @@ function focusFirstFocusable(item: HTMLElement): void {
   focusable?.focus();
 }
 
+function maxScrollOf(viewport: HTMLElement): number {
+  return Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+}
+
 function pageStep(viewport: HTMLElement, maxScroll: number): number {
   const step = Math.round(viewport.clientWidth * PAGE_FRACTION);
   return Math.min(maxScroll, Math.max(1, step));
+}
+
+function arrowDirection(key: string): -1 | 1 | null {
+  if (key === 'ArrowRight') return 1;
+  if (key === 'ArrowLeft') return -1;
+  return null;
+}
+
+function keyTargetAllowed(event: KeyboardEvent<HTMLDivElement>, isRow: boolean): boolean {
+  return isRow
+    ? event.currentTarget.contains(event.target as Node)
+    : event.target === event.currentTarget;
+}
+
+function focusNewlyVisible(itemElements: HTMLElement[], before: boolean[], after: boolean[]): void {
+  const index = after.findIndex((visible, i) => visible && !before[i]);
+  const item = index >= 0 ? itemElements[index] : undefined;
+  if (item) focusFirstFocusable(item);
+}
+
+interface CarouselArrowButtonProps {
+  label: string;
+  disabled: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}
+
+function CarouselArrowButton({ label, disabled, onClick, children }: CarouselArrowButtonProps) {
+  return (
+    <button
+      type="button"
+      className="lamu-icon-button"
+      aria-label={label}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      {children}
+    </button>
+  );
 }
 
 export function MovieCarousel({ label, variant = 'default', children }: MovieCarouselProps) {
@@ -134,7 +177,7 @@ export function MovieCarousel({ label, variant = 'default', children }: MovieCar
   }, [measure]);
 
   const pageTarget = useCallback((direction: -1 | 1, viewport: HTMLElement): number | null => {
-    const maxScroll = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+    const maxScroll = maxScrollOf(viewport);
     if (maxScroll <= 0) return null;
     const target = Math.min(
       Math.max(viewport.scrollLeft + direction * pageStep(viewport, maxScroll), 0),
@@ -164,35 +207,28 @@ export function MovieCarousel({ label, variant = 'default', children }: MovieCar
     [measure, pageTarget, scrollToTarget],
   );
 
-  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-    const isRow = variant === 'row';
-    if (isRow) {
-      if (!event.currentTarget.contains(event.target as Node)) return;
-    } else if (event.target !== event.currentTarget) {
-      return;
-    }
-    event.preventDefault();
-    const direction: -1 | 1 = event.key === 'ArrowRight' ? 1 : -1;
-    if (!isRow) {
-      scrollPage(direction);
-      return;
-    }
+  const scrollRowPage = (direction: -1 | 1) => {
     const viewport = viewportRef.current;
     if (!viewport) return;
-    const itemElements = Array.from(trackRef.current?.children ?? []) as HTMLElement[];
-    const before = fullyVisibleItems(itemElements, viewport, trackRef.current, viewport.scrollLeft);
     const target = pageTarget(direction, viewport);
     if (target === null) return;
+    const itemElements = Array.from(trackRef.current?.children ?? []) as HTMLElement[];
+    const before = fullyVisibleItems(itemElements, viewport, trackRef.current, viewport.scrollLeft);
     scrollToTarget(viewport, target);
     measure();
     const after = fullyVisibleItems(itemElements, viewport, trackRef.current, target);
-    const newlyVisibleIndex = after.findIndex((visible, index) => visible && !before[index]);
-    if (newlyVisibleIndex >= 0) {
-      const item = itemElements[newlyVisibleIndex];
-      if (item) {
-        focusFirstFocusable(item);
-      }
+    focusNewlyVisible(itemElements, before, after);
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const direction = arrowDirection(event.key);
+    const isRow = variant === 'row';
+    if (!direction || !keyTargetAllowed(event, isRow)) return;
+    event.preventDefault();
+    if (isRow) {
+      scrollRowPage(direction);
+    } else {
+      scrollPage(direction);
     }
   };
 
@@ -205,26 +241,22 @@ export function MovieCarousel({ label, variant = 'default', children }: MovieCar
     <>
       <div className="movie-carousel-controls">
         {showPrevious ? (
-          <button
-            type="button"
-            className="lamu-icon-button"
-            aria-label="Previous"
+          <CarouselArrowButton
+            label="Previous"
             disabled={!bounds.canScroll || bounds.atStart}
             onClick={() => scrollPage(-1)}
           >
             <ArrowLeftIcon size={18} />
-          </button>
+          </CarouselArrowButton>
         ) : null}
         {showNext ? (
-          <button
-            type="button"
-            className="lamu-icon-button"
-            aria-label="Next"
+          <CarouselArrowButton
+            label="Next"
             disabled={!bounds.canScroll || bounds.atEnd}
             onClick={() => scrollPage(1)}
           >
             <ArrowRightIcon size={18} />
-          </button>
+          </CarouselArrowButton>
         ) : null}
       </div>
       <div
