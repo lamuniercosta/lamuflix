@@ -269,8 +269,8 @@ required before delivery. This amendment authorizes no CI speed claim or policy 
 
 ## Amendment: slow tests in the eligible projects set the shard time (chore/test-suite-speed, 2026-11-08)
 
-Status: proposed, not yet ratified. It records a measured cause and fix. It changes no
-Decision item, safeguard, threshold, shard count or cap.
+Status: accepted. The owner ratified this amendment on 2026-12-14. It records a measured cause
+and fix. It changes no Decision item, safeguard, threshold, shard count or cap.
 
 ### Cause
 
