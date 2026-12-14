@@ -1,0 +1,19 @@
+---
+description: The live home cluster and its catalog are the user's machine state; never touch them from a probe, and tell the user about incidents directly
+alwaysApply: true
+---
+
+# Live home cluster and incidents
+
+The `lamuflix-home` kind cluster, the catalog database in its PVC and the files under `F:\Dev\lamuflix-home` are the user's running machine, not a test fixture.
+
+## Operator scripts in `scripts/home/`
+
+- Never run any `scripts/home/*.ps1` script (`New-`, `Remove-`, `Restore-HomeCluster`/`HomeCatalog`, `Get-`) except with `-WhatIf`, or against a disposable `-ConfigPath` in a scratch folder plus a scratch `-ClusterName` you created yourself. Read the script and its `Test-*.ps1` companion instead of running it to see what it does.
+- `Remove-HomeCluster.ps1` needs `-Confirm` and an explicit `-ClusterName`, and it backs up the catalog first. A probe, a "what does the default resolve to" check or a dry run of any kind must use `-WhatIf`, never `-Confirm` alone.
+- Never run `kind delete cluster`, and never `docker rm`, `kill` or `stop` a kind control-plane container. `scripts/hooks/guard.ps1` blocks these; do not look for a way around it. A real removal is a command the user runs in their own terminal.
+- Windows paths are case-insensitive: `F:\Dev\LamuFlix-home` and `F:\Dev\lamuflix-home` are the same folder. A sibling path you invent to keep a test away from the live one can resolve to it. Use a scratch folder under the system temp directory.
+
+## When an incident touches the user's machine
+
+If something you ran, or something you find, deleted, stopped, overwrote or exposed anything on the user's machine (the cluster, a database, a backup, a secret, a repo, a running service), tell the user directly, in the same turn, in plain words: what happened, what you ran, what is affected, and what is recoverable. Do not leave it only in a ticket, a seat note, a report to another agent or a log. A note to the Conductor or Patron is in addition to telling the user, never instead of it.
