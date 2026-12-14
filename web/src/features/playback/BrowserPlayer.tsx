@@ -2,7 +2,6 @@ import {
   useCallback,
   useEffect,
   useId,
-  useMemo,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -187,7 +186,6 @@ function enterFullscreen(element: HTMLElement | null): void {
 const DEFAULT_SURFACE_WIDTH_PX = 640;
 /** ~36rem at the 16px root font size: below this the CC panel fills the player width. */
 const NARROW_PLAYER_WIDTH_PX = 36 * 16;
-const TRACK_ELEMENT_SELECTOR = 'track[data-track-id]';
 
 function readLocalStorage(): SubtitleStorage | null {
   try {
@@ -278,19 +276,19 @@ export default function BrowserPlayer({
 
   const desiredTrackId = showTrack ? (selection?.trackId ?? null) : null;
 
-  const cueList = useMemo<SubtitleCueList | null>(() => {
-    if (!mediaElement || desiredTrackId === null) return null;
-    const element = Array.from(
-      mediaElement.querySelectorAll<HTMLTrackElement>(TRACK_ELEMENT_SELECTOR),
-    ).find((candidate) => candidate.dataset.trackId === desiredTrackId);
-    const track = element?.track as unknown as SubtitleCueList | null | undefined;
-    if (!track || typeof track.addEventListener !== 'function') return null;
-    return track;
-  }, [desiredTrackId, mediaElement]);
+  const [activeCueList, setActiveCueList] = useState<SubtitleCueList | null>(null);
+  const trackRef = useCallback(
+    (element: HTMLTrackElement | null) => {
+      if (!element || element.dataset.trackId !== desiredTrackId) return;
+      const track = element.track as unknown as SubtitleCueList | null | undefined;
+      setActiveCueList(track && typeof track.addEventListener === 'function' ? track : null);
+    },
+    [desiredTrackId],
+  );
 
   const activeCues = useSubtitleCues({
     media: mediaElement,
-    cueList,
+    cueList: desiredTrackId === null ? null : activeCueList,
     hasTrack: timingEnabled,
     delayMs: options.delayMs,
   });
@@ -912,7 +910,8 @@ export default function BrowserPlayer({
               const active = showTrack && selection?.trackId === track.id;
               return (
                 <track
-                  key={track.id}
+                  ref={trackRef}
+                  key={active ? `${track.id}@${selection?.src ?? ''}` : track.id}
                   kind="subtitles"
                   label={track.label}
                   srcLang={track.language}
