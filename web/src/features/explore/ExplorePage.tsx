@@ -88,6 +88,10 @@ export default function ExplorePage({ initialQuery }: ExplorePageProps) {
     }),
     [query],
   );
+  const keyForPage = useCallback(
+    (page: number) => outsideLibraryQueryKey(paramsForPage(page)),
+    [paramsForPage],
+  );
   const { data, isPending, isError } = useOutsideLibraryRecommendations(paramsForPage(query.page));
   const [served, setServed] = useState<ServedPage | null>(null);
   const generation = useRef(0);
@@ -116,7 +120,7 @@ export default function ExplorePage({ initialQuery }: ExplorePageProps) {
 
   async function fetchPage(page: number): Promise<OutsideLibraryResponse> {
     return queryClient.fetchQuery({
-      queryKey: outsideLibraryQueryKey(paramsForPage(page)),
+      queryKey: keyForPage(page),
       queryFn: ({ signal }) =>
         fetchOutsideLibraryRecommendations({ ...paramsForPage(page), signal }),
       staleTime: 0,
@@ -125,14 +129,12 @@ export default function ExplorePage({ initialQuery }: ExplorePageProps) {
 
   function commitServed(response: OutsideLibraryResponse, expectedGeneration: number) {
     const servedResponse = normalizeServedResponse(response);
-    queryClient.setQueryData(
-      outsideLibraryQueryKey(paramsForPage(servedResponse.page)),
-      servedResponse,
-    );
+    const key = keyForPage(servedResponse.page);
+    queryClient.setQueryData(key, servedResponse);
     if (expectedGeneration !== generation.current) {
       return;
     }
-    servedKey.current = JSON.stringify(outsideLibraryQueryKey(paramsForPage(servedResponse.page)));
+    servedKey.current = JSON.stringify(key);
     servedRef.current = servedResponse;
     setServed(servedResponse);
   }
@@ -159,10 +161,7 @@ export default function ExplorePage({ initialQuery }: ExplorePageProps) {
   const choices = useExploreChoices({
     sourceCards: served?.items ?? [],
     incomingCards: data?.items,
-    resetKey:
-      data === undefined
-        ? null
-        : JSON.stringify(outsideLibraryQueryKey(paramsForPage(Number(data.page)))),
+    resetKey: data === undefined ? null : JSON.stringify(keyForPage(Number(data.page))),
     refetchCurrentPage,
   });
   const cards = choices.cards;
@@ -173,18 +172,16 @@ export default function ExplorePage({ initialQuery }: ExplorePageProps) {
       return;
     }
     const servedResponse = normalizeServedResponse(data);
-    const dataKey = JSON.stringify(outsideLibraryQueryKey(paramsForPage(servedResponse.page)));
+    const key = keyForPage(servedResponse.page);
+    const dataKey = JSON.stringify(key);
     const keyChanged = servedKey.current !== null && servedKey.current !== dataKey;
-    queryClient.setQueryData(
-      outsideLibraryQueryKey(paramsForPage(servedResponse.page)),
-      servedResponse,
-    );
+    queryClient.setQueryData(key, servedResponse);
     if (generation.current === 0 || keyChanged) {
       servedKey.current = dataKey;
       servedRef.current = servedResponse;
       setServed(servedResponse);
     }
-  }, [data, paramsForPage, queryClient]);
+  }, [data, keyForPage, queryClient]);
 
   if (served === null || (isPending && cards.length === 0) || (isError && cards.length === 0)) {
     return null;
@@ -248,23 +245,12 @@ export default function ExplorePage({ initialQuery }: ExplorePageProps) {
           />
           {isEmpty ? (
             <p>{hasActiveFilters ? EMPTY_WITH_FILTERS : EMPTY_WITHOUT_FILTERS}</p>
-          ) : cards.length === 0 ? null : variant === 'grid' ? (
-            <ul className="outside-library-cards">
+          ) : cards.length === 0 ? null : (
+            <ul className={variant === 'grid' ? 'outside-library-cards' : 'explore-rows'}>
               {cards.map((card) => (
                 <ExploreCard
                   key={card.tmdbId}
-                  card={card}
-                  error={choices.errorForCard(Number(card.tmdbId))}
-                  onChoice={choices.handleChoice}
-                />
-              ))}
-            </ul>
-          ) : (
-            <ul className="explore-rows">
-              {cards.map((card) => (
-                <ExploreCard
-                  key={card.tmdbId}
-                  variant="list"
+                  variant={variant}
                   card={card}
                   error={choices.errorForCard(Number(card.tmdbId))}
                   onChoice={choices.handleChoice}
