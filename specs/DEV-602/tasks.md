@@ -201,3 +201,10 @@ US1 → US2 → US3 → US4, each validated at its checkpoint, then Phase 7 gate
 - Commit format: `DEV-602 - {subject}`. Do not commit from this drafting step.
 - No explanatory code comments beyond the three exemptions in `AGENTS.md`.
 - Any file outside the ticket-named set needs a fresh Patron ruling before it is touched.
+
+## Remediation Phase R1 (round 1)
+
+- [x] R1.1 [Low/risk, findings-DEV-602-Sentry F2] Handle malformed absolute URL in `exploreQuery.ts` `toSearchParams` so parsing returns defaults; cover malformed and valid absolute strings in `exploreQuery.test.ts`.
+- [x] R1.2 [Low/standards, findings-DEV-602-Ledger F1] Delete explanatory comments from `ExplorePage.css` and `ExploreFilterRail.css`.
+- [x] R1.3 [Low/standards, findings-DEV-602-Ledger F2] Use bare `// act` / `// assert` headers on the two changed lines in `web/e2e/zz-dev561-outside-library.e2e.ts`.
+- [x] R1.4 Run `scripts/run-web-gates.ps1` and commit round 1 fixes.

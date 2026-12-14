@@ -199,7 +199,6 @@
   overflow-wrap: anywhere;
 }
 
-/* Phase 4: List variant rows reuse the Library movie-row classes from library.css. */
 .explore-rows {
   margin: 0;
   padding: 0;

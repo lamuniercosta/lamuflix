@@ -82,6 +82,22 @@ describe('parseExploreQuery', () => {
     expect(parseExploreQuery(search)).toEqual(DEFAULT_STATE);
   });
 
+  it('parses a valid absolute URL string', () => {
+    expect(
+      parseExploreQuery('https://example.test/explore?page=2&sort=title&seed=movie:11'),
+    ).toEqual({
+      ...DEFAULT_STATE,
+      page: 2,
+      sort: 'title',
+      seeds: ['movie:11'],
+    });
+  });
+
+  it('returns defaults for a malformed absolute URL string', () => {
+    expect(parseExploreQuery('http://')).toEqual(DEFAULT_STATE);
+    expect(parseExploreQuery('https://')).toEqual(DEFAULT_STATE);
+  });
+
   it('ignores unknown parameters', () => {
     expect(parseExploreQuery('?utm=x&page=2')).toEqual({ ...DEFAULT_STATE, page: 2 });
   });

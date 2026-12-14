@@ -81,7 +81,11 @@ function toSearchParams(input: string | URLSearchParams | URL | undefined): URLS
   }
   const trimmed = input.trim();
   if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
-    return new URL(trimmed).searchParams;
+    try {
+      return new URL(trimmed).searchParams;
+    } catch {
+      return new URLSearchParams();
+    }
   }
   return new URLSearchParams(trimmed.startsWith('?') ? trimmed.slice(1) : trimmed);
 }

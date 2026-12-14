@@ -69,11 +69,11 @@ test.describe('DEV-561 outside-library discovery', () => {
     expect(card?.reason).toBe(fixture.reason);
     expect(card?.reason).toMatch(/Big Buck Bunny.*Elephants Dream/);
 
-    // act: open the Explore route from the browser
+    // act
     await page.goto(new URL('/explore', context.baseURL).href);
     const section = page.getByRole('region', { name: 'Explore picks' });
 
-    // assert: SMOKE-001 visible section and its Explore picks heading
+    // assert
     await expect(section).toBeVisible({ timeout: context.waitBudgetMs });
     await expect(section.getByRole('heading', { level: 2, name: 'Explore picks' })).toBeVisible();
     const discoveryCard = section.getByRole('listitem').filter({ hasText: fixture.title });
