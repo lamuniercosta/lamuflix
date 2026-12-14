@@ -4,7 +4,7 @@ import { FilmIcon, PlayFilledIcon, RetryIcon, StarFilledIcon } from '../ui/icons
 import { openMoviePlayer } from '../features/app-navigation/useAppNavigation';
 import { canRetryEnrichment, displayValue, failureDetail, formatRating } from './movieCardFormat';
 import { MovieFeedbackActions } from './MovieFeedbackActions';
-import type { MovieFeedbackClients } from './movieFeedbackStore';
+import type { MovieFeedbackClients, MovieFeedbackFlags } from './movieFeedbackStore';
 
 export type MovieSummaryResponse = components['schemas']['MovieSummaryResponse'];
 
@@ -38,6 +38,10 @@ export interface MovieCardProps {
   seed?: RecommendationSeed | null;
   hideSeed?: boolean;
   evidence?: ReadonlyArray<RecommendationEvidence>;
+  watched?: boolean;
+  evidenceLine?: string | null;
+  feedbackScopeKey?: string;
+  onFeedbackSaved?: (flags: MovieFeedbackFlags) => void;
   feedbackClients?: MovieFeedbackClients;
   className?: string;
   action?: ReactNode;
@@ -52,6 +56,10 @@ export default function MovieCard({
   seed,
   hideSeed = false,
   evidence,
+  watched = false,
+  evidenceLine,
+  feedbackScopeKey,
+  onFeedbackSaved,
   feedbackClients,
   className,
   action,
@@ -115,6 +123,12 @@ export default function MovieCard({
           <span className={`movie-status movie-status-${status.toLowerCase()}`}>{statusLabel}</span>
         ) : null}
 
+        {watched ? (
+          <span className="movie-card-watched-badge" role="img" aria-label="Watched">
+            ✓
+          </span>
+        ) : null}
+
         <button
           type="button"
           className="movie-card-play"
@@ -132,6 +146,8 @@ export default function MovieCard({
             review={movie.review}
             isInWatchlist={movie.isInWatchlist}
             clients={feedbackClients}
+            feedbackScopeKey={feedbackScopeKey}
+            onFeedbackSaved={onFeedbackSaved}
           />
         </div>
       </div>
@@ -141,6 +157,12 @@ export default function MovieCard({
           {title}
         </a>
       </h3>
+
+      {evidenceLine ? (
+        <p className="movie-card-evidence-line" title={evidenceLine}>
+          {evidenceLine}
+        </p>
+      ) : null}
 
       <p className="movie-card-meta">
         <span

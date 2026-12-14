@@ -1,7 +1,12 @@
 import { useId, useMemo, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { EyeIcon, ThumbsDownIcon, ThumbsUpIcon } from '../ui/icons';
-import { normalizeReview, useMovieFeedback, type MovieFeedbackClients } from './movieFeedbackStore';
+import {
+  normalizeReview,
+  useMovieFeedback,
+  type MovieFeedbackClients,
+  type MovieFeedbackFlags,
+} from './movieFeedbackStore';
 import type { FeedbackMovieId } from './movieFeedback';
 import { WatchlistToggleButton } from './watchlist';
 import './MovieFeedbackActions.css';
@@ -13,6 +18,8 @@ export interface MovieFeedbackActionsProps {
   review: string;
   isInWatchlist: boolean;
   clients?: MovieFeedbackClients;
+  feedbackScopeKey?: string;
+  onFeedbackSaved?: (flags: MovieFeedbackFlags) => void;
 }
 
 interface IconActionProps {
@@ -52,6 +59,8 @@ export function MovieFeedbackActions({
   review,
   isInWatchlist,
   clients,
+  feedbackScopeKey,
+  onFeedbackSaved,
 }: MovieFeedbackActionsProps) {
   const queryClient = useQueryClient();
   const resolvedClients = useMemo<MovieFeedbackClients>(
@@ -72,7 +81,10 @@ export function MovieFeedbackActions({
     clearReview,
     retry,
     retryRefresh,
-  } = useMovieFeedback(movieId, { isWatched, review: normalizeReview(review) }, resolvedClients);
+  } = useMovieFeedback(movieId, { isWatched, review: normalizeReview(review) }, resolvedClients, {
+    feedbackScopeKey,
+    onFeedbackSaved,
+  });
   const errorId = useId();
   const refreshErrorId = useId();
   const liked = currentReview === 'liked';

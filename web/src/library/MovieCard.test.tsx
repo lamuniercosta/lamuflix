@@ -589,6 +589,111 @@ describe('MovieCard feedback actions', () => {
     expect(onOpenMovie).toHaveBeenLastCalledWith(1);
   });
 
+  it('renders the Watched badge with accessible name when watched is true', () => {
+    // arrange / act
+    renderCard(<MovieCard movie={movie} watched />);
+
+    // assert
+    const badge = screen.getByRole('img', { name: 'Watched' });
+    expect(badge).toHaveTextContent('✓');
+    expect(badge).toHaveClass('movie-card-watched-badge');
+  });
+
+  it.each([[undefined], [false]] as const)(
+    'renders no Watched badge when watched is %s',
+    (watched) => {
+      // arrange / act
+      renderCard(<MovieCard movie={movie} watched={watched} />);
+
+      // assert
+      expect(screen.queryByRole('img', { name: 'Watched' })).not.toBeInTheDocument();
+    },
+  );
+
+  it('renders the evidence line under the title with the full text as its title', () => {
+    // arrange / act
+    const { container } = renderCard(
+      <MovieCard movie={movie} evidenceLine="Shared cast: Name One, Name Two" />,
+    );
+
+    // assert
+    const line = container.querySelector('.movie-card-evidence-line') as HTMLElement;
+    expect(line).not.toBeNull();
+    expect(line.textContent).toBe('Shared cast: Name One, Name Two');
+    expect(line).toHaveAttribute('title', 'Shared cast: Name One, Name Two');
+    const heading = screen.getByRole('heading', { level: 3, name: 'Heat' });
+    expect(heading.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it.each([[undefined], [null], ['']] as const)(
+    'renders no evidence line for %s',
+    (evidenceLine) => {
+      // arrange / act
+      const { container } = renderCard(<MovieCard movie={movie} evidenceLine={evidenceLine} />);
+
+      // assert
+      expect(container.querySelector('.movie-card-evidence-line')).toBeNull();
+    },
+  );
+
+  it('keeps the array evidence rendering unchanged alongside the evidence line', () => {
+    // arrange / act
+    const { container } = renderCard(
+      <MovieCard
+        movie={movie}
+        evidenceLine="One line summary"
+        evidence={[
+          { criterion: 'Director', text: 'Same director: Denis Villeneuve', matchedNames: [] },
+        ]}
+      />,
+    );
+
+    // assert
+    expect(container.querySelector('.movie-card-evidence-line')?.textContent).toBe(
+      'One line summary',
+    );
+    expect(
+      Array.from(container.querySelectorAll('.movie-card-evidence > li')).map(
+        (node) => node.textContent,
+      ),
+    ).toEqual(['Same director: Denis Villeneuve']);
+  });
+
+  it('forwards feedbackScopeKey and onFeedbackSaved so only the scoped card emits', async () => {
+    // arrange
+    const gate = deferred();
+    server.use(
+      http.put('*/api/movies/:id/review', async () => {
+        await gate.promise;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const onSavedA = vi.fn();
+    const onSavedB = vi.fn();
+    renderCard(
+      <div>
+        <MovieCard movie={movie} feedbackScopeKey="row-1:1" onFeedbackSaved={onSavedA} />
+        <MovieCard movie={movie} feedbackScopeKey="row-2:1" onFeedbackSaved={onSavedB} />
+      </div>,
+    );
+    const likes = screen.getAllByRole('button', { name: 'Like, Heat' });
+
+    // act
+    fireEvent.click(likes[0]);
+
+    // assert pending and emission stay on the first occurrence only
+    expect(likes[0]).toBeDisabled();
+    expect(likes[1]).toBeEnabled();
+    expect(onSavedA).not.toHaveBeenCalled();
+    expect(onSavedB).not.toHaveBeenCalled();
+
+    gate.resolve();
+
+    await waitFor(() => expect(onSavedA).toHaveBeenCalledTimes(1));
+    expect(onSavedA).toHaveBeenCalledWith({ isWatched: false, review: 'liked' });
+    expect(onSavedB).not.toHaveBeenCalled();
+  });
+
   it('keeps feedback activation isolated from parent-card navigation', async () => {
     // arrange
     let puts = 0;

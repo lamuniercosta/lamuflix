@@ -25,6 +25,11 @@ export interface MovieFeedbackClients {
   detailsClient?: QueryClient;
 }
 
+export interface MovieFeedbackOptions {
+  feedbackScopeKey?: string;
+  onFeedbackSaved?: (flags: MovieFeedbackFlags) => void;
+}
+
 export interface MovieFeedbackState extends MovieFeedbackFlags {
   isNotInterested: boolean;
   pending: boolean;
@@ -188,6 +193,7 @@ function dispatch(
   action: MovieFeedbackAction,
   before: MovieFeedbackFlags,
   clients: MovieFeedbackClients,
+  onFeedbackSaved?: (flags: MovieFeedbackFlags) => void,
 ): void {
   const optimistic = optimisticFlags(action, before);
   const prev = entries.get(key);
@@ -238,6 +244,7 @@ function dispatch(
       error: preservesUnrelatedFailure ? current.error : null,
       broadRefresh: true,
     });
+    onFeedbackSaved?.({ ...optimistic });
     await reconcile(key, movieId, clients, true, true, run);
   })();
 }
@@ -246,8 +253,10 @@ export function useMovieFeedback(
   movieId: FeedbackMovieId,
   initial: MovieFeedbackFlags,
   clients: MovieFeedbackClients,
+  options?: MovieFeedbackOptions,
 ): MovieFeedbackState {
-  const key = String(movieId);
+  const key = options?.feedbackScopeKey ?? String(movieId);
+  const onFeedbackSaved = options?.onFeedbackSaved;
   const entry = useSyncExternalStore(subscribe, () => entries.get(key));
   const baseline: MovieFeedbackFlags = {
     isWatched: initial.isWatched,
@@ -276,9 +285,9 @@ export function useMovieFeedback(
         return;
       }
 
-      dispatch(key, movieId, action, before, clients);
+      dispatch(key, movieId, action, before, clients, onFeedbackSaved);
     },
-    [key, movieId, clients, initial.isWatched, initial.review],
+    [key, movieId, clients, initial.isWatched, initial.review, onFeedbackSaved],
   );
 
   const markWatched = useCallback(() => start('watched'), [start]);
@@ -301,8 +310,9 @@ export function useMovieFeedback(
       current.lastAction,
       { isWatched: current.isWatched, review: current.review },
       clients,
+      onFeedbackSaved,
     );
-  }, [key, movieId, clients]);
+  }, [key, movieId, clients, onFeedbackSaved]);
 
   const retryRefresh = useCallback(() => {
     const current = entries.get(key);
