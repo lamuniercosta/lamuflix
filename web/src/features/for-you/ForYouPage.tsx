@@ -1,10 +1,12 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import MovieCard from '../../library/MovieCard';
 import '../../library/library.css';
 import type { components } from '../../api/types';
 import { MovieCarousel } from '../../ui/MovieCarousel';
 import { toUrlQuery } from '../library/filterQuery';
-import { useForYouRows } from './forYouApi';
+import { forYouRowsQueryKey, useForYouRows, type ForYouRows } from './forYouApi';
+import type { MovieFeedbackFlags } from '../../library/movieFeedbackStore';
 import { formatRowTitle } from './forYouRowTitle';
 import {
   INITIAL_ROW_COUNT,
@@ -33,6 +35,9 @@ const END_MARKER_TEXT = "You've reached the end of your rows.";
 const REWATCH_PILL_LABEL = 'Rewatch';
 
 type RecommendationRow = components['schemas']['RecommendationRowDto'];
+type RecommendationRows = ForYouRows;
+
+const rowsQueryKey: readonly string[] = forYouRowsQueryKey;
 
 function seeAllHref(row: RecommendationRow): string {
   if (!row.seeAll) {
@@ -50,7 +55,46 @@ function seeAllHref(row: RecommendationRow): string {
 
 export default function ForYouPage({ onOpenMovie }: ForYouPageProps) {
   const pageHeadingId = useId();
+  const queryClient = useQueryClient();
   const { data, isPending, isError, refetch } = useForYouRows();
+
+  const patchOccurrence = useCallback(
+    (rowKey: string, movieId: number | string, flags: MovieFeedbackFlags) => {
+      const current = queryClient.getQueryData<RecommendationRows>(rowsQueryKey);
+      const row = current?.rows.find((candidate) => candidate.key === rowKey);
+      const occurrence = row?.items.find((item) => item.movie.id === movieId);
+      if (!current || !row || !occurrence) {
+        return;
+      }
+      queryClient.setQueryData<RecommendationRows>(rowsQueryKey, (old) =>
+        old
+          ? {
+              ...old,
+              rows: old.rows.map((candidate) =>
+                candidate.key !== rowKey
+                  ? candidate
+                  : {
+                      ...candidate,
+                      items: candidate.items.map((item) =>
+                        item.movie.id === movieId
+                          ? {
+                              ...item,
+                              movie: {
+                                ...item.movie,
+                                isWatched: flags.isWatched,
+                                review: flags.review,
+                              },
+                            }
+                          : item,
+                      ),
+                    },
+              ),
+            }
+          : old,
+      );
+    },
+    [queryClient],
+  );
   const [visibleCount, setVisibleCount] = useState(INITIAL_ROW_COUNT);
 
   const totalCount = data?.rows.length ?? 0;
@@ -188,6 +232,10 @@ export default function ForYouPage({ onOpenMovie }: ForYouPageProps) {
                   key={`${row.key}-${item.movie.id}`}
                   movie={item.movie}
                   onOpenMovie={onOpenMovie}
+                  watched={item.movie.isWatched}
+                  evidenceLine={item.evidence}
+                  feedbackScopeKey={`${row.key}:${item.movie.id}`}
+                  onFeedbackSaved={(flags) => patchOccurrence(row.key, item.movie.id, flags)}
                 />
               ))}
             </MovieCarousel>

@@ -1,7 +1,7 @@
 import { QueryClient, QueryObserver, type QueryKey } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '../test/server';
 import {
   MOVIE_FEEDBACK_REFRESH_ERROR,
@@ -36,10 +36,22 @@ interface ProbeProps {
   instance?: string;
   initial: MovieFeedbackFlags;
   clients: MovieFeedbackClients;
+  feedbackScopeKey?: string;
+  onFeedbackSaved?: (flags: MovieFeedbackFlags) => void;
 }
 
-function Probe({ movieId, instance = 'a', initial, clients }: ProbeProps) {
-  const feedback = useMovieFeedback(movieId, initial, clients);
+function Probe({
+  movieId,
+  instance = 'a',
+  initial,
+  clients,
+  feedbackScopeKey,
+  onFeedbackSaved,
+}: ProbeProps) {
+  const feedback = useMovieFeedback(movieId, initial, clients, {
+    feedbackScopeKey,
+    onFeedbackSaved,
+  });
   const tag = `${movieId}-${instance}`;
   return (
     <div>
@@ -696,5 +708,92 @@ describe('movieFeedbackStore authoritative refresh', () => {
     expect(read('1-a', 'flags')).toBe('unwatched/none');
     expect(read('1-a', 'refresh-error')).toBe('');
     expect(fetches).toBe(2);
+  });
+});
+
+describe('movieFeedbackStore DEV-603 occurrence scope', () => {
+  it('isolates the same movie ID under two scope keys', async () => {
+    // arrange
+    const gate = deferred();
+    let posts = 0;
+    server.use(
+      http.post('*/api/movies/1/watched', async () => {
+        posts += 1;
+        await gate.promise;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const client = makeQueryClient();
+    const onSavedA = vi.fn();
+    const onSavedB = vi.fn();
+    renderProbes(client, [
+      {
+        movieId: 1,
+        instance: 'a',
+        initial: flags(false, 'none'),
+        clients: clientsFor(client),
+        feedbackScopeKey: 'row-1:1',
+        onFeedbackSaved: onSavedA,
+      },
+      {
+        movieId: 1,
+        instance: 'b',
+        initial: flags(false, 'none'),
+        clients: clientsFor(client),
+        feedbackScopeKey: 'row-2:1',
+        onFeedbackSaved: onSavedB,
+      },
+    ]);
+
+    // act
+    click('watched-1-a');
+    await waitFor(() => expect(posts).toBe(1));
+
+    // assert
+    expect(read('1-a', 'flags')).toBe('watched/none');
+    expect(read('1-a', 'blocked')).toBe('blocked');
+    expect(read('1-b', 'flags')).toBe('unwatched/none');
+    expect(read('1-b', 'blocked')).toBe('open');
+    expect(onSavedA).not.toHaveBeenCalled();
+    expect(onSavedB).not.toHaveBeenCalled();
+
+    gate.resolve();
+
+    await waitFor(() => expect(read('1-a', 'blocked')).toBe('open'));
+    expect(read('1-a', 'flags')).toBe('watched/none');
+    expect(read('1-b', 'flags')).toBe('unwatched/none');
+    expect(onSavedA).toHaveBeenCalledTimes(1);
+    expect(onSavedA).toHaveBeenCalledWith({ isWatched: true, review: 'none' });
+    expect(onSavedB).not.toHaveBeenCalled();
+    expect(posts).toBe(1);
+  });
+
+  it('keys by String(movieId) when feedbackScopeKey is omitted', async () => {
+    // arrange
+    const gate = deferred();
+    server.use(
+      http.put('*/api/movies/1/review', async () => {
+        await gate.promise;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const client = makeQueryClient();
+    renderProbes(client, [
+      { movieId: 1, instance: 'a', initial: flags(false, 'none'), clients: clientsFor(client) },
+      { movieId: 1, instance: 'b', initial: flags(false, 'none'), clients: clientsFor(client) },
+    ]);
+
+    // act
+    click('like-1-a');
+
+    // assert
+    expect(read('1-a', 'flags')).toBe('unwatched/liked');
+    expect(read('1-b', 'flags')).toBe('unwatched/liked');
+    expect(read('1-b', 'blocked')).toBe('blocked');
+
+    gate.resolve();
+
+    await waitFor(() => expect(read('1-a', 'blocked')).toBe('open'));
+    expect(read('1-b', 'flags')).toBe('unwatched/liked');
   });
 });

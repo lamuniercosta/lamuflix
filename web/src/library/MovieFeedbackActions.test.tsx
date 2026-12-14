@@ -52,6 +52,8 @@ interface ActionsOptions {
   review?: string;
   isInWatchlist?: boolean;
   clients?: MovieFeedbackClients;
+  feedbackScopeKey?: string;
+  onFeedbackSaved?: (flags: { isWatched: boolean; review: 'none' | 'liked' | 'disliked' }) => void;
 }
 
 function renderActions(client: QueryClient, options: ActionsOptions = {}) {
@@ -64,6 +66,8 @@ function renderActions(client: QueryClient, options: ActionsOptions = {}) {
         review={options.review ?? 'none'}
         isInWatchlist={options.isInWatchlist ?? false}
         clients={options.clients}
+        feedbackScopeKey={options.feedbackScopeKey}
+        onFeedbackSaved={options.onFeedbackSaved}
       />
     </QueryClientProvider>,
   );
@@ -728,5 +732,170 @@ describe('MovieFeedbackActions navigation isolation', () => {
     const row = watchlistButtons[0].closest('.movie-feedback-actions') as HTMLElement;
     expect(row).not.toBeNull();
     expect(within(row).getAllByRole('button')).toHaveLength(4);
+  });
+});
+
+describe('MovieFeedbackActions DEV-603 confirmed emission', () => {
+  it('emits confirmed flags once on a watched action success', async () => {
+    // arrange
+    server.use(
+      http.post('*/api/movies/:id/watched', () => new HttpResponse(null, { status: 204 })),
+    );
+    const onFeedbackSaved = vi.fn();
+    renderActions(makeQueryClient(), { feedbackScopeKey: 'row-1:1', onFeedbackSaved });
+
+    // act
+    fireEvent.click(screen.getByRole('button', { name: WATCHED_IDLE }));
+
+    // assert
+    await waitFor(() => expect(screen.getByRole('button', { name: WATCHED_MARKED })).toBeEnabled());
+    expect(onFeedbackSaved).toHaveBeenCalledTimes(1);
+    expect(onFeedbackSaved).toHaveBeenCalledWith({ isWatched: true, review: 'none' });
+  });
+
+  it('emits confirmed flags once on a review action success', async () => {
+    // arrange
+    server.use(http.put('*/api/movies/:id/review', () => new HttpResponse(null, { status: 204 })));
+    const onFeedbackSaved = vi.fn();
+    renderActions(makeQueryClient(), { feedbackScopeKey: 'row-1:1', onFeedbackSaved });
+
+    // act
+    fireEvent.click(screen.getByRole('button', { name: LIKE_IDLE }));
+
+    // assert
+    await waitFor(() => expect(screen.getByRole('button', { name: LIKE_MARKED })).toBeEnabled());
+    expect(onFeedbackSaved).toHaveBeenCalledTimes(1);
+    expect(onFeedbackSaved).toHaveBeenCalledWith({ isWatched: false, review: 'liked' });
+  });
+
+  it('does not emit on an optimistic pending dispatch, then emits once on success', async () => {
+    // arrange
+    const gate = deferred();
+    server.use(
+      http.post('*/api/movies/:id/watched', async () => {
+        await gate.promise;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const onFeedbackSaved = vi.fn();
+    renderActions(makeQueryClient(), { feedbackScopeKey: 'row-1:1', onFeedbackSaved });
+
+    // act
+    fireEvent.click(screen.getByRole('button', { name: WATCHED_IDLE }));
+
+    // assert
+    expect(screen.getByRole('button', { name: WATCHED_MARKED })).toBeDisabled();
+    expect(onFeedbackSaved).not.toHaveBeenCalled();
+
+    gate.resolve();
+
+    await waitFor(() => expect(onFeedbackSaved).toHaveBeenCalledTimes(1));
+    expect(onFeedbackSaved).toHaveBeenCalledWith({ isWatched: true, review: 'none' });
+  });
+
+  it('does not emit on a failed save', async () => {
+    // arrange
+    server.use(
+      http.post('*/api/movies/:id/watched', () => new HttpResponse(null, { status: 500 })),
+    );
+    const onFeedbackSaved = vi.fn();
+    renderActions(makeQueryClient(), { feedbackScopeKey: 'row-1:1', onFeedbackSaved });
+
+    // act
+    fireEvent.click(screen.getByRole('button', { name: WATCHED_IDLE }));
+
+    // assert
+    expect(await screen.findByRole('alert')).toHaveTextContent(MOVIE_FEEDBACK_SAVE_ERROR);
+    await waitFor(() => expect(screen.getByRole('button', { name: WATCHED_IDLE })).toBeEnabled());
+    expect(onFeedbackSaved).not.toHaveBeenCalled();
+  });
+
+  it('emits only on the successful retry after a failed save', async () => {
+    // arrange
+    let calls = 0;
+    server.use(
+      http.put('*/api/movies/:id/review', () => {
+        calls += 1;
+        return new HttpResponse(null, { status: calls === 1 ? 500 : 204 });
+      }),
+    );
+    const onFeedbackSaved = vi.fn();
+    renderActions(makeQueryClient(), { feedbackScopeKey: 'row-1:1', onFeedbackSaved });
+
+    // act
+    fireEvent.click(screen.getByRole('button', { name: LIKE_IDLE }));
+
+    // assert
+    expect(await screen.findByRole('alert')).toHaveTextContent(MOVIE_FEEDBACK_SAVE_ERROR);
+    await waitFor(() => expect(screen.getByRole('button', { name: LIKE_IDLE })).toBeEnabled());
+    expect(onFeedbackSaved).not.toHaveBeenCalled();
+
+    // act
+    fireEvent.click(screen.getByRole('button', { name: RETRY_SAVE }));
+
+    // assert
+    await waitFor(() => expect(screen.getByRole('button', { name: LIKE_MARKED })).toBeEnabled());
+    expect(onFeedbackSaved).toHaveBeenCalledTimes(1);
+    expect(onFeedbackSaved).toHaveBeenCalledWith({ isWatched: false, review: 'liked' });
+    expect(calls).toBe(2);
+  });
+
+  it('emits on a confirmed save whose legacy refresh reports a warning, and not again on retryRefresh', async () => {
+    // arrange
+    let calls = 0;
+    let fetches = 0;
+    let refreshFails = true;
+    server.use(
+      http.put('*/api/movies/:id/review', () => {
+        calls += 1;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const client = makeQueryClient();
+    const clients: MovieFeedbackClients = { libraryClient: client, detailsClient: client };
+    watch(client, ['relatedMovies', 1], () => {
+      fetches += 1;
+      if (fetches === 1 || !refreshFails) {
+        return Promise.resolve([]);
+      }
+      return Promise.reject(new Error('refresh failed'));
+    });
+    const onFeedbackSaved = vi.fn();
+    renderActions(client, { clients, feedbackScopeKey: 'row-1:1', onFeedbackSaved });
+    await waitFor(() => expect(fetches).toBe(1));
+
+    // act
+    fireEvent.click(screen.getByRole('button', { name: LIKE_IDLE }));
+
+    // assert
+    expect(await screen.findByRole('alert')).toHaveTextContent(MOVIE_FEEDBACK_REFRESH_ERROR);
+    expect(onFeedbackSaved).toHaveBeenCalledTimes(1);
+    expect(onFeedbackSaved).toHaveBeenCalledWith({ isWatched: false, review: 'liked' });
+
+    // act
+    refreshFails = false;
+    fireEvent.click(screen.getByRole('button', { name: RETRY_REFRESH }));
+
+    // assert
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(onFeedbackSaved).toHaveBeenCalledTimes(1);
+    expect(calls).toBe(1);
+  });
+
+  it('emits with the default keying when feedbackScopeKey is omitted', async () => {
+    // arrange
+    server.use(
+      http.post('*/api/movies/:id/watched', () => new HttpResponse(null, { status: 204 })),
+    );
+    const onFeedbackSaved = vi.fn();
+    renderActions(makeQueryClient(), { onFeedbackSaved });
+
+    // act
+    fireEvent.click(screen.getByRole('button', { name: WATCHED_IDLE }));
+
+    // assert
+    await waitFor(() => expect(screen.getByRole('button', { name: WATCHED_MARKED })).toBeEnabled());
+    expect(onFeedbackSaved).toHaveBeenCalledTimes(1);
+    expect(onFeedbackSaved).toHaveBeenCalledWith({ isWatched: true, review: 'none' });
   });
 });
