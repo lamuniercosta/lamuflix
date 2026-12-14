@@ -60,6 +60,32 @@ public sealed class SubtitleTextDecoderSurvivorTests
     }
 
     [Fact]
+    public void Decode_AlmostUtf32BeFirstTwoBytesDiffer_Windows1252Fallback()
+    {
+        // arrange
+        byte[] payload = [0x00, 0x01, 0xFE, 0xFF];
+
+        // act
+        var result = SubtitleTextDecoder.Decode(payload);
+
+        // assert
+        result.ShouldBe("\0\u0001þÿ");
+    }
+
+    [Fact]
+    public void Decode_AlmostUtf32LeFirstByteDiffers_Windows1252Fallback()
+    {
+        // arrange
+        byte[] payload = [0x01, 0xFE, 0x00, 0x00];
+
+        // act
+        var result = SubtitleTextDecoder.Decode(payload);
+
+        // assert
+        result.ShouldBe("\u0001þ\0\0");
+    }
+
+    [Fact]
     public void Decode_FourByteUtf32BeBom_ThrowsSanitizedValidation()
     {
         // arrange
