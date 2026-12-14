@@ -397,6 +397,7 @@ describe('ForYouPage rows reveal', () => {
 
     const retry = await screen.findByRole('button', { name: 'Retry' });
     expect(screen.getByRole('alert')).toHaveTextContent('Could not load recommendations.');
+    expect(document.querySelectorAll('section.for-you-row')).toHaveLength(0);
 
     fireEvent.click(retry);
     await findRows(3);

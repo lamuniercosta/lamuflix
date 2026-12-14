@@ -15,9 +15,10 @@ interface E2EContext {
 }
 
 type BrowseResponse = components['schemas']['BrowseMoviesResponse'];
-type BrowseItem = BrowseResponse['items'][number];
-type ForYouPage = components['schemas']['ForYouRecommendationsPageDto'];
-type ForYouItem = components['schemas']['RecommendedMovieDto'];
+type RowsResponse = components['schemas']['RecommendationRowsDto'];
+type Row = components['schemas']['RecommendationRowDto'];
+type RowKind = Row['kind'];
+type RowItem = components['schemas']['RecommendationRowItemDto'];
 
 function loadContext(): E2EContext {
   const file = process.env.E2E_CONTEXT_FILE;
@@ -30,21 +31,50 @@ function loadContext(): E2EContext {
 const context = loadContext();
 
 const SEED_TITLE = context.seedTitles[0];
-const RECOMMENDED_TITLE = context.seedTitles[1];
 
-const DESKTOP_VIEWPORT = { width: 1440, height: 900 };
-const SMALL_VIEWPORT = { width: 375, height: 800 };
-const EVIDENCE_INPUT_ITEMS = 3;
-const DESKTOP_EVIDENCE_LINES = 2;
-const SMALL_EVIDENCE_LINES = 1;
-const MORE_FOR_YOU_ROW = 'More for you';
-
-const FOR_YOU_TAKE = 10;
-const REQUIRED_BASELINE_CANDIDATES = 2 * FOR_YOU_TAKE + 2;
-const REQUIRED_UNSEEN_AFTER_EXCLUSION = 2;
+const ROWS_PATH = '/api/recommendations/rows';
+const ROWS_ENDPOINT = '/api/recommendations/rows';
+const INITIAL_ROW_COUNT = 8;
+const REVEAL_STEP = 6;
+const END_MARKER_TEXT = "You've reached the end of your rows.";
+const EXPLORE_HREF = '/explore';
+const REQUIRED_ROWS = 2;
 const REQUIRED_STABLE_READS = 3;
 const STABILITY_INTERVAL_MS = 750;
-const RELOAD_MARKER = '__dev517NoReload';
+const RELOAD_MARKER = '__dev603NoReload';
+const REVEAL_ATTEMPTS = 40;
+const REVEAL_SETTLE_MS = 300;
+
+const GENRE_PLURALS: Readonly<Record<string, string>> = {
+  Comedy: 'Comedies',
+  Romance: 'Romances',
+  Fantasy: 'Fantasies',
+  History: 'Histories',
+  Documentary: 'Documentaries',
+  Family: 'Families',
+  Mystery: 'Mysteries',
+};
+
+/** Independent oracle for the row heading sentence per kind (spec SMOKE-001). */
+function expectedRowTitle(row: Pick<Row, 'kind' | 'subject'>): string {
+  const subjectName = row.subject?.name ?? '';
+  const genre = GENRE_PLURALS[subjectName] ?? `${subjectName}s`;
+  const titles: Record<RowKind, string> = {
+    series: 'Next in a series',
+    becauseYouLiked: `Because you liked ${subjectName}`,
+    recent: 'Recently added',
+    short: 'Under 100 minutes',
+    genreToWatch: `${genre} to watch`,
+    highlyRated: 'Highly rated, not seen yet',
+    romcomsLoved: 'Rom-coms you loved',
+    genreLoved: `${genre} you loved`,
+    director: `More from ${subjectName}`,
+    actor: `${subjectName} films`,
+    highestRated: 'Your highest rated',
+    decadeLoved: `${row.subject?.id ?? ''}s favourites`,
+  };
+  return titles[row.kind];
+}
 
 async function readBrowse(request: APIRequestContext): Promise<BrowseResponse> {
   const response = await request.get(
@@ -54,31 +84,16 @@ async function readBrowse(request: APIRequestContext): Promise<BrowseResponse> {
   return (await response.json()) as BrowseResponse;
 }
 
-async function readForYou(request: APIRequestContext): Promise<ForYouItem[]> {
-  const response = await request.get(`${context.baseURL}/api/recommendations/for-you?take=10`);
-  expect(response.ok()).toBe(true);
-  return ((await response.json()) as ForYouPage).items;
+async function readRows(request: APIRequestContext): Promise<RowsResponse> {
+  const response = await request.get(`${context.baseURL}${ROWS_ENDPOINT}`);
+  expect(response.ok(), 'GET /api/recommendations/rows succeeds').toBe(true);
+  return (await response.json()) as RowsResponse;
 }
 
-async function readRelated(request: APIRequestContext, movieId: number): Promise<ForYouItem[]> {
-  const response = await request.get(
-    `${context.baseURL}/api/movies/${String(movieId)}/recommendations`,
-  );
-  expect(response.ok()).toBe(true);
-  return (await response.json()) as ForYouItem[];
-}
-
-function requireBrowsable(browse: BrowseResponse, title: string): BrowseItem {
-  const movie = browse.items.find((item) => item.title === title);
-  expect(movie, `seeded movie ${title} is browsable`).toBeDefined();
-  return movie as BrowseItem;
-}
-
-function recommendationCard(scope: Page | Locator, title: string): Locator {
-  const root: Page = 'page' in scope ? scope.page() : scope;
-  return scope
-    .locator('article.movie-card')
-    .filter({ has: root.getByRole('link', { name: title, exact: true }) });
+function rowsSignature(rows: RowsResponse): string {
+  return rows.rows
+    .map((row) => `${row.key}/${row.items.map((item) => String(item.movie.id)).join('.')}`)
+    .join('|');
 }
 
 async function ensureSeedLiked(page: Page, request: APIRequestContext): Promise<void> {
@@ -105,287 +120,42 @@ async function ensureSeedLiked(page: Page, request: APIRequestContext): Promise<
     .toBe('liked');
 }
 
-async function waitForForYou(request: APIRequestContext): Promise<ForYouItem[]> {
-  let items: ForYouItem[] = [];
-  await expect
-    .poll(
-      async () => {
-        items = await readForYou(request);
-        return items.length;
-      },
-      { timeout: context.waitBudgetMs },
-    )
-    .toBeGreaterThan(0);
-  return items;
-}
+/**
+ * Polls the rows endpoint until the staged catalog is fully enriched and the composed feed
+ * stops changing, so row assertions never race the enrichment pipeline.
+ */
+async function waitForSettledRows(request: APIRequestContext): Promise<RowsResponse> {
+  const deadline = Date.now() + context.waitBudgetMs * 8;
+  const catalogTitles = new Set(catalogMovies().map((movie) => movie.title));
+  let latest: RowsResponse = { hasSeeds: false, rows: [] };
+  let previousSignature: string | null = null;
+  let stableReads = 0;
+  let enriched = 0;
 
-interface EvidenceExpectation {
-  rendered: number;
-  visible: number;
-  accessible: number;
-}
-
-async function countAccessibleItems(list: Locator): Promise<number> {
-  const snapshot = await list.ariaSnapshot();
-  return snapshot.split('\n').filter((line) => line.trimStart().startsWith('- listitem')).length;
-}
-
-async function expectEvidenceLines(
-  card: Locator,
-  label: string,
-  expected: EvidenceExpectation,
-): Promise<void> {
-  const list = card.locator('.movie-card-evidence');
-  await expect(list, `${label}: evidence list is rendered`).toBeVisible({
-    timeout: context.waitBudgetMs,
-  });
-  const items = list.locator('li');
-  await expect(items, `${label}: rendered evidence items`).toHaveCount(expected.rendered);
-
-  let visible = 0;
-  for (let index = 0; index < expected.rendered; index += 1) {
-    if (await items.nth(index).isVisible()) {
-      visible += 1;
-    }
-  }
-  expect(visible, `${label}: visible evidence lines`).toBe(expected.visible);
-  expect(await countAccessibleItems(list), `${label}: accessible evidence items`).toBe(
-    expected.accessible,
-  );
-}
-
-test.describe('for-you review ranking', () => {
-  test('SMOKE-003 ranks the similar seeded movie higher after a like, with seed and evidence', async ({
-    page,
-    request,
-  }) => {
-    // Earlier specs share this stack and may have left likes behind; clear them so the empty-start claim holds.
-    await resetFeedbackState(request);
+  while (Date.now() < deadline) {
     const browse = await readBrowse(request);
-    const seedMovie = requireBrowsable(browse, SEED_TITLE);
-    const recommendedMovie = requireBrowsable(browse, RECOMMENDED_TITLE);
-    const seedId = Number(seedMovie.id);
-    const recommendedId = Number(recommendedMovie.id);
-    expect(seedId, 'the pinned seed and recommendation fixtures use different movie ids').not.toBe(
-      recommendedId,
-    );
+    enriched = browse.items.filter(
+      (movie) => catalogTitles.has(movie.title) && movie.enrichmentStatus === 'Enriched',
+    ).length;
+    latest = await readRows(request);
+    const signature = rowsSignature(latest);
+    stableReads = signature === previousSignature ? stableReads + 1 : 1;
+    previousSignature = signature;
 
-    const before = await readForYou(request);
-    expect(
-      before,
-      'For You starts empty on a fresh seeded stack with no positive signal',
-    ).toHaveLength(0);
-
-    await ensureSeedLiked(page, request);
-    const after = await waitForForYou(request);
-
-    const titles = after.map((movie) => movie.title);
-    expect(titles, 'similar seeded movie ranks into For You after the like').toContain(
-      RECOMMENDED_TITLE,
-    );
-
-    for (const item of after) {
-      expect(item.seed, `${item.title} carries a seed`).toBeTruthy();
-      expect(item.seed?.title, 'the seed names the actually liked movie').toBe(SEED_TITLE);
-      expect(item.seed?.movieId, 'the seed points at the liked movie id').toBe(seedId);
-      expect(item.seed?.signal, 'the seed reports the liked signal').toBe('liked');
-      expect(
-        item.seed?.movieId,
-        `${item.title} is never its own seed in the seeded stack`,
-      ).not.toBe(item.id);
-      expect(Array.isArray(item.evidence), `${item.title} carries ordered evidence`).toBe(true);
-      expect(
-        Object.hasOwn(item as object, 'reasons'),
-        `${item.title} does not carry the retired reasons key`,
-      ).toBe(false);
+    if (
+      enriched === catalogTitles.size &&
+      latest.rows.length >= REQUIRED_ROWS &&
+      stableReads >= REQUIRED_STABLE_READS
+    ) {
+      return latest;
     }
 
-    await page.goto(`${context.baseURL}/for-you`);
-    await expect(page.getByRole('heading', { name: 'For You', exact: true })).toBeVisible({
-      timeout: context.waitBudgetMs,
-    });
-
-    // The similar movie joins the seed row for the liked movie once that row has two or more
-    // members (the DEV-575 fixtures share the seed), so it is not necessarily folded into More for you.
-    const row = forYouRowWith(page, RECOMMENDED_TITLE);
-    await expect(
-      row.getByRole('heading', { name: `Because you liked ${SEED_TITLE}`, exact: true }),
-    ).toBeVisible({
-      timeout: context.waitBudgetMs,
-    });
-    const card = recommendationCard(row, RECOMMENDED_TITLE);
-    await expect(card).toBeVisible({ timeout: context.waitBudgetMs });
-    await expect(
-      card.locator('.movie-card-seed'),
-      'grouped rows hide the per-card seed line',
-    ).toHaveCount(0);
-
-    await page.goto(`${context.baseURL}/movies/${String(seedId)}`);
-    await expect(page).toHaveURL(new RegExp(`/movies/${String(seedId)}$`));
-    await expect(
-      page.getByRole('heading', { level: 1, name: SEED_TITLE, exact: true }),
-    ).toBeVisible({ timeout: context.waitBudgetMs });
-
-    await page.goto(`${context.baseURL}/for-you`);
-    const recommendationLink = recommendationCard(page, RECOMMENDED_TITLE).getByRole('link', {
-      name: RECOMMENDED_TITLE,
-      exact: true,
-    });
-    await expect(recommendationLink).toBeVisible({ timeout: context.waitBudgetMs });
-    await expect(recommendationLink).toHaveAttribute('href', `/movies/${String(recommendedId)}`);
-    await recommendationLink.click();
-    await expect(page).toHaveURL(new RegExp(`/movies/${String(recommendedId)}$`));
-    await expect(
-      page.getByRole('heading', { level: 1, name: RECOMMENDED_TITLE, exact: true }),
-    ).toBeVisible({ timeout: context.waitBudgetMs });
-  });
-
-  test('SMOKE-003 keeps visible and accessible evidence lines consistent on both surfaces', async ({
-    page,
-    request,
-  }) => {
-    test.setTimeout(context.waitBudgetMs * 3);
-    const browse = await readBrowse(request);
-    const seedMovie = requireBrowsable(browse, SEED_TITLE);
-    const recommendedMovie = requireBrowsable(browse, RECOMMENDED_TITLE);
-    const seedId = Number(seedMovie.id);
-    expect(seedId).not.toBe(Number(recommendedMovie.id));
-
-    await ensureSeedLiked(page, request);
-    const forYou = await waitForForYou(request);
-    const forYouItem = forYou.find((movie) => movie.title === RECOMMENDED_TITLE);
-    expect(forYouItem, `${RECOMMENDED_TITLE} is recommended in For You`).toBeDefined();
-    expect(
-      (forYouItem as ForYouItem).evidence.map((item) => item.text),
-      'For You delivers three evidence items for the viewport check',
-    ).toHaveLength(EVIDENCE_INPUT_ITEMS);
-
-    const related = await readRelated(request, seedId);
-    const relatedItem = related.find((movie) => movie.title === RECOMMENDED_TITLE);
-    expect(relatedItem, `${RECOMMENDED_TITLE} is related to ${SEED_TITLE}`).toBeDefined();
-    expect(
-      (relatedItem as ForYouItem).evidence.map((item) => item.text),
-      'Related delivers three evidence items for the viewport check',
-    ).toHaveLength(EVIDENCE_INPUT_ITEMS);
-    expect(Object.hasOwn(relatedItem as object, 'seed'), 'Related omits the seed key').toBe(false);
-
-    await page.setViewportSize(DESKTOP_VIEWPORT);
-    await page.goto(`${context.baseURL}/for-you`);
-    const desktopForYou = recommendationCard(page, RECOMMENDED_TITLE);
-    await expect(desktopForYou).toBeVisible({ timeout: context.waitBudgetMs });
-    await expectEvidenceLines(desktopForYou, 'For You desktop', {
-      rendered: DESKTOP_EVIDENCE_LINES,
-      visible: DESKTOP_EVIDENCE_LINES,
-      accessible: DESKTOP_EVIDENCE_LINES,
-    });
-
-    await page.setViewportSize(SMALL_VIEWPORT);
-    await expectEvidenceLines(desktopForYou, 'For You small width', {
-      rendered: DESKTOP_EVIDENCE_LINES,
-      visible: SMALL_EVIDENCE_LINES,
-      accessible: SMALL_EVIDENCE_LINES,
-    });
-
-    await page.setViewportSize(DESKTOP_VIEWPORT);
-    await page.goto(`${context.baseURL}/movies/${String(seedId)}`);
-    await expect(page.getByRole('heading', { name: 'Related movies', exact: true })).toBeVisible({
-      timeout: context.waitBudgetMs,
-    });
-    const desktopRelated = recommendationCard(page, RECOMMENDED_TITLE);
-    await expect(desktopRelated).toBeVisible({ timeout: context.waitBudgetMs });
-    await expect(
-      desktopRelated.locator('.movie-card-seed'),
-      'Related cards render without a seed line',
-    ).toHaveCount(0);
-    await expectEvidenceLines(desktopRelated, 'Related desktop', {
-      rendered: DESKTOP_EVIDENCE_LINES,
-      visible: DESKTOP_EVIDENCE_LINES,
-      accessible: DESKTOP_EVIDENCE_LINES,
-    });
-
-    await page.setViewportSize(SMALL_VIEWPORT);
-    await expectEvidenceLines(desktopRelated, 'Related small width', {
-      rendered: DESKTOP_EVIDENCE_LINES,
-      visible: SMALL_EVIDENCE_LINES,
-      accessible: SMALL_EVIDENCE_LINES,
-    });
-  });
-});
-
-function sliceUrl(offset: number, exclude: ReadonlyArray<number>): string {
-  const url = new URL('/api/recommendations/for-you', context.baseURL);
-  url.searchParams.set('take', String(FOR_YOU_TAKE));
-  url.searchParams.set('offset', String(offset));
-  for (const id of exclude) {
-    url.searchParams.append('exclude', String(id));
+    await sleep(STABILITY_INTERVAL_MS);
   }
-  return url.href;
-}
 
-async function readSlice(
-  request: APIRequestContext,
-  offset: number,
-  exclude: ReadonlyArray<number> = [],
-): Promise<ForYouPage> {
-  const response = await request.get(sliceUrl(offset, exclude));
-  expect(response.ok()).toBe(true);
-  return (await response.json()) as ForYouPage;
-}
-
-async function readRanking(
-  request: APIRequestContext,
-  exclude: ReadonlyArray<number> = [],
-): Promise<ForYouItem[]> {
-  const byId = new Map<number, ForYouItem>();
-  const order: ForYouItem[] = [];
-  for (let offset = 0; offset <= 10 * FOR_YOU_TAKE; offset += FOR_YOU_TAKE) {
-    const page = await readSlice(request, offset, exclude);
-    for (const item of page.items) {
-      const id = Number(item.id);
-      if (byId.has(id)) {
-        continue;
-      }
-      byId.set(id, item);
-      order.push(item);
-    }
-    if (!page.hasMore) {
-      break;
-    }
-  }
-  return order;
-}
-
-async function findMovieByTitle(
-  request: APIRequestContext,
-  title: string,
-): Promise<BrowseResponse['items'][number] | undefined> {
-  const browse = await readBrowse(request);
-  return browse.items.find((movie) => movie.title === title);
-}
-
-async function ignoreStatuses(promise: Promise<{ status(): number }>): Promise<void> {
-  await (await promise).status();
-}
-
-async function resetFeedbackState(request: APIRequestContext): Promise<void> {
-  const browse = await readBrowse(request);
-  await Promise.all(
-    browse.items.flatMap((movie) => {
-      const movieUrl = `${context.baseURL}/api/movies/${String(movie.id)}`;
-      return [
-        ignoreStatuses(request.put(`${movieUrl}/review`, { data: { review: 'none' } })),
-        ignoreStatuses(request.delete(`${movieUrl}/watched`)),
-        ignoreStatuses(request.delete(`${movieUrl}/not-interested`)),
-        ignoreStatuses(request.delete(`${movieUrl}/watchlist`)),
-      ];
-    }),
+  throw new Error(
+    `For You rows preflight: observed ${latest.rows.length} rows (required at least ${REQUIRED_ROWS}), ${enriched}/${catalogTitles.size} enriched catalog movies and ${stableReads} stable reads before the feed settled`,
   );
-}
-
-function sleep(milliseconds: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, milliseconds);
-  });
 }
 
 function catalogMovies(): CatalogMovie[] {
@@ -422,127 +192,54 @@ async function removeForYouCatalog(request: APIRequestContext): Promise<void> {
   }
 }
 
-interface JourneyPlan {
-  initial: ForYouItem[];
-  appended: ForYouItem[];
-  target: ForYouItem;
-  replacement: ForYouItem;
+async function ignoreStatuses(promise: Promise<{ status(): number }>): Promise<void> {
+  await (await promise).status();
 }
 
-async function prepareForYouJourney(request: APIRequestContext): Promise<JourneyPlan> {
-  await resetFeedbackState(request);
-  await importForYouCatalog(request);
-
-  const seed = await findMovieByTitle(request, SEED_TITLE);
-  expect(seed, `seeded movie ${SEED_TITLE} must be browsable before the journey`).toBeDefined();
-  const liked = await request.put(`${context.baseURL}/api/movies/${String(seed?.id)}/review`, {
-    data: { review: 'liked' },
-  });
-  expect(liked.status()).toBe(204);
-
-  const baseline = await waitForSettledRanking(request);
-  const initial = baseline.slice(0, FOR_YOU_TAKE);
-  const appended = baseline.slice(FOR_YOU_TAKE, 2 * FOR_YOU_TAKE);
-  const target = initial[0];
-  const initialIds = new Set(initial.map((item) => Number(item.id)));
-  const renderedIds = new Set(baseline.slice(0, 2 * FOR_YOU_TAKE).map((item) => Number(item.id)));
-  const afterExclusion = await readRanking(request, [Number(target.id)]);
-  const unseenBeyondGrid = afterExclusion.filter((item) => !renderedIds.has(Number(item.id)));
-
-  if (unseenBeyondGrid.length < REQUIRED_UNSEEN_AFTER_EXCLUSION) {
-    throw new Error(
-      `For You preflight: excluding ${target.title} left ${unseenBeyondGrid.length} unseen candidates outside the initial and appended grid, required at least ${REQUIRED_UNSEEN_AFTER_EXCLUSION}`,
-    );
-  }
-
-  const replacement = afterExclusion.find((item) => !initialIds.has(Number(item.id)));
-  if (replacement === undefined) {
-    throw new Error(
-      `For You preflight: excluding ${target.title} left no candidate outside the initial page`,
-    );
-  }
-
-  return { initial, appended, target, replacement };
-}
-
-async function waitForSettledRanking(request: APIRequestContext): Promise<ForYouItem[]> {
-  const catalogTitles = new Set(catalogMovies().map((movie) => movie.title));
-  const deadline = Date.now() + context.waitBudgetMs * 2;
-  let previousSignature: string | null = null;
-  let stableReads = 0;
-  let latest: ForYouItem[] = [];
-  let enriched = 0;
-
-  while (Date.now() < deadline) {
-    const browse = await readBrowse(request);
-    enriched = browse.items.filter(
-      (movie) => catalogTitles.has(movie.title) && movie.enrichmentStatus === 'Enriched',
-    ).length;
-    latest = await readRanking(request);
-    const signature = latest.map((item) => Number(item.id)).join(',');
-    stableReads = signature === previousSignature ? stableReads + 1 : 1;
-    previousSignature = signature;
-
-    if (
-      enriched === catalogTitles.size &&
-      latest.length >= REQUIRED_BASELINE_CANDIDATES &&
-      stableReads >= REQUIRED_STABLE_READS
-    ) {
-      return latest;
-    }
-
-    await sleep(STABILITY_INTERVAL_MS);
-  }
-
-  throw new Error(
-    `For You preflight: observed ${latest.length} distinct ranked candidates (required at least ${REQUIRED_BASELINE_CANDIDATES}) and ${enriched}/${catalogTitles.size} enriched catalog movies before the ranking settled`,
+async function resetFeedbackState(request: APIRequestContext): Promise<void> {
+  const browse = await readBrowse(request);
+  await Promise.all(
+    browse.items.flatMap((movie) => {
+      const movieUrl = `${context.baseURL}/api/movies/${String(movie.id)}`;
+      return [
+        ignoreStatuses(request.put(`${movieUrl}/review`, { data: { review: 'none' } })),
+        ignoreStatuses(request.delete(`${movieUrl}/watched`)),
+        ignoreStatuses(request.delete(`${movieUrl}/not-interested`)),
+        ignoreStatuses(request.delete(`${movieUrl}/watchlist`)),
+      ];
+    }),
   );
+}
+
+function sleep(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, milliseconds);
+  });
 }
 
 function forYouPage(page: Page): Locator {
   return page.locator('section.for-you-page');
 }
 
-function forYouRowWith(page: Page, title: string): Locator {
-  return page
-    .locator('section.for-you-row')
-    .filter({ has: page.getByRole('link', { name: title, exact: true }) });
+function rowSections(page: Page): Locator {
+  return forYouPage(page).locator('section.for-you-row');
 }
 
-function moreForYouRow(page: Page): Locator {
-  return page
-    .locator('section.for-you-row')
-    .filter({ has: page.getByRole('heading', { name: MORE_FOR_YOU_ROW, exact: true }) });
+function cardTitles(scope: Page | Locator): Locator {
+  return scope.locator('article.movie-card .movie-card-title a');
 }
 
-function cardIds(page: Page): Promise<number[]> {
-  return forYouPage(page)
-    .locator('.movie-card-title a')
-    .evaluateAll((links) =>
-      links.map((link) => Number((link.getAttribute('href') ?? '').split('/').at(-1))),
-    );
+function card(scope: Page | Locator, title: string): Locator {
+  const root: Page = 'page' in scope ? scope.page() : scope;
+  return scope
+    .locator('article.movie-card')
+    .filter({ has: root.getByRole('link', { name: title, exact: true }) });
 }
 
-function cardTitles(page: Page): Promise<string[]> {
-  return forYouPage(page).locator('.movie-card-title').allTextContents();
-}
-
-async function openForYou(page: Page): Promise<void> {
-  await page.goto(`${context.baseURL}/for-you`);
-  await expect(page.getByRole('heading', { name: 'For You', exact: true })).toBeVisible({
-    timeout: context.waitBudgetMs,
-  });
-  await expect
-    .poll(() => cardIds(page), { timeout: context.waitBudgetMs })
-    .toHaveLength(FOR_YOU_TAKE);
-}
-
-function idsOf(items: ReadonlyArray<ForYouItem>): number[] {
-  return items.map((item) => Number(item.id));
-}
-
-function titlesOf(items: ReadonlyArray<ForYouItem>): string[] {
-  return items.map((item) => item.title);
+function cardIds(scope: Page | Locator): Promise<number[]> {
+  return cardTitles(scope).evaluateAll((links) =>
+    links.map((link) => Number((link.getAttribute('href') ?? '').split('/').at(-1))),
+  );
 }
 
 async function markNoReload(page: Page): Promise<void> {
@@ -559,105 +256,270 @@ async function expectNoReload(page: Page, action: string): Promise<void> {
   expect(marker, `${action} must not reload the page`).toBe('kept');
 }
 
-test.describe('DEV-517 For You review journey', () => {
-  test('DEV-517 SMOKE-001 Load more appends the next ranked page without reload or reordering', async ({
+async function openForYou(page: Page): Promise<void> {
+  await page.goto(`${context.baseURL}/for-you`);
+  await expect(page.getByRole('heading', { name: 'For You', exact: true })).toBeVisible({
+    timeout: context.waitBudgetMs,
+  });
+  await expect
+    .poll(() => rowSections(page).count(), { timeout: context.waitBudgetMs })
+    .toBeGreaterThan(0);
+}
+
+/**
+ * Scrolls to the bottom until the end marker replaces the sentinel, returning the row count
+ * observed after every scroll so the six-row reveal step can be checked.
+ */
+async function revealEveryRow(page: Page): Promise<number[]> {
+  const counts: number[] = [];
+  for (let attempt = 0; attempt < REVEAL_ATTEMPTS; attempt += 1) {
+    counts.push(await rowSections(page).count());
+    if (await page.locator('.for-you-end-marker').isVisible()) {
+      return counts;
+    }
+    await page.evaluate(() => {
+      window.scrollTo(0, document.body.scrollHeight);
+    });
+    await page.waitForTimeout(REVEAL_SETTLE_MS);
+  }
+  throw new Error(
+    `For You reveal: the end marker never appeared after ${String(REVEAL_ATTEMPTS)} scroll steps (last row count ${String(counts.at(-1) ?? 0)})`,
+  );
+}
+
+test.describe('DEV-603 For You rows feed', () => {
+  test('DEV-603 SMOKE-001 shows eight rows first, six more per scroll and the Explore end marker', async ({
     page,
     request,
   }) => {
-    test.setTimeout(context.waitBudgetMs * 3);
+    test.setTimeout(context.waitBudgetMs * 4);
     try {
-      const plan = await prepareForYouJourney(request);
-      const initialIds = idsOf(plan.initial);
-      const appendedIds = idsOf(plan.appended);
+      await resetFeedbackState(request);
+      await importForYouCatalog(request);
+      await ensureSeedLiked(page, request);
+      const expected = await waitForSettledRows(request);
 
       await openForYou(page);
-      await expect.poll(() => cardIds(page), { timeout: context.waitBudgetMs }).toEqual(initialIds);
-      await markNoReload(page);
 
-      const loadMore = page.getByRole('button', { name: 'Load more', exact: true });
-      await expect(loadMore).toBeEnabled({ timeout: context.waitBudgetMs });
-      await loadMore.click();
+      const total = expected.rows.length;
+      const initial = Math.min(INITIAL_ROW_COUNT, total);
+      console.log(`DEV-603 SMOKE-001: composed rows = ${String(total)}`);
+      expect(await rowSections(page).count(), 'the first reveal stops at eight rows').toBe(initial);
+      await expect(page.locator('.for-you-end-marker')).toHaveCount(total > initial ? 0 : 1);
 
-      await expect
-        .poll(() => cardIds(page), { timeout: context.waitBudgetMs })
-        .toEqual([...initialIds, ...appendedIds]);
-      await expectNoReload(page, 'Load more');
+      const counts = await revealEveryRow(page);
+      if (total > INITIAL_ROW_COUNT) {
+        expect(counts.length, 'the feed needed more than one scroll step').toBeGreaterThan(1);
+        for (const [index, count] of counts.entries()) {
+          expect(
+            count,
+            `scroll step ${String(index)} reveals at most ${String(REVEAL_STEP)} more rows`,
+          ).toBeLessThanOrEqual(INITIAL_ROW_COUNT + REVEAL_STEP * (index + 1));
+        }
+        expect(counts.at(-1), 'the tail of the feed matches the endpoint').toBeGreaterThan(initial);
+      }
+      expect(counts.at(-1), 'every composed row is revealed').toBe(total);
 
-      const titles = await cardTitles(page);
-      expect(titles.slice(0, FOR_YOU_TAKE), 'the initial page stays in order').toEqual(
-        titlesOf(plan.initial),
+      const renderedKeys = await rowSections(page).evaluateAll((sections) =>
+        sections.map((section) => section.dataset.rowKey ?? ''),
       );
-      expect(titles.slice(FOR_YOU_TAKE), 'the appended page keeps ranked order').toEqual(
-        titlesOf(plan.appended),
+      expect(renderedKeys, 'rows render in the composed order').toEqual(
+        expected.rows.map((row) => row.key),
       );
 
-      const ids = await cardIds(page);
-      expect(new Set(ids).size, 'the appended page adds no duplicate cards').toBe(ids.length);
+      const headings = await rowSections(page).locator('h2').allTextContents();
+      expect(headings, 'the rendered headings match the formatted sentence per row kind').toEqual(
+        expected.rows.map((row) => expectedRowTitle(row)),
+      );
+
+      const endMarker = page.locator('.for-you-end-marker');
+      await expect(endMarker).toBeVisible({ timeout: context.waitBudgetMs });
+      await expect(endMarker).toContainText(END_MARKER_TEXT);
+      const explore = endMarker.getByRole('link', { name: 'Explore', exact: true });
+      await expect(explore).toHaveAttribute('href', EXPLORE_HREF);
+
+      await explore.click();
+      await expect(page).toHaveURL(new RegExp(`${EXPLORE_HREF}$`));
     } finally {
       await resetFeedbackState(request);
       await removeForYouCatalog(request);
     }
   });
 
-  test('DEV-517 SMOKE-002 Replace swaps in place and the retired movie stays absent for the visit', async ({
+  test('DEV-603 SMOKE-002 shows one evidence line under the title and the Watched badge', async ({
     page,
     request,
   }) => {
     test.setTimeout(context.waitBudgetMs * 4);
     try {
-      const plan = await prepareForYouJourney(request);
-      const initialIds = idsOf(plan.initial);
+      await resetFeedbackState(request);
+      await importForYouCatalog(request);
+      await ensureSeedLiked(page, request);
+      const settled = await waitForSettledRows(request);
 
-      await openForYou(page);
-      await expect.poll(() => cardIds(page), { timeout: context.waitBudgetMs }).toEqual(initialIds);
-      await markNoReload(page);
-
-      const moreIds = await moreForYouRow(page)
-        .locator('.movie-card-title a')
-        .evaluateAll((links) =>
-          links.map((link) => Number((link.getAttribute('href') ?? '').split('/').at(-1))),
-        );
-      const target = plan.initial.find((item) => moreIds.includes(Number(item.id)));
-      expect(target, 'a More for you card is available to replace').toBeDefined();
-      const targetId = Number((target as ForYouItem).id);
-      const initialIdSet = new Set(initialIds);
-      const replacement = (await readRanking(request, [targetId])).find(
-        (item) => !initialIdSet.has(Number(item.id)),
+      const evidenceRow = settled.rows.find((row) => row.kind === 'becauseYouLiked');
+      expect(evidenceRow, 'the settled feed composes a becauseYouLiked row').toBeDefined();
+      const withEvidence = (evidenceRow as Row).items.filter(
+        (item) => typeof item.evidence === 'string' && item.evidence !== '',
       );
       expect(
-        replacement,
-        `excluding ${(target as ForYouItem).title} leaves an unseen candidate outside the grid`,
+        withEvidence.length,
+        'the becauseYouLiked row carries at least one item with evidence',
+      ).toBeGreaterThan(0);
+      const otherRow = settled.rows.find((row) => row.kind !== 'becauseYouLiked');
+      expect(otherRow, 'the settled feed composes a second row of another kind').toBeDefined();
+      const otherItem = (otherRow as Row).items[0];
+
+      await openForYou(page);
+      await revealEveryRow(page);
+
+      const evidenceRowElement = rowSections(page).filter({
+        has: page.getByRole('heading', {
+          name: expectedRowTitle(evidenceRow as Row),
+          exact: true,
+        }),
+      });
+      await expect(evidenceRowElement).toHaveCount(1);
+
+      for (const item of (evidenceRow as Row).items) {
+        const cardElement = card(evidenceRowElement, item.movie.title);
+        const lines = cardElement.locator('.movie-card-evidence-line');
+        const evidence: string | null = item.evidence;
+        if (evidence === null || evidence === '') {
+          await expect(lines, `${item.movie.title} carries no evidence line`).toHaveCount(0);
+          continue;
+        }
+        await expect(lines, `${item.movie.title} carries exactly one evidence line`).toHaveCount(1);
+        await expect(lines).toHaveText(evidence);
+        await expect(lines).toHaveAttribute('title', evidence);
+        await expect(
+          cardElement.locator('.movie-card-title + .movie-card-evidence-line'),
+          'the evidence line sits directly under the title',
+        ).toHaveCount(1);
+      }
+
+      const otherRowElement = rowSections(page).filter({
+        has: page.getByRole('heading', {
+          name: expectedRowTitle(otherRow as Row),
+          exact: true,
+        }),
+      });
+      await expect(otherRowElement).toHaveCount(1);
+      await expect(
+        card(otherRowElement, otherItem.movie.title).locator('.movie-card-evidence-line'),
+        'a card of another row shows no evidence line',
+      ).toHaveCount(0);
+
+      // The composed feed drops a film once it is watched, so a Watched badge only survives on a
+      // rewatch row: watch the whole becauseYouLiked row and let the composer re-route it.
+      const rewatchIds = (evidenceRow as Row).items.map((item) => Number(item.movie.id));
+      for (const movieId of rewatchIds) {
+        const marked = await request.post(
+          `${context.baseURL}/api/movies/${String(movieId)}/watched`,
+        );
+        expect([200, 201, 204, 409], `watch movie ${String(movieId)} expected success`).toContain(
+          marked.status(),
+        );
+      }
+
+      const rewatchRows = await waitForSettledRows(request);
+      const watchedEntry = rewatchRows.rows
+        .flatMap((row) => row.items.map((item) => ({ row, item })))
+        .find((entry) => entry.item.movie.isWatched);
+      expect(
+        watchedEntry,
+        'the watched films re-compose into the feed with isWatched set',
       ).toBeDefined();
-      const replacementId = Number((replacement as ForYouItem).id);
-      const swappedIds = initialIds.map((id) => (id === targetId ? replacementId : id));
+      const watchedEntryRow = (watchedEntry as { row: Row; item: RowItem }).row;
+      const watchedTitle = (watchedEntry as { row: Row; item: RowItem }).item.movie.title;
 
-      await page
-        .getByRole('button', { name: `Replace ${(target as ForYouItem).title}`, exact: true })
-        .click();
-      await expect.poll(() => cardIds(page), { timeout: context.waitBudgetMs }).toEqual(swappedIds);
-      await expectNoReload(page, 'Replace');
+      await page.reload();
+      await expect(page.getByRole('heading', { name: 'For You', exact: true })).toBeVisible({
+        timeout: context.waitBudgetMs,
+      });
+      await revealEveryRow(page);
 
-      const titles = await cardTitles(page);
-      expect(titles, 'the swapped-in suggestion is rendered').toContain(
-        (replacement as ForYouItem).title,
+      const watchedRowElement = rowSections(page).filter({
+        has: page.getByRole('heading', {
+          name: expectedRowTitle(watchedEntryRow),
+          exact: true,
+        }),
+      });
+      await expect(watchedRowElement).toHaveCount(1);
+      await expect(
+        card(watchedRowElement, watchedTitle).getByRole('img', { name: 'Watched', exact: true }),
+        'the watched card exposes the Watched badge by accessible name',
+      ).toBeVisible();
+    } finally {
+      await resetFeedbackState(request);
+      await removeForYouCatalog(request);
+    }
+  });
+
+  test('DEV-603 SMOKE-003 changes only the actioned card, without a reload or a rows refetch', async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(context.waitBudgetMs * 4);
+    try {
+      await resetFeedbackState(request);
+      await importForYouCatalog(request);
+      await ensureSeedLiked(page, request);
+      const settled = await waitForSettledRows(request);
+      const likedRow =
+        settled.rows.find((row) => row.kind === 'becauseYouLiked') ?? settled.rows[0];
+      const target = likedRow.items.find((item) => !item.movie.isWatched) ?? likedRow.items[0];
+      const targetTitle = target.movie.title;
+
+      const rowsRequests: string[] = [];
+      page.on('request', (received) => {
+        if (received.url().includes(ROWS_PATH)) {
+          rowsRequests.push(received.url());
+        }
+      });
+
+      await openForYou(page);
+      await revealEveryRow(page);
+      await expect(
+        page.locator('.for-you-end-marker'),
+        'the page is scrolled past its first reveal to the end of the feed',
+      ).toBeVisible({ timeout: context.waitBudgetMs });
+      await expect.poll(() => rowsRequests.length, { timeout: context.waitBudgetMs }).toBe(1);
+      await markNoReload(page);
+
+      const rowElement = rowSections(page).filter({
+        has: page.getByRole('heading', { name: expectedRowTitle(likedRow), exact: true }),
+      });
+      const orderBefore = await cardIds(rowElement);
+      const targetCard = card(rowElement, targetTitle);
+      await expect(targetCard).toBeVisible({ timeout: context.waitBudgetMs });
+
+      const like = targetCard.getByRole('button', { name: `Like, ${targetTitle}`, exact: true });
+      await expect(like).toBeEnabled({ timeout: context.waitBudgetMs });
+      await like.click();
+      await expect(
+        targetCard.getByRole('button', {
+          name: `Clear liked review, ${targetTitle}`,
+          exact: true,
+        }),
+      ).toBeVisible({ timeout: context.waitBudgetMs });
+
+      await expectNoReload(page, 'Like');
+      expect(await cardIds(rowElement), 'the row keeps its order and card count').toEqual(
+        orderBefore,
       );
-      expect(await cardIds(page), 'the retired movie leaves the grid immediately').not.toContain(
-        targetId,
-      );
+      await expect.poll(() => rowsRequests.length, { timeout: context.waitBudgetMs }).toBe(1);
+      await expect(rowSections(page)).toHaveCount(settled.rows.length);
 
-      const loadMore = page.getByRole('button', { name: 'Load more', exact: true });
-      await expect(loadMore).toBeEnabled({ timeout: context.waitBudgetMs });
-      await loadMore.click();
-
-      await expect
-        .poll(async () => (await cardIds(page)).length, { timeout: context.waitBudgetMs })
-        .toBeGreaterThan(FOR_YOU_TAKE);
-      await expectNoReload(page, 'Load more after Replace');
-
-      const after = await cardIds(page);
-      expect(after.slice(0, FOR_YOU_TAKE), 'the swapped grid stays in place').toEqual(swappedIds);
-      expect(after, 'the retired movie never returns in this visit').not.toContain(targetId);
-      expect(new Set(after).size, 'the follow-on page adds no duplicates').toBe(after.length);
+      const otherTitles = (likedRow.items as RowItem[])
+        .map((item) => item.movie.title)
+        .filter((title) => title !== targetTitle);
+      for (const title of otherTitles) {
+        await expect(
+          card(rowElement, title).getByRole('button', { name: `Like, ${title}`, exact: true }),
+          `${title} keeps its like action`,
+        ).toBeVisible();
+      }
     } finally {
       await resetFeedbackState(request);
       await removeForYouCatalog(request);
