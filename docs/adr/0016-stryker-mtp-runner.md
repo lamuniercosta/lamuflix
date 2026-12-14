@@ -342,3 +342,62 @@ load was not measured. These are single samples, not CI proof.
 The 16 shards, the 150-minute cap and concurrency stay as they are. Lowering the cap back toward
 60 minutes needs one measured main run that includes this fix (push or `workflow_dispatch`).
 That is a separate decision.
+
+## Amendment: the local gate runs only the tests that can reach the change (chore/mutation-test-selection, 2026-12-14)
+
+Status: proposed, not yet ratified. It adopts the harness change recorded in
+`dotnet-agent-harness` ADR 0028 (section "Test selection", amended 2026-12-14). It changes no
+threshold, safeguard, exclusion, shard, CI step or tracked configuration.
+
+### Cause
+
+The local default from the DEV-451 amendment, `perTestInIsolation`, first runs every test in
+`LamuFlix.UnitTests` and `LamuFlix.Evaluation` (about 5,300) alone, to record what each one
+covers. For a one-file change that capture was about 85% of a 47-minute local run. It grows
+with the size of the suite, not with the size of the change.
+
+### Change
+
+- `scripts/run-mutation.ps1`, synced from the harness, picks the test classes that can reach
+  the changed files with a static reference walk (`scripts/_mutation-test-selection.ps1`) and
+  writes them into the generated config as `test-case-filter`. Stryker applies the filter at
+  test discovery, so the coverage capture runs only the selected tests.
+- The whole suite runs, as before, when selection cannot help: no test class reaches the
+  change, the selection is 60% or more of the test classes, the tracked config already sets
+  `test-case-filter`, `-WholeProject` is given, or the selector fails.
+- A narrowed PASS is the verdict. Tested mutants include NoCoverage, so leaving tests out can
+  only lower the score; every kill a narrowed PASS counts came from a selected test.
+- A narrowed FAIL is confirmed before it is reported. The mutants it left Survived or
+  NoCoverage are rerun against every eligible test with `coverage-analysis: off` and `mutate`
+  limited to their lines. If none is killed, the FAIL stands. If any is killed, or any is
+  static, or there are more than 25, or the confirm run cannot be matched, the whole project
+  reruns with every test and that run is the verdict.
+- `gates.mutation.testSelection: off` in `harness.yml`, or `-TestSelection off` for one run,
+  restores the old behaviour. `gates.mutation.testSelectionFallback: full` skips the confirm
+  step and always reruns the whole project.
+
+### Evidence
+
+- Filter safety (2026-12-14, scratch runs on a small change: 54 mutants, 7 test classes): the
+  same mutants with the same verdicts with and without `test-case-filter`; wall time 47 minutes
+  down to 2.7. On a larger change (730 mutants, 61 classes) every verdict matched as well.
+- Selector recall: scored against the 40 local gate reports under `%TEMP%\stryker` (5,688
+  killed mutants), no killing test was left out and no report fell back to the full suite.
+  Selection was 16% of the test classes at the median and 35% at most. The
+  one apparent miss in an earlier scoring was an index built from `main` scored against a
+  branch report; rebuilt from that branch, the killing class is selected.
+- Live gate run (2026-12-14, scratch worktree at e4948aab, the DEV-594 handler slice: a
+  38-line change to `SearchSubtitlesQueryHandler.cs`): the selector chose 3 of 599 test
+  classes in 7 seconds, Stryker found 93 tests, and 221 tested mutants scored 87.33. The
+  verdict, PASS, came from the narrowed run in 239 seconds. The 14 local full-suite gate
+  runs on that file from 8 to 10 December (200 to 280 tested mutants) took 28 to 45
+  minutes, 33 at the median.
+
+### Not changed here
+
+The tracked `stryker-config.json` (mtp/off), `scripts/ci-stryker-shard.sh` and the CI
+`-EvaluateReport` step, the 80 threshold, the share and span limits and their exemptions, the
+project exclusions and `-WholeProject`. `Stryker native exit for` is now printed once per
+Stryker run; `scripts/new-mutation-receipt.ps1` still reads the first, which is the narrowed
+run when selection applied. `mutation-timing.json` records every run and which one gave the
+verdict.
