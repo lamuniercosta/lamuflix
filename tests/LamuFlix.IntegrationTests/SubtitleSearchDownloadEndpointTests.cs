@@ -824,7 +824,7 @@ public sealed class SubtitleSearchDownloadEndpointTests(ApiHostFactory factory)
         root.GetProperty("quota").GetProperty("remainingDownloads").GetInt32().ShouldBe(8);
         var published = Path.Combine(library.Root, MovieFolder, "Subs", "Heat.1995.1080p-en.srt");
         File.Exists(published).ShouldBeTrue();
-        (await File.ReadAllBytesAsync(published, ct)).ShouldBe(content);
+        (await File.ReadAllBytesAsync(published, ct)).ShouldBe(DeclaredPayload(content));
         body.ShouldNotContain(library.Root);
         body.ShouldNotContain(SentinelKey);
     }
@@ -1346,7 +1346,7 @@ public sealed class SubtitleSearchDownloadEndpointTests(ApiHostFactory factory)
         published.ShouldBe(expectedFiles);
         foreach (var file in published)
         {
-            (await File.ReadAllBytesAsync(Path.Combine(subs, file), ct)).ShouldBe(SidecarPayload());
+            (await File.ReadAllBytesAsync(Path.Combine(subs, file), ct)).ShouldBe(DeclaredSidecarPayload());
         }
 
         using var list = await client.GetAsync(
@@ -2520,6 +2520,10 @@ public sealed class SubtitleSearchDownloadEndpointTests(ApiHostFactory factory)
 
     private static byte[] SidecarPayload() =>
         "1\n00:00:01,000 --> 00:00:02,000\nhello subtitle\n"u8.ToArray();
+
+    private static byte[] DeclaredSidecarPayload() => DeclaredPayload(SidecarPayload());
+
+    private static byte[] DeclaredPayload(byte[] content) => [0xEF, 0xBB, 0xBF, .. content];
 
     private static MovieDetails KnownDetails(string storedPath) =>
         KnownDetails(KnownId, storedPath);
