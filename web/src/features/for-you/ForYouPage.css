@@ -1,6 +1,6 @@
 .for-you-page {
   display: grid;
-  gap: var(--lamu-space-6);
+  gap: 2.25rem;
   min-width: 0;
 }
 
@@ -13,6 +13,38 @@
   display: grid;
   gap: var(--lamu-space-3);
   min-width: 0;
+}
+
+.for-you-row-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--lamu-space-3);
+  min-width: 0;
+}
+
+.for-you-row-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--color-boundary);
+  background: var(--color-booth);
+  color: var(--color-ink);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+.for-you-row-see-all {
+  margin-left: auto;
+  color: var(--color-ink);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.25rem;
+  white-space: nowrap;
 }
 
 .for-you-row-heading {
@@ -65,4 +97,34 @@
 .for-you-end-marker > p {
   margin: 0;
   color: var(--color-dim);
+}
+
+.movie-card-watched-badge {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 1px solid var(--color-boundary);
+  background: var(--color-booth);
+  color: var(--color-ink);
+  font-size: 1rem;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.movie-card-evidence-line {
+  display: -webkit-box;
+  margin: 0.5rem 0 0;
+  overflow: hidden;
+  color: var(--color-dim);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+  text-overflow: ellipsis;
 }

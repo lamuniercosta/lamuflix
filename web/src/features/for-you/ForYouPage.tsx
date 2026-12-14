@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import MovieCard from '../../library/MovieCard';
 import '../../library/library.css';
+import type { components } from '../../api/types';
 import { MovieCarousel } from '../../ui/MovieCarousel';
+import { toUrlQuery } from '../library/filterQuery';
 import { useForYouRows } from './forYouApi';
+import { formatRowTitle } from './forYouRowTitle';
 import {
   INITIAL_ROW_COUNT,
   SCROLL_THROTTLE_MS,
@@ -27,6 +30,23 @@ const LIBRARY_HREF = '/';
 const EXPLORE_HREF = '/explore';
 const EXPLORE_LABEL = 'Explore';
 const END_MARKER_TEXT = "You've reached the end of your rows.";
+const REWATCH_PILL_LABEL = 'Rewatch';
+
+type RecommendationRow = components['schemas']['RecommendationRowDto'];
+
+function seeAllHref(row: RecommendationRow): string {
+  if (!row.seeAll) {
+    return LIBRARY_HREF;
+  }
+  const query = toUrlQuery({
+    genreIds: row.seeAll.genreIds ?? [],
+    actorIds: row.seeAll.actorIds ?? [],
+    directorId: row.seeAll.directorId ?? null,
+    sort: row.seeAll.sort,
+    direction: row.seeAll.direction,
+  });
+  return query ? `/?${query}` : LIBRARY_HREF;
+}
 
 export default function ForYouPage({ onOpenMovie }: ForYouPageProps) {
   const pageHeadingId = useId();
@@ -141,19 +161,39 @@ export default function ForYouPage({ onOpenMovie }: ForYouPageProps) {
           </a>
         </div>
       ) : null}
-      {visibleRows.map((row) => (
-        <section key={row.key} className="for-you-row" data-row-key={row.key}>
-          <MovieCarousel label={row.key}>
-            {row.items.map((item) => (
-              <MovieCard
-                key={`${row.key}-${item.movie.id}`}
-                movie={item.movie}
-                onOpenMovie={onOpenMovie}
-              />
-            ))}
-          </MovieCarousel>
-        </section>
-      ))}
+      {visibleRows.map((row) => {
+        const rowHeadingId = `${pageHeadingId}-${row.key}`;
+        const title = formatRowTitle(row);
+        return (
+          <section
+            key={row.key}
+            className="for-you-row"
+            data-row-key={row.key}
+            aria-labelledby={rowHeadingId}
+          >
+            <div className="for-you-row-header">
+              <h2 id={rowHeadingId} className="for-you-row-heading">
+                {title}
+              </h2>
+              {row.rewatch ? <span className="for-you-row-pill">{REWATCH_PILL_LABEL}</span> : null}
+              {row.seeAll ? (
+                <a className="for-you-row-see-all" href={seeAllHref(row)}>
+                  See all {row.seeAll.count} →
+                </a>
+              ) : null}
+            </div>
+            <MovieCarousel label={title} variant="row">
+              {row.items.map((item) => (
+                <MovieCard
+                  key={`${row.key}-${item.movie.id}`}
+                  movie={item.movie}
+                  onOpenMovie={onOpenMovie}
+                />
+              ))}
+            </MovieCarousel>
+          </section>
+        );
+      })}
       {unrevealedRemain ? (
         <div className="for-you-skeleton-row" aria-hidden="true">
           <span className="for-you-skeleton-card" />

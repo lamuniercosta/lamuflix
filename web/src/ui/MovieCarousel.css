@@ -34,6 +34,11 @@
   min-width: 0;
 }
 
+.movie-carousel--row .movie-carousel-item {
+  flex-basis: var(--library-grid-min);
+  width: var(--library-grid-min);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .movie-carousel-viewport {
     scroll-behavior: auto;
