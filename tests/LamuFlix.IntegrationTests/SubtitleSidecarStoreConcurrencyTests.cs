@@ -50,8 +50,9 @@ public sealed class SubtitleSidecarStoreConcurrencyTests
         results.Count(result => result == SubtitleSidecarWriteResult.Created).ShouldBe(1);
         results.Count(result => result == SubtitleSidecarWriteResult.AlreadyPresent).ShouldBe(1);
         var content = await File.ReadAllBytesAsync(Path.Combine(root, MovieFolder, SidecarFileName), ct);
-        content.Length.ShouldBe(64);
-        content.ShouldAllBe(value => value == content[0]);
+        content.Take(3).ShouldBe(new byte[] { 0xEF, 0xBB, 0xBF });
+        content.Skip(3).Count().ShouldBe(64);
+        content.Skip(3).ShouldAllBe(value => value == content[3]);
     }
 
     [Fact]

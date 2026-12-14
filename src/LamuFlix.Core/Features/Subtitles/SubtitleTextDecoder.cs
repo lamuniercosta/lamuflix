@@ -43,10 +43,13 @@ public static class SubtitleTextDecoder
         && ((payload[0] == 0x00 && payload[1] == 0x00 && payload[2] == 0xFE && payload[3] == 0xFF)
             || (payload[0] == 0xFF && payload[1] == 0xFE && payload[2] == 0x00 && payload[3] == 0x00));
 
+    public static bool HasUtf8ByteOrderMark(ReadOnlySpan<byte> payload) =>
+        payload.Length >= 3 && payload[0] == Utf8BomFirst && payload[1] == Utf8BomSecond && payload[2] == Utf8BomThird;
+
+    public static bool IsStrictUtf8(ReadOnlySpan<byte> payload) => TryDecodeStrictUtf8(payload, out _);
+
     private static ReadOnlySpan<byte> StripUtf8ByteOrderMark(ReadOnlySpan<byte> payload) =>
-        payload.Length >= 3 && payload[0] == Utf8BomFirst && payload[1] == Utf8BomSecond && payload[2] == Utf8BomThird
-            ? payload[3..]
-            : payload;
+        HasUtf8ByteOrderMark(payload) ? payload[3..] : payload;
 
     private static bool TryDecodeStrictUtf8(ReadOnlySpan<byte> payload, out string text)
     {

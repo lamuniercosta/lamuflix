@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using LamuFlix.Core.Domain;
 using LamuFlix.Core.Options;
 using LamuFlix.Core.Pipeline;
+using LamuFlix.Core.Features.Subtitles;
 using LamuFlix.Core.Ports;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
@@ -27,6 +28,7 @@ public sealed partial class SubtitleSidecarStore(
     private const string SizeKey = "Subtitle";
     private const string SizeMessage = "The subtitle sidecar exceeds the configured serving bound.";
     private const int ErrnoExist = 17; // EEXIST on Linux and macOS.
+    private const int Utf8ByteOrderMarkLength = 3;
 
     public Task<bool> ExistsAsync(
         LibraryPath folder,
@@ -328,6 +330,7 @@ public sealed partial class SubtitleSidecarStore(
         ReadOnlyMemory<byte> content,
         CancellationToken cancellationToken)
     {
+        var declared = DeclaredAsUtf8(content);
         var stream = new FileStream(
             temp,
             FileMode.CreateNew,
@@ -337,10 +340,25 @@ public sealed partial class SubtitleSidecarStore(
             FileOptions.Asynchronous);
         await using (stream.ConfigureAwait(false))
         {
-            await stream.WriteAsync(content, cancellationToken).ConfigureAwait(false);
+            await stream.WriteAsync(declared, cancellationToken).ConfigureAwait(false);
             await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
         }
     }
+
+    private static ReadOnlyMemory<byte> DeclaredAsUtf8(ReadOnlyMemory<byte> content)
+    {
+        if (SubtitleTextDecoder.HasUtf8ByteOrderMark(content.Span) || !SubtitleTextDecoder.IsStrictUtf8(content.Span))
+        {
+            return content;
+        }
+
+        var declared = new byte[content.Length + Utf8ByteOrderMarkLength];
+        Utf8ByteOrderMark.CopyTo(declared);
+        content.CopyTo(declared.AsMemory(Utf8ByteOrderMarkLength));
+        return declared;
+    }
+
+    private static ReadOnlySpan<byte> Utf8ByteOrderMark => [0xEF, 0xBB, 0xBF];
 
     private static async Task<byte[]> ReadBoundedAsync(
         Stream stream,
