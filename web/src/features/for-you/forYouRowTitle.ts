@@ -16,32 +16,24 @@ function genrePlural(name: string): string {
   return GENRE_PLURALS[name] ?? `${name}s`;
 }
 
+type RowKind = RecommendationRow['kind'];
+type RowTitleFactory = (subjectName: string, subjectId: string | number) => string;
+
+const ROW_TITLE_FACTORIES: Record<RowKind, RowTitleFactory> = {
+  series: () => 'Next in a series',
+  becauseYouLiked: (name) => `Because you liked ${name}`,
+  recent: () => 'Recently added',
+  short: () => 'Under 100 minutes',
+  genreToWatch: (name) => `${genrePlural(name)} to watch`,
+  highlyRated: () => 'Highly rated, not seen yet',
+  romcomsLoved: () => 'Rom-coms you loved',
+  genreLoved: (name) => `${genrePlural(name)} you loved`,
+  director: (name) => `More from ${name}`,
+  actor: (name) => `${name} films`,
+  highestRated: () => 'Your highest rated',
+  decadeLoved: (_name, id) => `${id}s favourites`,
+};
+
 export function formatRowTitle(row: Pick<RecommendationRow, 'kind' | 'subject'>): string {
-  const subjectName = row.subject?.name ?? '';
-  switch (row.kind) {
-    case 'series':
-      return 'Next in a series';
-    case 'becauseYouLiked':
-      return `Because you liked ${subjectName}`;
-    case 'recent':
-      return 'Recently added';
-    case 'short':
-      return 'Under 100 minutes';
-    case 'genreToWatch':
-      return `${genrePlural(subjectName)} to watch`;
-    case 'highlyRated':
-      return 'Highly rated, not seen yet';
-    case 'romcomsLoved':
-      return 'Rom-coms you loved';
-    case 'genreLoved':
-      return `${genrePlural(subjectName)} you loved`;
-    case 'director':
-      return `More from ${subjectName}`;
-    case 'actor':
-      return `${subjectName} films`;
-    case 'highestRated':
-      return 'Your highest rated';
-    case 'decadeLoved':
-      return `${row.subject?.id ?? ''}s favourites`;
-  }
+  return ROW_TITLE_FACTORIES[row.kind](row.subject?.name ?? '', row.subject?.id ?? '');
 }

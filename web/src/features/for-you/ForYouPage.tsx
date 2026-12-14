@@ -53,6 +53,79 @@ function seeAllHref(row: RecommendationRow): string {
   return query ? `/?${query}` : LIBRARY_HREF;
 }
 
+function patchRowItems(
+  rows: RecommendationRows['rows'],
+  rowKey: string,
+  movieId: number | string,
+  flags: MovieFeedbackFlags,
+): RecommendationRows['rows'] {
+  return rows.map((candidate) =>
+    candidate.key !== rowKey
+      ? candidate
+      : {
+          ...candidate,
+          items: candidate.items.map((item) =>
+            item.movie.id === movieId
+              ? {
+                  ...item,
+                  movie: { ...item.movie, isWatched: flags.isWatched, review: flags.review },
+                }
+              : item,
+          ),
+        },
+  );
+}
+
+interface ForYouRowSectionProps {
+  row: RecommendationRow;
+  pageHeadingId: string;
+  onOpenMovie?: (id: number | string) => void;
+  onFeedbackSaved: (rowKey: string, movieId: number | string, flags: MovieFeedbackFlags) => void;
+}
+
+function ForYouRowSection({
+  row,
+  pageHeadingId,
+  onOpenMovie,
+  onFeedbackSaved,
+}: ForYouRowSectionProps) {
+  const rowHeadingId = `${pageHeadingId}-${row.key}`;
+  const title = formatRowTitle(row);
+  return (
+    <section
+      key={row.key}
+      className="for-you-row"
+      data-row-key={row.key}
+      aria-labelledby={rowHeadingId}
+    >
+      <div className="for-you-row-header">
+        <h2 id={rowHeadingId} className="for-you-row-heading">
+          {title}
+        </h2>
+        {row.rewatch ? <span className="for-you-row-pill">{REWATCH_PILL_LABEL}</span> : null}
+        {row.seeAll ? (
+          <a className="for-you-row-see-all" href={seeAllHref(row)}>
+            See all {row.seeAll.count} →
+          </a>
+        ) : null}
+      </div>
+      <MovieCarousel label={title} variant="row">
+        {row.items.map((item) => (
+          <MovieCard
+            key={`${row.key}-${item.movie.id}`}
+            movie={item.movie}
+            onOpenMovie={onOpenMovie}
+            watched={item.movie.isWatched}
+            evidenceLine={item.evidence}
+            feedbackScopeKey={`${row.key}:${item.movie.id}`}
+            onFeedbackSaved={(flags) => onFeedbackSaved(row.key, item.movie.id, flags)}
+          />
+        ))}
+      </MovieCarousel>
+    </section>
+  );
+}
+
 export default function ForYouPage({ onOpenMovie }: ForYouPageProps) {
   const pageHeadingId = useId();
   const queryClient = useQueryClient();
@@ -67,30 +140,7 @@ export default function ForYouPage({ onOpenMovie }: ForYouPageProps) {
         return;
       }
       queryClient.setQueryData<RecommendationRows>(rowsQueryKey, (old) =>
-        old
-          ? {
-              ...old,
-              rows: old.rows.map((candidate) =>
-                candidate.key !== rowKey
-                  ? candidate
-                  : {
-                      ...candidate,
-                      items: candidate.items.map((item) =>
-                        item.movie.id === movieId
-                          ? {
-                              ...item,
-                              movie: {
-                                ...item.movie,
-                                isWatched: flags.isWatched,
-                                review: flags.review,
-                              },
-                            }
-                          : item,
-                      ),
-                    },
-              ),
-            }
-          : old,
+        old ? { ...old, rows: patchRowItems(old.rows, rowKey, movieId, flags) } : old,
       );
     },
     [queryClient],
@@ -129,51 +179,36 @@ export default function ForYouPage({ onOpenMovie }: ForYouPageProps) {
     if (!unrevealedRemain) {
       return;
     }
+    let observer: IntersectionObserver | undefined;
     const sentinel = sentinelRef.current;
-    if (!sentinel || typeof IntersectionObserver === 'undefined') {
-      return;
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          revealOnce();
-        }
-      },
-      { rootMargin: SENTINEL_ROOT_MARGIN },
-    );
-    observer.observe(sentinel);
-    return () => {
-      observer.disconnect();
-    };
-  }, [revealOnce, unrevealedRemain, effectiveVisibleCount]);
-
-  useEffect(() => {
-    if (!unrevealedRemain) {
-      return;
+    if (sentinel && typeof IntersectionObserver !== 'undefined') {
+      observer = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((entry) => entry.isIntersecting)) revealOnce();
+        },
+        { rootMargin: SENTINEL_ROOT_MARGIN },
+      );
+      observer.observe(sentinel);
     }
     let timer: ReturnType<typeof setTimeout> | undefined;
     const checkSentinel = () => {
       timer = undefined;
-      const sentinel = sentinelRef.current;
-      if (!sentinel) {
-        return;
-      }
-      if (isSentinelWithinRevealMargin(sentinel.getBoundingClientRect().top, window.innerHeight)) {
+      const node = sentinelRef.current;
+      if (
+        node &&
+        isSentinelWithinRevealMargin(node.getBoundingClientRect().top, window.innerHeight)
+      ) {
         revealOnce();
       }
     };
     const onScroll = () => {
-      if (timer !== undefined) {
-        return;
-      }
-      timer = setTimeout(checkSentinel, SCROLL_THROTTLE_MS);
+      if (timer === undefined) timer = setTimeout(checkSentinel, SCROLL_THROTTLE_MS);
     };
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => {
+      observer?.disconnect();
       window.removeEventListener('scroll', onScroll);
-      if (timer !== undefined) {
-        clearTimeout(timer);
-      }
+      if (timer !== undefined) clearTimeout(timer);
     };
   }, [revealOnce, unrevealedRemain, effectiveVisibleCount]);
 
@@ -205,48 +240,20 @@ export default function ForYouPage({ onOpenMovie }: ForYouPageProps) {
           </a>
         </div>
       ) : null}
-      {visibleRows.map((row) => {
-        const rowHeadingId = `${pageHeadingId}-${row.key}`;
-        const title = formatRowTitle(row);
-        return (
-          <section
-            key={row.key}
-            className="for-you-row"
-            data-row-key={row.key}
-            aria-labelledby={rowHeadingId}
-          >
-            <div className="for-you-row-header">
-              <h2 id={rowHeadingId} className="for-you-row-heading">
-                {title}
-              </h2>
-              {row.rewatch ? <span className="for-you-row-pill">{REWATCH_PILL_LABEL}</span> : null}
-              {row.seeAll ? (
-                <a className="for-you-row-see-all" href={seeAllHref(row)}>
-                  See all {row.seeAll.count} →
-                </a>
-              ) : null}
-            </div>
-            <MovieCarousel label={title} variant="row">
-              {row.items.map((item) => (
-                <MovieCard
-                  key={`${row.key}-${item.movie.id}`}
-                  movie={item.movie}
-                  onOpenMovie={onOpenMovie}
-                  watched={item.movie.isWatched}
-                  evidenceLine={item.evidence}
-                  feedbackScopeKey={`${row.key}:${item.movie.id}`}
-                  onFeedbackSaved={(flags) => patchOccurrence(row.key, item.movie.id, flags)}
-                />
-              ))}
-            </MovieCarousel>
-          </section>
-        );
-      })}
+      {visibleRows.map((row) => (
+        <ForYouRowSection
+          key={row.key}
+          row={row}
+          pageHeadingId={pageHeadingId}
+          onOpenMovie={onOpenMovie}
+          onFeedbackSaved={patchOccurrence}
+        />
+      ))}
       {unrevealedRemain ? (
         <div className="for-you-skeleton-row" aria-hidden="true">
-          <span className="for-you-skeleton-card" />
-          <span className="for-you-skeleton-card" />
-          <span className="for-you-skeleton-card" />
+          {[0, 1, 2].map((index) => (
+            <span key={index} className="for-you-skeleton-card" />
+          ))}
         </div>
       ) : null}
       {unrevealedRemain ? (
