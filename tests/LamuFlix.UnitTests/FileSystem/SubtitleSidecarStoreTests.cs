@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using LamuFlix.Core.Domain;
@@ -182,7 +183,7 @@ public sealed class SubtitleSidecarStoreTests
     }
 
     [Fact]
-    public async Task CreateAsync_AbsentSidecar_CreatesExactBasenameAtomicallyWithExactBytes()
+    public async Task CreateAsync_AbsentSidecar_CreatesExactBasenameAtomicallyWithDeclaredUtf8Bytes()
     {
         // arrange
         using var library = new TemporaryDirectory();
@@ -198,8 +199,66 @@ public sealed class SubtitleSidecarStoreTests
         result.ShouldBe(SubtitleSidecarWriteResult.Created);
         var created = Path.Combine(library.Root, MovieFolder, SidecarFileName);
         var written = await File.ReadAllBytesAsync(created, ct);
-        written.ShouldBe(content);
+        written.ShouldBe(DeclaredSidecarPayload());
         Directory.GetFiles(Path.Combine(library.Root, MovieFolder), "*.tmp").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task CreateAsync_ContentWithoutByteOrderMark_DeclaresUtf8()
+    {
+        // arrange
+        using var library = new TemporaryDirectory();
+        library.WriteFile(Path.Combine(MovieFolder, PrimaryFileName), PrimaryPayload());
+        var store = CreateStore(library.Root);
+        var ct = TestContext.Current.CancellationToken;
+        var content = "1\n00:00:01,000 --> 00:00:02,000\nAção e atenção\n"u8.ToArray();
+
+        // act
+        await store.CreateAsync(new LibraryPath(MovieFolder), PrimaryFileName, content, ct);
+
+        // assert
+        var written = await File.ReadAllBytesAsync(
+            Path.Combine(library.Root, MovieFolder, SidecarFileName), ct);
+        written.Take(3).ShouldBe(new byte[] { 0xEF, 0xBB, 0xBF });
+        written.Skip(3).ShouldBe(content);
+    }
+
+    [Fact]
+    public async Task CreateAsync_ContentAlreadyDeclaredUtf8_KeepsASingleByteOrderMark()
+    {
+        // arrange
+        using var library = new TemporaryDirectory();
+        library.WriteFile(Path.Combine(MovieFolder, PrimaryFileName), PrimaryPayload());
+        var store = CreateStore(library.Root);
+        var ct = TestContext.Current.CancellationToken;
+        var content = DeclaredSidecarPayload();
+
+        // act
+        await store.CreateAsync(new LibraryPath(MovieFolder), PrimaryFileName, content, ct);
+
+        // assert
+        var written = await File.ReadAllBytesAsync(
+            Path.Combine(library.Root, MovieFolder, SidecarFileName), ct);
+        written.ShouldBe(content);
+    }
+
+    [Fact]
+    public async Task CreateAsync_Windows1252Content_LeavesBytesUndeclared()
+    {
+        // arrange
+        using var library = new TemporaryDirectory();
+        library.WriteFile(Path.Combine(MovieFolder, PrimaryFileName), PrimaryPayload());
+        var store = CreateStore(library.Root);
+        var ct = TestContext.Current.CancellationToken;
+        var content = new byte[] { 0x31, 0x0A, 0x41, 0xE7, 0xE3, 0x6F, 0x0A };
+
+        // act
+        await store.CreateAsync(new LibraryPath(MovieFolder), PrimaryFileName, content, ct);
+
+        // assert
+        var written = await File.ReadAllBytesAsync(
+            Path.Combine(library.Root, MovieFolder, SidecarFileName), ct);
+        written.ShouldBe(content);
     }
 
     [Fact]
@@ -379,7 +438,50 @@ public sealed class SubtitleSidecarStoreTests
         result.Outcome.ShouldBe(SubtitlePublishOutcome.Published);
         result.FileName.ShouldBe("Heat.1995.1080p-pt-BR.srt");
         var published = Path.Combine(library.Root, MovieFolder, "Subs", result.FileName);
-        (await File.ReadAllBytesAsync(published, ct)).ShouldBe(content);
+        (await File.ReadAllBytesAsync(published, ct)).ShouldBe(DeclaredSidecarPayload());
+    }
+
+    [Fact]
+    public async Task PublishToSubsAsync_Utf8ContentWithoutByteOrderMark_DeclaresUtf8OnDisk()
+    {
+        // arrange
+        using var library = new TemporaryDirectory();
+        library.WriteFile(Path.Combine(MovieFolder, PrimaryFileName), PrimaryPayload());
+        var store = CreateStore(library.Root);
+        var ct = TestContext.Current.CancellationToken;
+        var content = "1\n00:00:01,000 --> 00:00:02,000\nAção e atenção\n"u8.ToArray();
+
+        // act
+        var result = await store.PublishToSubsAsync(
+            new LibraryPath(MovieFolder), PrimaryFileName, "pt-BR", content, 10, ct);
+
+        // assert
+        result.Outcome.ShouldBe(SubtitlePublishOutcome.Published);
+        var published = await File.ReadAllBytesAsync(
+            Path.Combine(library.Root, MovieFolder, "Subs", result.FileName), ct);
+        published.Take(3).ShouldBe(new byte[] { 0xEF, 0xBB, 0xBF });
+        published.Skip(3).ShouldBe(content);
+    }
+
+    [Fact]
+    public async Task PublishToSubsAsync_Windows1252Content_LeavesBytesUndeclared()
+    {
+        // arrange
+        using var library = new TemporaryDirectory();
+        library.WriteFile(Path.Combine(MovieFolder, PrimaryFileName), PrimaryPayload());
+        var store = CreateStore(library.Root);
+        var ct = TestContext.Current.CancellationToken;
+        var content = new byte[] { 0x31, 0x0A, 0x41, 0xE7, 0xE3, 0x6F, 0x0A };
+
+        // act
+        var result = await store.PublishToSubsAsync(
+            new LibraryPath(MovieFolder), PrimaryFileName, "pt-BR", content, 10, ct);
+
+        // assert
+        result.Outcome.ShouldBe(SubtitlePublishOutcome.Published);
+        var published = await File.ReadAllBytesAsync(
+            Path.Combine(library.Root, MovieFolder, "Subs", result.FileName), ct);
+        published.ShouldBe(content);
     }
 
     [Fact]
@@ -559,6 +661,8 @@ public sealed class SubtitleSidecarStoreTests
 
     private static byte[] SidecarPayload() =>
         "1\n00:00:01,000 --> 00:00:02,000\nhello subtitle\n"u8.ToArray();
+
+    private static byte[] DeclaredSidecarPayload() => [0xEF, 0xBB, 0xBF, .. SidecarPayload()];
 
     private static void CreateFileLinkOrFail(string linkPath, string targetPath)
     {
