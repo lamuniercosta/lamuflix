@@ -3,7 +3,7 @@
   "isRoot": true,
   "tools": {
     "jetbrains.resharper.globaltools": {
-      "version": "2026.3.0.2",
+      "version": "2026.3.1",
       "commands": [
         "jb"
       ],
@@ -17,7 +17,7 @@
       "rollForward": false
     },
     "dotnet-ef": {
-      "version": "10.0.15",
+      "version": "10.0.16",
       "commands": [
         "dotnet-ef"
       ],
