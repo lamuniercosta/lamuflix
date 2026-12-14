@@ -17,7 +17,7 @@ public sealed record RecommendationOptions : IValidatableObject
 
     private const int DefaultDiscoveryWeightWatched = 1;
 
-    public const double DefaultRecencyFloor = 0.25;
+    private const double DefaultRecencyFloor = 0.25;
 
     private static readonly string[] DefaultStrongReasonCriteria = ["Collection", "Director", "Themes"];
 
