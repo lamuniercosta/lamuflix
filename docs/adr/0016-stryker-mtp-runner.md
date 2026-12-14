@@ -345,9 +345,9 @@ That is a separate decision.
 
 ## Amendment: the local gate runs only the tests that can reach the change (chore/mutation-test-selection, 2026-12-14)
 
-Status: proposed, not yet ratified. It adopts the harness change recorded in
-`dotnet-agent-harness` ADR 0028 (section "Test selection", amended 2026-12-14). It changes no
-threshold, safeguard, exclusion, shard, CI step or tracked configuration.
+Status: accepted. The owner ratified this amendment on 2026-12-14. It adopts the harness change
+recorded in `dotnet-agent-harness` ADR 0028 (section "Test selection", amended 2026-12-14). It
+changes no threshold, safeguard, exclusion, shard, CI step or tracked configuration.
 
 ### Cause
 
