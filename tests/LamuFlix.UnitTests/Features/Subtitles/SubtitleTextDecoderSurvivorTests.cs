@@ -60,6 +60,19 @@ public sealed class SubtitleTextDecoderSurvivorTests
     }
 
     [Fact]
+    public void Decode_ThreeByteUtf32BePrefix_Windows1252Fallback()
+    {
+        // arrange
+        byte[] payload = [0x00, 0x00, 0xFE];
+
+        // act
+        var result = SubtitleTextDecoder.Decode(payload);
+
+        // assert
+        result.ShouldBe("\0\0þ");
+    }
+
+    [Fact]
     public void Decode_AlmostUtf32BeFirstTwoBytesDiffer_Windows1252Fallback()
     {
         // arrange
