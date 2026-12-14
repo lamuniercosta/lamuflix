@@ -134,6 +134,12 @@ export class OutsideLibraryMutationError extends Error {
   }
 }
 
+function assertChoiceRequestSucceeded(status: number): void {
+  if (status !== 204) {
+    throw new OutsideLibraryMutationError(status);
+  }
+}
+
 export async function recordOutsideLibraryChoice(
   tmdbId: number,
   choice: OutsideLibraryChoice,
@@ -142,16 +148,12 @@ export async function recordOutsideLibraryChoice(
     params: { path: { tmdbId } },
     body: { choice },
   });
-  if (response.status !== 204) {
-    throw new OutsideLibraryMutationError(response.status);
-  }
+  assertChoiceRequestSucceeded(response.status);
 }
 
 export async function removeOutsideLibraryChoice(tmdbId: number): Promise<void> {
   const { response } = await client.DELETE('/api/recommendations/not-in-library/{tmdbId}/choice', {
     params: { path: { tmdbId } },
   });
-  if (response.status !== 204) {
-    throw new OutsideLibraryMutationError(response.status);
-  }
+  assertChoiceRequestSucceeded(response.status);
 }

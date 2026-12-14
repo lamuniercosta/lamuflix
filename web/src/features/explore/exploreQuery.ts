@@ -147,26 +147,23 @@ export function parseExploreQuery(input?: string | URLSearchParams | URL): Explo
   };
 }
 
+function boundedIntOr(value: unknown, minimum: number, maximum: number, fallback: number): number {
+  return typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= minimum &&
+    value <= maximum
+    ? value
+    : fallback;
+}
+
 export function normalizeExploreQuery(
   input: Partial<ExploreQueryState> | undefined,
 ): ExploreQueryState {
   if (!input) {
     return defaultState();
   }
-  const page =
-    typeof input.page === 'number' &&
-    Number.isInteger(input.page) &&
-    input.page >= DEFAULT_PAGE &&
-    input.page <= MAX_INT32
-      ? input.page
-      : DEFAULT_PAGE;
-  const pageSize =
-    typeof input.pageSize === 'number' &&
-    Number.isInteger(input.pageSize) &&
-    input.pageSize >= MIN_PAGE_SIZE &&
-    input.pageSize <= MAX_PAGE_SIZE
-      ? input.pageSize
-      : DEFAULT_PAGE_SIZE;
+  const page = boundedIntOr(input.page, DEFAULT_PAGE, MAX_INT32, DEFAULT_PAGE);
+  const pageSize = boundedIntOr(input.pageSize, MIN_PAGE_SIZE, MAX_PAGE_SIZE, DEFAULT_PAGE_SIZE);
   return {
     page,
     pageSize,
@@ -225,24 +222,28 @@ export function withExploreFilters(
   });
 }
 
+function copyState(state: ExploreQueryState): ExploreQueryState {
+  return { ...state, seeds: [...state.seeds], decades: [...state.decades] };
+}
+
+function toggleValue<T>(values: readonly T[], value: T): T[] {
+  return values.includes(value)
+    ? values.filter((candidate) => candidate !== value)
+    : [...values, value];
+}
+
 export function toggleExploreSeed(state: ExploreQueryState, seed: string): ExploreQueryState {
   if (!isValidExploreSeed(seed)) {
-    return { ...state, seeds: [...state.seeds], decades: [...state.decades] };
+    return copyState(state);
   }
   const normalized = normalizeExploreQuery(state);
-  const seeds = normalized.seeds.includes(seed)
-    ? normalized.seeds.filter((value) => value !== seed)
-    : [...normalized.seeds, seed];
-  return { ...normalized, page: DEFAULT_PAGE, seeds };
+  return { ...normalized, page: DEFAULT_PAGE, seeds: toggleValue(normalized.seeds, seed) };
 }
 
 export function toggleExploreDecade(state: ExploreQueryState, decade: number): ExploreQueryState {
   if (!isValidExploreDecade(decade)) {
-    return { ...state, seeds: [...state.seeds], decades: [...state.decades] };
+    return copyState(state);
   }
   const normalized = normalizeExploreQuery(state);
-  const decades = normalized.decades.includes(decade)
-    ? normalized.decades.filter((value) => value !== decade)
-    : [...normalized.decades, decade];
-  return { ...normalized, page: DEFAULT_PAGE, decades };
+  return { ...normalized, page: DEFAULT_PAGE, decades: toggleValue(normalized.decades, decade) };
 }

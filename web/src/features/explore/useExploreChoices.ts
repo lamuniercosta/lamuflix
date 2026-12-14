@@ -62,6 +62,21 @@ function withoutKey<T>(source: Record<number, T>, key: number): Record<number, T
   return next;
 }
 
+function withOwnerSequence(
+  source: Record<number, number>,
+  ids: Iterable<number>,
+  sequence: number,
+  exceptId?: number,
+): Record<number, number> {
+  const next = { ...source };
+  for (const id of ids) {
+    if (id !== exceptId) {
+      next[id] = sequence;
+    }
+  }
+  return next;
+}
+
 function withoutOwner(source: Record<number, number>, sequence: number): Record<number, number> {
   const next = { ...source };
   for (const id of Object.keys(next).map(Number)) {
@@ -164,25 +179,16 @@ export default function useExploreChoices({
     }
 
     if (owner.deleteSettled) {
-      setExcluded((current) => {
-        const next = { ...current };
-        for (const id of added) {
-          if (id !== owner.tmdbId) {
-            next[id] = owner.sequence;
-          }
-        }
-        return next;
-      });
+      setExcluded((current) => withOwnerSequence(current, added, owner.sequence, owner.tmdbId));
       return;
     }
 
-    const next = { ...refillOwners.current };
-    for (const id of added) {
-      if (id !== owner.tmdbId) {
-        next[id] = owner.sequence;
-      }
-    }
-    refillOwners.current = next;
+    refillOwners.current = withOwnerSequence(
+      refillOwners.current,
+      added,
+      owner.sequence,
+      owner.tmdbId,
+    );
   }, [incomingCards]);
 
   useEffect(() => {
@@ -340,13 +346,7 @@ export default function useExploreChoices({
           .map(([id]) => Number(id));
         const refills = [...new Set([...observed, ...tracked])];
         if (refills.length > 0) {
-          setExcluded((state) => {
-            const next = { ...state };
-            for (const id of refills) {
-              next[id] = operation.sequence;
-            }
-            return next;
-          });
+          setExcluded((state) => withOwnerSequence(state, refills, operation.sequence));
         }
         await refetchCurrentPage();
       } catch {
