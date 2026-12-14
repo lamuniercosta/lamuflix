@@ -135,10 +135,10 @@ A record of a play launch.
 _Avoid_: watch log, history entry
 
 **Recommendation**
-A suggested library movie from the details page, the library For You grid, or Related. The separate read-only **Not in your library yet** section is discovery, not a library recommendation.
+A suggested library movie from the details page, the For You rows feed, or Related. The separate read-only **Not in your library yet** section is discovery, not a library recommendation.
 
 **Outside-library recommendation**
-A movie outside the library surfaced in the dedicated Not in your library yet For You row from TMDb recommendations contributed by eligible library seeds and by eligible marked-title seeds. A title with an Outside-library choice is excluded by exact TMDb movie ID before candidate-specific evidence resolution; same-collection siblings remain eligible. The main For You list and Related stay library-only.
+A movie outside the library surfaced in the dedicated Not in your library yet For You row from TMDb recommendations contributed by eligible library seeds and by eligible marked-title seeds. A title with an Outside-library choice is excluded by exact TMDb movie ID before candidate-specific evidence resolution; same-collection siblings remain eligible. The For You rows feed and Related stay library-only.
 _Avoid_: wanted movie, read-only row
 
 **Marked-title seed**
@@ -150,7 +150,7 @@ One local choice for an outside-library TMDb movie ID in Not in your library yet
 _Avoid_: rating, review, verdict
 
 **Reason**
-A caller-safe explanation attached to a recommendation. For you places the best strong seed line first in the existing `reasons` list, followed by that pair's shared-similarity evidence. The seed templates are constants in `RecommendationReasonBuilder` and mirror this table:
+A caller-safe explanation attached to a recommendation. The For You rows feed places the best strong seed line first in the existing `reasons` list, followed by that pair's shared-similarity evidence; Related carries the pair's shared-similarity evidence. The seed templates are constants in `RecommendationReasonBuilder` and mirror this table:
 
 | Seed signal | Seed reason |
 | --- | --- |
@@ -161,7 +161,7 @@ A caller-safe explanation attached to a recommendation. For you places the best 
 _Avoid_: the superseded For you "Matches your viewing history", "Matches your {genre} interest", and "No shared features identified" lines
 
 **Taste Profile**
-The viewing-history aggregate retained as a per-seed recency input: recency-weighted playback timestamps by movie, plus the genre preferences derived from that history. For you does not score against a profile centroid or blend; it ranks by pairwise similarity to the owner's nearest seeds and uses the profile only to decay positive seed weights where playback exists. Genre preferences remain informational and are not a ranking input.
+The viewing-history aggregate retained as a per-seed recency input: recency-weighted playback timestamps by movie, plus the genre preferences derived from that history. The rows feed and Related do not score against a profile centroid or blend; they rank by pairwise similarity to individual seeds and use the profile only to decay positive seed weights where playback exists. Genre preferences remain informational and are not a ranking input.
 _Avoid_: taste centroid, profile blend, affinity score, plot centroid, taste profile recommendations
 
 **Feedback**
@@ -198,7 +198,7 @@ The overlap of two movies genre sets, weighted by library rarity.
 _Avoid_: unweighted genre overlap, overall recommendation score
 
 **Ordered criterion**
-One of Collection, Director, Themes, Plot, Cast, Genre in that fixed table order, with configured weight, value in [0, 1], matched evidence, and contribution. When Crowd is active, Crowd sits immediately after Themes and the table carries seven entries; when it is inactive or TMDb is unconfigured it is omitted and the table keeps the six. The same entries and reasons supply Related ranking, For you seed evidence, and collection block ranking; see [docs/recommendations.md](docs/recommendations.md).
+One of Collection, Director, Themes, Plot, Cast, Genre in that fixed table order, with configured weight, value in [0, 1], matched evidence, and contribution. When Crowd is active, Crowd sits immediately after Themes and the table carries seven entries; when it is inactive or TMDb is unconfigured it is omitted and the table keeps the six. The same entries and reasons supply Related ranking, rows feed seed evidence, and collection block ranking; see [docs/recommendations.md](docs/recommendations.md).
 _Avoid_: legacy year/runtime/rating/writers terms, unordered evidence, a per-caller criterion list, adding a criterion without updating both consumers
 
 **Contribution**
@@ -218,7 +218,7 @@ A TMDb movie ID from the first page of a source movie's recommendations, persist
 _Avoid_: library movie ID, IMDb ID, a recommendation list that only retains in-library targets
 
 **Crowd criterion**
-The ordered-table entry that carries the Crowd value, the configured Crowd weight, an empty matched-name list, and the ticket copy as its reason: `Often liked together with {seed title}` for For you and `Often liked together` for Related. The seed title is quoted as literal data.
+The ordered-table entry that carries the Crowd value, the configured Crowd weight, an empty matched-name list, and the ticket copy as its reason: `Often liked together with {seed title}` when a seed title is supplied and `Often liked together` otherwise. The seed title is quoted as literal data.
 _Avoid_: Criterion-specific reason plumbing outside the shared scorer, formats that interpret the seed title
 
 **Crowd activation**

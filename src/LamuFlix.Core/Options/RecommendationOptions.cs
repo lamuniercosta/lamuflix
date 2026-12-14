@@ -11,31 +11,13 @@ public sealed record RecommendationOptions : IValidatableObject
 {
     public const string SectionName = "Recommendations";
 
-    private const int DefaultMaxPerBestSeed = 3;
-
     private const int DefaultMaxPerCollection = 1;
-
-    private const int DefaultMaxExcludeCount = 50;
 
     private const int DefaultDiscoveryWeightLiked = 2;
 
     private const int DefaultDiscoveryWeightWatched = 1;
 
-    public const double DefaultSeedWeightLiked = 1.0;
-
-    public const double DefaultSeedWeightWatched = 0.6;
-
-    public const double DefaultSeedWeightWatchlist = 0.4;
-
-    public const double DefaultDislikedSeedWeight = 1.0;
-
     public const double DefaultRecencyFloor = 0.25;
-
-    private const double DefaultFirstSeedRankMultiplier = 1.0;
-
-    private const double DefaultSecondSeedRankMultiplier = 0.5;
-
-    private const double DefaultThirdSeedRankMultiplier = 0.25;
 
     private static readonly string[] DefaultStrongReasonCriteria = ["Collection", "Director", "Themes"];
 
@@ -54,13 +36,7 @@ public sealed record RecommendationOptions : IValidatableObject
     public IReadOnlyList<string>? StrongReasonCriteria { get; init; } = DefaultStrongReasonCriteria;
 
     [Range(1, int.MaxValue)]
-    public int MaxPerBestSeed { get; init; } = DefaultMaxPerBestSeed;
-
-    [Range(1, int.MaxValue)]
     public int MaxPerCollection { get; init; } = DefaultMaxPerCollection;
-
-    [Range(0, int.MaxValue)]
-    public int MaxExcludeCount { get; init; } = DefaultMaxExcludeCount;
 
     [Range(0.0, 1.0)]
     public double MmrLambda { get; init; } = 0.7;
@@ -92,23 +68,8 @@ public sealed record RecommendationOptions : IValidatableObject
 
     public int DiscoveryWeightWatched { get; init; } = DefaultDiscoveryWeightWatched;
 
-    [Range(0.0, double.MaxValue)]
-    public double SeedWeightLiked { get; init; } = DefaultSeedWeightLiked;
-
-    [Range(0.0, double.MaxValue)]
-    public double SeedWeightWatched { get; init; } = DefaultSeedWeightWatched;
-
-    [Range(0.0, double.MaxValue)]
-    public double SeedWeightWatchlist { get; init; } = DefaultSeedWeightWatchlist;
-
-    [Range(0.0, double.MaxValue)]
-    public double DislikedSeedWeight { get; init; } = DefaultDislikedSeedWeight;
-
     [Range(0.0, 1.0)]
     public double RecencyFloor { get; init; } = DefaultRecencyFloor;
-
-    public IReadOnlyList<double>? SeedRankMultipliers { get; init; } =
-        [DefaultFirstSeedRankMultiplier, DefaultSecondSeedRankMultiplier, DefaultThirdSeedRankMultiplier];
 
     public SimilarityWeights Weights { get; init; } = new();
 
@@ -132,7 +93,7 @@ public sealed record RecommendationOptions : IValidatableObject
             yield return result;
         }
 
-        foreach (var result in ValidateNearestSeed())
+        foreach (var result in ValidateRecencyFloor())
         {
             yield return result;
         }
@@ -182,120 +143,6 @@ public sealed record RecommendationOptions : IValidatableObject
                 DiscoveryWeightLiked,
                 DiscoveryWeightWatched),
             [nameof(DiscoveryWeightLiked), nameof(DiscoveryWeightWatched)]);
-    }
-
-    private IEnumerable<ValidationResult> ValidateNearestSeed()
-    {
-        foreach (var result in ValidateSeedWeights())
-        {
-            yield return result;
-        }
-
-        foreach (var result in ValidateRankMultipliers())
-        {
-            yield return result;
-        }
-
-        foreach (var result in ValidateRecencyFloor())
-        {
-            yield return result;
-        }
-    }
-
-    private IEnumerable<ValidationResult> ValidateSeedWeights()
-    {
-        foreach (var result in ValidateSeedWeight(SeedWeightLiked, nameof(SeedWeightLiked)))
-        {
-            yield return result;
-        }
-
-        foreach (var result in ValidateSeedWeight(SeedWeightWatched, nameof(SeedWeightWatched)))
-        {
-            yield return result;
-        }
-
-        foreach (var result in ValidateSeedWeight(SeedWeightWatchlist, nameof(SeedWeightWatchlist)))
-        {
-            yield return result;
-        }
-
-        foreach (var result in ValidateSeedWeight(DislikedSeedWeight, nameof(DislikedSeedWeight)))
-        {
-            yield return result;
-        }
-    }
-
-    private static IEnumerable<ValidationResult> ValidateSeedWeight(double value, string memberName)
-    {
-        if (!double.IsFinite(value) || value < 0.0)
-        {
-            yield return new ValidationResult(
-                string.Format(
-                    CultureInfo.InvariantCulture,
-                    "{0} must be finite and greater than or equal to 0.0; got {1}.",
-                    memberName,
-                    value),
-                [memberName]);
-        }
-    }
-
-    private IEnumerable<ValidationResult> ValidateRankMultipliers()
-    {
-        // ReSharper disable once ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract - configuration binder can set the collection to null via reflection.
-        if (SeedRankMultipliers is null)
-        {
-            yield return new ValidationResult(
-                $"The {nameof(SeedRankMultipliers)} field is required.",
-                [nameof(SeedRankMultipliers)]);
-            yield break;
-        }
-
-        if (SeedRankMultipliers.Count == 0)
-        {
-            yield return new ValidationResult(
-                $"{nameof(SeedRankMultipliers)} must contain at least one multiplier.",
-                [nameof(SeedRankMultipliers)]);
-            yield break;
-        }
-
-        var previous = double.PositiveInfinity;
-        for (var index = 0; index < SeedRankMultipliers.Count; index++)
-        {
-            if (RankMultiplierError(SeedRankMultipliers[index], index, previous) is { } failure)
-            {
-                yield return failure;
-                yield break;
-            }
-
-            previous = SeedRankMultipliers[index];
-        }
-    }
-
-    private static ValidationResult? RankMultiplierError(double multiplier, int index, double previous)
-    {
-        if (!double.IsFinite(multiplier) || multiplier < 0.0)
-        {
-            return new ValidationResult(
-                string.Format(
-                    CultureInfo.InvariantCulture,
-                    "{0}[{1}] must be finite and greater than or equal to 0.0; got {2}.",
-                    nameof(SeedRankMultipliers),
-                    index,
-                    multiplier),
-                [nameof(SeedRankMultipliers)]);
-        }
-
-        return multiplier > previous
-            ? new ValidationResult(
-                string.Format(
-                    CultureInfo.InvariantCulture,
-                    "{0} must be non-increasing; entry {1} ({2}) exceeds the previous entry ({3}).",
-                    nameof(SeedRankMultipliers),
-                    index,
-                    multiplier,
-                    previous),
-                [nameof(SeedRankMultipliers)])
-            : null;
     }
 
     private IEnumerable<ValidationResult> ValidateRecencyFloor()

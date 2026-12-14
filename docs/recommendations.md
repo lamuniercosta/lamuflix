@@ -1,6 +1,6 @@
 # Recommendation similarity
 
-Related ranking, For You MMR redundancy, and collection block ranking share one ordered scorer. `SimilarityScorer.Score` returns a `SimilarityResult` carrying the criterion entries in table order: six when Crowd is omitted, seven when Crowd is active. Every caller consumes that same function and the same weight/reason vocabulary. The durable architecture decision is [ADR 0046](adr/0046-shared-recommendation-similarity.md), amended by [ADR 0048](adr/0048-tmdb-crowd-similarity.md) for Crowd.
+Related ranking, the For You rows feed's per-seed scoring, and collection block ranking share one ordered scorer. `SimilarityScorer.Score` returns a `SimilarityResult` carrying the criterion entries in table order: six when Crowd is omitted, seven when Crowd is active. Every caller consumes that same function and the same weight/reason vocabulary. The durable architecture decision is [ADR 0046](adr/0046-shared-recommendation-similarity.md), amended by [ADR 0048](adr/0048-tmdb-crowd-similarity.md) for Crowd.
 
 ## Criteria
 
@@ -9,7 +9,7 @@ Related ranking, For You MMR redundancy, and collection block ranking share one 
 | 1 | Collection | 3 | 1 for matching TMDb collection IDs, otherwise 0 | Same collection: {name} |
 | 2 | Director | 3 | 1 for at least one shared director, otherwise 0 | Same director: {names} |
 | 3 | Themes | 3 | Rarity-weighted keyword cosine divided by ThemesCeiling, capped at 1 | Shared themes: {top 3 by rarity} |
-| 3a | Crowd | 2 | 1 when a resolved Crowd link joins the two distinct library movies, otherwise 0; present only while Crowd is active and TMDb is configured | For you: Often liked together with {seed title}; Related: Often liked together |
+| 3a | Crowd | 2 | 1 when a resolved Crowd link joins the two distinct library movies, otherwise 0; present only while Crowd is active and TMDb is configured | Often liked together with {seed title} when a seed title is supplied; otherwise Often liked together |
 | 4 | Plot | 2 | Plot-embedding cosine rescaled between the configured floor and ceiling, clamped to [0, 1] | Similar story |
 | 5 | Cast | 2 | min(1, shared actors / 2) | Shares cast: {names} |
 | 6 | Genre | 2 | Rarity-weighted genre overlap | Same genres: {names} |
@@ -51,7 +51,7 @@ Plot value is `clamp((cosine − floor) / (ceiling − floor), 0, 1)`, with `Rec
 Reasons are generated in table order:
 
 - Collection, Director, and Cast require a positive value.
-- Crowd requires a positive value and emits `Often liked together with {seed title}` for For you (the winning seed title is quoted as literal data) or `Often liked together` for Related.
+- Crowd requires a positive value and emits `Often liked together with {seed title}` when a seed title is supplied (the winning seed title is quoted as literal data) or `Often liked together` otherwise.
 - Themes, Plot, and Genre require a positive value at or above their display threshold: `Recommendations:ThemesDisplayThreshold` (default 0.3), `Recommendations:PlotDisplayThreshold` (default 0.5), and `Recommendations:GenreDisplayThreshold` (default 0.5).
 - A positive value below threshold keeps its evidence and its score contribution but emits no reason.
 - A non-match emits no reason even at a zero threshold.

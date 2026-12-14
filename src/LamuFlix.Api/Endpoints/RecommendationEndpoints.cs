@@ -26,8 +26,6 @@ internal static class RecommendationEndpoints
 
     private const int DefaultTake = 10;
     private const string TakeKey = "take";
-    private const string OffsetKey = "offset";
-    private const string ExcludeKey = "exclude";
     private const string PageKey = "page";
     private const string PageSizeKey = "pageSize";
     private const string SortKey = "sort";
@@ -47,13 +45,6 @@ internal static class RecommendationEndpoints
             .WithName("GetRecommendationRows")
             .WithSummary("Get the composed For You rows feed")
             .Produces<RecommendationRowsDto>();
-
-        api.MapGet("/recommendations/for-you", GetForYouRecommendationsAsync)
-            .WithName("GetForYouRecommendations")
-            .WithSummary("Get personalized recommendations from the taste profile")
-            .Produces<ForYouRecommendationsPageDto>()
-            .ProducesProblem(StatusCodes.Status400BadRequest)
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         api.MapGet("/recommendations/not-in-library", GetOutsideLibraryRecommendationsAsync)
             .WithName("GetOutsideLibraryRecommendations")
@@ -191,28 +182,6 @@ internal static class RecommendationEndpoints
         {
             throw new BadHttpRequestException("'tmdbId' must be a positive TMDb movie identifier.");
         }
-    }
-
-    private static async Task<Results<Ok<ForYouRecommendationsPageDto>, BadRequest>> GetForYouRecommendationsAsync(
-        HttpRequest request,
-        IQueryHandler<GetForYouRecommendationsQuery, ForYouRecommendationsPage> handler,
-        IOptions<RecommendationOptions> options,
-        CancellationToken cancellationToken)
-    {
-        var take = ParseTake(request.Query, options.Value.CandidatePoolSize);
-        var offset = ParseOffset(request.Query);
-        var excludedMovieIds = ParseExcludedMovieIds(request.Query, options.Value.MaxExcludeCount);
-
-        cancellationToken.ThrowIfCancellationRequested();
-
-        var page = await handler.HandleAsync(
-            new GetForYouRecommendationsQuery(take, offset, excludedMovieIds), cancellationToken);
-        cancellationToken.ThrowIfCancellationRequested();
-
-        return TypedResults.Ok(new ForYouRecommendationsPageDto(
-            [.. page.Items.Select(item => ToDto(item, item.StartedCollectionId))],
-            page.HasMore,
-            page.HasSeeds));
     }
 
     private static async Task<Results<Ok<List<RecommendedMovieDto>>, BadRequest, NotFound>> GetRecommendationsAsync(
@@ -467,51 +436,7 @@ internal static class RecommendationEndpoints
         return take;
     }
 
-    private static int ParseOffset(IQueryCollection query)
-    {
-        if (!query.TryGetValue(OffsetKey, out var values))
-        {
-            return 0;
-        }
-
-        if (values.Count != 1
-            || !int.TryParse(values[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var offset)
-            || offset < 0)
-        {
-            throw new BadHttpRequestException($"'{OffsetKey}' must be a single nonnegative integer.");
-        }
-
-        return offset;
-    }
-
-    private static ImmutableHashSet<MovieId> ParseExcludedMovieIds(IQueryCollection query, int maxExcludeCount)
-    {
-        if (!query.TryGetValue(ExcludeKey, out var values))
-        {
-            return ImmutableHashSet<MovieId>.Empty;
-        }
-
-        if (values.Count > maxExcludeCount)
-        {
-            throw new BadHttpRequestException($"'{ExcludeKey}' must contain no more than the configured maximum number of values.");
-        }
-
-        var ids = ImmutableHashSet.CreateBuilder<MovieId>();
-        foreach (var value in values)
-        {
-            if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id)
-                || !MovieId.TryCreate(id, out var movieId))
-            {
-                throw new BadHttpRequestException($"'{ExcludeKey}' values must be valid movie IDs.");
-            }
-
-            ids.Add(movieId);
-        }
-
-        return ids.ToImmutable();
-    }
-
-    private static RecommendedMovieDto ToDto(RecommendedMovie recommendedMovie, int? startedCollectionId = null)
+    private static RecommendedMovieDto ToDto(RecommendedMovie recommendedMovie)
     {
         var summary = recommendedMovie.Summary;
 
@@ -529,8 +454,7 @@ internal static class RecommendationEndpoints
             summary.Review.Name,
             recommendedMovie.Score,
             [.. recommendedMovie.Evidence.Select(ToEvidenceDto)],
-            ToSeedDto(recommendedMovie.Seed),
-            startedCollectionId);
+            ToSeedDto(recommendedMovie.Seed));
     }
 
     private static RecommendationSeedDto? ToSeedDto(RecommendationSeed? seed) =>

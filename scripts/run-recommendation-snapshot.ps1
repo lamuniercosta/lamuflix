@@ -1,11 +1,11 @@
 #!/usr/bin/env pwsh
 <#
 .SYNOPSIS
-    Captures the For you and five Related recommendation lists from the running home
+    Captures the five Related recommendation lists from the running home
     instance into a deterministic JSON artifact, or diffs two compatible artifacts.
 
 .DESCRIPTION
-    Capture reads GET {BaseUrl}/api/recommendations/for-you?take=30 and, for each of the
+    Capture reads, for each of the
     five ordered seed movies, GET {BaseUrl}/api/movies/{id}/recommendations?take=10. The
     returned order is preserved row for row, every reason kind and text is recorded, and
     an empty successful Related response is recorded as an empty list with status "empty".
@@ -69,14 +69,12 @@ $ErrorActionPreference = 'Stop'
 
 $captureMode = 'capture'
 $compareMode = 'compare'
-$forYouKind = 'for-you'
 $relatedKind = 'related'
 $compareKind = 'compare'
 $okStatus = 'ok'
 $emptyStatus = 'empty'
 $structuralReason = 'structural'
 $personalReason = 'personal'
-$forYouTake = 30
 $relatedTake = 10
 $requiredSeedCount = 5
 $defaultOutputRelative = 'artifacts/recommendations/capture.json'
@@ -104,7 +102,7 @@ function Write-Usage {
     Write-Output @"
 Usage: pwsh -NoProfile -File scripts/run-recommendation-snapshot.ps1 [OPTIONS]
 
-Capture publishes the deterministic For you plus five Related lists. Diff prints the five
+Capture publishes the deterministic five Related lists. Diff prints the five
 comparison groups for two same-mode artifacts.
 
 OPTIONS:
@@ -120,7 +118,7 @@ $(Format-SeedDefaultLines)
   -After <path>         Diff operand published second.
   -Help                 Show this help.
 
-Capture always requests take=$forYouTake for For you and take=$relatedTake for each Related
+Capture always requests take=$relatedTake for each Related
 list. Diff requires two capture artifacts or two compare artifacts; mixed modes, malformed
 JSON, schema violations and duplicate movie ids are rejected. Exit code 0 means the capture
 artifact was published or the diff completed.
@@ -348,7 +346,7 @@ function Read-ArtifactList {
     }
 
     $kind = Read-RequiredString -Element $Element -Name 'kind' -Context 'list'
-    if ($kind -ne $forYouKind -and $kind -ne $relatedKind -and $kind -ne $compareKind) {
+    if ($kind -ne $relatedKind -and $kind -ne $compareKind) {
         Stop-Run "The artifact list kind '$kind' is not recognized."
     }
 
@@ -822,8 +820,6 @@ function Invoke-Capture {
     $client.Timeout = $requestTimeout
     try {
         $lists = [System.Collections.Generic.List[object]]::new()
-        $forYouUri = [uri]::new($BaseAddress, "api/recommendations/for-you?take=$forYouTake")
-        $lists.Add((Invoke-ListRequest -Client $client -Uri $forYouUri -Kind $forYouKind -TargetId $null -Take $forYouTake))
 
         foreach ($seed in $Seeds) {
             $relatedUri = [uri]::new($BaseAddress, "api/movies/$seed/recommendations?take=$relatedTake")

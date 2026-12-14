@@ -1,5 +1,7 @@
 # Group For You recommendations on the client
 
+**Superseded** — DEV-604 retired `GET /api/recommendations/for-you`, its handler and page DTO, and the `startedCollectionId` DTO addition after the composed rows feed (`GET /api/recommendations/rows`, ADR 0060) replaced the flat ranked page. This record is kept as history.
+
 **Status** — Proposed. The response additions require the owner to approve the amendment to Done when line 54 in the [DEV-538 spec](../../specs/DEV-538/spec.md#owner-question--gate-1). Gate 1 also requires the owner to merge the spec PR.
 
 ## Context

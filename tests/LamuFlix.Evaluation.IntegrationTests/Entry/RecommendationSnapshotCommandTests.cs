@@ -14,8 +14,6 @@ namespace LamuFlix.Evaluation.IntegrationTests.Entry;
 
 public sealed class RecommendationSnapshotCommandTests : IDisposable
 {
-    private const string ForYouPath = "/api/recommendations/for-you";
-
     private static readonly int[] SeedIds = [11, 12, 13, 14, 15];
 
     private static readonly int[] HomeSeedIds = [575, 518, 515, 519, 831];
@@ -80,13 +78,13 @@ public sealed class RecommendationSnapshotCommandTests : IDisposable
         using var document = JsonDocument.Parse(File.ReadAllBytes(path));
         var lists = document.RootElement.GetProperty("lists");
 
-        lists.GetArrayLength().ShouldBe(6);
-        var forYou = lists[0];
-        forYou.GetProperty("kind").GetString().ShouldBe("for-you");
-        forYou.GetProperty("targetId").ValueKind.ShouldBe(JsonValueKind.Null);
-        forYou.GetProperty("status").GetString().ShouldBe("ok");
+        lists.GetArrayLength().ShouldBe(5);
+        var first = lists[0];
+        first.GetProperty("kind").GetString().ShouldBe("related");
+        first.GetProperty("targetId").GetInt32().ShouldBe(SeedIds[0]);
+        first.GetProperty("status").GetString().ShouldBe("ok");
 
-        var rows = forYou.GetProperty("rows").EnumerateArray().ToArray();
+        var rows = first.GetProperty("rows").EnumerateArray().ToArray();
         rows.Select(row => row.GetProperty("movieId").GetInt32()).ShouldBe([77, 66, 55]);
         rows.Select(row => row.GetProperty("rank").GetInt32()).ShouldBe([1, 2, 3]);
         rows.Select(row => row.GetProperty("title").GetString()).ShouldBe(["Alpha", "Beta", "Gamma"]);
@@ -100,7 +98,7 @@ public sealed class RecommendationSnapshotCommandTests : IDisposable
     }
 
     [Fact]
-    public void Capture_SendsExplicitForYouAndRelatedTakes()
+    public void Capture_SendsExplicitRelatedTakes()
     {
         // arrange
         using var server = SnapshotWireMock.Start();
@@ -112,7 +110,6 @@ public sealed class RecommendationSnapshotCommandTests : IDisposable
 
         // assert
         result.ExitCode.ShouldBe(0, result.Describe());
-        QueryValues(server, ForYouPath, "take").ShouldBe(["30"]);
         foreach (var seed in SeedIds)
         {
             QueryValues(server, $"/api/movies/{seed}/recommendations", "take").ShouldBe(["10"]);
@@ -174,8 +171,8 @@ public sealed class RecommendationSnapshotCommandTests : IDisposable
             .ToArray();
 
         relatedLists.Length.ShouldBe(5);
-        relatedLists[0].GetProperty("status").GetString().ShouldBe("empty");
-        relatedLists[0].GetProperty("rows").GetArrayLength().ShouldBe(0);
+        relatedLists[2].GetProperty("status").GetString().ShouldBe("empty");
+        relatedLists[2].GetProperty("rows").GetArrayLength().ShouldBe(0);
         relatedLists[1].GetProperty("status").GetString().ShouldBe("ok");
         relatedLists[1].GetProperty("targetId").GetInt32().ShouldBe(12);
     }
@@ -237,7 +234,7 @@ public sealed class RecommendationSnapshotCommandTests : IDisposable
         // arrange
         using var server = SnapshotWireMock.Start();
         StubSuccessfulLibrary(server);
-        server.Given(Request.Create().WithPath(ForYouPath).UsingGet())
+        server.Given(Request.Create().WithPath($"/api/movies/{SeedIds[0]}/recommendations").UsingGet())
             .RespondWith(Json(200, "not json"));
         var path = Path.Combine(root, "capture.json");
 
@@ -260,7 +257,7 @@ public sealed class RecommendationSnapshotCommandTests : IDisposable
         // arrange
         using var server = SnapshotWireMock.Start();
         StubSuccessfulLibrary(server);
-        server.Given(Request.Create().WithPath(ForYouPath).UsingGet())
+        server.Given(Request.Create().WithPath($"/api/movies/{SeedIds[0]}/recommendations").UsingGet())
             .RespondWith(Json(200, body));
         var path = Path.Combine(root, "capture.json");
 
@@ -278,7 +275,7 @@ public sealed class RecommendationSnapshotCommandTests : IDisposable
         // arrange
         using var server = SnapshotWireMock.Start();
         StubSuccessfulLibrary(server);
-        server.Given(Request.Create().WithPath(ForYouPath).UsingGet())
+        server.Given(Request.Create().WithPath($"/api/movies/{SeedIds[0]}/recommendations").UsingGet())
             .RespondWith(Json(
                 200,
                 "[{\"id\":77,\"title\":\"Alpha\",\"score\":0.5,\"reasons\":[]},"
@@ -321,7 +318,7 @@ public sealed class RecommendationSnapshotCommandTests : IDisposable
         // arrange
         using var server = SnapshotWireMock.Start();
         StubSuccessfulLibrary(server);
-        server.Given(Request.Create().WithPath(ForYouPath).UsingGet())
+        server.Given(Request.Create().WithPath($"/api/movies/{SeedIds[0]}/recommendations").UsingGet())
             .RespondWith(Json(
                 200,
                 "[{\"id\":77,\"title\":\"Alpha\",\"score\":0.1,\"reasons\":[]},"
@@ -444,10 +441,10 @@ public sealed class RecommendationSnapshotCommandTests : IDisposable
     [InlineData("not json")]
     [InlineData("{\"mode\":\"capture\",\"targets\":[11],\"lists\":[]}")]
     [InlineData("{\"mode\":\"bogus\",\"targets\":[11],\"lists\":[]}")]
-    [InlineData("{\"mode\":\"capture\",\"targets\":[11,11],\"lists\":[{\"kind\":\"for-you\",\"targetId\":null,\"take\":30,\"status\":\"ok\",\"rows\":[]}]}")]
-    [InlineData("{\"mode\":\"capture\",\"targets\":[11],\"lists\":[{\"kind\":\"for-you\",\"targetId\":null,\"take\":30,\"status\":\"ok\",\"rows\":[{\"rank\":1,\"movieId\":7,\"title\":\"A\",\"score\":1,\"reasons\":[]},{\"rank\":2,\"movieId\":7,\"title\":\"B\",\"score\":1,\"reasons\":[]}]}]}")]
-    [InlineData("{\"mode\":\"capture\",\"targets\":[11],\"lists\":[{\"kind\":\"for-you\",\"targetId\":null,\"take\":30,\"status\":\"ok\",\"rows\":[{\"rank\":2,\"movieId\":7,\"title\":\"A\",\"score\":1,\"reasons\":[]}]}]}")]
-    [InlineData("{\"mode\":\"capture\",\"targets\":[11],\"lists\":[{\"kind\":\"for-you\",\"targetId\":null,\"take\":30,\"status\":\"empty\",\"rows\":[{\"rank\":1,\"movieId\":7,\"title\":\"A\",\"score\":1,\"reasons\":[]}]}]}")]
+    [InlineData("{\"mode\":\"capture\",\"targets\":[11,11],\"lists\":[{\"kind\":\"related\",\"targetId\":11,\"take\":10,\"status\":\"ok\",\"rows\":[]}]}")]
+    [InlineData("{\"mode\":\"capture\",\"targets\":[11],\"lists\":[{\"kind\":\"related\",\"targetId\":11,\"take\":10,\"status\":\"ok\",\"rows\":[{\"rank\":1,\"movieId\":7,\"title\":\"A\",\"score\":1,\"reasons\":[]},{\"rank\":2,\"movieId\":7,\"title\":\"B\",\"score\":1,\"reasons\":[]}]}]}")]
+    [InlineData("{\"mode\":\"capture\",\"targets\":[11],\"lists\":[{\"kind\":\"related\",\"targetId\":11,\"take\":10,\"status\":\"ok\",\"rows\":[{\"rank\":2,\"movieId\":7,\"title\":\"A\",\"score\":1,\"reasons\":[]}]}]}")]
+    [InlineData("{\"mode\":\"capture\",\"targets\":[11],\"lists\":[{\"kind\":\"related\",\"targetId\":11,\"take\":10,\"status\":\"empty\",\"rows\":[{\"rank\":1,\"movieId\":7,\"title\":\"A\",\"score\":1,\"reasons\":[]}]}]}")]
     public void Diff_RejectsMalformedOrDuplicateOperands(string body)
     {
         // arrange
@@ -550,7 +547,7 @@ public sealed class RecommendationSnapshotCommandTests : IDisposable
 
     private static void StubSuccessfulLibrary(WireMockServer server, bool reordered = false)
     {
-        var forYou = reordered
+        var firstSeedBody = reordered
             ? "[{\"id\":66,\"title\":\"Beta\",\"score\":0.7,\"reasons\":[]},"
               + "{\"id\":77,\"title\":\"Alpha\",\"score\":0.5,\"reasons\":[{\"kind\":\"structural\",\"text\":\"Same director: Ada\"}]},"
               + "{\"id\":88,\"title\":\"Delta\",\"score\":0.1,\"reasons\":[]}]"
@@ -559,12 +556,9 @@ public sealed class RecommendationSnapshotCommandTests : IDisposable
               + "{\"id\":66,\"title\":\"Beta\",\"score\":0.7,\"reasons\":[]},"
               + "{\"id\":55,\"title\":\"Gamma\",\"score\":0.2,\"reasons\":[]}]";
 
-        server.Given(Request.Create().WithPath(ForYouPath).UsingGet())
-            .RespondWith(Json(200, forYou));
-
         foreach (var (seed, body) in new[]
                  {
-                     (SeedIds[0], "[]"),
+                     (SeedIds[0], firstSeedBody),
                      (SeedIds[1], "[{\"id\":66,\"title\":\"Beta\",\"score\":0.30000000000000004,\"reasons\":[{\"kind\":\"structural\",\"text\":\"Shares Drama\"}]}]"),
                      (SeedIds[2], "[]"),
                      (SeedIds[3], "[]"),
@@ -586,7 +580,7 @@ public sealed class RecommendationSnapshotCommandTests : IDisposable
         File.WriteAllText(
             path,
             "{\"mode\":\"capture\",\"targets\":[" + string.Join(',', targets ?? SeedIds) + "],\"lists\":["
-            + "{\"kind\":\"for-you\",\"targetId\":null,\"take\":30,\"status\":\"ok\",\"rows\":["
+            + "{\"kind\":\"related\",\"targetId\":11,\"take\":10,\"status\":\"ok\",\"rows\":["
             + "{\"rank\":1,\"movieId\":7,\"title\":\"Alpha\",\"score\":1,\"reasons\":[]}]}]}");
 
     private static void WriteCompare(string path, double score = 0.5) =>

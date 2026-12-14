@@ -55,7 +55,6 @@ public sealed class OpenApiContractTests(ApiHostFactory factory) : IClassFixture
         "POST /api/movies/{id}/subtitles/download",
         "GET /api/movies/{id}/subtitles/sidecar",
         "GET /api/movies/{id}/recommendations",
-        "GET /api/recommendations/for-you",
         "GET /api/recommendations/rows",
         "GET /api/recommendations/not-in-library",
         "PUT /api/recommendations/not-in-library/{tmdbId}/choice",
@@ -892,17 +891,13 @@ public sealed class OpenApiContractTests(ApiHostFactory factory) : IClassFixture
             "score",
             "evidence",
         };
-        string[] expectedOptionalNames = ["seed", "startedCollectionId"];
+        string[] expectedOptionalNames = ["seed"];
         var expectedRequiredNames = expectedPropertyNames;
         dto.GetProperty("required").EnumerateArray().Select(item => item.GetString())
             .ShouldBe(expectedRequiredNames, ignoreOrder: true);
         var properties = dto.GetProperty("properties");
         properties.EnumerateObject().Select(property => property.Name)
             .ShouldBe([.. expectedPropertyNames, .. expectedOptionalNames], ignoreOrder: true);
-        var startedCollectionIdType = properties.GetProperty("startedCollectionId").GetProperty("type")
-            .EnumerateArray().Select(item => item.GetString()).ToArray();
-        startedCollectionIdType.ShouldContain("null");
-        startedCollectionIdType.ShouldContain("integer");
         properties.GetProperty("evidence").GetProperty("type").GetString().ShouldBe("array");
         properties.GetProperty("evidence").GetProperty("items").GetProperty("$ref").GetString()
             .ShouldBe("#/components/schemas/RecommendationEvidenceDto");
@@ -932,84 +927,6 @@ public sealed class OpenApiContractTests(ApiHostFactory factory) : IClassFixture
             .ShouldBe("#/components/schemas/EnrichmentStatus");
         properties.GetProperty("score").GetProperty("type").EnumerateArray().Select(item => item.GetString())
             .ShouldContain("number");
-    }
-
-    [Fact]
-    public async Task Document_GetForYouRecommendations_DocumentsPageEnvelopeAndProblemResponses()
-    {
-        // arrange
-        await using var development = CreateDevelopmentHost();
-        using var client = development.CreateClient();
-
-        // act
-        var document = await GenerateDocumentAsync(client);
-        using var parsed = JsonDocument.Parse(document);
-
-        // assert
-        Operations(parsed.RootElement).ShouldBe(ExpectedOperations, ignoreOrder: true);
-        var operation = parsed.RootElement.GetProperty("paths")
-            .GetProperty("/api/recommendations/for-you")
-            .GetProperty("get");
-        operation.GetProperty("operationId").GetString().ShouldBe("GetForYouRecommendations");
-        operation.GetProperty("summary").GetString().ShouldBe(
-            "Get personalized recommendations from the taste profile");
-
-        var parameters = operation.GetProperty("parameters").EnumerateArray()
-            .ToDictionary(
-                parameter => parameter.GetProperty("name").GetString()
-                    ?? throw new InvalidOperationException("OpenAPI parameter is missing a name."),
-                StringComparer.Ordinal);
-        var take = parameters["take"];
-        OptionalQuery(take);
-        take.GetProperty("description").GetString().ShouldBe(
-            "The inclusive upper bound is the configured RecommendationOptions.CandidatePoolSize, which caps take and does not size any candidate load.");
-        var takeSchema = take.GetProperty("schema");
-        takeSchema.GetProperty("type").GetString().ShouldBe("integer");
-        takeSchema.GetProperty("default").GetInt32().ShouldBe(10);
-        takeSchema.GetProperty("minimum").GetInt32().ShouldBe(1);
-        takeSchema.TryGetProperty("maximum", out _).ShouldBeFalse();
-
-        var offset = parameters["offset"];
-        OptionalQuery(offset);
-        offset.GetProperty("schema").GetProperty("type").GetString().ShouldBe("integer");
-        offset.GetProperty("schema").GetProperty("default").GetInt32().ShouldBe(0);
-        offset.GetProperty("schema").GetProperty("minimum").GetInt32().ShouldBe(0);
-        var exclude = parameters["exclude"];
-        OptionalQuery(exclude);
-        if (exclude.TryGetProperty("style", out var style))
-        {
-            style.GetString().ShouldBe("form");
-        }
-        if (exclude.TryGetProperty("explode", out var explode))
-        {
-            explode.GetBoolean().ShouldBeTrue();
-        }
-        exclude.GetProperty("schema").GetProperty("type").GetString().ShouldBe("array");
-        exclude.GetProperty("schema").GetProperty("items").GetProperty("type").GetString()
-            .ShouldBe("integer");
-
-        var responses = operation.GetProperty("responses");
-        var successSchema = responses.GetProperty("200").GetProperty("content")
-            .GetProperty("application/json").GetProperty("schema");
-        successSchema.GetProperty("$ref").GetString()
-            .ShouldBe("#/components/schemas/ForYouRecommendationsPageDto");
-        var pageSchema = parsed.RootElement.GetProperty("components").GetProperty("schemas")
-            .GetProperty("ForYouRecommendationsPageDto");
-        pageSchema.GetProperty("type").GetString().ShouldBe("object");
-        pageSchema.GetProperty("required").EnumerateArray().Select(property => property.GetString())
-            .ShouldBe(["items", "hasMore", "hasSeeds"], ignoreOrder: true);
-        var pageProperties = pageSchema.GetProperty("properties");
-        pageProperties.GetProperty("items").GetProperty("type").GetString().ShouldBe("array");
-        pageProperties.GetProperty("items").GetProperty("items").GetProperty("$ref").GetString()
-            .ShouldBe("#/components/schemas/RecommendedMovieDto");
-        pageProperties.GetProperty("hasMore").GetProperty("type").GetString().ShouldBe("boolean");
-        pageProperties.GetProperty("hasSeeds").GetProperty("type").GetString().ShouldBe("boolean");
-        foreach (var status in new[] { "400", "422" })
-        {
-            var problemSchema = responses.GetProperty(status).GetProperty("content")
-                .GetProperty("application/problem+json").GetProperty("schema");
-            problemSchema.GetProperty("$ref").GetString().ShouldBe("#/components/schemas/ProblemDetails");
-        }
     }
 
     [Fact]

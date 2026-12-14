@@ -552,8 +552,7 @@ public static class RecommendationArtifactSerializer
         mode is RecommendationArtifactContract.CaptureMode or RecommendationArtifactContract.CompareMode;
 
     private static bool IsKnownListKind(string? kind) =>
-        kind is RecommendationArtifactContract.ForYouListKind
-            or RecommendationArtifactContract.RelatedListKind
+        kind is RecommendationArtifactContract.RelatedListKind
             or RecommendationArtifactContract.CompareListKind;
 
     private static void EnsureObject(JsonElement element)

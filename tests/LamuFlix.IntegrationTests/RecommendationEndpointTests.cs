@@ -35,7 +35,6 @@ public sealed class RecommendationEndpointTests(ApiHostFactory factory) : IClass
     private const int UnknownId = 999;
     private const int DefaultCandidatePoolSize = 50;
     private const string ProblemDetailsJson = "application/problem+json";
-    private const string ForYouRoute = "/api/recommendations/for-you";
 
     private static readonly string[] RelatedDtoFieldNames =
     [
@@ -54,43 +53,6 @@ public sealed class RecommendationEndpointTests(ApiHostFactory factory) : IClass
         "evidence",
     ];
 
-    private static readonly string[] ForYouDtoFieldNames =
-    [
-        "id",
-        "title",
-        "posterUrl",
-        "releaseYear",
-        "runtime",
-        "imdbRating",
-        "enrichmentStatus",
-        "isInWatchlist",
-        "isWatched",
-        "isNotInterested",
-        "review",
-        "score",
-        "evidence",
-        "seed",
-    ];
-
-    private static readonly string[] ForYouDtoFieldNamesWithStartedCollectionId =
-    [
-        "id",
-        "title",
-        "posterUrl",
-        "releaseYear",
-        "runtime",
-        "imdbRating",
-        "enrichmentStatus",
-        "isInWatchlist",
-        "isWatched",
-        "isNotInterested",
-        "review",
-        "score",
-        "evidence",
-        "seed",
-        "startedCollectionId",
-    ];
-
     private readonly Fixture fixture = new();
     private readonly IMovieRepository movies = Substitute.For<IMovieRepository>();
     private readonly IRecommendationCandidateSource candidateSource = Substitute.For<IRecommendationCandidateSource>();
@@ -98,16 +60,12 @@ public sealed class RecommendationEndpointTests(ApiHostFactory factory) : IClass
     private readonly IMovieCatalog catalog = Substitute.For<IMovieCatalog>();
     private readonly IQueryHandler<GetRecommendationsQuery, ImmutableList<RecommendedMovie>> handler =
         Substitute.For<IQueryHandler<GetRecommendationsQuery, ImmutableList<RecommendedMovie>>>();
-    private readonly IQueryHandler<GetForYouRecommendationsQuery, ForYouRecommendationsPage> forYouHandler =
-        Substitute.For<IQueryHandler<GetForYouRecommendationsQuery, ForYouRecommendationsPage>>();
     private readonly ICommandHandler<RecordOutsideLibraryChoiceCommand, Unit> recordChoiceHandler =
         Substitute.For<ICommandHandler<RecordOutsideLibraryChoiceCommand, Unit>>();
     private readonly ICommandHandler<RemoveOutsideLibraryChoiceCommand, Unit> removeChoiceHandler =
         Substitute.For<ICommandHandler<RemoveOutsideLibraryChoiceCommand, Unit>>();
 
     private GetRecommendationsQuery? DispatchedQuery { get; set; }
-
-    private GetForYouRecommendationsQuery? DispatchedForYouQuery { get; set; }
 
     private RecordOutsideLibraryChoiceCommand? DispatchedRecordCommand { get; set; }
 
@@ -707,353 +665,6 @@ public sealed class RecommendationEndpointTests(ApiHostFactory factory) : IClass
         await movies.Received(1).GetAsync(new MovieId(KnownId), Arg.Any<CancellationToken>());
     }
 
-    [Fact]
-    public async Task GetForYouRecommendations_RankedResult_MapsSeedThenEvidenceInHandlerOrder()
-    {
-        // arrange
-        var first = ForYouRecommendation(
-            Summary(EnrichmentStatus.Enriched, id: 51),
-            4.5,
-            new RecommendationSeed(90, "Alien", SeedSignal.WatchedWithoutReview),
-            Evidence("Director", "Same director: Ridley Scott", "Ridley Scott"));
-        var second = ForYouRecommendation(
-            Summary(EnrichmentStatus.Enriched, id: 52),
-            -1.25,
-            new RecommendationSeed(91, "Heat", SeedSignal.Watchlist));
-        ForYouHandlerReturns(true, first, second);
-        await using var host = CreateHost();
-        using var client = host.CreateClient();
-        var cancellationToken = TestContext.Current.CancellationToken;
-
-        // act
-        var response = await client.GetAsync(ForYouRoute, cancellationToken);
-        var body = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
-
-        // assert
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        response.Content.Headers.ContentType.ShouldNotBeNull().MediaType.ShouldBe("application/json");
-        body.GetProperty("hasMore").GetBoolean().ShouldBeFalse();
-        body.GetProperty("hasSeeds").GetBoolean().ShouldBeTrue();
-        var items = body.GetProperty("items");
-        items.GetArrayLength().ShouldBe(2);
-        items.EnumerateArray().Select(item => item.GetProperty("id").GetInt32()).ShouldBe([51, 52]);
-        items[0].GetProperty("score").GetDouble().ShouldBe(4.5);
-        PropertyNames(items[0]).ShouldBe(ForYouDtoFieldNames);
-        ShouldNotCarryAnyCasingOf(items[0], "reasons");
-        var firstSeed = items[0].GetProperty("seed");
-        firstSeed.GetProperty("movieId").GetInt32().ShouldBe(90);
-        firstSeed.GetProperty("title").GetString().ShouldBe("Alien");
-        firstSeed.GetProperty("signal").GetString().ShouldBe("watched");
-        EvidenceCriteria(items[0]).ShouldBe(["Director"]);
-        EvidenceTexts(items[0]).ShouldBe(["Same director: Ridley Scott"]);
-        MatchedNames(items[0]).ShouldBe(["Ridley Scott"]);
-        items[1].GetProperty("score").GetDouble().ShouldBe(-1.25);
-        items[1].GetProperty("seed").GetProperty("signal").GetString().ShouldBe("watchlist");
-        items[1].GetProperty("evidence").ValueKind.ShouldBe(JsonValueKind.Array);
-        EvidenceTexts(items[1]).ShouldBeEmpty();
-        body.GetRawText().ShouldNotContain("Matches your viewing history");
-    }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(2)]
-    public async Task GetForYouRecommendations_NoEligibleRecommendations_ReturnsOkEmptyArray(int itemCount)
-    {
-        // arrange
-        ForYouHandlerReturns([.. Enumerable.Range(0, itemCount)
-            .Select(index => Recommendation(Summary(EnrichmentStatus.Enriched, id: 60 + index), index))]);
-        await using var host = CreateHost();
-        using var client = host.CreateClient();
-        var cancellationToken = TestContext.Current.CancellationToken;
-
-        // act
-        var response = await client.GetAsync(ForYouRoute, cancellationToken);
-        var body = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
-
-        // assert
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        body.ValueKind.ShouldBe(JsonValueKind.Object);
-        body.GetProperty("items").GetArrayLength().ShouldBe(itemCount);
-        body.GetProperty("hasMore").GetBoolean().ShouldBeFalse();
-        body.GetProperty("hasSeeds").GetBoolean().ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task GetForYouRecommendations_NoHistoryOrNotInterestedOnly_ReturnsOkEmptyArray()
-    {
-        // arrange
-        ForYouHandlerReturns();
-        await using var host = CreateHost();
-        using var client = host.CreateClient();
-        var cancellationToken = TestContext.Current.CancellationToken;
-
-        // act
-        var response = await client.GetAsync(ForYouRoute, cancellationToken);
-        var body = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
-
-        // assert
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        response.Content.Headers.ContentType.ShouldNotBeNull().MediaType.ShouldBe("application/json");
-        body.ValueKind.ShouldBe(JsonValueKind.Object);
-        body.GetProperty("items").GetArrayLength().ShouldBe(0);
-        body.GetProperty("hasMore").GetBoolean().ShouldBeFalse();
-        DispatchedForYouQuery.ShouldNotBeNull().Take.ShouldBe(10);
-    }
-
-    [Fact]
-    public async Task GetForYouRecommendations_OmittedTake_DefaultsToTenIndependentlyOfConfiguredTake()
-    {
-        // arrange
-        ForYouHandlerReturns();
-        await using var host = CreateHost(configuredTake: 7, candidatePoolSize: DefaultCandidatePoolSize);
-        using var client = host.CreateClient();
-        var cancellationToken = TestContext.Current.CancellationToken;
-
-        // act
-        var response = await client.GetAsync(ForYouRoute, cancellationToken);
-
-        // assert
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        DispatchedForYouQuery.ShouldNotBeNull().Take.ShouldBe(10);
-    }
-
-    [Theory]
-    [InlineData(1, 1)]
-    [InlineData(5, 5)]
-    [InlineData(5, 1)]
-    [InlineData(50, 50)]
-    public async Task GetForYouRecommendations_TakeInsideInclusiveConfiguredBound_DispatchesThatTake(
-        int candidatePoolSize,
-        int take)
-    {
-        // arrange
-        ForYouHandlerReturns();
-        await using var host = CreateHost(configuredTake: 1, candidatePoolSize: candidatePoolSize);
-        using var client = host.CreateClient();
-        var cancellationToken = TestContext.Current.CancellationToken;
-
-        // act
-        var response = await client.GetAsync(
-            $"{ForYouRoute}?take={take.ToString(CultureInfo.InvariantCulture)}",
-            cancellationToken);
-
-        // assert
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        DispatchedForYouQuery.ShouldNotBeNull().Take.ShouldBe(take);
-    }
-
-    [Fact]
-    public async Task GetForYouRecommendations_OffsetAndDuplicateExcludes_DispatchNormalizedQuery()
-    {
-        ForYouHandlerReturns();
-        await using var host = CreateHost();
-        using var client = host.CreateClient();
-
-        var response = await client.GetAsync($"{ForYouRoute}?offset=4&exclude=7&exclude=7&exclude=8",
-            TestContext.Current.CancellationToken);
-
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        DispatchedForYouQuery.ShouldNotBeNull().Offset.ShouldBe(4);
-        DispatchedForYouQuery.ShouldNotBeNull().ExcludedMovieIds.ShouldBe(ImmutableHashSet.Create(new MovieId(7), new MovieId(8)));
-    }
-
-    [Fact]
-    public async Task GetForYouRecommendations_HugeOffset_ReturnsEmptyEnvelope()
-    {
-        ForYouHandlerReturns();
-        await using var host = CreateHost();
-        using var client = host.CreateClient();
-
-        var response = await client.GetAsync($"{ForYouRoute}?offset={int.MaxValue.ToString(CultureInfo.InvariantCulture)}",
-            TestContext.Current.CancellationToken);
-
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        var body = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
-        body.GetProperty("items").GetArrayLength().ShouldBe(0);
-        body.GetProperty("hasMore").GetBoolean().ShouldBeFalse();
-        body.GetProperty("hasSeeds").GetBoolean().ShouldBeFalse();
-        DispatchedForYouQuery.ShouldNotBeNull().Offset.ShouldBe(int.MaxValue);
-    }
-
-    [Fact]
-    public async Task GetForYouRecommendations_StartedCollection_PopulatesStartedCollectionIdOnTheWire()
-    {
-        // arrange
-        ForYouHandlerReturns(
-            true,
-            ForYouCollectionRecommendation(
-                Summary(EnrichmentStatus.Enriched, id: 51),
-                4.5,
-                new RecommendationSeed(90, "Alien", SeedSignal.Liked),
-                7));
-        await using var host = CreateHost();
-        using var client = host.CreateClient();
-        var cancellationToken = TestContext.Current.CancellationToken;
-
-        // act
-        var response = await client.GetAsync(ForYouRoute, cancellationToken);
-        var body = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
-
-        // assert
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        body.GetProperty("hasSeeds").GetBoolean().ShouldBeTrue();
-        var item = body.GetProperty("items")[0];
-        PropertyNames(item).ShouldBe(ForYouDtoFieldNamesWithStartedCollectionId);
-        item.GetProperty("startedCollectionId").GetInt32().ShouldBe(7);
-    }
-
-    [Fact]
-    public async Task GetForYouRecommendations_NullStartedCollectionId_IsOmittedOnTheWire()
-    {
-        // arrange
-        ForYouHandlerReturns(
-            ForYouRecommendation(
-                Summary(EnrichmentStatus.Enriched, id: 51),
-                4.5,
-                new RecommendationSeed(90, "Alien", SeedSignal.Liked)));
-        await using var host = CreateHost();
-        using var client = host.CreateClient();
-        var cancellationToken = TestContext.Current.CancellationToken;
-
-        // act
-        var response = await client.GetAsync(ForYouRoute, cancellationToken);
-        var body = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
-
-        // assert
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        var item = body.GetProperty("items")[0];
-        PropertyNames(item).ShouldBe(ForYouDtoFieldNames);
-        ShouldNotCarryAnyCasingOf(item, "startedCollectionId");
-        item.TryGetProperty("startedCollectionId", out _).ShouldBeFalse();
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task GetForYouRecommendations_EmptyPage_MapsCoreHasSeedsOntoTheEnvelope(bool hasSeeds)
-    {
-        // arrange
-        ForYouHandlerReturns(hasSeeds);
-        await using var host = CreateHost();
-        using var client = host.CreateClient();
-        var cancellationToken = TestContext.Current.CancellationToken;
-
-        // act
-        var response = await client.GetAsync(ForYouRoute, cancellationToken);
-        var body = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
-
-        // assert
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        body.GetProperty("items").GetArrayLength().ShouldBe(0);
-        body.GetProperty("hasMore").GetBoolean().ShouldBeFalse();
-        body.GetProperty("hasSeeds").GetBoolean().ShouldBe(hasSeeds);
-    }
-
-    [Fact]
-    public async Task GetForYouRecommendations_ExcludeRawLimitCountsRepeatedValuesBeforeDeduplication()
-    {
-        ForYouHandlerReturns();
-        await using var host = CreateHost();
-        using var client = host.CreateClient();
-        var query = string.Join("&", Enumerable.Repeat("exclude=7", 51));
-
-        var response = await client.GetAsync($"{ForYouRoute}?{query}", TestContext.Current.CancellationToken);
-
-        var problem = await ReadProblemAsync(response, HttpStatusCode.BadRequest, TestContext.Current.CancellationToken);
-        problem.GetRawText().ShouldNotContain("exclude=7");
-        await forYouHandler.DidNotReceiveWithAnyArgs()
-            .HandleAsync(Arg.Any<GetForYouRecommendationsQuery>(), TestContext.Current.CancellationToken);
-    }
-
-    [Theory]
-    [InlineData("offset=")]
-    [InlineData("offset=abc")]
-    [InlineData("offset=-1")]
-    [InlineData("offset=2147483648")]
-    [InlineData("offset=1&offset=2")]
-    [InlineData("exclude=")]
-    [InlineData("exclude=0")]
-    [InlineData("exclude=-1")]
-    [InlineData("exclude=2147483648")]
-    public async Task GetForYouRecommendations_InvalidOffsetOrExclude_ReturnsBadRequestWithoutDispatching(string query)
-    {
-        ForYouHandlerReturns();
-        await using var host = CreateHost();
-        using var client = host.CreateClient();
-
-        var response = await client.GetAsync($"{ForYouRoute}?{query}", TestContext.Current.CancellationToken);
-
-        await ReadProblemAsync(response, HttpStatusCode.BadRequest, TestContext.Current.CancellationToken);
-        await forYouHandler.DidNotReceiveWithAnyArgs()
-            .HandleAsync(Arg.Any<GetForYouRecommendationsQuery>(), TestContext.Current.CancellationToken);
-    }
-
-    [Theory]
-    [InlineData("take=")]
-    [InlineData("take=%20")]
-    [InlineData("take=abc")]
-    [InlineData("take=1.5")]
-    [InlineData("take=2147483648")]
-    [InlineData("take=0")]
-    [InlineData("take=-1")]
-    [InlineData("take=51")]
-    [InlineData("take=3&take=4")]
-    public async Task GetForYouRecommendations_InvalidTake_ReturnsBadRequestProblemWithoutDispatching(string query)
-    {
-        // arrange
-        ForYouHandlerReturns();
-        await using var host = CreateHost();
-        using var client = host.CreateClient();
-        var cancellationToken = TestContext.Current.CancellationToken;
-
-        // act
-        var response = await client.GetAsync($"{ForYouRoute}?{query}", cancellationToken);
-
-        // assert
-        await ReadProblemAsync(response, HttpStatusCode.BadRequest, cancellationToken);
-        await forYouHandler.DidNotReceiveWithAnyArgs()
-            .HandleAsync(Arg.Any<GetForYouRecommendationsQuery>(), TestContext.Current.CancellationToken);
-    }
-
-    [Fact]
-    public async Task GetForYouRecommendations_OmittedTakeAboveSmallerValidPool_ReturnsBadRequestProblem()
-    {
-        // arrange
-        ForYouHandlerReturns();
-        await using var host = CreateHost(configuredTake: 5, candidatePoolSize: 5);
-        using var client = host.CreateClient();
-        var cancellationToken = TestContext.Current.CancellationToken;
-
-        // act
-        var response = await client.GetAsync(ForYouRoute, cancellationToken);
-
-        // assert
-        await ReadProblemAsync(response, HttpStatusCode.BadRequest, cancellationToken);
-        await forYouHandler.DidNotReceiveWithAnyArgs()
-            .HandleAsync(Arg.Any<GetForYouRecommendationsQuery>(), TestContext.Current.CancellationToken);
-    }
-
-    [Fact]
-    public async Task GetForYouRecommendations_DirectQueryOutsideBounds_FailsThroughTheComposedValidationDecorator()
-    {
-        // arrange
-        await using var host = CreateHost(composeForYouHandler: true);
-        using var scope = host.Services.CreateScope();
-        var composed = scope.ServiceProvider
-            .GetRequiredService<IQueryHandler<GetForYouRecommendationsQuery, ForYouRecommendationsPage>>();
-        var cancellationToken = TestContext.Current.CancellationToken;
-
-        // act
-        var failure = await Should.ThrowAsync<CoreValidationException>(() => composed.HandleAsync(
-            new GetForYouRecommendationsQuery(DefaultCandidatePoolSize + 1),
-            cancellationToken));
-
-        // assert
-        composed.ShouldBeOfType<TracingDecorator<GetForYouRecommendationsQuery, ForYouRecommendationsPage>>();
-        failure.Errors.Keys.ShouldContain("Take");
-    }
-
     [Theory]
     [InlineData("liked", "liked")]
     [InlineData("watched", "watched")]
@@ -1343,21 +954,6 @@ public sealed class RecommendationEndpointTests(ApiHostFactory factory) : IClass
     private static RecommendedMovie Recommendation(MovieSummary summary, double score, params RecommendationEvidence[] evidence) =>
         new(summary, score, [.. evidence]);
 
-    private static RecommendedMovie ForYouRecommendation(
-        MovieSummary summary,
-        double score,
-        RecommendationSeed seed,
-        params RecommendationEvidence[] evidence) =>
-        new(summary, score, [.. evidence], seed);
-
-    private static RecommendedMovie ForYouCollectionRecommendation(
-        MovieSummary summary,
-        double score,
-        RecommendationSeed seed,
-        int startedCollectionId,
-        params RecommendationEvidence[] evidence) =>
-        new(summary, score, [.. evidence], seed, startedCollectionId);
-
     private MovieSummary Summary(EnrichmentStatus status, int id, bool sparse = false)
     {
         fixture.Customize<MovieId>(composer => composer.FromFactory(() => new MovieId(id)));
@@ -1392,21 +988,9 @@ public sealed class RecommendationEndpointTests(ApiHostFactory factory) : IClass
             .Returns(results);
     }
 
-    private void ForYouHandlerReturns(params RecommendedMovie[] items) => ForYouHandlerReturns(false, items);
-
-    private void ForYouHandlerReturns(bool hasSeeds, params RecommendedMovie[] items)
-    {
-        var results = new ForYouRecommendationsPage([.. items], false, hasSeeds);
-        forYouHandler.HandleAsync(
-                Arg.Do<GetForYouRecommendationsQuery>(query => DispatchedForYouQuery = query),
-                Arg.Any<CancellationToken>())
-            .Returns(results);
-    }
-
     private WebApplicationFactory<Program> CreateHost(
         int configuredTake = 10,
         int candidatePoolSize = DefaultCandidatePoolSize,
-        bool composeForYouHandler = false,
         bool composeChoiceHandler = false,
         IValidator<RecordOutsideLibraryChoiceCommand>? recordChoiceValidator = null,
         IQueryHandler<GetRecommendationsQuery, ImmutableList<RecommendedMovie>>? relatedHandler = null) =>
@@ -1433,11 +1017,6 @@ public sealed class RecommendationEndpointTests(ApiHostFactory factory) : IClass
                 else if (recordChoiceValidator is not null)
                 {
                     services.Replace(ServiceDescriptor.Singleton(recordChoiceValidator));
-                }
-
-                if (!composeForYouHandler)
-                {
-                    services.Replace(ServiceDescriptor.Singleton(forYouHandler));
                 }
             });
         });

@@ -75,10 +75,6 @@ internal static class HandlerRegistration
         services.AddScoped<IValidator<GetRecommendationsQuery>>(
             serviceProvider => serviceProvider.GetRequiredService<GetRecommendationsQueryValidator>());
         services.AddHandler<GetRecommendationsQueryHandler, GetRecommendationsQuery, ImmutableList<RecommendedMovie>>();
-        services.AddScoped<GetForYouRecommendationsQueryValidator>();
-        services.AddScoped<IValidator<GetForYouRecommendationsQuery>>(
-            serviceProvider => serviceProvider.GetRequiredService<GetForYouRecommendationsQueryValidator>());
-        services.AddHandler<GetForYouRecommendationsQueryHandler, GetForYouRecommendationsQuery, ForYouRecommendationsPage>();
         services.AddScoped<GetRecommendationRowsQueryValidator>();
         services.AddScoped<IValidator<GetRecommendationRowsQuery>>(
             serviceProvider => serviceProvider.GetRequiredService<GetRecommendationRowsQueryValidator>());

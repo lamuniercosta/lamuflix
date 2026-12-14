@@ -144,10 +144,6 @@ export interface paths {
     /** Get the composed For You rows feed */
     get: operations["GetRecommendationRows"];
   };
-  "/api/recommendations/for-you": {
-    /** Get personalized recommendations from the taste profile */
-    get: operations["GetForYouRecommendations"];
-  };
   "/api/recommendations/not-in-library": {
     /** Get recommendations outside the library */
     get: operations["GetOutsideLibraryRecommendations"];
@@ -199,11 +195,6 @@ export interface components {
       name: string;
       /** Format: int32 */
       movieCount: number | string;
-    };
-    ForYouRecommendationsPageDto: {
-      items: components["schemas"]["RecommendedMovieDto"][];
-      hasMore: boolean;
-      hasSeeds: boolean;
     };
     GenreDto: {
       /** Format: int32 */
@@ -429,8 +420,6 @@ export interface components {
       score: number | string;
       evidence: components["schemas"]["RecommendationEvidenceDto"][];
       seed?: null | components["schemas"]["RecommendationSeedDto"];
-      /** Format: int32 */
-      startedCollectionId?: null | number | string;
     };
     RescanLibraryResponse: {
       /** Format: int32 */
@@ -1766,37 +1755,6 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["RecommendationRowsDto"];
-        };
-      };
-    };
-  };
-  /** Get personalized recommendations from the taste profile */
-  GetForYouRecommendations: {
-    parameters: {
-      query?: {
-        /** @description The inclusive upper bound is the configured RecommendationOptions.CandidatePoolSize, which caps take and does not size any candidate load. */
-        take?: number;
-        offset?: number;
-        exclude?: number[];
-      };
-    };
-    responses: {
-      /** @description OK */
-      200: {
-        content: {
-          "application/json": components["schemas"]["ForYouRecommendationsPageDto"];
-        };
-      };
-      /** @description Bad Request */
-      400: {
-        content: {
-          "application/problem+json": components["schemas"]["ProblemDetails"];
-        };
-      };
-      /** @description Unprocessable Entity */
-      422: {
-        content: {
-          "application/problem+json": components["schemas"]["ProblemDetails"];
         };
       };
     };

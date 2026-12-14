@@ -6,8 +6,6 @@ namespace LamuFlix.UnitTests.Features.Recommendations;
 
 public sealed class CrowdScoreParityTests
 {
-    private const double ForYouPreChangeScore = 0.5358206122133712;
-
     private const double RelatedPreChangeScore = 0.5358206122133712;
 
     public static TheoryData<string, TmdbOptions> UnconfiguredTmdb => new()
@@ -16,27 +14,6 @@ public sealed class CrowdScoreParityTests
         { "blank-key", new TmdbOptions { Enabled = true, ApiKey = "" } },
         { "whitespace-key", new TmdbOptions { Enabled = true, ApiKey = "   " } },
     };
-
-    [Theory]
-    [MemberData(nameof(UnconfiguredTmdb))]
-    public void ForYou_CrowdEnabledButTmdbUnconfigured_KeepsPreChangeScoreAndCriteriaTable(
-        string state,
-        TmdbOptions tmdb)
-    {
-        // arrange
-        _ = state;
-        var options = new RecommendationOptions { CrowdEnabled = true };
-        var crowd = CrowdScoring.Resolve(options, tmdb, CrowdParityFixture.Links);
-
-        // act
-        var match = CrowdParityFixture.ForYouWith(crowd);
-
-        // assert
-        crowd.Active.ShouldBeFalse();
-        match.Score.ShouldBe(ForYouPreChangeScore);
-        match.Pair.Breakdown.Select(row => row.Name)
-            .ShouldBe(["Collection", "Director", "Themes", "Plot", "Cast", "Genre"]);
-    }
 
     [Theory]
     [MemberData(nameof(UnconfiguredTmdb))]

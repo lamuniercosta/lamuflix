@@ -46,39 +46,6 @@ public sealed class RealLibraryRunnerTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task LeaveOneOut_ranks_against_a_real_snapshot_without_writing()
-    {
-        // arrange
-        var ct = TestContext.Current.CancellationToken;
-        var likedId = await SeedMovieAsync("Liked seed", isWatched: true, Review.Liked, ct, "Drama");
-        var watchedId = await SeedMovieAsync("Watched seed", isWatched: true, Review.None, ct, "Drama");
-        var otherId = await SeedMovieAsync("Other candidate", isWatched: false, Review.None, ct, "Drama");
-        await SeedVectorAsync(likedId, Vector(1.0), ct);
-        await SeedVectorAsync(watchedId, Vector(1.0), ct);
-        await SeedVectorAsync(otherId, Vector(0.9), ct);
-        await SeedLaunchAsync(likedId, ct);
-
-        var interceptor = new RecordingCommandInterceptor();
-        await using var db = OpenContext(interceptor);
-        var snapshot = await RealLibrarySnapshotLoader.LoadAsync(db, ct);
-        interceptor.Reset();
-
-        // act
-        var result = await LeaveOneOutRunner.RunAsync(snapshot, Options, TimeProvider.System, ct);
-
-        // assert
-        result.Liked.Attempts.ShouldHaveSingleItem().Seed.ShouldBe(likedId);
-        result.Watched.Attempts.Length.ShouldBe(2);
-        result.Overlap.ShouldBe(new CohortOverlap(1, 2, 1));
-        result.Liked.Metrics.AttemptedCount.ShouldBe(1);
-        result.Disclosures.ShouldNotBeEmpty();
-
-        var report = LeaveOneOutReportSerializer.SerializeToUtf8Bytes(result);
-        report.ShouldNotBeEmpty();
-        interceptor.WriteCommandCount.ShouldBe(0);
-    }
-
-    [Fact]
     public async Task Compare_scores_every_other_enriched_movie_without_writing()
     {
         // arrange
@@ -109,41 +76,6 @@ public sealed class RealLibraryRunnerTests : IAsyncLifetime
         var bytes = RecommendationArtifactSerializer.SerializeToUtf8Bytes(report.Envelope);
         RecommendationArtifactSerializer.ReadFromUtf8Bytes(bytes).ShouldNotBeNull();
         interceptor.WriteCommandCount.ShouldBe(0);
-    }
-
-    [Fact]
-    public async Task Operator_entry_writes_the_leave_one_out_artifact_for_the_marked_mode()
-    {
-        // arrange
-        var ct = TestContext.Current.CancellationToken;
-        var likedId = await SeedMovieAsync("Liked seed", isWatched: true, Review.Liked, ct, "Drama");
-        var otherId = await SeedMovieAsync("Other candidate", isWatched: false, Review.None, ct, "Drama");
-        await SeedVectorAsync(likedId, Vector(1.0), ct);
-        await SeedVectorAsync(otherId, Vector(0.9), ct);
-        await SeedLaunchAsync(likedId, ct);
-
-        using var output = new TemporaryOutputDirectory();
-        var environment = new Dictionary<string, string?>(StringComparer.Ordinal)
-        {
-            [EvaluationEntry.ModeVariable] = EvaluationEntry.LeaveOneOutModeValue,
-            [EvaluationEntry.OutputPathVariable] = output.Combine("leave-one-out.json"),
-            [RealLibrarySnapshotLoader.CredentialVariableName] = ConnectionString(),
-        };
-
-        // act
-        var published = await EvaluationEntry.RunRealLibraryAsync(
-            name => environment.GetValueOrDefault(name),
-            ct);
-
-        // assert
-        var path = published.ShouldNotBeNull();
-        path.ShouldBe(output.Combine("leave-one-out.json"));
-
-        using var document = JsonDocument.Parse(await File.ReadAllBytesAsync(path, ct));
-        var root = document.RootElement;
-        root.GetProperty("mode").GetString().ShouldBe("leave-one-out");
-        root.GetProperty("cohorts").GetArrayLength().ShouldBe(2);
-        root.GetProperty("disclosures").GetArrayLength().ShouldBeGreaterThan(0);
     }
 
     [Fact]
@@ -257,17 +189,6 @@ public sealed class RealLibraryRunnerTests : IAsyncLifetime
         await db.SaveChangesAsync(ct);
 
         return record.Id ?? throw new InvalidOperationException("The database did not assign a movie id.");
-    }
-
-    private async Task SeedLaunchAsync(MovieId movieId, System.Threading.CancellationToken ct)
-    {
-        await using var db = OpenContext();
-        db.PlaybackEvents.Add(new PlaybackEventRecord
-        {
-            MovieId = movieId,
-            PlayedAt = new DateTimeOffset(2026, 9, 1, 20, 0, 0, TimeSpan.Zero),
-        });
-        await db.SaveChangesAsync(ct);
     }
 
     private async Task SeedVectorAsync(MovieId movieId, float[] vector, System.Threading.CancellationToken ct)

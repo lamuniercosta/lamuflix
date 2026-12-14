@@ -74,9 +74,7 @@ public sealed class RecommendationOptionsTests
     {
         var options = new RecommendationOptions();
 
-        options.MaxPerBestSeed.ShouldBe(3);
         options.MaxPerCollection.ShouldBe(1);
-        options.MaxExcludeCount.ShouldBe(50);
     }
 
     [Fact]
@@ -163,50 +161,34 @@ public sealed class RecommendationOptionsTests
     }
 
     [Theory]
-    [InlineData(1, 1, 0)]
-    public void TryValidateObject_RecommendationCapBoundaries_AreAccepted(
-        int maxPerBestSeed,
-        int maxPerCollection,
-        int maxExcludeCount)
+    [InlineData(1)]
+    public void TryValidateObject_RecommendationCapBoundaries_AreAccepted(int maxPerCollection)
     {
         var options = new RecommendationOptions
         {
-            MaxPerBestSeed = maxPerBestSeed,
             MaxPerCollection = maxPerCollection,
-            MaxExcludeCount = maxExcludeCount,
         };
 
         Validate(options).ShouldBeEmpty();
     }
 
     [Theory]
-    [InlineData(0, 1, 0)]
-    [InlineData(1, 0, 0)]
-    [InlineData(1, 1, -1)]
-    public void TryValidateObject_InvalidRecommendationCaps_ReportsTheInvalidMember(
-        int maxPerBestSeed,
-        int maxPerCollection,
-        int maxExcludeCount)
+    [InlineData(0)]
+    public void TryValidateObject_InvalidRecommendationCaps_ReportsTheInvalidMember(int maxPerCollection)
     {
         var options = new RecommendationOptions
         {
-            MaxPerBestSeed = maxPerBestSeed,
             MaxPerCollection = maxPerCollection,
-            MaxExcludeCount = maxExcludeCount,
         };
 
         var results = Validate(options);
 
         results.SelectMany(result => result.MemberNames).ShouldContain(
-            maxPerBestSeed < 1 ? nameof(RecommendationOptions.MaxPerBestSeed)
-            : maxPerCollection < 1 ? nameof(RecommendationOptions.MaxPerCollection)
-            : nameof(RecommendationOptions.MaxExcludeCount));
+            nameof(RecommendationOptions.MaxPerCollection));
     }
 
     [Theory]
-    [InlineData(nameof(RecommendationOptions.MaxPerBestSeed), "0")]
     [InlineData(nameof(RecommendationOptions.MaxPerCollection), "0")]
-    [InlineData(nameof(RecommendationOptions.MaxExcludeCount), "-1")]
     public void StartupValidation_InvalidRecommendationCaps_FailsValidation(string memberName, string value)
     {
         var values = ValidRequired();
@@ -574,66 +556,16 @@ public sealed class RecommendationOptionsTests
     }
 
     [Fact]
-    public void Defaults_NearestSeedOptions_MatchTheAgreedValues()
+    public void Defaults_RecencyFloor_MatchesTheAgreedValue()
     {
         // arrange
         var options = new RecommendationOptions();
 
         // act
-        var defaults = (
-            options.SeedWeightLiked,
-            options.SeedWeightWatched,
-            options.SeedWeightWatchlist,
-            options.DislikedSeedWeight,
-            options.RecencyFloor,
-            options.SeedRankMultipliers);
+        var recencyFloor = options.RecencyFloor;
 
         // assert
-        defaults.SeedWeightLiked.ShouldBe(1.0);
-        defaults.SeedWeightWatched.ShouldBe(0.6);
-        defaults.SeedWeightWatchlist.ShouldBe(0.4);
-        defaults.DislikedSeedWeight.ShouldBe(1.0);
-        defaults.RecencyFloor.ShouldBe(0.25);
-        defaults.SeedRankMultipliers.ShouldBe([1.0, 0.5, 0.25]);
-    }
-
-    [Fact]
-    public void SeedRankMultipliers_DefaultsArePerInstance()
-    {
-        // arrange
-        var first = new RecommendationOptions();
-
-        // act
-        var second = new RecommendationOptions();
-
-        // assert
-        ReferenceEquals(first.SeedRankMultipliers, second.SeedRankMultipliers).ShouldBeFalse();
-        second.SeedRankMultipliers.ShouldBe([1.0, 0.5, 0.25]);
-    }
-
-    [Theory]
-    [InlineData(0.0, true)]
-    [InlineData(0.6, true)]
-    [InlineData(1.0, true)]
-    [InlineData(-0.0001, false)]
-    [InlineData(double.NaN, false)]
-    [InlineData(double.PositiveInfinity, false)]
-    public void TryValidateObject_SeedWeight_AtEachEdge_MatchesTheFiniteNonNegativeRule(double value, bool expectedValid)
-    {
-        // arrange
-        var options = new RecommendationOptions
-        {
-            SeedWeightLiked = value,
-            SeedWeightWatched = value,
-            SeedWeightWatchlist = value,
-            DislikedSeedWeight = value,
-        };
-
-        // act
-        var results = Validate(options);
-
-        // assert
-        AssertEdge(results, nameof(RecommendationOptions.SeedWeightLiked), expectedValid);
+        recencyFloor.ShouldBe(0.25);
     }
 
     [Theory]
@@ -666,61 +598,6 @@ public sealed class RecommendationOptionsTests
 
         // assert
         results.SelectMany(result => result.MemberNames).ShouldContain(nameof(RecommendationOptions.RecencyFloor));
-    }
-
-    [Fact]
-    public void TryValidateObject_SeedRankMultipliers_DefaultsAreAccepted()
-    {
-        // arrange
-        var options = new RecommendationOptions();
-
-        // act
-        var results = Validate(options);
-
-        // assert
-        results.ShouldBeEmpty();
-    }
-
-    public static TheoryData<double[], bool> SeedRankMultiplierEdges =>
-        new()
-        {
-            { [1.0, 0.5, 0.25], true },
-            { [1.0], true },
-            { [0.0, 0.0], true },
-            { [], false },
-            { [0.5, 1.0], false },
-            { [-0.1], false },
-            { [double.NaN], false },
-            { [double.PositiveInfinity], false },
-        };
-
-    [Theory]
-    [MemberData(nameof(SeedRankMultiplierEdges))]
-    public void TryValidateObject_SeedRankMultipliers_MatchTheNonIncreasingFiniteRule(
-        double[] multipliers,
-        bool expectedValid)
-    {
-        // arrange
-        var options = new RecommendationOptions { SeedRankMultipliers = multipliers };
-
-        // act
-        var results = Validate(options);
-
-        // assert
-        AssertEdge(results, nameof(RecommendationOptions.SeedRankMultipliers), expectedValid);
-    }
-
-    [Fact]
-    public void Validate_SeedRankMultipliersNull_ReturnsSingleRequiredFieldResult()
-    {
-        // arrange
-        var options = new RecommendationOptions { SeedRankMultipliers = null };
-
-        // act
-        var results = Validate(options);
-
-        // assert
-        results.ShouldHaveSingleItem().MemberNames.ShouldContain(nameof(RecommendationOptions.SeedRankMultipliers));
     }
 
     private static RecommendationOptions WithBlendCoefficient(string memberName, double value) =>
