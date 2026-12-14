@@ -3,67 +3,133 @@ import { renderHook, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { createElement, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createApiClient } from '../../api/client';
-import { forYouRecommendations } from '../../mocks/fixtures';
+import type { components } from '../../api/types';
+import { problemDetails } from '../../mocks/fixtures';
 import { server } from '../../test/server';
-import { forYouQueryKey, useForYou } from './forYouApi';
+import { fetchForYouRows, forYouRowsQueryKey, useForYouRows } from './forYouApi';
 
-const client = createApiClient('https://test.local');
+type MovieSummary = components['schemas']['MovieSummaryResponse'];
+type RowsEnvelope = components['schemas']['RecommendationRowsDto'];
 
-function renderForYou(existingClient?: QueryClient) {
+function makeMovie(id: number): MovieSummary {
+  return {
+    id,
+    title: `Movie ${id}`,
+    posterUrl: null,
+    releaseYear: null,
+    runtime: null,
+    imdbRating: null,
+    enrichmentStatus: 'Enriched',
+    isInWatchlist: false,
+    isWatched: false,
+    isNotInterested: false,
+    review: 'none',
+    failureCategory: null,
+    failureMessage: null,
+  };
+}
+
+function rowsBody(rowCount = 2): RowsEnvelope {
+  return {
+    hasSeeds: true,
+    rows: Array.from({ length: rowCount }, (_, index) => ({
+      key: `row-${index + 1}`,
+      kind: 'recent' as const,
+      rewatch: false,
+      subject: null,
+      seeAll: null,
+      items: [{ movie: makeMovie(index + 1), evidence: 'Same genres: Drama' }],
+    })),
+  };
+}
+
+function renderForYouRows(existingClient?: QueryClient) {
   const queryClient =
     existingClient ?? new QueryClient({ defaultOptions: { queries: { retry: false } } });
   function Wrapper({ children }: { children: ReactNode }) {
     return createElement(QueryClientProvider, { client: queryClient }, children);
   }
-  return { ...renderHook(() => useForYou(), { wrapper: Wrapper }), queryClient };
+  return { ...renderHook(() => useForYouRows(), { wrapper: Wrapper }), queryClient };
 }
 
-function forYouHandler(body: object, status = 200) {
-  return http.get('*/api/recommendations/for-you', () => HttpResponse.json(body, { status }));
+function rowsHandler(body: RowsEnvelope, onCall?: () => void) {
+  return http.get('*/api/recommendations/rows', () => {
+    onCall?.();
+    return HttpResponse.json(body);
+  });
 }
 
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('useForYou', () => {
-  it('requests the for-you route with take 10', async () => {
-    // arrange
-    let take: string | null = null;
+describe('useForYouRows', () => {
+  it('fetches the rows envelope once per mount', async () => {
+    let calls = 0;
     server.use(
-      http.get('*/api/recommendations/for-you', ({ request }) => {
-        take = new URL(request.url).searchParams.get('take');
-        return HttpResponse.json(forYouRecommendations);
+      rowsHandler(rowsBody(), () => {
+        calls += 1;
       }),
     );
 
-    // act
-    const { result } = renderForYou();
+    const { result } = renderForYouRows();
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    // assert
-    expect(take).toBe('10');
+    expect(calls).toBe(1);
+    expect(result.current.data).toEqual(rowsBody());
   });
 
-  it('stores the result under the [forYou, 10] key on the shared QueryClient', async () => {
-    // arrange
-    server.use(forYouHandler(forYouRecommendations));
+  it('uses the forYouRows key with the ticket lifecycle options', async () => {
+    server.use(rowsHandler(rowsBody()));
 
-    // act
-    const { result, queryClient } = renderForYou();
+    const { result, queryClient } = renderForYouRows();
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    // assert
-    expect(forYouQueryKey).toEqual(['forYou', 10]);
-    expect(queryClient.getQueryData(['forYou', 10])).toEqual(forYouRecommendations.items);
-    expect(
-      queryClient.getQueryCache().find({ queryKey: ['forYou', 10], exact: true }),
-    ).toBeDefined();
+    expect(forYouRowsQueryKey).toEqual(['forYouRows']);
+    const query = queryClient.getQueryCache().find({ queryKey: ['forYouRows'], exact: true });
+    expect(query).toBeDefined();
+    const options = query?.options as unknown as Record<string, unknown>;
+    expect(options.staleTime).toBe(Infinity);
+    expect(options.refetchOnWindowFocus).toBe(false);
+    expect(options.refetchOnMount).toBe('always');
+    expect(queryClient.getQueryData(['forYouRows'])).toEqual(rowsBody());
+  });
+
+  it('does not refetch when the window regains focus', async () => {
+    let calls = 0;
+    server.use(
+      rowsHandler(rowsBody(), () => {
+        calls += 1;
+      }),
+    );
+
+    const { result } = renderForYouRows();
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    window.dispatchEvent(new Event('focus'));
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(calls).toBe(1);
+  });
+
+  it('refetches on a fresh mount', async () => {
+    let calls = 0;
+    server.use(
+      rowsHandler(rowsBody(), () => {
+        calls += 1;
+      }),
+    );
+
+    const first = renderForYouRows();
+    await waitFor(() => expect(first.result.current.isSuccess).toBe(true));
+    first.unmount();
+
+    const second = renderForYouRows(first.queryClient);
+    await waitFor(() => expect(second.result.current.isSuccess).toBe(true));
+
+    expect(calls).toBe(2);
   });
 
   it('forwards the query cancellation signal to the request', async () => {
-    // arrange
     const requestSignals: AbortSignal[] = [];
     const fetch = globalThis.fetch;
     vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
@@ -76,79 +142,47 @@ describe('useForYou', () => {
       release = resolve;
     });
     server.use(
-      http.get('*/api/recommendations/for-you', async () => {
+      http.get('*/api/recommendations/rows', async () => {
         await gate;
-        return HttpResponse.json(forYouRecommendations);
+        return HttpResponse.json(rowsBody());
       }),
     );
 
-    // act
-    const { queryClient, unmount } = renderForYou();
+    const { queryClient, unmount } = renderForYouRows();
     await waitFor(() => expect(requestSignals).toHaveLength(1));
-    void queryClient.cancelQueries({ queryKey: forYouQueryKey });
+    void queryClient.cancelQueries({ queryKey: forYouRowsQueryKey });
 
-    // assert
     await waitFor(() => expect(requestSignals[0].aborted).toBe(true));
     release();
     unmount();
   });
 
-  it('keeps a query identity distinct from the browse and related-movies keys', async () => {
-    // arrange
-    server.use(forYouHandler(forYouRecommendations));
-    const browseRow = forYouRecommendations.items[0];
-    const seeded = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    seeded.setQueryData(['browseMovies', { page: 1 }], {
-      items: [browseRow],
-      totalCount: 1,
-    });
-    seeded.setQueryData(['relatedMovies', 7], [browseRow]);
-
-    // act
-    const { result } = renderForYou(seeded);
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-
-    // assert
-    expect(seeded.getQueryData(['browseMovies', { page: 1 }])).toEqual({
-      items: [browseRow],
-      totalCount: 1,
-    });
-    expect(seeded.getQueryData(['relatedMovies', 7])).toEqual([browseRow]);
-    expect(seeded.getQueryData(['forYou', 10])).toEqual(forYouRecommendations.items);
-    expect(seeded.getQueryData(['forYou', 10])).not.toEqual([browseRow]);
-  });
-
-  it('exposes the required hasSeeds envelope field and optional item field on the wire', async () => {
-    // arrange
-    server.use(forYouHandler(forYouRecommendations));
-
-    // act
-    const { data } = await client.GET('/api/recommendations/for-you', {
-      params: { query: { take: 10 } },
-    });
-
-    // assert
-    expect(data?.hasSeeds).toBe(true);
-    expect(data?.items[1].startedCollectionId).toBe(1);
-    expect(data?.items[0].startedCollectionId).toBeUndefined();
-  });
-
-  it('does not retry a failed for-you request', async () => {
-    // arrange
+  it('does not retry a failed rows request', async () => {
     let calls = 0;
     server.use(
-      http.get('*/api/recommendations/for-you', () => {
+      http.get('*/api/recommendations/rows', () => {
         calls += 1;
-        return HttpResponse.json({ title: 'Server error', status: 500 }, { status: 500 });
+        return HttpResponse.json(problemDetails(500), { status: 500 });
       }),
     );
 
-    // act
-    const { result } = renderForYou();
+    const { result } = renderForYouRows();
     await waitFor(() => expect(result.current.isError).toBe(true));
 
-    // assert
     await waitFor(() => expect(result.current.failureCount).toBe(1));
     expect(calls).toBe(1);
+  });
+});
+
+describe('fetchForYouRows', () => {
+  it('returns the typed rows envelope', async () => {
+    server.use(rowsHandler(rowsBody(1)));
+
+    const data = await fetchForYouRows();
+
+    expect(data.hasSeeds).toBe(true);
+    expect(data.rows[0].key).toBe('row-1');
+    expect(data.rows[0].items[0].evidence).toBe('Same genres: Drama');
+    expect(data.rows[0].items[0].movie.title).toBe('Movie 1');
   });
 });

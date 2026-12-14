@@ -4,18 +4,11 @@ import type { components } from '../../api/types';
 
 export type ForYouRecommendation = components['schemas']['RecommendedMovieDto'];
 
-export type ForYouSlice = components['schemas']['ForYouRecommendationsPageDto'];
+export type ForYouRows = components['schemas']['RecommendationRowsDto'];
+export type ForYouRow = components['schemas']['RecommendationRowDto'];
+export type ForYouRowItem = components['schemas']['RecommendationRowItemDto'];
 
-export interface ForYouSliceRequest {
-  take: number;
-  offset: number;
-  exclude?: number[];
-  signal?: AbortSignal;
-}
-
-export const FOR_YOU_TAKE = 10;
-
-export const forYouQueryKey = ['forYou', FOR_YOU_TAKE] as const;
+export const forYouRowsQueryKey = ['forYouRows'] as const;
 
 export class ForYouError extends Error {
   readonly status: number;
@@ -26,35 +19,21 @@ export class ForYouError extends Error {
   }
 }
 
-export async function fetchForYouSlice({
-  take,
-  offset,
-  exclude = [],
-  signal,
-}: ForYouSliceRequest): Promise<ForYouSlice> {
-  const { data, error, response } = await client.GET('/api/recommendations/for-you', {
-    params: { query: { take, offset, exclude } },
-    signal,
-  });
+export async function fetchForYouRows(signal?: AbortSignal): Promise<ForYouRows> {
+  const { data, error, response } = await client.GET('/api/recommendations/rows', { signal });
   if (error || data === undefined) {
-    throw new ForYouError(response.status);
+    throw new ForYouError((response as unknown as Response).status);
   }
-  return { items: data.items, hasMore: data.hasMore, hasSeeds: data.hasSeeds };
+  return data;
 }
 
-export function useForYou() {
-  return useQuery<ForYouRecommendation[], ForYouError>({
-    queryKey: forYouQueryKey,
+export function useForYouRows() {
+  return useQuery<ForYouRows, ForYouError>({
+    queryKey: forYouRowsQueryKey,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    refetchOnMount: 'always',
     retry: false,
-    queryFn: async ({ signal }) => {
-      const { data, error, response } = await client.GET('/api/recommendations/for-you', {
-        params: { query: { take: FOR_YOU_TAKE } },
-        signal,
-      });
-      if (error || data === undefined) {
-        throw new ForYouError(response.status);
-      }
-      return data.items;
-    },
+    queryFn: ({ signal }) => fetchForYouRows(signal),
   });
 }
