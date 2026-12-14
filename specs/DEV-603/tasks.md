@@ -101,7 +101,7 @@
 | `scripts/run-web-gates.ps1` | 0 | PASS — `check:vocabulary`, `check:api`, ESLint `--max-warnings 0`, Prettier, `tsc --noEmit`, `tsc --noEmit -p e2e/tsconfig.json`, `vitest run` (all suites) and `vite build` |
 | `scripts/run-e2e-smoke.ps1` (`npm run e2e`) | 1 | the three `DEV-603` SMOKE cases pass; three unrelated playback cases fail in this environment (`dev454` SMOKE-001/SMOKE-004, `dev455` SMOKE-002, `dev593` SMOKE-003 — each `startPlayback` never leaves `paused`), none of them in the DEV-603 diff |
 
-After shots: `Could not run` — no screenshot harness exists at this stage and T003's before shots were never captured in this worktree, so no before/after pair can be produced without inventing one. The gate-passing assembled app is attested by the passing e2e run rather than by images. No threshold was changed, no .NET gate is claimed for this web-only diff (`CONCLUSIONS.md` Q12).
+After shots: pending — the T003 before shots exist (`C:/Users/lamun/AppData/Local/Temp/DEV-603-before-desktop.png` at 1440x900 and `C:/Users/lamun/AppData/Local/Temp/DEV-603-before-phone.png` at 390x844, captured from the built app at base `a63a58a6` for the `/for-you` empty state; see the DEV-603 task note). After capture is due in Phase 5 step 2 from the rebased, gate-verified build, and the completed before/after pair is attached at delivery (FR-028, SC-012). No threshold was changed, no .NET gate is claimed for this web-only diff (`CONCLUSIONS.md` Q12).
 
 **T022 — not run here**: the closing bar needs the three axis reports (Sentry, Ledger, Compass) and Keel's adjudication on the delivery head, which the review stage produces after this builder's commit. It stays open for that stage.
 

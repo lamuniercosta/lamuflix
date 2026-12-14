@@ -55,7 +55,6 @@ const GENRE_PLURALS: Readonly<Record<string, string>> = {
   Mystery: 'Mysteries',
 };
 
-/** Independent oracle for the row heading sentence per kind (spec SMOKE-001). */
 function expectedRowTitle(row: Pick<Row, 'kind' | 'subject'>): string {
   const subjectName = row.subject?.name ?? '';
   const genre = GENRE_PLURALS[subjectName] ?? `${subjectName}s`;
@@ -120,10 +119,6 @@ async function ensureSeedLiked(page: Page, request: APIRequestContext): Promise<
     .toBe('liked');
 }
 
-/**
- * Polls the rows endpoint until the staged catalog is fully enriched and the composed feed
- * stops changing, so row assertions never race the enrichment pipeline.
- */
 async function waitForSettledRows(request: APIRequestContext): Promise<RowsResponse> {
   const deadline = Date.now() + context.waitBudgetMs * 8;
   const catalogTitles = new Set(catalogMovies().map((movie) => movie.title));
@@ -266,10 +261,6 @@ async function openForYou(page: Page): Promise<void> {
     .toBeGreaterThan(0);
 }
 
-/**
- * Scrolls to the bottom until the end marker replaces the sentinel, returning the row count
- * observed after every scroll so the six-row reveal step can be checked.
- */
 async function revealEveryRow(page: Page): Promise<number[]> {
   const counts: number[] = [];
   for (let attempt = 0; attempt < REVEAL_ATTEMPTS; attempt += 1) {
@@ -410,8 +401,6 @@ test.describe('DEV-603 For You rows feed', () => {
         'a card of another row shows no evidence line',
       ).toHaveCount(0);
 
-      // The composed feed drops a film once it is watched, so a Watched badge only survives on a
-      // rewatch row: watch the whole becauseYouLiked row and let the composer re-route it.
       const rewatchIds = (evidenceRow as Row).items.map((item) => Number(item.movie.id));
       for (const movieId of rewatchIds) {
         const marked = await request.post(
