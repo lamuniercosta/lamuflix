@@ -33,14 +33,11 @@ namespace LamuFlix.IntegrationTests;
 public sealed class OutsideLibraryRecommendationEndpointTests(ApiHostFactory factory) : IClassFixture<ApiHostFactory>
 {
     private const string Route = "/api/recommendations/not-in-library";
-    private const string ForYouRoute = "/api/recommendations/for-you";
     private const string RelatedRoute = "/api/movies/7/recommendations";
 
     private readonly IMovieRepository movies = Substitute.For<IMovieRepository>();
     private readonly IQueryHandler<GetOutsideLibraryRecommendationsQuery, GetOutsideLibraryRecommendationsResult> handler =
         Substitute.For<IQueryHandler<GetOutsideLibraryRecommendationsQuery, GetOutsideLibraryRecommendationsResult>>();
-    private readonly IQueryHandler<GetForYouRecommendationsQuery, ForYouRecommendationsPage> forYouHandler =
-        Substitute.For<IQueryHandler<GetForYouRecommendationsQuery, ForYouRecommendationsPage>>();
     private readonly IQueryHandler<GetRecommendationsQuery, ImmutableList<RecommendedMovie>> relatedHandler =
         Substitute.For<IQueryHandler<GetRecommendationsQuery, ImmutableList<RecommendedMovie>>>();
 
@@ -699,55 +696,6 @@ public sealed class OutsideLibraryRecommendationEndpointTests(ApiHostFactory fac
     }
 
     [Fact]
-    public async Task GetNotInLibrary_LeavesForYouIdsAndOrderUnchanged()
-    {
-        // arrange
-        OutsideHandlerReturns(Card(101, "Array", 1979, null, "Recommended for Alien and Heat"));
-        var first = Recommended(
-            new MovieSummary(
-                new MovieId(51),
-                "First",
-                null,
-                null,
-                null,
-                null,
-                EnrichmentStatus.Enriched,
-                false,
-                false,
-                Review.None),
-            4.5);
-        var second = Recommended(
-            new MovieSummary(
-                new MovieId(52),
-                "Second",
-                null,
-                null,
-                null,
-                null,
-                EnrichmentStatus.Enriched,
-                false,
-                false,
-                Review.None),
-            -1.25);
-        forYouHandler.HandleAsync(Arg.Any<GetForYouRecommendationsQuery>(), Arg.Any<CancellationToken>())
-            .Returns(new ForYouRecommendationsPage([first, second], false, true));
-        await using var host = CreateHost(tmdbEnabled: true, apiKey: "configured-key");
-        using var client = host.CreateClient();
-        var cancellationToken = TestContext.Current.CancellationToken;
-
-        // act
-        await client.GetAsync(Route, cancellationToken);
-        var response = await client.GetAsync(ForYouRoute, cancellationToken);
-        var body = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
-
-        // assert
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        body.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("id").GetInt32()).ShouldBe([51, 52]);
-        body.GetRawText().ShouldNotContain("tmdbId");
-        body.GetRawText().ShouldNotContain("not-in-library");
-    }
-
-    [Fact]
     public async Task GetNotInLibrary_LeavesRelatedLibraryOnlyAndCrowdConsumersIsolated()
     {
         // arrange
@@ -772,8 +720,6 @@ public sealed class OutsideLibraryRecommendationEndpointTests(ApiHostFactory fac
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         await handler.DidNotReceiveWithAnyArgs()
             .HandleAsync(Arg.Any<GetOutsideLibraryRecommendationsQuery>(), Arg.Any<CancellationToken>());
-        await forYouHandler.DidNotReceiveWithAnyArgs()
-            .HandleAsync(Arg.Any<GetForYouRecommendationsQuery>(), Arg.Any<CancellationToken>());
         await relatedHandler.Received(1)
             .HandleAsync(Arg.Any<GetRecommendationsQuery>(), Arg.Any<CancellationToken>());
     }
@@ -789,11 +735,11 @@ public sealed class OutsideLibraryRecommendationEndpointTests(ApiHostFactory fac
 
         // act
         var discovery = endpoints.First(endpoint => RouteOf(endpoint) == Route);
-        var forYou = endpoints.First(endpoint => RouteOf(endpoint) == ForYouRoute);
+        var related = endpoints.First(endpoint => RouteOf(endpoint) == "/api/movies/{id:int}/recommendations");
 
         // assert
-        AuthorizeMetadata(discovery).ShouldBe(AuthorizeMetadata(forYou));
-        AllowAnonymousMetadata(discovery).ShouldBe(AllowAnonymousMetadata(forYou));
+        AuthorizeMetadata(discovery).ShouldBe(AuthorizeMetadata(related));
+        AllowAnonymousMetadata(discovery).ShouldBe(AllowAnonymousMetadata(related));
     }
 
     private void OutsideHandlerReturns(params OutsideLibraryRecommendation[] cards) =>
@@ -851,7 +797,6 @@ public sealed class OutsideLibraryRecommendationEndpointTests(ApiHostFactory fac
                 services.Replace(realHandler is null
                     ? ServiceDescriptor.Singleton(handler)
                     : ServiceDescriptor.Singleton(realHandler));
-                services.Replace(ServiceDescriptor.Singleton(forYouHandler));
                 services.Replace(ServiceDescriptor.Singleton(relatedHandler));
                 if (enforceAuthentication)
                 {
@@ -907,9 +852,6 @@ public sealed class OutsideLibraryRecommendationEndpointTests(ApiHostFactory fac
         string reason,
         params OutsideLibrarySeed[] seeds) =>
         new(tmdbId, title, releaseYear, posterPath, reason, seeds);
-
-    private static RecommendedMovie Recommended(MovieSummary summary, double score) =>
-        new(summary, score, [new RecommendationEvidence("Director", "Same director", ["Ridley Scott"])]);
 
     private static string RouteOf(Microsoft.AspNetCore.Routing.RouteEndpoint endpoint) =>
         endpoint.RoutePattern.RawText ?? string.Empty;

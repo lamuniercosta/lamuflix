@@ -1045,7 +1045,6 @@ public sealed class LibraryEndpointsTests(ApiHostFactory factory) : IClassFixtur
                 "SetMovieReview",
                 "GetRecommendations",
                 "GetRecommendationRows",
-                "GetForYouRecommendations",
                 "GetOutsideLibraryRecommendations",
                 "RecordOutsideLibraryChoice",
                 "RemoveOutsideLibraryChoice",

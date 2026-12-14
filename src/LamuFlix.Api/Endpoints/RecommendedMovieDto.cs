@@ -19,8 +19,7 @@ internal sealed record RecommendedMovieDto(
     string Review,
     double Score,
     ImmutableList<RecommendationEvidenceDto> Evidence,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RecommendationSeedDto? Seed = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? StartedCollectionId = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RecommendationSeedDto? Seed = null);
 
 internal sealed record RecommendationSeedDto(
     int MovieId,

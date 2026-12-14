@@ -6,7 +6,6 @@ public static class RecommendationArtifactContract
 {
     public const string CaptureMode = "capture";
     public const string CompareMode = "compare";
-    public const string ForYouListKind = "for-you";
     public const string RelatedListKind = "related";
     public const string CompareListKind = "compare";
     public const string OkStatus = "ok";

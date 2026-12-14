@@ -224,7 +224,7 @@ public sealed class CrowdScoringTests
     }
 
     [Fact]
-    public void BuildEvidence_ForYouCrowdWinner_QuotesTheSeedTitleAsLiteralData()
+    public void BuildEvidence_CrowdWinner_QuotesTheSeedTitleAsLiteralData()
     {
         // arrange
         var result = CrowdWinningSimilarity(ActiveLinked());

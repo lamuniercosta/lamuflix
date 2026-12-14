@@ -12,11 +12,8 @@ namespace LamuFlix.Api;
 internal sealed class RecommendationsOperationTransformer : IOpenApiOperationTransformer
 {
     private const string GetRecommendationsOperationId = "GetRecommendations";
-    private const string GetForYouRecommendationsOperationId = "GetForYouRecommendations";
     private const string GetOutsideLibraryRecommendationsOperationId = "GetOutsideLibraryRecommendations";
     private const string TakeParameterName = "take";
-    private const string OffsetParameterName = "offset";
-    private const string ExcludeParameterName = "exclude";
     private const string TakeDescription =
         "The inclusive upper bound is the configured RecommendationOptions.CandidatePoolSize, which caps take and does not size any candidate load.";
 
@@ -51,35 +48,6 @@ internal sealed class RecommendationsOperationTransformer : IOpenApiOperationTra
                     Type = JsonSchemaType.Integer,
                     Default = JsonValue.Create(10),
                     Minimum = "1",
-                },
-            });
-        }
-
-        if (string.Equals(operation.OperationId, GetForYouRecommendationsOperationId, StringComparison.Ordinal))
-        {
-            operation.Parameters.Add(new OpenApiParameter
-            {
-                Name = OffsetParameterName,
-                In = ParameterLocation.Query,
-                Required = false,
-                Schema = new OpenApiSchema
-                {
-                    Type = JsonSchemaType.Integer,
-                    Default = JsonValue.Create(0),
-                    Minimum = "0",
-                },
-            });
-            operation.Parameters.Add(new OpenApiParameter
-            {
-                Name = ExcludeParameterName,
-                In = ParameterLocation.Query,
-                Required = false,
-                Style = ParameterStyle.Form,
-                Explode = true,
-                Schema = new OpenApiSchema
-                {
-                    Type = JsonSchemaType.Array,
-                    Items = new OpenApiSchema { Type = JsonSchemaType.Integer },
                 },
             });
         }
@@ -170,8 +138,7 @@ internal sealed class RecommendationsOperationTransformer : IOpenApiOperationTra
             && parameter.In == ParameterLocation.Query);
 
     private static bool IsRecommendationsOperation(string? operationId) =>
-        string.Equals(operationId, GetRecommendationsOperationId, StringComparison.Ordinal)
-        || string.Equals(operationId, GetForYouRecommendationsOperationId, StringComparison.Ordinal);
+        string.Equals(operationId, GetRecommendationsOperationId, StringComparison.Ordinal);
 
     private static bool ContainsTakeParameter(IList<IOpenApiParameter> parameters) =>
         parameters.OfType<OpenApiParameter>().Any(static parameter =>

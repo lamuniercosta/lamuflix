@@ -6,6 +6,9 @@
   ranking path (`GetForYouRecommendationsQueryHandler` via
   `HiddenSeedEvaluationCopy`). No `src/` change; the experiment adds input-text
   composition plus preflight only.
+- DEV-604 note: the nearest-seed For You ranking path, its handler, and the
+  leave-one-out harness that drove it have been retired; the composed rows
+  feed replaced that ranking path. This record is kept as history.
 
 ## Variants
 

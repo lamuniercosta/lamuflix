@@ -2,8 +2,6 @@ import { useQuery } from '@tanstack/react-query';
 import { client } from '../../api/client';
 import type { components } from '../../api/types';
 
-export type ForYouRecommendation = components['schemas']['RecommendedMovieDto'];
-
 export type ForYouRows = components['schemas']['RecommendationRowsDto'];
 export type ForYouRow = components['schemas']['RecommendationRowDto'];
 export type ForYouRowItem = components['schemas']['RecommendationRowItemDto'];

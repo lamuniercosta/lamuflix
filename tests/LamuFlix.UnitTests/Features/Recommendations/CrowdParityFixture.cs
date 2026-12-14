@@ -68,29 +68,6 @@ public static class CrowdParityFixture
     public static CrowdLinks Links => CrowdLinks.Create(
         [(new MovieId(90), new MovieId(2))]);
 
-    public static NearestSeedMatch ForYou() => ForYouWith(CrowdScoring.Disabled);
-
-    public static NearestSeedMatch ForYouWith(CrowdScoring crowdScoring)
-    {
-        var options = Options;
-        var seedEntry = SeedEntry;
-        var candidateEntry = CandidateEntry;
-        var rank = NearestSeedScorer.Rank(
-            [candidateEntry],
-            [seedEntry, candidateEntry],
-            new TasteProfile(System.Collections.Immutable.ImmutableDictionary<string, double>.Empty),
-            options,
-            new RecommendationRecencyDecay(TimeProvider.System, options),
-            Genres,
-            SimilarityScorer.PrepareKeywordWeights(options, Keywords),
-            CancellationToken.None,
-            crowdScoring);
-
-        return rank.Count == 1
-            ? rank[0]
-            : throw new InvalidOperationException("The For you parity fixture must produce exactly one match.");
-    }
-
     public static SimilarityResult Related() => RelatedWith(CrowdScoring.Disabled);
 
     public static SimilarityResult RelatedWith(CrowdScoring crowdScoring)

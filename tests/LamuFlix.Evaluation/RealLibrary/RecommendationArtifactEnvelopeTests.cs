@@ -13,11 +13,6 @@ public sealed class RecommendationArtifactEnvelopeTests
 
     private const string ExpectedGoldenText =
         "{\"mode\":\"capture\",\"targets\":[1,2],\"lists\":["
-        + "{\"kind\":\"for-you\",\"targetId\":null,\"take\":30,\"status\":\"ok\",\"rows\":["
-        + "{\"rank\":1,\"movieId\":7,\"title\":\"Alpha\",\"score\":1,\"reasons\":["
-        + "{\"kind\":\"structural\",\"text\":\"Same director: Ada\"},"
-        + "{\"kind\":\"personal\",\"text\":\"Matches your ratings\"}]},"
-        + "{\"rank\":2,\"movieId\":8,\"title\":\"Beta\",\"score\":0.1,\"reasons\":[]}]},"
         + "{\"kind\":\"related\",\"targetId\":1,\"take\":10,\"status\":\"ok\",\"rows\":["
         + "{\"rank\":1,\"movieId\":8,\"title\":\"Beta\",\"score\":0.30000000000000004,\"reasons\":["
         + "{\"kind\":\"structural\",\"text\":\"Shares Drama\"}]}]},"
@@ -60,8 +55,8 @@ public sealed class RecommendationArtifactEnvelopeTests
         envelope.ShouldSatisfyAllConditions(
             value => value.Mode.ShouldBe(RecommendationArtifactContract.CaptureMode),
             value => value.Targets.ShouldBe([1, 2]),
-            value => value.Lists.Length.ShouldBe(3),
-            value => value.Lists[2].Status.ShouldBe(RecommendationArtifactContract.EmptyStatus));
+            value => value.Lists.Length.ShouldBe(2),
+            value => value.Lists[1].Status.ShouldBe(RecommendationArtifactContract.EmptyStatus));
         reserialized.ShouldBe(ExpectedGoldenText);
     }
 
@@ -268,7 +263,7 @@ public sealed class RecommendationArtifactEnvelopeTests
         {
             Lists =
             [
-                GoldenEnvelope().Lists[2] with { Rows = [Row(1, 7, "Alpha", 1.0)] },
+                GoldenEnvelope().Lists[1] with { Rows = [Row(1, 7, "Alpha", 1.0)] },
             ],
         };
 
@@ -296,11 +291,11 @@ public sealed class RecommendationArtifactEnvelopeTests
     }
 
     [Theory]
-    [InlineData("{\"mode\":\"capture\",\"targets\":[1],\"lists\":[{\"kind\":\"for-you\",\"targetId\":null,\"take\":30,\"status\":\"ok\",\"rows\":[{\"rank\":1,\"movieId\":7,\"title\":\"A\",\"score\":1,\"reasons\":[]},{\"rank\":2,\"movieId\":7,\"title\":\"B\",\"score\":1,\"reasons\":[]}]}]}")]
+    [InlineData("{\"mode\":\"capture\",\"targets\":[1],\"lists\":[{\"kind\":\"related\",\"targetId\":1,\"take\":10,\"status\":\"ok\",\"rows\":[{\"rank\":1,\"movieId\":7,\"title\":\"A\",\"score\":1,\"reasons\":[]},{\"rank\":2,\"movieId\":7,\"title\":\"B\",\"score\":1,\"reasons\":[]}]}]}")]
     [InlineData("{\"mode\":\"bogus\",\"targets\":[1],\"lists\":[]}")]
     [InlineData("{\"mode\":\"capture\",\"targets\":[1]}")]
-    [InlineData("{\"mode\":\"capture\",\"targets\":[1],\"lists\":[{\"kind\":\"for-you\",\"targetId\":null,\"take\":30,\"status\":\"ok\",\"rows\":[{\"rank\":2,\"movieId\":7,\"title\":\"A\",\"score\":1,\"reasons\":[]}]}]}")]
-    [InlineData("{\"mode\":\"capture\",\"targets\":[1],\"lists\":[{\"kind\":\"for-you\",\"targetId\":null,\"take\":30,\"status\":\"ok\",\"rows\":[{\"rank\":1,\"movieId\":7,\"title\":\"A\",\"score\":\"1\",\"reasons\":[]}]}]}")]
+    [InlineData("{\"mode\":\"capture\",\"targets\":[1],\"lists\":[{\"kind\":\"related\",\"targetId\":1,\"take\":10,\"status\":\"ok\",\"rows\":[{\"rank\":2,\"movieId\":7,\"title\":\"A\",\"score\":1,\"reasons\":[]}]}]}")]
+    [InlineData("{\"mode\":\"capture\",\"targets\":[1],\"lists\":[{\"kind\":\"related\",\"targetId\":1,\"take\":10,\"status\":\"ok\",\"rows\":[{\"rank\":1,\"movieId\":7,\"title\":\"A\",\"score\":\"1\",\"reasons\":[]}]}]}")]
     [InlineData("not json")]
     public void ReadFromUtf8Bytes_RejectsMalformedArtifacts(string json)
     {
@@ -350,24 +345,6 @@ public sealed class RecommendationArtifactEnvelopeTests
             RecommendationArtifactContract.CaptureMode,
             [1, 2],
             [
-                new RecommendationArtifactList(
-                    RecommendationArtifactContract.ForYouListKind,
-                    null,
-                    30,
-                    RecommendationArtifactContract.OkStatus,
-                    [
-                        new RecommendationArtifactRow(
-                            1,
-                            7,
-                            "Alpha",
-                            1.0,
-                            [
-                                new RecommendationArtifactReason(RecommendationArtifactContract.StructuralReasonKind, "Same director: Ada"),
-                                new RecommendationArtifactReason(RecommendationArtifactContract.PersonalReasonKind, "Matches your ratings"),
-                            ],
-                            null),
-                        Row(2, 8, "Beta", 0.1),
-                    ]),
                 new RecommendationArtifactList(
                     RecommendationArtifactContract.RelatedListKind,
                     1,

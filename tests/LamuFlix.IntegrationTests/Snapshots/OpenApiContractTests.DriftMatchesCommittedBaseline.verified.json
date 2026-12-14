@@ -2359,78 +2359,6 @@
         }
       }
     },
-    "/api/recommendations/for-you": {
-      "get": {
-        "tags": [
-          "RecommendationEndpoints"
-        ],
-        "summary": "Get personalized recommendations from the taste profile",
-        "operationId": "GetForYouRecommendations",
-        "parameters": [
-          {
-            "name": "take",
-            "in": "query",
-            "description": "The inclusive upper bound is the configured RecommendationOptions.CandidatePoolSize, which caps take and does not size any candidate load.",
-            "schema": {
-              "minimum": 1,
-              "type": "integer",
-              "default": 10
-            }
-          },
-          {
-            "name": "offset",
-            "in": "query",
-            "schema": {
-              "minimum": 0,
-              "type": "integer",
-              "default": 0
-            }
-          },
-          {
-            "name": "exclude",
-            "in": "query",
-            "schema": {
-              "type": "array",
-              "items": {
-                "type": "integer"
-              }
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ForYouRecommendationsPageDto"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Unprocessable Entity",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/recommendations/not-in-library": {
       "get": {
         "tags": [
@@ -2790,28 +2718,6 @@
               "string"
             ],
             "format": "int32"
-          }
-        }
-      },
-      "ForYouRecommendationsPageDto": {
-        "required": [
-          "items",
-          "hasMore",
-          "hasSeeds"
-        ],
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/RecommendedMovieDto"
-            }
-          },
-          "hasMore": {
-            "type": "boolean"
-          },
-          "hasSeeds": {
-            "type": "boolean"
           }
         }
       },
@@ -3873,15 +3779,6 @@
                 "$ref": "#/components/schemas/RecommendationSeedDto"
               }
             ]
-          },
-          "startedCollectionId": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "null",
-              "integer",
-              "string"
-            ],
-            "format": "int32"
           }
         }
       },

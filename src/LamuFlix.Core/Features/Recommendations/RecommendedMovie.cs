@@ -5,6 +5,13 @@ using LamuFlix.Core.Ports;
 
 namespace LamuFlix.Core.Features.Recommendations;
 
+public enum SeedSignal
+{
+    Liked,
+    WatchedWithoutReview,
+    Watchlist,
+}
+
 // ReSharper disable NotAccessedPositionalProperty.Global // Public result contract consumed by callers and tests
 public sealed record RecommendationSeed(int MovieId, string Title, SeedSignal Signal);
 
@@ -23,6 +30,5 @@ public sealed record RecommendedMovie(
     MovieSummary Summary,
     double Score,
     ImmutableList<RecommendationEvidence> Evidence,
-    RecommendationSeed? Seed = null,
-    int? StartedCollectionId = null);
+    RecommendationSeed? Seed = null);
 // ReSharper restore NotAccessedPositionalProperty.Global

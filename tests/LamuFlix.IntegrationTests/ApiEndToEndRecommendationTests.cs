@@ -23,7 +23,6 @@ public sealed class ApiEndToEndRecommendationTests(ApiEndToEndFixture fixture) :
 {
     private const string BrowseRoute = "/api/movies";
     private const string RecommendationsSuffix = "/recommendations";
-    private const string ForYouRoute = "/api/recommendations/for-you";
     private const string ApplicationJson = "application/json";
     private const string ProblemDetailsJson = "application/problem+json";
     private const int UnknownId = 999999;
@@ -49,24 +48,6 @@ public sealed class ApiEndToEndRecommendationTests(ApiEndToEndFixture fixture) :
         "review",
         "score",
         "evidence",
-    ];
-
-    private static readonly string[] ForYouDtoFieldNames =
-    [
-        "id",
-        "title",
-        "posterUrl",
-        "releaseYear",
-        "runtime",
-        "imdbRating",
-        "enrichmentStatus",
-        "isInWatchlist",
-        "isWatched",
-        "isNotInterested",
-        "review",
-        "score",
-        "evidence",
-        "seed",
     ];
 
     [Fact]
@@ -194,154 +175,6 @@ public sealed class ApiEndToEndRecommendationTests(ApiEndToEndFixture fixture) :
         response.Content.Headers.ContentType.ShouldNotBeNull().MediaType.ShouldBe(ApplicationJson);
         body.ValueKind.ShouldBe(JsonValueKind.Array);
         body.EnumerateArray().ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task GetForYou_PositiveHistory_ReturnsSeedsAndRetainsVectorlessCandidates()
-    {
-        // arrange
-        var client = await StartHostAsync(additionalSettings: NeutralStrongMatchBar());
-        var cancellationToken = TestContext.Current.CancellationToken;
-        var data = new Fixture();
-        var genre = Faker.Lorem.GetFirstWord();
-        var watched = EnrichedMovie(
-            data.Create<string>(),
-            "for-you-watched",
-            genre,
-            Faker.Name.FullName(),
-            SelectedYear,
-            SelectedRuntime,
-            SelectedRating);
-        watched.IsWatched = true;
-        var enrichedCandidate = EnrichedMovie(
-            data.Create<string>(), "for-you-enriched", genre, Faker.Name.FullName(), OtherYear, null, null);
-        var vectorlessCandidate = EnrichedMovie(
-            data.Create<string>(), "for-you-vectorless", genre, Faker.Name.FullName(), OtherYear, null, null);
-        var excluded = EnrichedMovie(
-            data.Create<string>(), "for-you-excluded", genre, Faker.Name.FullName(), OtherYear, null, null);
-        excluded.Review = Review.Disliked;
-
-        var watchedId = (await SeedAsync(watched)).Id.ShouldNotBeNull().Value;
-        var enrichedId = (await SeedAsync(enrichedCandidate)).Id.ShouldNotBeNull().Value;
-        var vectorlessId = (await SeedAsync(vectorlessCandidate)).Id.ShouldNotBeNull().Value;
-        var excludedId = (await SeedAsync(excluded)).Id.ShouldNotBeNull().Value;
-        await SeedVectorAsync(watchedId, primary: 1f, secondary: 0f);
-        await SeedVectorAsync(enrichedId, primary: 0f, secondary: 1f);
-
-        // act
-        var response = await client.GetAsync(ForYouRoute, cancellationToken);
-        var body = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
-        var repeated = await client.GetAsync(ForYouRoute, cancellationToken);
-        var repeatedBody = await repeated.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
-
-        // assert
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        response.Content.Headers.ContentType.ShouldNotBeNull().MediaType.ShouldBe(ApplicationJson);
-        repeated.StatusCode.ShouldBe(HttpStatusCode.OK);
-        repeatedBody.GetRawText().ShouldBe(body.GetRawText());
-        var items = body.GetProperty("items").EnumerateArray().ToList();
-        var ids = items.Select(item => item.GetProperty("id").GetInt32()).ToList();
-        ids.ShouldContain(enrichedId);
-        ids.ShouldContain(vectorlessId);
-        ids.ShouldNotContain(excludedId);
-        ids.ShouldNotContain(watchedId);
-
-        var enrichedItem = items.Single(item => item.GetProperty("id").GetInt32() == enrichedId);
-        ShouldCarryExactly(enrichedItem, ForYouDtoFieldNames);
-        ShouldNotCarryAnyCasingOf(enrichedItem, "reasons");
-        var enrichedSeed = enrichedItem.GetProperty("seed");
-        enrichedSeed.GetProperty("movieId").GetInt32().ShouldBe(watchedId);
-        enrichedSeed.GetProperty("title").GetString().ShouldBe(watched.Title);
-        enrichedSeed.GetProperty("signal").GetString().ShouldBe("watched");
-        EvidenceCriteria(enrichedItem).ShouldBe(["Genre"]);
-        EvidenceTexts(enrichedItem).ShouldBe([$"Same genres: {genre}"]);
-        EvidenceNames(enrichedItem).ShouldBe([genre]);
-
-        var vectorlessItem = items.Single(item => item.GetProperty("id").GetInt32() == vectorlessId);
-        ShouldCarryExactly(vectorlessItem, ForYouDtoFieldNames);
-        ShouldNotCarryAnyCasingOf(vectorlessItem, "reasons");
-        vectorlessItem.GetProperty("seed").GetProperty("movieId").GetInt32().ShouldBe(watchedId);
-        vectorlessItem.GetProperty("seed").GetProperty("signal").GetString().ShouldBe("watched");
-        vectorlessItem.GetProperty("evidence").ValueKind.ShouldBe(JsonValueKind.Array);
-        ShouldNotCarryRetiredCopy(body);
-    }
-
-    [Fact]
-    public async Task GetForYou_NoPositiveHistory_ReturnsOkEmptyArray()
-    {
-        // arrange
-        var client = await StartHostAsync();
-        var cancellationToken = TestContext.Current.CancellationToken;
-        var data = new Fixture();
-        var genre = Faker.Lorem.GetFirstWord();
-        var unwatched = EnrichedMovie(
-            data.Create<string>(), "for-you-cold-unwatched", genre, Faker.Name.FullName(), OtherYear, null, null);
-        var notInterested = EnrichedMovie(
-            data.Create<string>(), "for-you-cold-not-interested", genre, Faker.Name.FullName(), OtherYear, null, null);
-        notInterested.Review = Review.Disliked;
-        var unwatchedId = (await SeedAsync(unwatched)).Id.ShouldNotBeNull().Value;
-        await SeedAsync(notInterested);
-        await SeedVectorAsync(unwatchedId, primary: 1f, secondary: 0f);
-
-        // act
-        var response = await client.GetAsync(ForYouRoute, cancellationToken);
-        var body = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
-
-        // assert
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        response.Content.Headers.ContentType.ShouldNotBeNull().MediaType.ShouldBe(ApplicationJson);
-        body.ValueKind.ShouldBe(JsonValueKind.Object);
-        body.GetProperty("items").EnumerateArray().ShouldBeEmpty();
-        body.GetProperty("hasMore").GetBoolean().ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task GetForYou_MarkWatched_RemovesMovieFromResults()
-    {
-        // arrange
-        var client = await StartHostAsync(additionalSettings: NeutralStrongMatchBar());
-        var cancellationToken = TestContext.Current.CancellationToken;
-        var data = new Fixture();
-        var historyGenre = $"history-{Guid.NewGuid():N}";
-        var candidateGenre = $"candidate-{Guid.NewGuid():N}";
-
-        var watched = EnrichedMovie(
-            data.Create<string>(),
-            "for-you-cache-history",
-            historyGenre,
-            Faker.Name.FullName(),
-            SelectedYear,
-            SelectedRuntime,
-            SelectedRating);
-        watched.IsWatched = true;
-        var candidate = EnrichedMovie(
-            data.Create<string>(), "for-you-cache-candidate", candidateGenre, Faker.Name.FullName(), OtherYear, null, null);
-        var watchedId = (await SeedAsync(watched)).Id.ShouldNotBeNull().Value;
-        var candidateId = (await SeedAsync(candidate)).Id.ShouldNotBeNull().Value;
-        await SeedVectorAsync(watchedId, primary: 1f, secondary: 0f);
-
-        var before = await client.GetAsync(ForYouRoute, cancellationToken);
-        var beforeBody = await before.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
-
-        // act
-        var marked = await client.PostAsync(
-            $"{BrowseRoute}/{candidateId}/watched",
-            content: null,
-            cancellationToken);
-        var after = await client.GetAsync(ForYouRoute, cancellationToken);
-        var afterBody = await after.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
-
-        // assert
-        before.StatusCode.ShouldBe(HttpStatusCode.OK);
-        var cachedItem = beforeBody.GetProperty("items").EnumerateArray()
-            .Single(item => item.GetProperty("id").GetInt32() == candidateId);
-        cachedItem.GetProperty("seed").GetProperty("movieId").GetInt32().ShouldBe(watchedId);
-        cachedItem.GetProperty("seed").GetProperty("title").GetString().ShouldBe(watched.Title);
-        cachedItem.GetProperty("seed").GetProperty("signal").GetString().ShouldBe("watched");
-        ShouldNotCarryAnyCasingOf(cachedItem, "reasons");
-        marked.StatusCode.ShouldBe(HttpStatusCode.NoContent);
-        after.StatusCode.ShouldBe(HttpStatusCode.OK);
-        afterBody.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("id").GetInt32()).ShouldNotContain(candidateId);
     }
 
     [Fact]

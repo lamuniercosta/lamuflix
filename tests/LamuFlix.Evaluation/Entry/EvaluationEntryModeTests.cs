@@ -123,7 +123,6 @@ public sealed class EvaluationEntryModeTests
     }
 
     [Theory]
-    [InlineData(EvaluationEntry.LeaveOneOutModeValue)]
     [InlineData(EvaluationEntry.CompareModeValue)]
     [InlineData(EvaluationEntry.QualityModeValue)]
     public void IsRealLibraryRequested_IsTrueOnlyForTheRuledRealLibraryModes(string mode)
@@ -153,7 +152,6 @@ public sealed class EvaluationEntryModeTests
     }
 
     [Theory]
-    [InlineData(EvaluationEntry.LeaveOneOutModeValue)]
     [InlineData(EvaluationEntry.CompareModeValue)]
     [InlineData(EvaluationEntry.QualityModeValue)]
     public async Task RunRealLibraryAsync_RequiresTheCredentialWithoutEchoingIt(string mode)
@@ -238,8 +236,8 @@ public sealed class EvaluationEntryModeTests
 
         var markers = new Dictionary<string, string?>(StringComparer.Ordinal)
         {
-            [EvaluationEntry.ModeVariable] = EvaluationEntry.LeaveOneOutModeValue,
-            [EvaluationEntry.OutputPathVariable] = "artifacts/recommendations/leave-one-out.json",
+            [EvaluationEntry.ModeVariable] = EvaluationEntry.CompareModeValue,
+            [EvaluationEntry.OutputPathVariable] = "artifacts/recommendations/compare-101.json",
             [EvaluationEntry.SelectedIdVariable] = "101",
         };
 
@@ -250,7 +248,7 @@ public sealed class EvaluationEntryModeTests
                    markers))
         {
             // assert
-            environment[EvaluationEntry.ModeVariable].ShouldBe(EvaluationEntry.LeaveOneOutModeValue);
+            environment[EvaluationEntry.ModeVariable].ShouldBe(EvaluationEntry.CompareModeValue);
             environment[EvaluationEntry.SelectedIdVariable].ShouldBe("101");
         }
 
@@ -289,8 +287,8 @@ public sealed class EvaluationEntryModeTests
         // arrange
         var environment = new Dictionary<string, string?>(StringComparer.Ordinal)
         {
-            [EvaluationEntry.ModeVariable] = EvaluationEntry.LeaveOneOutModeValue,
-            [EvaluationEntry.OutputPathVariable] = "artifacts/recommendations/custom-loo.json",
+            [EvaluationEntry.ModeVariable] = EvaluationEntry.CompareModeValue,
+            [EvaluationEntry.OutputPathVariable] = "artifacts/recommendations/custom-compare.json",
         };
 
         // act
@@ -298,7 +296,7 @@ public sealed class EvaluationEntryModeTests
 
         // assert
         output.ShouldBe(
-            Path.GetFullPath(Path.Combine(EvaluationPaths.Root, "artifacts", "recommendations", "custom-loo.json")));
+            Path.GetFullPath(Path.Combine(EvaluationPaths.Root, "artifacts", "recommendations", "custom-compare.json")));
     }
 
     [Fact]
@@ -308,7 +306,7 @@ public sealed class EvaluationEntryModeTests
         var expected = Path.Combine(Path.GetTempPath(), "lamuflix-evaluation-" + Guid.NewGuid().ToString("N") + ".json");
         var environment = new Dictionary<string, string?>(StringComparer.Ordinal)
         {
-            [EvaluationEntry.ModeVariable] = EvaluationEntry.LeaveOneOutModeValue,
+            [EvaluationEntry.ModeVariable] = EvaluationEntry.CompareModeValue,
             [EvaluationEntry.OutputPathVariable] = expected,
         };
 
@@ -320,12 +318,12 @@ public sealed class EvaluationEntryModeTests
     }
 
     [Fact]
-    public void ResolveRealLibraryOutput_defaults_leave_one_out_under_the_repository_root()
+    public void ResolveRealLibraryOutput_defaults_quality_under_the_repository_root()
     {
         // arrange
         var environment = new Dictionary<string, string?>(StringComparer.Ordinal)
         {
-            [EvaluationEntry.ModeVariable] = EvaluationEntry.LeaveOneOutModeValue,
+            [EvaluationEntry.ModeVariable] = EvaluationEntry.QualityModeValue,
         };
 
         // act
@@ -333,7 +331,7 @@ public sealed class EvaluationEntryModeTests
 
         // assert
         output.ShouldBe(
-            Path.GetFullPath(Path.Combine(EvaluationPaths.Root, "artifacts", "recommendations", "leave-one-out.json")));
+            Path.GetFullPath(Path.Combine(EvaluationPaths.Root, "artifacts", "recommendations", "quality.json")));
     }
 
     [Fact]

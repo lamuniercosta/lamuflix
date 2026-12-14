@@ -16,7 +16,6 @@ public static class EvaluationEntry
 {
     public const string ModeVariable = "LAMUFLIX_EVALUATION_MODE";
     public const string ModeValue = "publish";
-    public const string LeaveOneOutModeValue = "leave-one-out";
     public const string CompareModeValue = "compare";
     public const string QualityModeValue = "quality";
     public const string FixturePathVariable = "LAMUFLIX_EVALUATION_FIXTURE_PATH";
@@ -29,7 +28,6 @@ public static class EvaluationEntry
     public const string CrowdActiveThresholdVariable = "LAMUFLIX_EVALUATION_CROWD_ACTIVE_THRESHOLD";
     public const string TmdbConfiguredVariable = "LAMUFLIX_EVALUATION_TMDB_CONFIGURED";
 
-    private const string DefaultLeaveOneOutOutputRelative = "artifacts/recommendations/leave-one-out.json";
     private const string DefaultQualityOutputRelative = "artifacts/recommendations/quality.json";
     private const string DefaultCompareDirectoryRelative = "artifacts/recommendations";
 
@@ -76,7 +74,7 @@ public static class EvaluationEntry
     {
         ArgumentNullException.ThrowIfNull(readVariable);
 
-        return readVariable(ModeVariable) is LeaveOneOutModeValue or CompareModeValue or QualityModeValue;
+        return readVariable(ModeVariable) is CompareModeValue or QualityModeValue;
     }
 
     public static async Task<string?> RunRealLibraryAsync(
@@ -98,27 +96,9 @@ public static class EvaluationEntry
 
         return readVariable(ModeVariable) switch
         {
-            LeaveOneOutModeValue => await RunLeaveOneOutAsync(snapshot, readVariable, outputPath, ct),
             QualityModeValue => RunQuality(snapshot, readVariable, outputPath, ct),
             _ => await RunCompareAsync(snapshot, readVariable, outputPath, ct),
         };
-    }
-
-    private static async Task<string?> RunLeaveOneOutAsync(
-        RealLibrarySnapshot snapshot,
-        Func<string, string?> readVariable,
-        string outputPath,
-        CancellationToken ct)
-    {
-        var result = await LeaveOneOutRunner.RunAsync(
-            snapshot,
-            ResolveRecommendationOptions(readVariable),
-            TimeProvider.System,
-            ct,
-            ResolveTmdbOptions(readVariable));
-        LeaveOneOutReportSerializer.WriteToFile(result, outputPath);
-
-        return outputPath;
     }
 
     private static string RunQuality(
@@ -228,7 +208,6 @@ public static class EvaluationEntry
 
         return readVariable(ModeVariable) switch
         {
-            LeaveOneOutModeValue => EvaluationPaths.Resolve(null, DefaultLeaveOneOutOutputRelative),
             QualityModeValue => EvaluationPaths.Resolve(null, DefaultQualityOutputRelative),
             _ => EvaluationPaths.ResolveRelative(DefaultCompareOutput(readVariable)),
         };

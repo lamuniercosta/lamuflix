@@ -25,6 +25,6 @@ The card preserves the Library watched and review actions. On confirmed save, th
 
 ## Consequences
 
-This supersedes the client layout in `0047-for-you-grouping.md`, including its grouping, four seed rows, six-card cap, Load more and Replace. That ADR's DTO additions and `/api/recommendations/for-you` route remain in force. [DEV-538 grouping ADR](0047-for-you-grouping.md)
+This supersedes the client layout in `0047-for-you-grouping.md`, including its grouping, four seed rows, six-card cap, Load more and Replace. DEV-604 later retired that ADR's DTO additions and `/api/recommendations/for-you` route; the rows feed replaced the flat ranked page. [DEV-538 grouping ADR](0047-for-you-grouping.md)
 
 Implementation follows the DEV-600 merge and API type regeneration and the DEV-602 merge that lands `/explore`. The pickup check records the landed DEV-600 ADR path and number for Keel to link here once it is present on the pickup base. The DEV-602 rebase precedes the drift check because both features edit `ForYouPage.tsx`. [Implementation and verification plan](../../specs/DEV-603/plan.md)

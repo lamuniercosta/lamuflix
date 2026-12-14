@@ -74,7 +74,6 @@ public sealed class ApiHostCompositionTests(ApiHostFactory factory) : IClassFixt
     private const string GetDirectorsRoute = "/api/directors";
     private const string GetRecommendationsRoute = "/api/movies/{id:int}/recommendations";
     private const string RecommendationRowsRoute = "/api/recommendations/rows";
-    private const string ForYouRecommendationsRoute = "/api/recommendations/for-you";
     private const string VersionRoute = "/api/version";
     private const string StatusRoute = "/api/status";
     private const string StatusLiveRoute = "/api/status/live";
@@ -172,11 +171,6 @@ public sealed class ApiHostCompositionTests(ApiHostFactory factory) : IClassFixt
                 typeof(ICommandHandler<BackfillTmdbRecommendationsCommand, BackfillTmdbRecommendationsResult>),
                 typeof(BackfillTmdbRecommendationsCommand),
                 typeof(BackfillTmdbRecommendationsResult)
-            },
-            {
-                typeof(IQueryHandler<GetForYouRecommendationsQuery, ForYouRecommendationsPage>),
-                typeof(GetForYouRecommendationsQuery),
-                typeof(ForYouRecommendationsPage)
             },
         };
 
@@ -334,7 +328,6 @@ public sealed class ApiHostCompositionTests(ApiHostFactory factory) : IClassFixt
                     ReviewRoute,
                     GetRecommendationsRoute,
                     RecommendationRowsRoute,
-                    ForYouRecommendationsRoute,
                     NotInLibraryRecommendationsRoute,
                     "/api/recommendations/not-in-library/{tmdbId:int}/choice",
                     "/api/recommendations/not-in-library/{tmdbId:int}/choice",

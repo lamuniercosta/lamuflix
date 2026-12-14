@@ -182,91 +182,6 @@ const relatedMoviesData = [
   },
 ] satisfies Schemas['RecommendedMovieDto'][];
 
-const forYouRecommendationsData = {
-  items: [
-    {
-      id: 7,
-      title: 'The Batman',
-      posterUrl: '/posters/the-batman.jpg',
-      releaseYear: 2022,
-      runtime: 176,
-      imdbRating: 7.8,
-      enrichmentStatus: 'Enriched',
-      isInWatchlist: false,
-      isWatched: false,
-      isNotInterested: false,
-      review: 'none',
-      score: 0.91,
-      evidence: [
-        {
-          criterion: 'Director',
-          text: 'Same director: Denis Villeneuve',
-          matchedNames: ['Denis Villeneuve'],
-        },
-        {
-          criterion: 'Cast',
-          text: 'Shared cast: Name One, Name Two, Name Three +2',
-          matchedNames: ['Name One', 'Name Two', 'Name Three', 'Name Four', 'Name Five'],
-        },
-      ],
-      seed: { movieId: 2, title: 'Dune', signal: 'watched' },
-    },
-    {
-      id: 8,
-      title: 'Sicario',
-      posterUrl: '/posters/sicario.jpg',
-      releaseYear: 2015,
-      runtime: 121,
-      imdbRating: 7.6,
-      enrichmentStatus: 'Enriched',
-      isInWatchlist: false,
-      isWatched: false,
-      isNotInterested: false,
-      review: 'none',
-      score: 0.84,
-      evidence: [],
-      seed: { movieId: 1, title: 'Dune', signal: 'liked' },
-      startedCollectionId: 1,
-    },
-    {
-      id: 9,
-      title: 'Nightcrawler',
-      posterUrl: '/posters/nightcrawler.jpg',
-      releaseYear: 2014,
-      runtime: 117,
-      imdbRating: 7.8,
-      enrichmentStatus: 'Enriched',
-      isInWatchlist: false,
-      isWatched: false,
-      isNotInterested: false,
-      review: 'none',
-      score: 0.72,
-      evidence: [{ criterion: 'Genre', text: 'Same genres: Drama', matchedNames: ['Drama'] }],
-      seed: { movieId: 1, title: 'Dune', signal: 'watchlist' },
-    },
-    {
-      id: 10,
-      title: 'Enemy',
-      posterUrl: null,
-      releaseYear: null,
-      runtime: null,
-      imdbRating: null,
-      enrichmentStatus: 'Pending',
-      isInWatchlist: false,
-      isWatched: false,
-      isNotInterested: false,
-      review: 'none',
-      score: 0.61,
-      evidence: [
-        { criterion: 'Themes', text: 'Shared themes: identity', matchedNames: ['identity'] },
-      ],
-      seed: { movieId: 2, title: 'Dune', signal: 'watched' },
-    },
-  ],
-  hasMore: false,
-  hasSeeds: true,
-} satisfies Schemas['ForYouRecommendationsPageDto'];
-
 const outsideLibraryRecommendationsData = {
   items: [
     {
@@ -389,7 +304,6 @@ export const movieDetailsNoTrailer = Object.freeze(movieDetailsNoTrailerData);
 export const movieDetailsNullMetadata = Object.freeze(movieDetailsNullMetadataData);
 export const recommendations = Object.freeze(recommendationsData);
 export const relatedMovies = Object.freeze(relatedMoviesData);
-export const forYouRecommendations = Object.freeze(forYouRecommendationsData);
 export const genres = Object.freeze(genresData);
 export const folderCollections = Object.freeze(folderCollectionsData);
 export const hostileFolderCollections = Object.freeze(hostileFolderCollectionsData);
@@ -490,7 +404,6 @@ export const success = Object.freeze({
   BrowseMovies: browseMovies,
   GetMovieDetails: movieDetails,
   GetRecommendations: recommendations,
-  GetForYouRecommendations: forYouRecommendations,
   GetRecommendationRows: recommendationRows,
   GetOutsideLibraryRecommendations: outsideLibraryRecommendations,
   GetGenres: genres,
