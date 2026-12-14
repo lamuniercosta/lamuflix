@@ -877,7 +877,7 @@ public sealed class RecommendationEndpointTests(ApiHostFactory factory) : IClass
             .SelectMany(evidence => evidence.GetProperty("matchedNames").EnumerateArray())
             .Select(name => name.GetString() ?? string.Empty);
 
-    private static async Task<JsonElement> ReadProblemAsync(
+    private static async Task ReadProblemAsync(
         HttpResponseMessage response,
         HttpStatusCode expected,
         CancellationToken cancellationToken)
@@ -887,7 +887,6 @@ public sealed class RecommendationEndpointTests(ApiHostFactory factory) : IClass
         var problem = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
         problem.GetProperty("status").GetInt32().ShouldBe((int)expected);
         problem.TryGetProperty("traceId", out _).ShouldBeTrue(problem.GetRawText());
-        return problem;
     }
 
     private static Movie MovieIn(EnrichmentStatus status)

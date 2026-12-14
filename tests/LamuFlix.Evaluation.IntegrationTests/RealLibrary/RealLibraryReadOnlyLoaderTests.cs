@@ -1,22 +1,15 @@
 using System;
-using System.Collections.Generic;
-using System.Collections.Immutable;
 using System.Data.Common;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using LamuFlix.Core.Domain;
-using LamuFlix.Core.Library;
-using LamuFlix.Core.Options;
-using LamuFlix.Core.Ports;
 using LamuFlix.Evaluation.RealLibrary;
 using LamuFlix.Infrastructure.Persistence;
 using LamuFlix.Infrastructure.Persistence.Records;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Pgvector;
 using Testcontainers.PostgreSql;
-using LibrarySortDirection = LamuFlix.Core.Library.SortDirection;
 
 namespace LamuFlix.Evaluation.IntegrationTests.RealLibrary;
 
@@ -198,8 +191,6 @@ public sealed class RealLibraryReadOnlyLoaderTests : IAsyncLifetime
         private int writeCommandCount;
 
         public int WriteCommandCount => writeCommandCount;
-
-        public void Reset() => writeCommandCount = 0;
 
         public override InterceptionResult<DbDataReader> ReaderExecuting(
             DbCommand command,
