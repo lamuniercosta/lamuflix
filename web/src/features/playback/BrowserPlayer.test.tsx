@@ -2219,6 +2219,26 @@ describe('BrowserPlayer Options integration', () => {
     mediaElement.unmount();
   });
 
+  it('reloads a reselected track through a fresh track element', async () => {
+    renderPlayer();
+    await selectTrack('English');
+    const firstElement = video().querySelector('track[data-track-id="f8a2c1"]');
+    expect(firstElement).not.toBeNull();
+
+    await selectTrack('Portuguese');
+    await selectTrack('English');
+
+    const reselected = video().querySelector('track[data-track-id="f8a2c1"]');
+    expect(reselected).not.toBeNull();
+    expect(reselected).not.toBe(firstElement);
+
+    await act(async () => {
+      video().currentTime = 1.5;
+      video().dispatchEvent(new Event('timeupdate'));
+    });
+    expect(liveCaptionTexts()).toEqual(['First line']);
+  });
+
   it('applies a style change to the preview and the live overlay without refetching', async () => {
     renderPlayer();
     await selectTrack('English');

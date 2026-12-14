@@ -154,6 +154,7 @@ export function useSubtitleCues({
       );
     };
     cueList.addEventListener('cuechange', onCueChange);
+    onCueChange();
     return () => {
       cueList.removeEventListener('cuechange', onCueChange);
     };
