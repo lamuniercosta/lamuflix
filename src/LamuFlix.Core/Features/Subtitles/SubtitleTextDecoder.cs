@@ -1,5 +1,6 @@
 using System;
 using System.Text;
+using System.Text.Unicode;
 using LamuFlix.Core.Pipeline;
 
 namespace LamuFlix.Core.Features.Subtitles;
@@ -12,7 +13,7 @@ public static class SubtitleTextDecoder
     private const byte Utf8BomThird = 0xBF;
 
     private const bool EmitUtf8Identifier = false;
-    private const bool ThrowOnInvalidBytes = true;
+    private const bool ThrowOnInvalidBytes = false;
 
     private static readonly UTF8Encoding StrictUtf8 =
         new(encoderShouldEmitUTF8Identifier: EmitUtf8Identifier, throwOnInvalidBytes: ThrowOnInvalidBytes);
@@ -25,10 +26,16 @@ public static class SubtitleTextDecoder
         }
 
         var body = StripUtf8ByteOrderMark(payload);
-        return TryDecodeStrictUtf8(body, out var text)
-            ? NormalizeNewlines(text)
-            : NormalizeNewlines(DecodeWindows1252(body));
+        return NormalizeNewlines(
+            Utf8.IsValid(body)
+                ? StrictUtf8.GetString(body)
+                : DecodeWindows1252(body));
     }
+
+    public static bool IsStrictUtf8(ReadOnlySpan<byte> payload) => Utf8.IsValid(payload);
+
+    public static bool HasUtf8ByteOrderMark(ReadOnlySpan<byte> payload) =>
+        payload.Length >= 3 && payload[0] == Utf8BomFirst && payload[1] == Utf8BomSecond && payload[2] == Utf8BomThird;
 
     private static bool HasUnsupportedByteOrderMark(ReadOnlySpan<byte> payload) =>
         HasUtf16ByteOrderMark(payload) || HasUtf32ByteOrderMark(payload);
@@ -40,30 +47,10 @@ public static class SubtitleTextDecoder
 
     private static bool HasUtf32ByteOrderMark(ReadOnlySpan<byte> payload) =>
         payload.Length >= 4
-        && ((payload[0] == 0x00 && payload[1] == 0x00 && payload[2] == 0xFE && payload[3] == 0xFF)
-            || (payload[0] == 0xFF && payload[1] == 0xFE && payload[2] == 0x00 && payload[3] == 0x00));
-
-    public static bool HasUtf8ByteOrderMark(ReadOnlySpan<byte> payload) =>
-        payload.Length >= 3 && payload[0] == Utf8BomFirst && payload[1] == Utf8BomSecond && payload[2] == Utf8BomThird;
-
-    public static bool IsStrictUtf8(ReadOnlySpan<byte> payload) => TryDecodeStrictUtf8(payload, out _);
+        && payload[0] == 0x00 && payload[1] == 0x00 && payload[2] == 0xFE && payload[3] == 0xFF;
 
     private static ReadOnlySpan<byte> StripUtf8ByteOrderMark(ReadOnlySpan<byte> payload) =>
         HasUtf8ByteOrderMark(payload) ? payload[3..] : payload;
-
-    private static bool TryDecodeStrictUtf8(ReadOnlySpan<byte> payload, out string text)
-    {
-        try
-        {
-            text = StrictUtf8.GetString(payload);
-            return true;
-        }
-        catch (DecoderFallbackException)
-        {
-            text = string.Empty;
-            return false;
-        }
-    }
 
     private static string DecodeWindows1252(ReadOnlySpan<byte> payload)
     {
