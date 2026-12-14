@@ -338,6 +338,19 @@
   color: var(--color-accent);
 }
 
+/* Captions clear the control bar while it is showing. */
+.browser-player-surfaces .caption-overlay {
+  bottom: var(--browser-player-surfaces-bottom);
+}
+
+/* media-chrome sets userinactive when the bar auto-hides; captions then drop
+   back toward the bottom edge. */
+.browser-player-frame:has(media-controller[userinactive])
+  .browser-player-surfaces
+  .caption-overlay {
+  bottom: var(--lamu-space-4, 1rem);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .browser-player * {
     animation: none !important;

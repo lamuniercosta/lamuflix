@@ -1188,6 +1188,29 @@ describe('BrowserPlayer surfaces layout contract', () => {
     expect(menu).toContain(heightCap);
     expect(panel).toContain(panelCap);
   });
+
+  it('raises captions above the control bar while it shows', () => {
+    // arrange
+    const selector = '.browser-player-surfaces .caption-overlay';
+
+    // act
+    const body = ruleBody(selector);
+
+    // assert
+    expect(body).toContain('bottom: var(--browser-player-surfaces-bottom)');
+  });
+
+  it('drops captions back to the bottom edge once the control bar auto-hides', () => {
+    // arrange
+    const hiddenBarRule =
+      /\.browser-player-frame:has\(media-controller\[userinactive\]\)\s+\.browser-player-surfaces\s+\.caption-overlay\s*\{\s*bottom: var\(--lamu-space-4, 1rem\);\s*\}/;
+
+    // act
+    const matched = hiddenBarRule.test(surfacesCss);
+
+    // assert
+    expect(matched).toBe(true);
+  });
 });
 
 describe('BrowserPlayer seeking', () => {
