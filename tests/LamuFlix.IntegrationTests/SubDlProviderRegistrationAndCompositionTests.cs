@@ -356,7 +356,7 @@ public sealed class SubDlProviderRegistrationAndCompositionTests : IDisposable
         var published = Path.Combine(library.Root, MovieFolder, "Subs", BrazilianPortugueseSidecar);
         File.Exists(published).ShouldBeTrue();
         (await File.ReadAllBytesAsync(published, TestContext.Current.CancellationToken))
-            .ShouldBe(ArchiveSrtBytes());
+            .ShouldBe(DeclaredSrtBytes());
 
         // assert
         using var list = await client.GetAsync(
@@ -488,6 +488,8 @@ public sealed class SubDlProviderRegistrationAndCompositionTests : IDisposable
             .Where(pair => pair.StartsWith(string.Concat(name, "="), StringComparison.Ordinal))
             .Select(pair => pair[(name.Length + 1)..]),
     ];
+
+    private static byte[] DeclaredSrtBytes() => [0xEF, 0xBB, 0xBF, .. ArchiveSrtBytes()];
 
     private static byte[] ArchiveSrtBytes()
     {
