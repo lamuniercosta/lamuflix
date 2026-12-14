@@ -80,6 +80,11 @@
           "file": "web/src/features/explore/ExplorePage.tsx",
           "phrase": "like or watch more films in your library",
           "reason": "Patron-fixed Explore empty-state copy (DEV-602 Q5/ASSUMPTIONS): 'watch' is marking library titles as watched, not Playback."
+        },
+        {
+          "file": "web/src/features/for-you/forYouRowTitle.ts",
+          "phrase": "to watch",
+          "reason": "Ticket-fixed genreToWatch heading uses watch as recommendation intent, not Playback; preserves ticket Wanted 4."
         }
       ]
     },

@@ -1,13 +1,17 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
 import { http, HttpResponse } from 'msw';
+import { dirname, join } from 'node:path';
 import { StrictMode } from 'react';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { components } from '../../api/types';
 import { problemDetails } from '../../mocks/fixtures';
 import { server } from '../../test/server';
 import { __resetMovieFeedbackStore } from '../../library/movieFeedbackStore';
 import { __resetWatchlistStore } from '../../library/watchlistStore';
+import { toUrlQuery } from '../library/filterQuery';
 import ForYouPage, { type ForYouPageProps } from './ForYouPage';
 import {
   INITIAL_ROW_COUNT,
@@ -17,8 +21,12 @@ import {
   SENTINEL_ROOT_MARGIN,
 } from './forYouReveal';
 
+const here = dirname(fileURLToPath(import.meta.url));
+const carouselCss = readFileSync(join(here, '../../ui/MovieCarousel.css'), 'utf8');
+
 type MovieSummary = components['schemas']['MovieSummaryResponse'];
 type RowsEnvelope = components['schemas']['RecommendationRowsDto'];
+type RecommendationRow = components['schemas']['RecommendationRowDto'];
 
 function makeMovie(id: number): MovieSummary {
   return {
@@ -52,6 +60,30 @@ function rowsBody(rowCount: number, hasSeeds = true): RowsEnvelope {
   };
 }
 
+function makeRow(
+  overrides: Partial<RecommendationRow> & Pick<RecommendationRow, 'key' | 'kind'>,
+): RecommendationRow {
+  const movieId = Number(overrides.key.replaceAll(/\D/g, '')) || 1;
+  return {
+    rewatch: false,
+    subject: null,
+    seeAll: null,
+    ...overrides,
+    items: overrides.items ?? [{ movie: makeMovie(movieId), evidence: null }],
+  };
+}
+
+function stubRowsBody(body: RowsEnvelope) {
+  const requests: string[] = [];
+  server.use(
+    http.get('*/api/recommendations/rows', ({ request }) => {
+      requests.push(request.url);
+      return HttpResponse.json(body);
+    }),
+  );
+  return requests;
+}
+
 function stubRows(rowCount: number, hasSeeds = true) {
   const requests: string[] = [];
   server.use(
@@ -81,6 +113,47 @@ function renderPage(props: ForYouPageProps = {}) {
 
 function renderedRowCount(): number {
   return document.querySelectorAll('.for-you-row').length;
+}
+
+function installCarouselLayout(initial: { scrollWidth: number; clientWidth: number }) {
+  const layout = { ...initial, scrollLeft: 0 };
+  const saved = [
+    Object.getOwnPropertyDescriptor(Element.prototype, 'scrollWidth'),
+    Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth'),
+    Object.getOwnPropertyDescriptor(Element.prototype, 'scrollLeft'),
+    Object.getOwnPropertyDescriptor(Element.prototype, 'scrollBy'),
+  ];
+  Object.defineProperties(Element.prototype, {
+    scrollWidth: { configurable: true, get: () => layout.scrollWidth },
+    clientWidth: { configurable: true, get: () => layout.clientWidth },
+    scrollLeft: {
+      configurable: true,
+      get: () => layout.scrollLeft,
+      set: (value: number) => {
+        layout.scrollLeft = value;
+      },
+    },
+    scrollBy: {
+      configurable: true,
+      value(this: Element, options: ScrollToOptions = {}) {
+        const delta = options.left ?? 0;
+        const maxScroll = Math.max(0, layout.scrollWidth - layout.clientWidth);
+        layout.scrollLeft = Math.min(Math.max(0, layout.scrollLeft + delta), maxScroll);
+        this.dispatchEvent(new Event('scroll'));
+      },
+    },
+  });
+  return () => {
+    const keys = ['scrollWidth', 'clientWidth', 'scrollLeft', 'scrollBy'] as const;
+    keys.forEach((key, index) => {
+      const descriptor = saved[index];
+      if (descriptor) {
+        Object.defineProperty(Element.prototype, key, descriptor);
+      } else {
+        Reflect.deleteProperty(Element.prototype, key);
+      }
+    });
+  };
 }
 
 function skeletonRow(): Element | null {
@@ -364,5 +437,143 @@ describe('ForYouPage rows reveal', () => {
 
     await findRows(3);
     expect(requests.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('renders each row heading from formatRowTitle and names its region by the h2', async () => {
+    stubRowsBody({
+      hasSeeds: true,
+      rows: [
+        makeRow({ key: 'row-1', kind: 'series' }),
+        makeRow({ key: 'row-2', kind: 'becauseYouLiked', subject: { id: 7, name: 'Alien' } }),
+        makeRow({ key: 'row-3', kind: 'decadeLoved', subject: { id: 1980, name: 'Eighties' } }),
+        makeRow({ key: 'row-4', kind: 'genreToWatch', subject: { id: 2, name: 'Comedy' } }),
+      ],
+    });
+    renderPage();
+    await findRows(4);
+
+    expect(screen.getByRole('heading', { level: 2, name: 'Next in a series' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Because you liked Alien' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: '1980s favourites' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Comedies to watch' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Because you liked Alien' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: '1980s favourites' })).toBeInTheDocument();
+  });
+
+  it('renders a long subject name in the row heading untruncated', async () => {
+    const longName = 'A Very Long Indeed Director Name That Keeps Going And Going';
+    stubRowsBody({
+      hasSeeds: true,
+      rows: [makeRow({ key: 'row-1', kind: 'director', subject: { id: 21, name: longName } })],
+    });
+    renderPage();
+    await findRows(1);
+
+    const heading = screen.getByRole('heading', { level: 2, name: `More from ${longName}` });
+    expect(heading).toHaveTextContent(`More from ${longName}`);
+    expect(heading.textContent).not.toContain('…');
+  });
+
+  it('shows the Rewatch pill only in rewatch rows', async () => {
+    stubRowsBody({
+      hasSeeds: true,
+      rows: [
+        makeRow({ key: 'row-1', kind: 'recent', rewatch: true }),
+        makeRow({ key: 'row-2', kind: 'recent', rewatch: false }),
+      ],
+    });
+    renderPage();
+    await findRows(2);
+
+    const pills = screen.getAllByText('Rewatch');
+    expect(pills).toHaveLength(1);
+    expect(
+      within(screen.getAllByRole('region', { name: 'Recently added' })[0]).getByText('Rewatch'),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getAllByRole('region', { name: 'Recently added' })[1]).queryByText('Rewatch'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('renders See all with count and Library helper href only when seeAll is non-null', async () => {
+    const seeAll = {
+      genreIds: [2],
+      actorIds: [5],
+      directorId: 9,
+      sort: 'Added' as const,
+      direction: 'Descending' as const,
+      count: 7,
+    };
+    stubRowsBody({
+      hasSeeds: true,
+      rows: [
+        makeRow({ key: 'row-1', kind: 'genreToWatch', subject: { id: 2, name: 'Comedy' }, seeAll }),
+        makeRow({ key: 'row-2', kind: 'recent', seeAll: null }),
+      ],
+    });
+    renderPage();
+    await findRows(2);
+
+    const link = screen.getByRole('link', { name: 'See all 7 →' });
+    const filterFields = {
+      genreIds: seeAll.genreIds,
+      actorIds: seeAll.actorIds,
+      directorId: seeAll.directorId,
+      sort: seeAll.sort,
+      direction: seeAll.direction,
+    };
+    expect(link).toHaveAttribute('href', `/?${toUrlQuery(filterFields)}`);
+    expect(screen.getAllByRole('link', { name: /See all/ })).toHaveLength(1);
+  });
+
+  it('composes each row as one named region around a row-mode carousel at library card size', async () => {
+    stubRowsBody({
+      hasSeeds: true,
+      rows: [makeRow({ key: 'row-1', kind: 'series' })],
+    });
+    const { container } = renderPage();
+    await findRows(1);
+
+    const rowElement = container.querySelector('[data-row-key="row-1"]');
+    expect(rowElement).not.toBeNull();
+    const row = within(rowElement as HTMLElement);
+    expect(screen.getAllByRole('region', { name: 'Next in a series' })).toEqual([rowElement]);
+    expect(row.queryAllByRole('region')).toHaveLength(0);
+    expect(rowElement).toHaveAccessibleName('Next in a series');
+    expect(row.getByRole('group')).toBeInTheDocument();
+    expect(container.querySelector('.movie-carousel--row .movie-carousel-item')).not.toBeNull();
+    expect(carouselCss).toContain('.movie-carousel--row .movie-carousel-item');
+    expect(carouselCss).toContain('width: var(--library-grid-min)');
+  });
+
+  it('pages a row with arrow keys and focuses the first newly visible card', async () => {
+    const restoreLayout = installCarouselLayout({ scrollWidth: 1200, clientWidth: 400 });
+    try {
+      stubRowsBody({
+        hasSeeds: true,
+        rows: [
+          makeRow({
+            key: 'row-1',
+            kind: 'series',
+            items: [1, 2, 3, 4, 5, 6].map((id) => ({ movie: makeMovie(id), evidence: null })),
+          }),
+        ],
+      });
+      renderPage();
+      await findRows(1);
+      const viewport = screen.getByRole('group', { name: 'Next in a series' });
+      viewport.focus();
+      fireEvent.keyDown(viewport, { key: 'ArrowRight' });
+      const thirdPlayButton = screen.getByRole('button', { name: 'Play Movie 3' });
+      expect(thirdPlayButton).toHaveFocus();
+      fireEvent.keyDown(thirdPlayButton, { key: 'ArrowLeft' });
+      expect(screen.getByRole('button', { name: 'Play Movie 1' })).toHaveFocus();
+    } finally {
+      restoreLayout();
+    }
   });
 });

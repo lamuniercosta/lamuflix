@@ -1,4 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MovieCarousel } from './MovieCarousel';
 
@@ -55,6 +58,17 @@ function movieCard(title: string, href = `/movies/${title.toLowerCase().replaceA
         <span>{title}</span>
       </a>
     </article>
+  );
+}
+
+const here = dirname(fileURLToPath(import.meta.url));
+const carouselCss = readFileSync(join(here, 'MovieCarousel.css'), 'utf8');
+
+function renderRowCarousel(count = 5, label = 'Recently added') {
+  return render(
+    <MovieCarousel label={label} variant="row">
+      {Array.from({ length: count }, (_, index) => movieCard(`Movie ${index + 1}`))}
+    </MovieCarousel>,
   );
 }
 
@@ -311,5 +325,149 @@ describe('MovieCarousel', () => {
     expect(screen.getByText('Actor two')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('hides Previous in row mode at the start and omits the section region', () => {
+    // arrange
+    layout = { scrollWidth: 760, clientWidth: 400, scrollLeft: 0 };
+
+    // act
+    renderRowCarousel();
+
+    // assert
+    expect(screen.queryByRole('region', { name: 'Recently added' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Previous' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Recently added' })).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem')).toHaveLength(5);
+  });
+
+  it('hides Next in row mode at the end', () => {
+    // arrange
+    layout = { scrollWidth: 760, clientWidth: 400, scrollLeft: 360 };
+
+    // act
+    renderRowCarousel();
+
+    // assert
+    expect(screen.getByRole('button', { name: 'Previous' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Next' })).not.toBeInTheDocument();
+  });
+
+  it('shows both arrows in row mode away from the ends', () => {
+    // arrange
+    layout = { scrollWidth: 1200, clientWidth: 400, scrollLeft: 360 };
+
+    // act
+    renderRowCarousel();
+
+    // assert
+    expect(screen.getByRole('button', { name: 'Previous' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeInTheDocument();
+  });
+
+  it('hides both arrows in row mode when the content fits', () => {
+    // arrange
+    layout = { scrollWidth: 400, clientWidth: 400, scrollLeft: 0 };
+
+    // act
+    renderRowCarousel(2);
+
+    // assert
+    expect(screen.queryByRole('button', { name: 'Previous' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Next' })).not.toBeInTheDocument();
+  });
+
+  it('sizes row-mode items at the library grid minimum', () => {
+    // arrange
+    layout = { scrollWidth: 760, clientWidth: 400, scrollLeft: 0 };
+
+    // act
+    const { container } = renderRowCarousel();
+
+    // assert
+    expect(container.querySelector('.movie-carousel--row')).not.toBeNull();
+    expect(container.querySelectorAll('.movie-carousel--row .movie-carousel-item')).toHaveLength(5);
+    expect(carouselCss).toContain('.movie-carousel--row .movie-carousel-item');
+    expect(carouselCss).toContain('width: var(--library-grid-min)');
+  });
+
+  it('keeps default mode byte-identical in structure with disabled arrows', () => {
+    // arrange
+    layout = { scrollWidth: 400, clientWidth: 400, scrollLeft: 0 };
+
+    // act
+    const { container } = renderCarousel(2);
+
+    // assert
+    const section = container.querySelector('section.movie-carousel');
+    expect(section).not.toBeNull();
+    expect(section).toHaveAttribute('aria-label', 'More like this');
+    expect(container.querySelector('.movie-carousel--row')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    const viewport = screen.getByRole('group', { name: 'More like this' });
+    expect(viewport).toHaveAttribute('tabindex', '0');
+    expect(screen.getByRole('region', { name: 'More like this' })).toBe(section);
+  });
+
+  it('pages in row mode with ArrowRight and focuses the first newly visible card', () => {
+    // arrange
+    layout = { scrollWidth: 1000, clientWidth: 400, scrollLeft: 0 };
+    renderRowCarousel();
+    const viewport = screen.getByRole('group', { name: 'Recently added' });
+    viewport.focus();
+
+    // act
+    fireEvent.keyDown(viewport, { key: 'ArrowRight' });
+
+    // assert
+    expect(scrollDeltas).toEqual([360]);
+    expect(screen.getByRole('link', { name: 'Movie 3' })).toHaveFocus();
+  });
+
+  it('pages in row mode with ArrowLeft and focuses the first newly visible card', () => {
+    // arrange
+    layout = { scrollWidth: 1000, clientWidth: 400, scrollLeft: 360 };
+    renderRowCarousel();
+    const viewport = screen.getByRole('group', { name: 'Recently added' });
+    viewport.focus();
+
+    // act
+    fireEvent.keyDown(viewport, { key: 'ArrowLeft' });
+
+    // assert
+    expect(scrollDeltas).toEqual([-360]);
+    expect(screen.getByRole('link', { name: 'Movie 1' })).toHaveFocus();
+  });
+
+  it('pages from a focused card in row mode and focuses the next newly visible card', () => {
+    // arrange
+    layout = { scrollWidth: 1000, clientWidth: 400, scrollLeft: 0 };
+    renderRowCarousel();
+    const firstLink = screen.getByRole('link', { name: 'Movie 1' });
+    firstLink.focus();
+
+    // act
+    fireEvent.keyDown(firstLink, { key: 'ArrowRight' });
+
+    // assert
+    expect(scrollDeltas).toEqual([360]);
+    expect(screen.getByRole('link', { name: 'Movie 3' })).toHaveFocus();
+  });
+
+  it('leaves focus in place in row mode when no new card becomes fully visible', () => {
+    // arrange
+    layout = { scrollWidth: 800, clientWidth: 400, scrollLeft: 0 };
+    renderRowCarousel(1);
+    const viewport = screen.getByRole('group', { name: 'Recently added' });
+    viewport.focus();
+
+    // act
+    fireEvent.keyDown(viewport, { key: 'ArrowRight' });
+
+    // assert
+    expect(scrollDeltas).toEqual([360]);
+    expect(viewport).toHaveFocus();
   });
 });
