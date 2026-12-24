@@ -12,7 +12,7 @@ public sealed class Dev510MutationSurvivorTests
 {
     private static readonly DateTimeOffset Now = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
-    private static readonly GenreWeights Table = GenreWeights.Calculate(
+    private static GenreWeights Table => GenreWeights.Calculate(
         new GenreCounts(
             100,
             new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase)

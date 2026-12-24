@@ -22,7 +22,7 @@ public sealed class DirectoryMediaLibraryScannerTests
     private static readonly TimeProvider Now =
         new FixedTimeProvider(new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero));
 
-    private static readonly IOptions<LibraryOptions> Library =
+    private static IOptions<LibraryOptions> Library =>
         Microsoft.Extensions.Options.Options.Create(new LibraryOptions { RootPath = Root });
 
     [Fact]

@@ -12,7 +12,7 @@ public sealed class SubtitleTrackRankingPropertyTests
 {
     private static readonly string[] Languages = ["en", "es", "und", "fr"];
     private static readonly DateTimeOffset Start = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
-    private static readonly MovieId Movie = new(42);
+    private static MovieId Movie => new(42);
 
     [Property(MaxTest = 200)]
     [Trait("Category", "Property")]

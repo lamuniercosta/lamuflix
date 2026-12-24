@@ -17,7 +17,7 @@ public sealed class GetRecommendationsQueryHandlerPropertyTests
 {
     private const int SelectedMovieId = 1;
     private static readonly DateTimeOffset Now = new(2026, 10, 21, 12, 0, 0, TimeSpan.Zero);
-    private static readonly GenreCounts Counts = new(
+    private static GenreCounts Counts => new(
         100,
         new Dictionary<string, long>
         {

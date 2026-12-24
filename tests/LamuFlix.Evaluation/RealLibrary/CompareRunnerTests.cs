@@ -10,7 +10,7 @@ namespace LamuFlix.Evaluation.RealLibrary;
 
 public sealed class CompareRunnerTests
 {
-    private static readonly RecommendationOptions Options = new();
+    private static RecommendationOptions Options => new();
 
     [Fact]
     public void Run_scores_and_retains_every_other_enriched_movie_ordered_by_score_then_id()

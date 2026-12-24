@@ -12,8 +12,8 @@ public sealed class SubtitleCandidateBinderTests
 {
     private const int TokenHexLength = 32;
     private static readonly DateTimeOffset Now = new(2026, 5, 6, 7, 8, 9, TimeSpan.Zero);
-    private static readonly MovieId Movie = new(42);
-    private static readonly MovieId OtherMovie = new(43);
+    private static MovieId Movie => new(42);
+    private static MovieId OtherMovie => new(43);
     private static readonly TimeSpan Ttl = TimeSpan.FromMinutes(5);
     private const int SubtitlesCapacity = 1000;
 

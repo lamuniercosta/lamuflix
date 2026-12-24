@@ -711,15 +711,27 @@ describe('ExplorePage choices and Undo notice', () => {
     it('ignores a stale PUT result after Undo when a newer notice owns the row', async () => {
       // arrange
       const put = deferred<void>();
-      serve([first, second]);
+      const requests: string[] = [];
+      const getFollows = (entry: string) => {
+        const index = requests.indexOf(entry);
+        return index !== -1 && requests.indexOf('get', index + 1) !== -1;
+      };
       server.use(
+        http.get('*/api/recommendations/not-in-library', () => {
+          requests.push('get');
+          return HttpResponse.json(outsideResponse([first, second]));
+        }),
         http.put('*/api/recommendations/not-in-library/:tmdbId/choice', async ({ params }) => {
+          requests.push(`put:${params.tmdbId}`);
           if (params.tmdbId === String(first.tmdbId)) {
             await put.promise;
           }
           return noContent();
         }),
-        http.delete('*/api/recommendations/not-in-library/:tmdbId/choice', noContent),
+        http.delete('*/api/recommendations/not-in-library/:tmdbId/choice', () => {
+          requests.push('delete');
+          return noContent();
+        }),
       );
       renderWithQuery(<ExplorePage />);
       await screen.findByRole('region', { name: 'Explore picks' });
@@ -729,6 +741,7 @@ describe('ExplorePage choices and Undo notice', () => {
       await waitFor(() =>
         expect(notice(`Marked ${second.title} as watched · Undo`).container).toBeVisible(),
       );
+      await waitFor(() => expect(getFollows(`put:${second.tmdbId}`)).toBe(true));
 
       // act
       put.release();
@@ -741,6 +754,11 @@ describe('ExplorePage choices and Undo notice', () => {
       );
       expect(notice(`Marked ${second.title} as watched · Undo`).container).toBeVisible();
       expect(screen.queryByText(`Marked ${first.title} as liked · Undo`)).not.toBeInTheDocument();
+      // The Undo DELETE must settle before the test ends, or it rejects after jsdom teardown.
+      await waitFor(() => {
+        expect(requests).toContain('delete');
+        expect(getFollows('delete')).toBe(true);
+      });
     });
   });
 });

@@ -11,13 +11,13 @@ namespace LamuFlix.UnitTests.Features.Recommendations;
 
 public sealed class SimilarityScorerPreparedTests
 {
-    private static readonly RecommendationOptions Options = new()
+    private static RecommendationOptions Options => new()
     {
         MinimumSimilarity = 0.225,
         StrongReasonCriteria = ["Collection", "Director", "Themes"],
     };
 
-    private static readonly GenreWeights Genres = GenreWeights.Calculate(
+    private static GenreWeights Genres => GenreWeights.Calculate(
         new GenreCounts(100, new Dictionary<string, long> { ["Drama"] = 40, ["Comedy"] = 30 }));
 
     private static readonly IReadOnlyDictionary<string, double> Keywords =

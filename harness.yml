@@ -31,10 +31,14 @@ gates:
     # 44518185678, 45408028499), so one test legitimately kills mutants in 16-20 files
     # (22 distinct for the handler, all on its call path; CI run 41277335738). Raising the
     # limit to 22 instead would also pass the 21-file contaminated kill from that branch.
+    # CI run 51566709881 justified exempting the three recommendation-rows classes below.
     killFileSpanExempt:
       LamuFlix.UnitTests.Features.Recommendations.GetRecommendationsQueryHandlerTests: "drives the recommendations handler end to end; real reach 20 files"
       LamuFlix.UnitTests.Features.Recommendations.GetRecommendationsQueryHandlerPropertyTests: "properties over the recommendations handler; real reach 19 files"
       LamuFlix.UnitTests.Features.Recommendations.ReviewRankingHandlerTests: "drives the recommendation handlers end to end over review signals; real reach 20 files"
+      LamuFlix.UnitTests.Features.Recommendations.GetRecommendationRowsQueryHandlerTests: "drives the recommendation rows handler end to end; real reach 24 files"
+      LamuFlix.UnitTests.Features.Recommendations.RecommendationRowsMutationSurvivorTests: "drives the recommendation rows handler end to end; real reach 19 files"
+      LamuFlix.UnitTests.Features.Recommendations.RecommendationRowSimilarityPoolsTests: "runs the similarity pools over the real scorer; real reach 18 files"
     exclusions:
       # Constitution IX scopes mutation to LamuFlix.Core. LamuFlix.UnitTests references
       # both projects below, so the gate prints a stale-exclusion WARNING for each. Their

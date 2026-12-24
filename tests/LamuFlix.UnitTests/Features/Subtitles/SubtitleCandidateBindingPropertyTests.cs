@@ -9,7 +9,7 @@ namespace LamuFlix.UnitTests.Features.Subtitles;
 
 public sealed class SubtitleCandidateBindingPropertyTests
 {
-    private static readonly MovieId Movie = new(7);
+    private static MovieId Movie => new(7);
 
     [Property(MaxTest = 100)]
     [Trait("Category", "Property")]

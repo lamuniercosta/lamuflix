@@ -17,7 +17,7 @@ public static class SimilarityScorerGoldenFixture
 
     public static SimilarityWeights Weights => new();
 
-    public static IReadOnlyList<GoldenMovie> Movies { get; } =
+    public static IReadOnlyList<GoldenMovie> Movies =>
     [
         Movie("A-01", "Drama", "Ana", ["Dora", "Emil"], ["family"], null, Embedding(0.44)),
         Movie("A-02", "Drama", "Ana", ["Dora", "Emil", "Fay"], ["family", "grief"], 11, Embedding(0.42)),
