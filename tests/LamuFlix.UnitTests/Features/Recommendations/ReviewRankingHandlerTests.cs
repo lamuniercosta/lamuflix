@@ -16,7 +16,7 @@ public sealed class ReviewRankingHandlerTests
 {
     private static readonly DateTimeOffset Now = new(2026, 10, 24, 12, 0, 0, TimeSpan.Zero);
 
-    private static readonly GenreCounts Counts = new(
+    private static GenreCounts Counts => new(
         100,
         new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase)
         {
@@ -25,7 +25,7 @@ public sealed class ReviewRankingHandlerTests
             ["Horror"] = 30,
         });
 
-    private static readonly SimilarityWeights GenreOnlyWeights = new()
+    private static SimilarityWeights GenreOnlyWeights => new()
     {
         Director = 0.0,
         Themes = 0.0,
@@ -35,7 +35,7 @@ public sealed class ReviewRankingHandlerTests
         Collection = 0.0,
     };
 
-    private static readonly KeywordCounts EmptyKeywordCounts = new(0, new Dictionary<string, long>());
+    private static KeywordCounts EmptyKeywordCounts => new(0, new Dictionary<string, long>());
 
     private static GenreWeights Weights => GenreWeights.Calculate(Counts);
 

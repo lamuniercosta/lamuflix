@@ -28,7 +28,7 @@ public sealed class ImportLibraryFoldersCommandHandlerTests
     private readonly IMovieRepository movies = Substitute.For<IMovieRepository>();
     private readonly IEnrichmentOutbox outbox = Substitute.For<IEnrichmentOutbox>();
 
-    private static readonly IOptions<LibraryOptions> LibraryRoot = Microsoft.Extensions.Options.Options.Create(
+    private static IOptions<LibraryOptions> LibraryRoot => Microsoft.Extensions.Options.Options.Create(
         new LibraryOptions { RootPath = "C:/library" });
 
     [Fact]

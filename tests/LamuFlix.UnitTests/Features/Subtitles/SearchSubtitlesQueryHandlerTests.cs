@@ -1583,7 +1583,7 @@ public sealed class SearchSubtitlesQueryHandlerLanguagePropertyTests
     private static readonly string[] UnresolvableLanguages =
         [string.Empty, " ", "   ", "xx", "xx-YY", "tlh", "Portuguese (BR)"];
 
-    private static readonly string[] CanonicalCodes =
+    private static string[] CanonicalCodes =>
         [.. SupportedSubtitleLanguages.All.Select(language => language.Code)];
 
     [Property(MaxTest = 200)]

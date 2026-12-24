@@ -14,7 +14,7 @@ public sealed class SeedCollectionGrouperPropertyTests
 {
     private const int FranchiseId = 7;
     private static readonly DateTimeOffset Now = new(2026, 10, 21, 12, 0, 0, TimeSpan.Zero);
-    private static readonly GenreWeights Table = GenreWeights.Calculate(
+    private static GenreWeights Table => GenreWeights.Calculate(
         new GenreCounts(
             10,
             new Dictionary<string, long>

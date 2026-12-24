@@ -32,7 +32,7 @@ public sealed class GetRecommendationsQueryHandlerTests
         Genres = 3.0,
     };
 
-    private static readonly GenreCounts Counts = new(
+    private static GenreCounts Counts => new(
         100,
         new Dictionary<string, long>
         {
@@ -1539,7 +1539,7 @@ public sealed class GetRecommendationsQueryHandlerTests
         Collection = 0.0,
     };
 
-    private static readonly TmdbOptions ConfiguredTmdb = new() { Enabled = true, ApiKey = "test-key" };
+    private static TmdbOptions ConfiguredTmdb => new() { Enabled = true, ApiKey = "test-key" };
 
     [Fact]
     public async Task HandleAsync_CrowdActiveAndLinked_EmitsRelatedCrowdCopyAndActiveDenominator()

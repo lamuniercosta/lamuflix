@@ -9,7 +9,7 @@ namespace LamuFlix.UnitTests.Features.Subtitles;
 public sealed class SubtitleTrackRankingTests
 {
     private static readonly DateTimeOffset Start = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
-    private static readonly MovieId Movie = new(42);
+    private static MovieId Movie => new(42);
 
     [Fact]
     public void Rank_WithinLanguage_PutsRecordedTracksBeforeUnrecorded()
