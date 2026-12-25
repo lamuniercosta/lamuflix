@@ -39,6 +39,7 @@ export interface SubtitleSearchGroup {
 }
 
 interface SearchSession extends SubtitleSearchGroup {
+  opening: number;
   attempt: number;
   startedAt: number;
 }
@@ -120,7 +121,7 @@ interface CatalogSnapshot {
   status: SubtitleCatalogStatus;
 }
 
-interface ActiveSearch {
+interface StartedSearch {
   key: string;
   controller: AbortController;
 }
@@ -140,15 +141,16 @@ const INITIAL_CATALOG: CatalogSnapshot = {
 const UNREACHABLE_PROBLEM: SubtitleProblem = { status: null, reason: null, quota: null };
 
 function createSession(
+  opening: number,
   language: string,
   added: boolean,
-  attempt = 0,
-  startedAt = 0,
+  startedAt: number,
 ): SearchSession {
   return {
+    opening,
     language,
     added,
-    attempt,
+    attempt: 0,
     startedAt,
     status: 'searching',
     candidates: EMPTY_CANDIDATES,
@@ -309,19 +311,65 @@ function findReadyCandidateSession(
   return session.availability?.enabled === false ? null : session;
 }
 
+/** DEV-552 FR-014: a provider that fails during a retry leaves its earlier rows in place. */
+function replacesEarlierRows(event: ProviderSettledEvent): boolean {
+  return event.provider.state === 'ok' || event.candidates.length > 0;
+}
+
+/**
+ * One stream settles each provider once, so any rows it already has come from an earlier search.
+ * Every search mints new candidate ids, which is why those rows are replaced by provider.
+ */
 function applySettled(session: SearchSession, event: ProviderSettledEvent): SearchSession {
-  const knownIds = new Set(session.candidates.map((candidate) => candidate.candidateId));
-  const newcomers = event.candidates.filter(
-    (candidate) => candidate && !knownIds.has(candidate.candidateId),
-  );
+  const { providerId } = event.provider;
+  const kept = replacesEarlierRows(event)
+    ? session.candidates.filter((candidate) => candidate.providerId !== providerId)
+    : session.candidates;
   return {
     ...session,
     status: 'searching',
-    candidates: [...session.candidates, ...newcomers],
-    providers: [...session.providers, event.provider],
+    candidates: [...kept, ...event.candidates],
+    providers: [
+      ...session.providers.filter((provider) => provider.providerId !== providerId),
+      event.provider,
+    ],
     availability: session.availability ?? event.downloadAvailability,
     quota: event.provider.quota ?? session.quota,
   };
+}
+
+function uniqueIdsByRelease(candidates: readonly SubtitleCandidate[]): Map<string, string | null> {
+  const ids = new Map<string, string | null>();
+  for (const { candidateId, providerId, releaseName } of candidates) {
+    const release = JSON.stringify([providerId, releaseName]);
+    ids.set(release, ids.has(release) ? null : candidateId);
+  }
+  return ids;
+}
+
+/**
+ * Moves each tick from a replaced row to its renewed one. Different files can share a release
+ * name, so a tick moves only when the name is unique on both sides and is dropped otherwise.
+ */
+function renewTicks(
+  ticked: ReadonlySet<string>,
+  replaced: readonly SubtitleCandidate[],
+  renewed: readonly SubtitleCandidate[],
+): Set<string> {
+  const renewedIds = uniqueIdsByRelease(renewed);
+  const successors = new Map<string, string | null>(
+    replaced.map(({ candidateId }) => [candidateId, null]),
+  );
+  uniqueIdsByRelease(replaced).forEach((candidateId, release) => {
+    if (candidateId !== null) successors.set(candidateId, renewedIds.get(release) ?? null);
+  });
+  renewed.forEach(({ candidateId }) => successors.set(candidateId, candidateId));
+  const next = new Set<string>();
+  ticked.forEach((candidateId) => {
+    const successor = successors.has(candidateId) ? successors.get(candidateId) : candidateId;
+    if (successor) next.add(successor);
+  });
+  return next;
 }
 
 type SearchSessionUpdate = (change: (current: SearchSession) => SearchSession) => void;
@@ -330,6 +378,10 @@ interface SearchStreamObservers {
   isCurrent: () => boolean;
   aborted: () => boolean;
   update: SearchSessionUpdate;
+  renewRows: (
+    isReplaced: (candidate: SubtitleCandidate) => boolean,
+    renewed: readonly SubtitleCandidate[],
+  ) => void;
   mayObserveSearchQuota: (providerId: string, startedAt: number) => boolean;
   observeSearchQuota: (providerId: string, quota: SubtitleQuota | null) => void;
 }
@@ -341,9 +393,13 @@ function handleProviderSettled(
 ): void {
   const event = readSettledEvent(data);
   if (!event) return;
+  const { providerId } = event.provider;
   observers.update((current) => applySettled(current, event));
-  if (observers.mayObserveSearchQuota(event.provider.providerId, startedAt)) {
-    observers.observeSearchQuota(event.provider.providerId, event.provider.quota);
+  if (replacesEarlierRows(event)) {
+    observers.renewRows((candidate) => candidate.providerId === providerId, event.candidates);
+  }
+  if (observers.mayObserveSearchQuota(providerId, startedAt)) {
+    observers.observeSearchQuota(providerId, event.provider.quota);
   }
 }
 
@@ -441,6 +497,7 @@ function applyJsonSearchBody(
     availability: body.downloadAvailability ?? current.availability,
     quota: provider?.quota ?? body.quota ?? current.quota,
   }));
+  if (body.candidates) observers.renewRows(() => true, body.candidates);
 }
 
 async function dispatchSearchResponse(
@@ -485,7 +542,12 @@ export function useSubtitleAcquisition(
   const openGeneration = useRef(0);
   /** The generation already seeded with automatic sessions; re-runs for it reseed nothing. */
   const seededOpenGeneration = useRef(-1);
-  const activeSearches = useRef(new Map<string, ActiveSearch>());
+  /**
+   * The latest search started per language. An entry outlives its stream: React may run the
+   * search-start effect for a `searching` snapshot after that stream has already ended, and only
+   * the retained key tells that late run apart from an explicit retry.
+   */
+  const startedSearches = useRef(new Map<string, StartedSearch>());
   const downloadGeneration = useRef(0);
   const observationSequence = useRef(0);
   const downloadQuotaBarriers = useRef(new Map<string, number>());
@@ -494,9 +556,9 @@ export function useSubtitleAcquisition(
   const batchSequence = useRef(0);
   const settlementSequence = useRef(0);
 
-  /** Aborts and forgets every in-flight dialog search without touching the batch state. */
+  /** Aborts and forgets every started dialog search without touching the batch state. */
   const detachSearches = useCallback(() => {
-    const searches = activeSearches.current;
+    const searches = startedSearches.current;
     searches.forEach(({ controller }) => controller.abort());
     searches.clear();
   }, []);
@@ -504,7 +566,7 @@ export function useSubtitleAcquisition(
   useEffect(() => {
     openGeneration.current += 1;
     const generation = catalogGeneration.current + 1;
-    const searches = activeSearches.current;
+    const searches = startedSearches.current;
     catalogGeneration.current = generation;
     searches.forEach(({ controller }) => controller.abort());
     searches.clear();
@@ -575,10 +637,13 @@ export function useSubtitleAcquisition(
     // change with the dialog open) must neither reseed nor orphan the in-flight search, or a
     // later trigger starts it a second time.
     if (seededOpenGeneration.current === openGeneration.current) return;
-    seededOpenGeneration.current = openGeneration.current;
+    const opening = openGeneration.current;
+    seededOpenGeneration.current = opening;
     setChosenLanguage((current) => current ?? automatic[0] ?? null);
     setSessions(
-      automatic.map((language) => createSession(language, false, 0, ++observationSequence.current)),
+      automatic.map((language) =>
+        createSession(opening, language, false, ++observationSequence.current),
+      ),
     );
   }, [active, catalog]);
 
@@ -699,18 +764,19 @@ export function useSubtitleAcquisition(
 
   const startSearch = useCallback(
     (session: SearchSession) => {
-      const generation = openGeneration.current;
+      const generation = session.opening;
+      if (generation !== openGeneration.current) return;
       const key = `${numericId}:${generation}:${session.language}:${session.attempt}`;
-      const existing = activeSearches.current.get(session.language);
+      const existing = startedSearches.current.get(session.language);
       if (existing?.key === key) return;
       existing?.controller.abort();
       const controller = new AbortController();
-      activeSearches.current.set(session.language, { key, controller });
+      startedSearches.current.set(session.language, { key, controller });
 
       /** FR-014: a late answer must belong to the opening and the movie still shown. */
       const isCurrent = () =>
         generation === openGeneration.current &&
-        activeSearches.current.get(session.language)?.key === key &&
+        startedSearches.current.get(session.language)?.key === key &&
         !controller.signal.aborted;
       const update = (change: (current: SearchSession) => SearchSession) => {
         if (!isCurrent()) return;
@@ -723,11 +789,20 @@ export function useSubtitleAcquisition(
         );
       };
 
+      const renewRows: SearchStreamObservers['renewRows'] = (isReplaced, renewed) => {
+        const replaced = session.candidates.filter(isReplaced);
+        if (!isCurrent() || replaced.length === 0) return;
+        const next = renewTicks(selectedCandidates.current, replaced, renewed);
+        selectedCandidates.current = next;
+        setSelectedIds([...next]);
+      };
+
       const url = `/api/movies/${encodeURIComponent(String(numericId))}/subtitles/search?language=${encodeURIComponent(session.language)}`;
       const observers: SearchStreamObservers = {
         isCurrent,
         aborted: () => controller.signal.aborted,
         update,
+        renewRows,
         mayObserveSearchQuota,
         observeSearchQuota,
       };
@@ -748,10 +823,6 @@ export function useSubtitleAcquisition(
             status: 'error',
             problem: UNREACHABLE_PROBLEM,
           }));
-        } finally {
-          if (activeSearches.current.get(session.language)?.key === key) {
-            activeSearches.current.delete(session.language);
-          }
         }
       })();
     },
@@ -816,6 +887,7 @@ export function useSubtitleAcquisition(
     setDownloadProblem(null);
     setLastDownload(null);
     setChosenLanguage(languageCode);
+    const opening = openGeneration.current;
     const startedAt = ++observationSequence.current;
     setSessions((current) => {
       const existing = current.find((session) => session.language === languageCode);
@@ -832,7 +904,7 @@ export function useSubtitleAcquisition(
             : session,
         );
       }
-      return [...current, createSession(languageCode, true, 0, startedAt)];
+      return [...current, createSession(opening, languageCode, true, startedAt)];
     });
   }, []);
 
