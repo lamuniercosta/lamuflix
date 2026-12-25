@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import type { components } from '../src/api/types';
+import { startPlayback } from './startPlayback';
 
 interface SubtitleTrackFixture {
   label: string;
@@ -107,21 +108,6 @@ function trackGroup(page: Page, title: string) {
   return playerRegion(page).getByRole('radiogroup', { name: `Subtitles for ${title}` });
 }
 
-async function isPaused(page: Page): Promise<boolean> {
-  return playerVideo(page).evaluate((element) => (element as HTMLVideoElement).paused);
-}
-
-async function startPlayback(page: Page): Promise<void> {
-  await expect(playerVideo(page)).toBeVisible({ timeout: context.waitBudgetMs });
-  if (await isPaused(page)) {
-    const explicitPlay = playerRegion(page).getByRole('button', { name: /^play$/i });
-    if (await explicitPlay.isVisible()) {
-      await explicitPlay.click();
-    }
-  }
-  await expect.poll(async () => isPaused(page), { timeout: context.waitBudgetMs }).toBe(false);
-}
-
 interface TrackSnapshot {
   trackId: string;
   label: string;
@@ -175,7 +161,7 @@ test.describe('DEV-525 remote subtitle search and apply', () => {
     const fixture = context.subtitleProvider;
     const title = context.subtitleFixtures.listed.title;
     const movieId = await openPlayer(page, request, title);
-    await startPlayback(page);
+    await startPlayback(playerRegion(page), context.waitBudgetMs);
 
     await ccTrigger(page).click();
     await expect(subtitleSettingsPanel(page, title)).toBeVisible({ timeout: context.waitBudgetMs });
@@ -256,7 +242,7 @@ test.describe('DEV-525 remote subtitle search and apply', () => {
     await playerVideo(page).evaluate((element) => {
       (element as HTMLVideoElement).currentTime = 0;
     });
-    await startPlayback(page);
+    await startPlayback(playerRegion(page), context.waitBudgetMs);
     await expect
       .poll(
         async () => {

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { promisify } from 'node:util';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import type { components } from '../src/api/types';
+import { startPlayback } from './startPlayback';
 
 const execFileAsync = promisify(execFile);
 
@@ -113,21 +114,6 @@ function playerVideo(page: Page) {
 
 async function currentTime(page: Page): Promise<number> {
   return playerVideo(page).evaluate((element) => (element as HTMLVideoElement).currentTime);
-}
-
-async function isPaused(page: Page): Promise<boolean> {
-  return playerVideo(page).evaluate((element) => (element as HTMLVideoElement).paused);
-}
-
-async function startPlayback(page: Page): Promise<void> {
-  await expect(playerVideo(page)).toBeVisible({ timeout: context.waitBudgetMs });
-  if (await isPaused(page)) {
-    const explicitPlay = playerRegion(page).getByRole('button', { name: /^play$/i });
-    if (await explicitPlay.isVisible()) {
-      await explicitPlay.click();
-    }
-  }
-  await expect.poll(async () => isPaused(page), { timeout: context.waitBudgetMs }).toBe(false);
 }
 
 /**
@@ -479,7 +465,7 @@ test.describe('DEV-471 compose smoke', () => {
     expect(Number.isFinite(metadata.duration), 'the player reports a finite duration').toBe(true);
     expect(metadata.duration).toBeGreaterThan(0);
 
-    await startPlayback(page);
+    await startPlayback(playerRegion(page), context.waitBudgetMs);
     const startedAt = await currentTime(page);
     await expect
       .poll(async () => currentTime(page), { timeout: context.waitBudgetMs })

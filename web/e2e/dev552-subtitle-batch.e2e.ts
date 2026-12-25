@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, type APIRequestContext, type Page, type Response } from '@playwright/test';
 import type { components } from '../src/api/types';
+import { startPlayback } from './startPlayback';
 
 type BrowseResponse = components['schemas']['BrowseMoviesResponse'];
 type SubtitleDownloadResponse = components['schemas']['SubtitleDownloadResponse'];
@@ -107,22 +108,6 @@ async function readTrackIds(page: Page, title: string): Promise<string[]> {
     );
 }
 
-async function isPaused(page: Page): Promise<boolean> {
-  return playerRegion(page)
-    .locator('video')
-    .evaluate((element) => (element as HTMLVideoElement).paused);
-}
-
-async function startPlayback(page: Page): Promise<void> {
-  const video = playerRegion(page).locator('video');
-  await expect(video).toBeVisible({ timeout: e2e.waitBudgetMs });
-  if (await isPaused(page)) {
-    const play = playerRegion(page).getByRole('button', { name: /^play$/i });
-    if (await play.isVisible()) await play.click();
-  }
-  await expect.poll(async () => isPaused(page), { timeout: e2e.waitBudgetMs }).toBe(false);
-}
-
 test.describe('DEV-552 grouped subtitle picker batch', () => {
   test('SMOKE-001 searches, checks two rows, downloads once and shows two new tracks', async ({
     page,
@@ -139,7 +124,7 @@ test.describe('DEV-552 grouped subtitle picker batch', () => {
     const title = fixture.movieTitle;
     const movieId = await openPlayer(page, request, title);
 
-    await startPlayback(page);
+    await startPlayback(playerRegion(page), e2e.waitBudgetMs);
     await playerRegion(page).getByRole('button', { name: 'Subtitles' }).click();
     await expect(
       playerRegion(page).getByRole('region', { name: `Subtitle settings for ${title}` }),
