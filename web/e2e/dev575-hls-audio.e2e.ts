@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import type { components } from '../src/api/types';
+import { startPlayback } from './startPlayback';
 
 interface E2EContext {
   baseURL: string;
@@ -81,8 +82,12 @@ async function movieIdFor(request: APIRequestContext, title: string): Promise<nu
   return Number(movie!.id);
 }
 
+function playerRegion(page: Page) {
+  return page.getByRole('region', { name: /^Movie player: / });
+}
+
 function playerVideo(page: Page) {
-  return page.getByRole('region', { name: /^Movie player: / }).locator('video');
+  return playerRegion(page).locator('video');
 }
 
 async function probe(page: Page): Promise<MediaState> {
@@ -182,30 +187,6 @@ async function installAudioAnalyser(page: Page): Promise<void> {
   });
 }
 
-async function startPlayback(page: Page): Promise<void> {
-  const video = playerVideo(page);
-  const region = page.getByRole('region', { name: /^Movie player: / });
-  await expect(video).toBeVisible({ timeout: context.waitBudgetMs });
-  await expect
-    .poll(
-      async () => {
-        if (await video.evaluate((element) => (element as HTMLVideoElement).paused)) {
-          const play = region.getByRole('button', {
-            name: /^play$/i,
-          });
-          if (await play.isVisible()) {
-            await play.click();
-          } else {
-            await region.hover();
-          }
-        }
-        return video.evaluate((element) => (element as HTMLVideoElement).paused);
-      },
-      { timeout: context.waitBudgetMs },
-    )
-    .toBe(false);
-}
-
 async function openPlayer(page: Page, request: APIRequestContext, title: string): Promise<number> {
   attachPageLog(page);
   const movieId = await movieIdFor(request, title);
@@ -214,10 +195,10 @@ async function openPlayer(page: Page, request: APIRequestContext, title: string)
     .locator('.details-actions')
     .getByRole('button', { name: `Play ${title} in browser` })
     .click();
-  await expect(page.getByRole('region', { name: /^Movie player: / })).toBeVisible({
+  await expect(playerRegion(page)).toBeVisible({
     timeout: context.waitBudgetMs,
   });
-  await startPlayback(page);
+  await startPlayback(playerRegion(page), context.waitBudgetMs);
   await installAudioAnalyser(page);
   return movieId;
 }

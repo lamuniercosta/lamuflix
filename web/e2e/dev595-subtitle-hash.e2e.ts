@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { promisify } from 'node:util';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import type { components } from '../src/api/types';
+import { startPlayback } from './startPlayback';
 
 const execFileAsync = promisify(execFile);
 
@@ -102,21 +103,6 @@ async function openPlayer(page: Page, request: APIRequestContext, title: string)
   await expect(playerRegion(page)).toBeVisible({ timeout: e2e.waitBudgetMs });
 }
 
-async function startPlayback(page: Page): Promise<void> {
-  const video = playerRegion(page).locator('video');
-  await expect(video).toBeVisible({ timeout: e2e.waitBudgetMs });
-  const paused = await video.evaluate((element) => (element as HTMLVideoElement).paused);
-  if (paused) {
-    const play = playerRegion(page).getByRole('button', { name: /^play$/i });
-    if (await play.isVisible()) await play.click();
-  }
-  await expect
-    .poll(async () => video.evaluate((element) => (element as HTMLVideoElement).paused), {
-      timeout: e2e.waitBudgetMs,
-    })
-    .toBe(false);
-}
-
 test.describe('DEV-595 hash-exact subtitle stage', () => {
   test('SMOKE-001 lists marked hash rows above broad rows with one overlapping result', async ({
     page,
@@ -131,7 +117,7 @@ test.describe('DEV-595 hash-exact subtitle stage', () => {
     expect(broadOnly, 'the fixture keeps one broad-only row').toBeDefined();
 
     await openPlayer(page, request, fixture.movieTitle);
-    await startPlayback(page);
+    await startPlayback(playerRegion(page), e2e.waitBudgetMs);
     await playerRegion(page).getByRole('button', { name: 'Subtitles' }).click();
     await expect(
       playerRegion(page).getByRole('region', {

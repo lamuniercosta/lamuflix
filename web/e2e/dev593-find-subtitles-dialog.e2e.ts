@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import type { components } from '../src/api/types';
+import { startPlayback } from './startPlayback';
 
 interface E2EContext {
   baseURL: string;
@@ -134,15 +135,6 @@ async function isPaused(page: Page): Promise<boolean> {
   return playerVideo(page).evaluate((element) => (element as HTMLVideoElement).paused);
 }
 
-async function startPlayback(page: Page): Promise<void> {
-  await expect(playerVideo(page)).toBeVisible({ timeout: context.waitBudgetMs });
-  if (await isPaused(page)) {
-    const play = playerRegion(page).getByRole('button', { name: /^play$/i });
-    if (await play.isVisible()) await play.click();
-  }
-  await expect.poll(async () => isPaused(page), { timeout: context.waitBudgetMs }).toBe(false);
-}
-
 test.describe('DEV-593 in-player Find subtitles dialog', () => {
   test('SMOKE-003 two-provider batch closes the popup, publishes both tracks and activates the first', async ({
     page,
@@ -214,7 +206,7 @@ test.describe('DEV-593 in-player Find subtitles dialog', () => {
       .getByRole('button', { name: `Play ${title} in browser` })
       .click();
     await expect(playerRegion(page)).toBeVisible({ timeout: context.waitBudgetMs });
-    await startPlayback(page);
+    await startPlayback(playerRegion(page), context.waitBudgetMs);
 
     await playerRegion(page).getByRole('button', { name: 'Subtitles' }).click();
     await expect(
@@ -338,7 +330,7 @@ test.describe('DEV-593 in-player Find subtitles dialog', () => {
       .getByRole('button', { name: `Play ${title} in browser` })
       .click();
     await expect(playerRegion(page)).toBeVisible({ timeout: context.waitBudgetMs });
-    await startPlayback(page);
+    await startPlayback(playerRegion(page), context.waitBudgetMs);
 
     // a real click is the user gesture native fullscreen needs
     await playerRegion(page)

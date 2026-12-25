@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import type { components } from '../src/api/types';
+import { startPlayback } from './startPlayback';
 
 interface E2EContext {
   baseURL: string;
@@ -77,20 +78,6 @@ async function isPaused(page: Page): Promise<boolean> {
   return playerVideo(page).evaluate((element) => (element as HTMLVideoElement).paused);
 }
 
-async function startPlayback(page: Page): Promise<void> {
-  const video = playerVideo(page);
-  await expect(video).toBeVisible({ timeout: context.waitBudgetMs });
-  if (await isPaused(page)) {
-    const explicitPlay = playerRegion(page).getByRole('button', {
-      name: /^play$/i,
-    });
-    if (await explicitPlay.isVisible()) {
-      await explicitPlay.click();
-    }
-  }
-  await expect.poll(async () => isPaused(page), { timeout: context.waitBudgetMs }).toBe(false);
-}
-
 async function assertPlaybackAdvances(page: Page): Promise<void> {
   const started = await currentTime(page);
   await expect
@@ -140,7 +127,7 @@ test.describe('DEV-455 browser playback through web nginx', () => {
     await expect(region).toBeFocused();
     await expect(page.getByRole('button', { name: `Play ${title} in browser` })).toHaveCount(1);
 
-    await startPlayback(page);
+    await startPlayback(playerRegion(page), context.waitBudgetMs);
     await assertPlaybackAdvances(page);
 
     await expect
@@ -237,7 +224,7 @@ test.describe('DEV-455 browser playback through web nginx', () => {
 
     const playPause = region.getByRole('button', { name: /^(play|pause)$/i });
     const blockedByAutoplay = await isPaused(page);
-    await startPlayback(page);
+    await startPlayback(playerRegion(page), context.waitBudgetMs);
     const started = await currentTime(page);
     await assertPlaybackAdvances(page);
 
@@ -346,7 +333,7 @@ test.describe('DEV-455 browser playback through web nginx', () => {
 
     await page.unroute(`**/api/movies/${String(movieId)}/stream`);
     await retry.click();
-    await startPlayback(page);
+    await startPlayback(playerRegion(page), context.waitBudgetMs);
     const recovered = await currentTime(page);
     await assertPlaybackAdvances(page);
 
@@ -386,7 +373,7 @@ test.describe('DEV-455 browser playback through web nginx', () => {
     await expect(fullscreenButtons).toHaveCount(1);
     const box = await region.locator('.browser-player-frame').boundingBox();
 
-    await startPlayback(page);
+    await startPlayback(playerRegion(page), context.waitBudgetMs);
     const started = await currentTime(page);
     await assertPlaybackAdvances(page);
 

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import type { components } from '../src/api/types';
+import { startPlayback } from './startPlayback';
 
 interface SubtitleTrackFixture {
   label: string;
@@ -114,19 +115,6 @@ async function isPaused(page: Page): Promise<boolean> {
   return playerVideo(page).evaluate((element) => (element as HTMLVideoElement).paused);
 }
 
-async function startPlayback(page: Page): Promise<void> {
-  await expect(playerVideo(page)).toBeVisible({ timeout: context.waitBudgetMs });
-  if (await isPaused(page)) {
-    const explicitPlay = playerRegion(page).getByRole('button', {
-      name: /^play$/i,
-    });
-    if (await explicitPlay.isVisible()) {
-      await explicitPlay.click();
-    }
-  }
-  await expect.poll(async () => isPaused(page), { timeout: context.waitBudgetMs }).toBe(false);
-}
-
 async function assertPlaybackAdvances(page: Page): Promise<void> {
   const started = await currentTime(page);
   await expect
@@ -138,7 +126,7 @@ async function rewindAndResume(page: Page): Promise<void> {
   await playerVideo(page).evaluate((element) => {
     (element as HTMLVideoElement).currentTime = 0;
   });
-  await startPlayback(page);
+  await startPlayback(playerRegion(page), context.waitBudgetMs);
 }
 
 async function assertPlaybackStillWorks(page: Page): Promise<boolean> {
@@ -245,7 +233,7 @@ test.describe('DEV-454 sidecar subtitles in the real browser', () => {
     test.setTimeout(context.waitBudgetMs);
     const fixture = context.subtitleFixtures.listed;
     const movieId = await openPlayer(page, request, fixture.title);
-    await startPlayback(page);
+    await startPlayback(playerRegion(page), context.waitBudgetMs);
 
     const listResponse = await request.get(
       `${context.baseURL}/api/movies/${String(movieId)}/subtitles`,
@@ -292,7 +280,7 @@ test.describe('DEV-454 sidecar subtitles in the real browser', () => {
     const fixture = context.subtitleFixtures.listed;
     const target = fixture.tracks[fixture.tracks.length - 1];
     await openPlayer(page, request, fixture.title);
-    await startPlayback(page);
+    await startPlayback(playerRegion(page), context.waitBudgetMs);
 
     await openSubtitlesPanel(page, fixture.title);
     const group = trackGroup(page, fixture.title);
@@ -380,7 +368,7 @@ test.describe('DEV-454 sidecar subtitles in the real browser', () => {
     expect(brokenTracks.length, 'the broken sidecar is listed so it can be chosen').toBe(1);
 
     await openPlayer(page, request, broken.title);
-    await startPlayback(page);
+    await startPlayback(playerRegion(page), context.waitBudgetMs);
 
     await openSubtitlesPanel(page, broken.title);
     const group = trackGroup(page, broken.title);
@@ -460,7 +448,7 @@ test.describe('DEV-454 sidecar subtitles in the real browser', () => {
     });
 
     await openPlayer(page, request, fixture.title);
-    await startPlayback(page);
+    await startPlayback(playerRegion(page), context.waitBudgetMs);
 
     await openSubtitlesPanel(page, fixture.title);
 
