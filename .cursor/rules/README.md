@@ -51,3 +51,8 @@ create a new `.mdc` file the harness doesn't own — the installer only replaces
 the files it ships.
 
 Thresholds are not editable here: they render from `harness.yml`.
+
+`live-home-cluster.mdc` is project-owned, not shipped by the harness: an always-on
+rule (imported from `CLAUDE.md` as a fourth import) that keeps agents off the live
+`lamuflix-home` cluster and tells them to report incidents to the user directly.
+The installer does not replace it.

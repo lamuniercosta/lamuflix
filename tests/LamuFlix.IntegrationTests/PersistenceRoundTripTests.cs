@@ -39,7 +39,7 @@ public sealed class PersistenceRoundTripTests(PostgresFixture fixture) : IAsyncL
         movieId.Value.ShouldBeGreaterThan(0);
         var id = movieId.Value;
 
-        await using var read = OpenSibling(write);
+        await using var read = OpenSibling();
         var loaded = await LoadMovieAsync(read, id, TestContext.Current.CancellationToken);
 
         loaded.Title.ShouldBe(movie.Title);
@@ -87,7 +87,7 @@ public sealed class PersistenceRoundTripTests(PostgresFixture fixture) : IAsyncL
         movieId.ShouldNotBeNull();
         var id = movieId.Value;
 
-        await using var read = OpenSibling(write);
+        await using var read = OpenSibling();
         var loaded = await LoadMovieAsync(read, id, TestContext.Current.CancellationToken);
 
         var enrichedAt = loaded.EnrichedAt;
@@ -111,7 +111,7 @@ public sealed class PersistenceRoundTripTests(PostgresFixture fixture) : IAsyncL
         movieId.ShouldNotBeNull();
         var id = movieId.Value;
 
-        await using var read = OpenSibling(write);
+        await using var read = OpenSibling();
         var loaded = await LoadMovieAsync(read, id, TestContext.Current.CancellationToken);
 
         loaded.MetadataTitle.ShouldBeNull();
@@ -139,7 +139,7 @@ public sealed class PersistenceRoundTripTests(PostgresFixture fixture) : IAsyncL
         movieId.ShouldNotBeNull();
         var id = movieId.Value;
 
-        await using var read = OpenSibling(write);
+        await using var read = OpenSibling();
         var loaded = await LoadMovieAsync(read, id, TestContext.Current.CancellationToken);
 
         loaded.MetadataTitle.ShouldBe("Title Only");
@@ -165,7 +165,7 @@ public sealed class PersistenceRoundTripTests(PostgresFixture fixture) : IAsyncL
         movieId.ShouldNotBeNull();
         var id = movieId.Value;
 
-        await using var read = OpenSibling(write);
+        await using var read = OpenSibling();
         var loaded = await LoadMovieAsync(read, id, TestContext.Current.CancellationToken);
 
         loaded.EnrichmentFailureCategory.ShouldBeSameAs(EnrichmentFailureCategory.QuotaExhausted);
@@ -186,9 +186,8 @@ public sealed class PersistenceRoundTripTests(PostgresFixture fixture) : IAsyncL
         write.Movies.Count(movie => movie.ImdbId == null).ShouldBe(2);
     }
 
-    private LamuFlixDbContext OpenSibling(LamuFlixDbContext source)
+    private LamuFlixDbContext OpenSibling()
     {
-        ArgumentNullException.ThrowIfNull(source);
         var connectionString = fixture.ConnectionString;
         connectionString.ShouldNotBeNullOrWhiteSpace();
         return LamuFlixDbContextFactory.OpenContext(connectionString);

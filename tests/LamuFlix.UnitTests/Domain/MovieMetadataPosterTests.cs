@@ -28,7 +28,7 @@ public sealed class MovieMetadataPosterTests
     [Fact]
     public void Equals_DifferingWhitespaceOnly_IsNotEqual()
     {
-        MovieMetadataFixture.Create(SharedTitle, "poster.jpg")
+        MovieMetadataFixture.Create(SharedTitle)
             .ShouldNotBe(MovieMetadataFixture.Create(SharedTitle, " poster.jpg "));
     }
 

@@ -57,7 +57,7 @@ than substituting Microsoft Learn for a non-Microsoft library.
 
 ## Always-on rules
 
-Imported from `.cursor/rules/` deliberately. These three exist in exactly one place:
+Imported from `.cursor/rules/` deliberately. These four exist in exactly one place:
 Cursor requires them at that path to load them, and an `@import` resolves any
 relative path, so copying them into `.claude/rules/` would create two files that
 drift. One file, one home, both platforms.
@@ -72,6 +72,7 @@ resolves into it.
 @.cursor/rules/agent-pipeline.mdc
 @.cursor/rules/delegation.mdc
 @.cursor/rules/documentation-sources.mdc
+@.cursor/rules/live-home-cluster.mdc
 
 <!-- SPECKIT START -->
 For additional context about technologies to be used, project structure,

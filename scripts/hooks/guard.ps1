@@ -11,7 +11,9 @@
                   directory, force-push to a protected or implicit destination,
                   deletion of a protected branch via push (--delete/-d or a
                   `:dst` refspec), git reset --hard to a remote ref, and
-                  `git checkout -- .` over a dirty tree.
+                  `git checkout -- .` over a dirty tree, Remove-HomeCluster without
+                  -WhatIf, `kind delete cluster`, and docker rm/kill/stop of a kind
+                  control-plane container (the live home cluster and its catalog).
     Edit/Write  - writes outside session worktree boundary or inside node_modules,
                   bin, obj, or .git.
 
@@ -584,6 +586,64 @@ function Get-UnsafePushReason {
     return $null
 }
 
+function Get-CommandLeaf {
+    param([string]$Word)
+    return (($Word -replace '\\', '/').Split('/')[-1]) -replace '(?i)\.(exe|cmd|bat)$', ''
+}
+
+function Get-HomeClusterReason {
+    <#
+    Blocks the three ways an agent can destroy the live kind cluster (and the catalog database that lives in its
+    PersistentVolumeClaim): Remove-HomeCluster without -WhatIf, `kind delete cluster`, and removing, killing or
+    stopping a kind control-plane container with docker. Incident 2026-11-15: a probe of Remove-HomeCluster.ps1
+    -Confirm resolved to the live config via a case-insensitive sibling path and deleted lamuflix-home.
+
+    Only a segment that INVOKES the thing is judged (its command word, or a shell/interpreter that is handed it),
+    so `git commit -m "mentions Remove-HomeCluster"` and `echo kind delete cluster` stay allowed. The user runs a
+    real removal in their own terminal.
+    #>
+    param([string]$Command)
+
+    $invokers = @('pwsh', 'powershell', 'cmd', 'bash', 'sh', 'zsh', 'start', 'start-process', 'invoke-expression', 'iex', 'invoke-command', 'icm')
+    foreach ($segment in (Split-ShellSegments $Command)) {
+        $words = @(Split-ShellWords $segment)
+        if ($words.Count -eq 0) { continue }
+        # Leaf names come from the raw tokens: Split-ShellWords reads a backslash as an escape and would
+        # mangle a Windows path such as F:\tools\kind.exe.
+        $rawTokens = @($segment -split '\s+' | Where-Object { $_ })
+        $first = Get-CommandLeaf ([string]$rawTokens[0]).Trim('"', "'")
+        $second = if ($rawTokens.Count -gt 1) { Get-CommandLeaf ([string]$rawTokens[1]).Trim('"', "'") } else { '' }
+
+        # `. script` dot-sources it, so the script is the second token there; nowhere else.
+        $callsRemoveScript = ($first -match '(?i)^Remove-HomeCluster(\.ps1)?$') -or
+            (($first -eq '.') -and ($second -match '(?i)^Remove-HomeCluster(\.ps1)?$')) -or
+            (($first -in $invokers) -and ($segment -match '(?i)Remove-HomeCluster'))
+        if ($callsRemoveScript) {
+            $whatIf = $segment -match '(?i)-WhatIf(?![\w-])(?!\s*:\s*(\$false|0|false))'
+            if (-not $whatIf) {
+                return 'Remove-HomeCluster without -WhatIf deletes the live kind cluster and its catalog database. Run it with -WhatIf, or ask the user to run the real removal in their own terminal.'
+            }
+        }
+
+        if ($first -ieq 'kind') {
+            $rest = @($words | Select-Object -Skip 1)
+            if (($rest -contains 'delete') -and (($rest -contains 'cluster') -or ($rest -contains 'clusters'))) {
+                return '`kind delete cluster` destroys the live kind cluster and its catalog database. Ask the user to run it in their own terminal.'
+            }
+        }
+
+        if ($first -ieq 'docker') {
+            $rest = @($words | Select-Object -Skip 1 | Where-Object { -not $_.StartsWith('-') })
+            if ($rest.Count -gt 0 -and $rest[0] -in @('container', 'ctr')) { $rest = @($rest | Select-Object -Skip 1) }
+            if ($rest.Count -gt 1 -and $rest[0] -in @('rm', 'kill', 'stop', 'restart', 'pause') -and
+                (@($rest | Select-Object -Skip 1 | Where-Object { $_ -match '(?i)control-plane|kindest' }).Count -gt 0)) {
+                return 'removing, killing or stopping a kind control-plane container takes the live cluster down. Ask the user to do it themselves.'
+            }
+        }
+    }
+    return $null
+}
+
 # Host schemas differ slightly between Cursor and Claude Code; accept either.
 $tool = Get-Prop $payload @('tool_name', 'toolName', 'name')
 if (-not $tool) { Allow }
@@ -619,6 +679,10 @@ switch -Regex ($tool) {
         # every bit as destructive to the ref as a force-push.
         $unsafePush = Get-UnsafePushReason $cmd
         if ($unsafePush) { Deny $unsafePush }
+
+        # The live home cluster holds the catalog database in its PVC; deleting the cluster destroys it.
+        $homeClusterRisk = Get-HomeClusterReason $cmd
+        if ($homeClusterRisk) { Deny $homeClusterRisk }
 
         # Hard reset to a remote ref silently discards local commits.
         if ($cmd -match 'git\s+reset\s+--hard\s+(origin|upstream)/') {
