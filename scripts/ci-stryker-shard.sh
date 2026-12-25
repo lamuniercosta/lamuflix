@@ -169,7 +169,16 @@ cmd_run() {
   local test
   for test in "${tests[@]}"; do dotnet restore "$test" --nologo -v q; done
   cd "$project_dir"
-  dotnet stryker -f "$cfg" -p "$(basename "$project_file")" -O "$out" | tee "$out/stryker.log"
+  # Log free memory and the largest process every 15 s, so a runner that dies leaves a trace.
+  while sleep 15 &> /dev/null; do
+    echo "mem: $(free -m | awk '/^Mem:/ { print $7 " MB available of " $2 }'); largest: $(ps -eo rss=,args= --sort=-rss | awk 'NR == 1 { print int($1 / 1024) " MB " $2 " " $3 }')"
+  done &
+  trap "kill $! 2>/dev/null || true" EXIT
+  # Cap the managed heap of Stryker and every process it starts at 3 GB (the value is hex). Some
+  # mutants turn a retry loop into one that never exits, and its substitutes record each call, so
+  # the test host grows until the mutant times out and can take the whole runner down with it.
+  DOTNET_GCHeapHardLimit=C0000000 \
+    dotnet stryker -f "$cfg" -p "$(basename "$project_file")" -O "$out" | tee "$out/stryker.log"
 
   if grep -E 'Analysis of project .* failed' "$out/stryker.log"; then
     echo "Stryker dropped a test project; the shard report would undercount kills" >&2
