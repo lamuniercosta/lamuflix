@@ -76,6 +76,9 @@ internal sealed class HlsRunScheduler(
     private const int SilenceSeconds = 15;
     private const int AheadSeconds = 300;
     private const int RestartWithinSeconds = 120;
+    private const double SeekMarginSeconds = 0.15;
+    private const double TimestampOffsetSeconds = 10;
+    private const double MinimumSeekGapSeconds = 0.2;
     private static readonly TimeSpan EscalationDelay = TimeSpan.FromSeconds(3);
 
     private readonly object sync = new();
@@ -454,7 +457,7 @@ internal sealed class HlsRunScheduler(
             throw new HlsBusyException("stream busy: no free gate slot");
         }
 
-        var startSegment = preRoll && segment > 0 ? segment - 1 : segment;
+        var startSegment = ChooseStartSegment(segment, preRoll, keyframes);
         var playableStart = segment;
         var run = new HlsRun(
             Guid.NewGuid(),
@@ -589,11 +592,21 @@ internal sealed class HlsRunScheduler(
         }
     }
 
+    private static int ChooseStartSegment(int segment, bool preRoll, KeyframeIndex keyframes)
+    {
+        var start = preRoll && segment > 0 ? segment - 1 : segment;
+        while (start > 0 && keyframes.End(start) - keyframes.Start(start) < MinimumSeekGapSeconds)
+        {
+            start--;
+        }
+
+        return start;
+    }
+
     private void PublishStagedSegment(HlsRun run, string stagedPath)
     {
         var name = Path.GetFileName(stagedPath);
-        if (!TryParseStagedSegment(name, out var number)
-            || (run.StartSegment != run.PlayableStart && number == run.StartSegment))
+        if (!TryParseStagedSegment(name, out var number) || number < run.PlayableStart)
         {
             return;
         }
@@ -601,6 +614,7 @@ internal sealed class HlsRunScheduler(
         var finalPath = Path.Combine(store.Directory(run.Key), name);
         if (File.Exists(finalPath))
         {
+            ObserveStaged(run, number);
             return;
         }
 
@@ -613,12 +627,15 @@ internal sealed class HlsRunScheduler(
             return;
         }
 
+        ObserveStaged(run, number);
+    }
+
+    private void ObserveStaged(HlsRun run, int number) =>
         ObserveFinalized(
             run.Key,
             run.Id,
             number,
             number < run.Keyframes.Count ? run.Keyframes.End(number) : run.FrontierEnd);
-    }
 
     private static bool TryParseStagedSegment(string name, out int segment)
     {
@@ -724,12 +741,19 @@ internal sealed class HlsRunScheduler(
     {
         var ordinal = run.Key.AudioOrdinal.ToString(CultureInfo.InvariantCulture);
         var start = run.StartSegment.ToString(CultureInfo.InvariantCulture);
+        var seek = run.StartSegment == 0
+            ? "0"
+            : (run.Keyframes.Start(run.StartSegment) + SeekMarginSeconds).ToString("0.###", CultureInfo.InvariantCulture);
+        // The 0.15 s margin beats ffmpeg's 3/23 s B-frame back-off; the 10 s offset keeps
+        // first-frame decode times positive so runs from any start produce identical timestamps.
+        var offset = TimestampOffsetSeconds.ToString("0.###", CultureInfo.InvariantCulture);
         return
         [
             "-nostdin",
             "-y",
+            "-noaccurate_seek",
             "-ss",
-            run.Keyframes.Start(run.StartSegment).ToString("0.###", CultureInfo.InvariantCulture),
+            seek,
             "-i",
             sourcePath,
             "-copyts",
@@ -745,12 +769,16 @@ internal sealed class HlsRunScheduler(
             "192k",
             "-ac",
             "2",
+            "-output_ts_offset",
+            offset,
             "-f",
             "hls",
             "-hls_time",
-            "2",
+            "0.001",
             "-hls_segment_type",
             "fmp4",
+            "-hls_segment_options",
+            "movflags=+frag_discont",
             "-hls_fmp4_init_filename",
             "init.mp4",
             "-hls_segment_filename",
@@ -758,7 +786,7 @@ internal sealed class HlsRunScheduler(
             "-start_number",
             start,
             "-hls_flags",
-            "independent_segments",
+            "independent_segments+temp_file",
             Path.Combine(staging, "index.m3u8"),
         ];
     }
