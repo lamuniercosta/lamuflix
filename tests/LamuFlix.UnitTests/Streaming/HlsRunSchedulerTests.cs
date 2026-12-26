@@ -60,7 +60,7 @@ public sealed class HlsRunSchedulerTests
         var invocation = runner.Snapshot().Single();
         invocation.Executable.ShouldBe("ffmpeg");
         invocation.Arguments.ShouldContain("-ss");
-        invocation.Arguments[Array.IndexOf([.. invocation.Arguments], "-ss") + 1].ShouldBe("4");
+        invocation.Arguments[Array.IndexOf([.. invocation.Arguments], "-ss") + 1].ShouldBe("4.15");
         invocation.Arguments.ShouldContain("-copyts");
         invocation.Arguments.ShouldContain("-map");
         invocation.Arguments.ShouldContain("0:v:0");
@@ -218,7 +218,7 @@ public sealed class HlsRunSchedulerTests
         restarted.MovieId.ShouldBe(42);
         restarted.SourcePath.ShouldBe("source");
         var restartArguments = runner.Snapshot()[before].Arguments;
-        restartArguments[Array.IndexOf([.. restartArguments], "-ss") + 1].ShouldBe("6");
+        restartArguments[Array.IndexOf([.. restartArguments], "-ss") + 1].ShouldBe("6.15");
     }
 
     [Fact]
@@ -524,6 +524,149 @@ public sealed class HlsRunSchedulerTests
         heldWhileExiting.ShouldBe(1);
         gate.Active.ShouldBe(0);
         scheduler.Runs.Single(run => run.Id == runId).Stopped.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void StartRun_AlignedArguments_ContainStableTimestampAndSeekFlags()
+    {
+        // arrange
+        using var root = new HlsTempRoot();
+        var runner = new HlsScriptedRunner();
+        var store = new HlsSegmentStore(root.Path, new ManualTimeProvider(StartedAt));
+        var scheduler = CreateScheduler(new FakeConcurrencyGate(2), runner, store, new ManualTimeProvider(StartedAt));
+
+        // act
+        scheduler.StartRun(42, "source", Key, 3, Keyframes);
+
+        // assert
+        var arguments = runner.Snapshot().Single().Arguments;
+        var quiet = Array.IndexOf([.. arguments], "-noaccurate_seek");
+        var input = Array.IndexOf([.. arguments], "-i");
+        arguments[Array.IndexOf([.. arguments], "-ss") + 1].ShouldBe("4.15");
+        arguments[Array.IndexOf([.. arguments], "-output_ts_offset") + 1].ShouldBe("10");
+        arguments[Array.IndexOf([.. arguments], "-hls_time") + 1].ShouldBe("0.001");
+        arguments[Array.IndexOf([.. arguments], "-hls_segment_options") + 1].ShouldBe("movflags=+frag_discont");
+        arguments[Array.IndexOf([.. arguments], "-hls_flags") + 1].ShouldBe("independent_segments+temp_file");
+        arguments[Array.IndexOf([.. arguments], "-b:a") + 1].ShouldBe("192k");
+        arguments[Array.IndexOf([.. arguments], "-ac") + 1].ShouldBe("2");
+        quiet.ShouldBeGreaterThanOrEqualTo(0);
+        quiet.ShouldBeLessThan(input);
+    }
+
+    [Fact]
+    public void StartRun_SegmentZero_UsesZeroSeek()
+    {
+        // arrange
+        using var root = new HlsTempRoot();
+        var runner = new HlsScriptedRunner();
+        var store = new HlsSegmentStore(root.Path, new ManualTimeProvider(StartedAt));
+        var scheduler = CreateScheduler(new FakeConcurrencyGate(2), runner, store, new ManualTimeProvider(StartedAt));
+
+        // act
+        scheduler.StartRun(42, "source", Key, 0, Keyframes);
+
+        // assert
+        var arguments = runner.Snapshot().Single().Arguments;
+        arguments[Array.IndexOf([.. arguments], "-ss") + 1].ShouldBe("0");
+    }
+
+    [Fact]
+    public void StartRun_TightKeyframes_StepsBackToMinimumSeekGap()
+    {
+        // arrange
+        using var root = new HlsTempRoot();
+        var runner = new HlsScriptedRunner();
+        var store = new HlsSegmentStore(root.Path, new ManualTimeProvider(StartedAt));
+        var scheduler = CreateScheduler(new FakeConcurrencyGate(2), runner, store, new ManualTimeProvider(StartedAt));
+        var tight = new KeyframeIndex([0, 2, 4, 4.1, 4.2, 6], 7);
+
+        // act
+        scheduler.StartRun(42, "source", Key, 4, tight);
+
+        // assert
+        var run = scheduler.Runs.Single();
+        run.PlayableStart.ShouldBe(4);
+        run.StartSegment.ShouldBe(1);
+        (tight.End(run.StartSegment) - tight.Start(run.StartSegment)).ShouldBeGreaterThanOrEqualTo(0.2);
+    }
+
+    [Fact]
+    public async Task RunProcessAsync_StagedBelowPlayableStart_IsNotPublished()
+    {
+        // arrange
+        using var root = new HlsTempRoot();
+        var gate = new FakeConcurrencyGate(2);
+        var release = new TaskCompletionSource<ProcessResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var store = new HlsSegmentStore(root.Path, new ManualTimeProvider(StartedAt));
+        var runner = new HlsScriptedRunner
+        {
+            Responder = (_, _) =>
+            {
+                var stage = Directory.GetDirectories(store.Directory(Key), ".stage-*").Single();
+                File.WriteAllBytes(Path.Combine(stage, "init.mp4"), [1, 2]);
+                File.WriteAllBytes(Path.Combine(stage, "seg-2.m4s"), [3]);
+                File.WriteAllBytes(Path.Combine(stage, "seg-4.m4s"), [4]);
+                return release.Task;
+            },
+        };
+        var scheduler = CreateScheduler(gate, runner, store, new ManualTimeProvider(StartedAt));
+        var tight = new KeyframeIndex([0, 2, 4, 4.1, 4.2, 6], 7);
+
+        // act
+        var runId = scheduler.StartRun(42, "source", Key, 4, tight);
+        var run = scheduler.Runs.Single(value => value.Id == runId);
+        for (var attempt = 0; attempt < 100 && !File.Exists(store.SegmentPath(Key, 4)); attempt++)
+        {
+            await Task.Delay(20, CancellationToken.None);
+        }
+
+        // assert
+        run.PlayableStart.ShouldBe(4);
+        File.Exists(store.SegmentPath(Key, 4)).ShouldBeTrue();
+        File.Exists(store.SegmentPath(Key, 2)).ShouldBeFalse();
+        release.TrySetResult(new ProcessResult(true, 0, string.Empty, string.Empty, null));
+        await run.Completion.Task.WaitAsync(TestContext.Current.CancellationToken);
+        File.Exists(store.SegmentPath(Key, 2)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task RunProcessAsync_ExistingFinalSegment_ObservedWithoutOverwrite()
+    {
+        // arrange
+        using var root = new HlsTempRoot();
+        var gate = new FakeConcurrencyGate(2);
+        var release = new TaskCompletionSource<ProcessResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var store = new HlsSegmentStore(root.Path, new ManualTimeProvider(StartedAt));
+        store.WriteFinal(Key, "seg-2.m4s", [9, 9]);
+        var runner = new HlsScriptedRunner
+        {
+            Responder = (_, _) =>
+            {
+                var stage = Directory.GetDirectories(store.Directory(Key), ".stage-*").Single();
+                File.WriteAllBytes(Path.Combine(stage, "init.mp4"), [1, 2]);
+                File.WriteAllBytes(Path.Combine(stage, "seg-2.m4s"), [1]);
+                File.WriteAllBytes(Path.Combine(stage, "seg-3.m4s"), [2]);
+                File.WriteAllBytes(Path.Combine(stage, "seg-4.m4s"), [3]);
+                return release.Task;
+            },
+        };
+        var scheduler = CreateScheduler(gate, runner, store, new ManualTimeProvider(StartedAt));
+
+        // act
+        var runId = scheduler.StartRun(42, "source", Key, 2, Keyframes);
+        var run = scheduler.Runs.Single(value => value.Id == runId);
+        for (var attempt = 0; attempt < 100 && scheduler.GetFrontier(Key) < Keyframes.End(4); attempt++)
+        {
+            await Task.Delay(20, CancellationToken.None);
+        }
+
+        // assert
+        scheduler.GetFrontier(Key).ShouldBe(Keyframes.End(4));
+        run.FrontierSegment.ShouldBe(4);
+        File.ReadAllBytes(store.SegmentPath(Key, 2)).ShouldBe([9, 9]);
+        release.TrySetResult(new ProcessResult(true, 0, string.Empty, string.Empty, null));
+        await run.Completion.Task.WaitAsync(TestContext.Current.CancellationToken);
+        File.ReadAllBytes(store.SegmentPath(Key, 2)).ShouldBe([9, 9]);
     }
 
     private static HlsRunScheduler CreateScheduler(

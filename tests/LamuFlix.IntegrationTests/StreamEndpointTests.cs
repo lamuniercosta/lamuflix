@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -55,6 +56,10 @@ public sealed class StreamEndpointTests(ApiHostFactory factory)
     private const string BusyType = "/problems/stream-busy";
     private const string GenerationFailedType = "/problems/stream-generation-failed";
     private const string NotFoundType = "/problems/stream-not-found";
+    private const double HlsTimestampOffsetSeconds = 10;
+    private const double SegmentStartToleranceSeconds = 0.05;
+    private const double SegmentLengthToleranceSeconds = 0.06;
+    private const double SegmentGapToleranceSeconds = 0.06;
 
     private readonly IMovieCatalog catalog = Substitute.For<IMovieCatalog>();
     private readonly IMediaLibraryScanner scanner = Substitute.For<IMediaLibraryScanner>();
@@ -763,6 +768,150 @@ public sealed class StreamEndpointTests(ApiHostFactory factory)
         mediaFiles.ShouldAllBe(path => Path.GetFileName(path) == "init.mp4"
             || (Path.GetFileName(path).StartsWith("seg-", StringComparison.Ordinal)
                 && Path.GetFileName(path).EndsWith(".m4s", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task Ac13_RealFfprobe_HlsAlignment_SeekFirstThenStart_SegmentsAlignWithPlaylist()
+    {
+        // arrange
+        await Dev575Ac13Support.EnsureToolsAvailableAsync();
+        var ct = TestContext.Current.CancellationToken;
+        using var library = new Ac13LibraryFile("ac3-bframes-uneven-40s.mkv");
+        using var scratch = new TemporaryHlsScratch();
+        DetailsReturning(KnownDetails("mkv"));
+        scanner.ResolvePrimaryVideo(Arg.Any<LibraryPath>())
+            .Returns(new PrimaryVideo(new LibraryPath(library.Path), new MediaFormat("mkv")));
+        await using var host = CreateRealHlsHost(scratch.Path, new RecordingReader(library.Path));
+        using var client = host.CreateClient();
+        var runner = new SystemProcessRunner();
+
+        // act
+        var playlist = await client.GetAsync(HlsPlaylistRoute(KnownId), ct);
+        var playlistBody = await playlist.Content.ReadAsStringAsync(ct);
+        var durations = ParseExtinfDurations(playlistBody);
+        var timings = new Dictionary<int, HlsSegmentTiming>();
+        foreach (var segment in new[] { 5, 6, 7, 9, 0, 1, 2, 3, 4, 8, 10, 11, 12 })
+        {
+            timings[segment] = await FetchSegmentTimingAsync(client, runner, segment, ct);
+        }
+
+        // assert
+        playlist.StatusCode.ShouldBe(HttpStatusCode.OK);
+        durations.Count.ShouldBe(13);
+        var expectedStarts = ExpectedStarts(durations);
+        for (var segment = 0; segment < durations.Count; segment++)
+        {
+            var timing = timings[segment];
+            AssertSegmentStart(timing, expectedStarts[segment]);
+            if (segment < durations.Count - 1)
+            {
+                Math.Abs(timing.VideoLength - durations[segment])
+                    .ShouldBeLessThanOrEqualTo(
+                        SegmentLengthToleranceSeconds,
+                        $"Segment {segment}: video length {timing.VideoLength} differs from EXTINF {durations[segment]}.");
+            }
+
+            if (segment > 0)
+            {
+                var previous = timings[segment - 1];
+                Math.Abs(timing.FirstVideoPts - previous.LastVideoEnd)
+                    .ShouldBeLessThan(
+                        SegmentGapToleranceSeconds,
+                        $"Segment {segment}: video gap {timing.FirstVideoPts - previous.LastVideoEnd} after segment {segment - 1}.");
+                Math.Abs(timing.FirstAudioPts - previous.LastAudioEnd)
+                    .ShouldBeLessThan(
+                        SegmentGapToleranceSeconds,
+                        $"Segment {segment}: audio gap {timing.FirstAudioPts - previous.LastAudioEnd} after segment {segment - 1}.");
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(5)]
+    [InlineData(9)]
+    [InlineData(12)]
+    public async Task Ac13_RealFfprobe_HlsAlignment_FreshHostAtSegment_StartMatchesPlaylist(int segment)
+    {
+        // arrange
+        await Dev575Ac13Support.EnsureToolsAvailableAsync();
+        var ct = TestContext.Current.CancellationToken;
+        using var library = new Ac13LibraryFile("ac3-bframes-uneven-40s.mkv");
+        using var scratch = new TemporaryHlsScratch();
+        DetailsReturning(KnownDetails("mkv"));
+        scanner.ResolvePrimaryVideo(Arg.Any<LibraryPath>())
+            .Returns(new PrimaryVideo(new LibraryPath(library.Path), new MediaFormat("mkv")));
+        await using var host = CreateRealHlsHost(scratch.Path, new RecordingReader(library.Path));
+        using var client = host.CreateClient();
+        var runner = new SystemProcessRunner();
+
+        // act
+        var playlist = await client.GetAsync(HlsPlaylistRoute(KnownId), ct);
+        var playlistBody = await playlist.Content.ReadAsStringAsync(ct);
+        var durations = ParseExtinfDurations(playlistBody);
+        var timing = await FetchSegmentTimingAsync(client, runner, segment, ct);
+
+        // assert
+        playlist.StatusCode.ShouldBe(HttpStatusCode.OK);
+        segment.ShouldBeLessThan(durations.Count);
+        AssertSegmentStart(timing, ExpectedStarts(durations)[segment]);
+    }
+
+    private static async Task<HlsSegmentTiming> FetchSegmentTimingAsync(
+        HttpClient client,
+        IProcessRunner runner,
+        int segment,
+        CancellationToken ct)
+    {
+        var segmentResponse = await client.GetAsync(HlsSegmentRoute(KnownId, segment), ct);
+        var segmentBytes = await segmentResponse.Content.ReadAsByteArrayAsync(ct);
+        segmentResponse.StatusCode.ShouldBe(
+            HttpStatusCode.OK, $"Segment {segment}: expected OK but got {segmentResponse.StatusCode}.");
+        segmentBytes.Length.ShouldBeGreaterThan(0, $"Segment {segment}: empty segment body.");
+        var initResponse = await client.GetAsync(HlsInitRoute(KnownId), ct);
+        var initBytes = await initResponse.Content.ReadAsByteArrayAsync(ct);
+        initResponse.StatusCode.ShouldBe(
+            HttpStatusCode.OK, $"Segment {segment}: init expected OK but got {initResponse.StatusCode}.");
+        initBytes.Length.ShouldBeGreaterThan(0, $"Segment {segment}: empty init body.");
+        return await Dev575Ac13Support.ProbeSegmentAsync(runner, segment, initBytes, segmentBytes, ct);
+    }
+
+    private static void AssertSegmentStart(HlsSegmentTiming timing, double expectedStart)
+    {
+        var actualStart = timing.FirstVideoPts - HlsTimestampOffsetSeconds;
+        Math.Abs(actualStart - expectedStart).ShouldBeLessThanOrEqualTo(
+            SegmentStartToleranceSeconds,
+            $"Segment {timing.Segment}: first video pts {timing.FirstVideoPts} minus offset "
+            + $"{HlsTimestampOffsetSeconds} is {actualStart}, expected start {expectedStart}.");
+    }
+
+    private static List<double> ParseExtinfDurations(string playlistBody)
+    {
+        var durations = new List<double>();
+        foreach (var line in playlistBody.Split('\n'))
+        {
+            var trimmed = line.Trim();
+            if (trimmed.StartsWith("#EXTINF:", StringComparison.Ordinal))
+            {
+                var value = trimmed["#EXTINF:".Length..].Split(',')[0];
+                durations.Add(double.Parse(value, CultureInfo.InvariantCulture));
+            }
+        }
+
+        return durations;
+    }
+
+    private static List<double> ExpectedStarts(IReadOnlyList<double> durations)
+    {
+        var starts = new List<double>(durations.Count);
+        var start = 0.0;
+        foreach (var duration in durations)
+        {
+            starts.Add(start);
+            start += duration;
+        }
+
+        return starts;
     }
 
     [Fact]

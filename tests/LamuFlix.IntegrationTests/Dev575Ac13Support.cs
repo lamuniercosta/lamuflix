@@ -4,8 +4,10 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
 using System.IO;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using LamuFlix.Core.Ports;
@@ -60,6 +62,113 @@ internal static class Dev575Ac13Support
             }
         }
     }
+
+    public static async Task<HlsSegmentTiming> ProbeSegmentAsync(
+        IProcessRunner runner,
+        int segment,
+        byte[] initBytes,
+        byte[] segmentBytes,
+        CancellationToken cancellationToken = default)
+    {
+        var tempPath = Path.Combine(
+            Path.GetTempPath(),
+            "lamuflix-dev575-segment-" + Guid.NewGuid().ToString("N") + ".mp4");
+        try
+        {
+            await File.WriteAllBytesAsync(
+                tempPath, [.. initBytes, .. segmentBytes], cancellationToken).ConfigureAwait(false);
+            var result = await runner.RunAsync(
+                "ffprobe",
+                [
+                    "-v", "error",
+                    "-show_entries", "packet=codec_type,pts_time,duration_time",
+                    "-of", "json",
+                    tempPath,
+                ],
+                TimeSpan.FromSeconds(30),
+                cancellationToken).ConfigureAwait(false);
+            if (!result.Success)
+            {
+                throw new InvalidOperationException(
+                    $"ffprobe failed for segment {segment}: {result.FailureReason}. {result.StandardError}");
+            }
+
+            return ParseSegmentTiming(segment, result.StandardOutput);
+        }
+        finally
+        {
+            TryDelete(tempPath);
+        }
+    }
+
+    private static HlsSegmentTiming ParseSegmentTiming(int segment, string probeJson)
+    {
+        using var document = JsonDocument.Parse(probeJson);
+        var packets = document.RootElement.GetProperty("packets");
+        var video = ReadSpan(packets, "video", segment);
+        var audio = ReadSpan(packets, "audio", segment);
+        return new HlsSegmentTiming(segment, video.First, video.End, audio.First, audio.End);
+    }
+
+    private static (double First, double End) ReadSpan(JsonElement packets, string codecType, int segment)
+    {
+        var spans = new List<(double Start, double End)>();
+        foreach (var packet in packets.EnumerateArray())
+        {
+            if (packet.GetProperty("codec_type").GetString() != codecType
+                || !TryReadTime(packet, "pts_time", out var start))
+            {
+                continue;
+            }
+
+            // A missing duration reads as 0.
+            _ = TryReadTime(packet, "duration_time", out var duration);
+            spans.Add((start, start + duration));
+        }
+
+        if (spans.Count == 0)
+        {
+            throw new InvalidOperationException($"ffprobe found no {codecType} packets in segment {segment}.");
+        }
+
+        return (spans.Min(span => span.Start), spans.Max(span => span.End));
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // Best-effort temporary segment cleanup.
+        }
+    }
+
+    private static bool TryReadTime(JsonElement packet, string property, out double value)
+    {
+        if (!packet.TryGetProperty(property, out var element))
+        {
+            value = 0;
+            return false;
+        }
+
+        value = element.ValueKind == JsonValueKind.String
+            ? double.Parse(element.GetString()!, CultureInfo.InvariantCulture)
+            : element.GetDouble();
+        return true;
+    }
+}
+
+internal sealed record HlsSegmentTiming(
+    int Segment,
+    double FirstVideoPts,
+    double LastVideoEnd,
+    double FirstAudioPts,
+    double LastAudioEnd)
+{
+    public double VideoLength => LastVideoEnd - FirstVideoPts;
 }
 
 internal sealed class Ac13LibraryFile(string fixtureName) : IDisposable
