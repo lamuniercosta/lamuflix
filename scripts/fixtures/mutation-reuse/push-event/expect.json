@@ -1,0 +1,7 @@
+{
+  "description": "A push-triggered run never provides a reusable report",
+  "exitCode": 0,
+  "runId": "",
+  "mustContain": ["event 'push' is not schedule or workflow_dispatch", "Shards will run"],
+  "mustNotContain": ["Reusing the mutation report"]
+}

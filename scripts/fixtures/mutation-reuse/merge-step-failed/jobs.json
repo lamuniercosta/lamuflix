@@ -1,0 +1,10 @@
+{ "105": [
+    {
+      "name": "stryker-core-gate",
+      "conclusion": "failure",
+      "steps": [
+        { "name": "Merge shard reports", "conclusion": "failure" },
+        { "name": "Evaluate whole-Core mutation gate", "conclusion": "failure" }
+      ]
+    }
+] }

@@ -1,0 +1,12 @@
+{
+  "description": "Reusable green schedule run is reused",
+  "exitCode": 0,
+  "runId": "101",
+  "mustContain": [
+    "Reusing the mutation report from CI run 101",
+    "re-evaluates it"
+  ],
+  "mustNotContain": [
+    "Shards will run"
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "description": "A run with no stryker-report-core artifact is not reused",
+  "exitCode": 0,
+  "runId": "",
+  "mustContain": ["there is no stryker-report-core artifact", "Shards will run"],
+  "mustNotContain": ["Reusing the mutation report"]
+}

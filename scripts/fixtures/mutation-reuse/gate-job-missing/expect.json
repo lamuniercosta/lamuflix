@@ -1,0 +1,7 @@
+{
+  "description": "A run without a stryker-core-gate job cannot be judged, so it is not reused",
+  "exitCode": 0,
+  "runId": "",
+  "mustContain": ["the stryker-core-gate job is missing", "Shards will run"],
+  "mustNotContain": ["Reusing the mutation report"]
+}

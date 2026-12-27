@@ -82,6 +82,18 @@ jobs:
       - name: Test
         run: dotnet test --configuration Release --no-build --verbosity normal --filter "Category!=OllamaIntegration"
 
+      # The Test step above already runs every Category=Property test. This only lists
+      # them, and fails when a project has none, because an empty filter match is a
+      # success for VSTest and a lost trait would otherwise go unnoticed.
+      - name: Property tests are present
+        run: |
+          for project in LamuFlix.UnitTests LamuFlix.IntegrationTests; do
+            listed=$(dotnet test "tests/$project/$project.csproj" --configuration Release --no-build --list-tests --filter "Category=Property")
+            count=$(grep -c "^    $project\." <<< "$listed" || true)
+            echo "$project: $count property tests"
+            [ "$count" -gt 0 ] || { echo "::error::$project has no Category=Property tests"; exit 1; }
+          done
+
       # DEV-469: the blame hang dump and Sequence.xml land under TestResults on a
       # hung run; keep them for diagnosis. ignore finds nothing on a clean run.
       - name: Upload hang dumps
@@ -152,14 +164,19 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      # Together the Typecheck and Build steps equal `npm run build` (its script runs the
+      # same type checks, then vite build). Each check runs once here, not twice.
       - name: Typecheck
-        run: npx tsc --noEmit
+        run: |
+          npx tsc --noEmit
+          npx tsc --noEmit -p tsconfig.node.json
+          npm run typecheck:e2e
 
       - name: Test
         run: npm test
 
       - name: Build
-        run: npm run build
+        run: npx vite build
 
   e2e:
     name: e2e-smoke
@@ -327,9 +344,40 @@ jobs:
           pwsh -NoProfile -File ./scripts/Test-TreeReuseFixtures.ps1
           exit $LASTEXITCODE
 
+      - name: Check mutation-reuse fixtures
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File ./scripts/Test-MutationReuseFixtures.ps1
+          exit $LASTEXITCODE
+
+  mutation-reuse:
+    name: mutation-reuse
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run-id: ${{ steps.lookup.outputs.run-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # Manual workflow_dispatch runs always mutate; only the nightly schedule reuses a report.
+      - name: Resolve reusable mutation report
+        id: lookup
+        if: github.event_name == 'schedule'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pwsh -NoProfile -File ./scripts/Resolve-MutationReuse.ps1 -Sha "${{ github.sha }}" -Repo "${{ github.repository }}" -CurrentRunId "${{ github.run_id }}"
+          exit $LASTEXITCODE
+
   stryker-core:
     name: stryker-core (shard ${{ matrix.shard }}/16)
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    needs: mutation-reuse
+    if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.mutation-reuse.outputs.run-id == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 150
     strategy:
@@ -361,10 +409,13 @@ jobs:
 
   stryker-core-gate:
     name: stryker-core-gate
-    needs: stryker-core
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    needs: [mutation-reuse, stryker-core]
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.mutation-reuse.result == 'success' && (needs.stryker-core.result == 'success' || needs.mutation-reuse.outputs.run-id != '') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -374,16 +425,33 @@ jobs:
           global-json-file: global.json
 
       - name: Download shard reports
+        if: needs.mutation-reuse.outputs.run-id == ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: stryker-shard-*
           path: ${{ runner.temp }}/shards
 
+      # This step name is a contract with Resolve-MutationReuse.ps1: a run that reused a
+      # report skips it, so reuse never chains.
       - name: Merge shard reports
+        if: needs.mutation-reuse.outputs.run-id == ''
         run: |
           set -euo pipefail
           bash ./scripts/ci-stryker-shard.sh merge "${{ runner.temp }}/mutation-report.json" \
             "${{ runner.temp }}"/shards/stryker-shard-*/mutation-report.json
+
+      - name: Download reused mutation report
+        if: needs.mutation-reuse.outputs.run-id != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          run-id: ${{ needs.mutation-reuse.outputs.run-id }}
+          github-token: ${{ github.token }}
+          name: stryker-report-core
+          path: ${{ runner.temp }}
+
+      - name: Note reused mutation report in summary
+        if: needs.mutation-reuse.outputs.run-id != ''
+        run: echo "Reused mutation report from CI run ${{ needs.mutation-reuse.outputs.run-id }} for commit ${{ github.sha }}." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Evaluate whole-Core mutation gate
         shell: pwsh
@@ -392,7 +460,7 @@ jobs:
           exit $LASTEXITCODE
 
       - name: Upload merged Stryker report
-        if: always()
+        if: always() && needs.mutation-reuse.outputs.run-id == ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: stryker-report-core
@@ -400,35 +468,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  property-tests:
-    name: property-tests
-    needs: tree-reuse
-    if: ${{ !cancelled() && needs.tree-reuse.outputs.run-id == '' }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Setup .NET
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
-        with:
-          global-json-file: global.json
-
-      - name: Property tests (LamuFlix.UnitTests)
-        shell: pwsh
-        run: |
-          pwsh -NoProfile -File ./scripts/run-property-tests.ps1 -Project tests/LamuFlix.UnitTests/LamuFlix.UnitTests.csproj
-          exit $LASTEXITCODE
-
-      - name: Property tests (LamuFlix.IntegrationTests)
-        shell: pwsh
-        run: |
-          pwsh -NoProfile -File ./scripts/run-property-tests.ps1 -Project tests/LamuFlix.IntegrationTests/LamuFlix.IntegrationTests.csproj
-          exit $LASTEXITCODE
-
   publish-images:
     name: publish-images
-    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && ((needs.tree-reuse.outputs.run-id != '' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')) || (needs.build.result == 'success' && needs.web.result == 'success' && needs.e2e.result == 'success' && needs['container-build'].result == 'success' && needs['property-tests'].result == 'success')) }}
-    needs: [tree-reuse, build, web, e2e, container-build, property-tests]
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && ((needs.tree-reuse.outputs.run-id != '' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')) || (needs.build.result == 'success' && needs.web.result == 'success' && needs.e2e.result == 'success' && needs['container-build'].result == 'success')) }}
+    needs: [tree-reuse, build, web, e2e, container-build]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:

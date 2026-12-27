@@ -1,0 +1,7 @@
+{
+  "description": "Unreadable input warns, outputs an empty run-id and exits 0 so the shards run",
+  "exitCode": 0,
+  "runId": "",
+  "mustContain": ["::warning::Mutation reuse lookup failed", "Shards will run"],
+  "mustNotContain": ["Reusing the mutation report"]
+}

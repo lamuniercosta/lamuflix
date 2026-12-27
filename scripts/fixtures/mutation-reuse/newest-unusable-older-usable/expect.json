@@ -1,0 +1,7 @@
+{
+  "description": "When the newest run cannot be reused, an older usable run is used",
+  "exitCode": 0,
+  "runId": "110",
+  "mustContain": ["Reusing the mutation report from CI run 110"],
+  "mustNotContain": ["Shards will run"]
+}
