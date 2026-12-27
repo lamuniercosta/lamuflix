@@ -159,10 +159,14 @@ public sealed partial class StreamConversionService
             }
         }
 
-        while (hlsStore.TotalBytes > options.ScratchSizeLimitBytes)
+        TrimSidecars(hlsStore);
+    }
+
+    private void TrimSidecars(HlsSegmentStore store)
+    {
+        foreach (var sidecar in store.SidecarsOldestFirst())
         {
-            var sidecar = hlsStore.OldestSidecar();
-            if (sidecar is null)
+            if (store.TotalBytes <= options.ScratchSizeLimitBytes)
             {
                 break;
             }

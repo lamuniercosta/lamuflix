@@ -59,20 +59,19 @@ internal sealed class HlsSegmentStore
         }
     }
 
-    public string? OldestSidecar()
+    public IReadOnlyList<string> SidecarsOldestFirst()
     {
         try
         {
             return IoDirectory.Exists(SidecarRoot)
-                ? IoDirectory.EnumerateFiles(SidecarRoot)
+                ? [.. IoDirectory.EnumerateFiles(SidecarRoot)
                     .OrderBy(path => new FileInfo(path).LastWriteTimeUtc)
-                    .ThenBy(path => path, StringComparer.Ordinal)
-                    .FirstOrDefault()
-                : null;
+                    .ThenBy(path => path, StringComparer.Ordinal)]
+                : [];
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return null;
+            return [];
         }
     }
 
