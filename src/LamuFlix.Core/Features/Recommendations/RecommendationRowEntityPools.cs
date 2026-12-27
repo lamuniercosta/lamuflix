@@ -81,35 +81,76 @@ public static class RecommendationRowEntityPools
         Func<RecommendationLibraryEntry, bool> include)
     {
         var genres = SubjectsById(byMovie.Values, identities => identities.Genres);
+        var entriesByGenre = IndexEntriesBySubject(entries, byMovie, identities => identities.Genres, include);
 
         var rows = new List<RecommendationCandidateRow>();
         foreach (var genre in genres.Values.OrderBy(genre => genre.Id))
         {
-            var items = GenreItems(entries, byMovie, include, genre.Id);
-            if (items.Count > 0)
+            if (!entriesByGenre.TryGetValue(genre.Id, out var films) || films.Count == 0)
             {
-                rows.Add(new RecommendationCandidateRow(
-                    kind,
-                    new RecommendationRowSubject(genre.Id, genre.Name),
-                    null,
-                    items));
+                continue;
             }
+
+            List<RecommendationRowItem> items = [.. RecommendationRowPoolOrdering.Itemize(
+                RecommendationRowPoolOrdering.ByRating(films))];
+            rows.Add(new RecommendationCandidateRow(
+                kind,
+                new RecommendationRowSubject(genre.Id, genre.Name),
+                null,
+                items));
         }
 
         return rows;
     }
 
-    private static List<RecommendationRowItem> GenreItems(
+    private static Dictionary<int, List<RecommendationLibraryEntry>> IndexEntriesBySubject(
         IReadOnlyList<RecommendationLibraryEntry> entries,
         IReadOnlyDictionary<MovieId, RecommendationLibraryEntryIdentities> byMovie,
-        Func<RecommendationLibraryEntry, bool> include,
-        int genreId)
+        Func<RecommendationLibraryEntryIdentities, IReadOnlyList<RecommendationEntityIdentity>> subjectsOf,
+        Func<RecommendationLibraryEntry, bool>? include = null)
     {
-        var pool = RecommendationRowPoolOrdering.ByRating(
-            entries.Where(entry => include(entry)
-                && byMovie.TryGetValue(entry.Id, out var movieIdentities)
-                && movieIdentities.Genres.Any(item => item.Id == genreId)));
-        return [.. RecommendationRowPoolOrdering.Itemize(pool)];
+        var index = new Dictionary<int, List<RecommendationLibraryEntry>>();
+        var seenInEntry = new HashSet<int>();
+        foreach (var entry in entries)
+        {
+            if (include is not null && !include(entry))
+            {
+                continue;
+            }
+
+            if (!byMovie.TryGetValue(entry.Id, out var movieIdentities))
+            {
+                continue;
+            }
+
+            AddEntrySubjects(index, seenInEntry, entry, subjectsOf(movieIdentities));
+        }
+
+        return index;
+    }
+
+    private static void AddEntrySubjects(
+        Dictionary<int, List<RecommendationLibraryEntry>> index,
+        HashSet<int> seenInEntry,
+        RecommendationLibraryEntry entry,
+        IReadOnlyList<RecommendationEntityIdentity> subjects)
+    {
+        seenInEntry.Clear();
+        foreach (var subject in subjects)
+        {
+            if (!seenInEntry.Add(subject.Id))
+            {
+                continue;
+            }
+
+            if (!index.TryGetValue(subject.Id, out var list))
+            {
+                list = [];
+                index[subject.Id] = list;
+            }
+
+            list.Add(entry);
+        }
     }
 
     private static Dictionary<int, RecommendationEntityIdentity> SubjectsById(
@@ -135,12 +176,12 @@ public static class RecommendationRowEntityPools
         Func<RecommendationLibraryEntryIdentities, IReadOnlyList<RecommendationEntityIdentity>> peopleOf)
     {
         var people = SubjectsById(byMovie.Values, peopleOf);
+        var entriesByPerson = IndexEntriesBySubject(entries, byMovie, peopleOf);
 
         var rows = new List<RecommendationCandidateRow>();
         foreach (var person in people.Values.OrderBy(person => person.Name, StringComparer.Ordinal).ThenBy(person => person.Id))
         {
-            var films = PersonFilms(entries, byMovie, peopleOf, person.Id);
-            if (!IsEligiblePerson(films))
+            if (!entriesByPerson.TryGetValue(person.Id, out var films) || !IsEligiblePerson(films))
             {
                 continue;
             }
@@ -158,14 +199,6 @@ public static class RecommendationRowEntityPools
 
         return rows;
     }
-
-    private static List<RecommendationLibraryEntry> PersonFilms(
-        IReadOnlyList<RecommendationLibraryEntry> entries,
-        IReadOnlyDictionary<MovieId, RecommendationLibraryEntryIdentities> byMovie,
-        Func<RecommendationLibraryEntryIdentities, IReadOnlyList<RecommendationEntityIdentity>> peopleOf,
-        int personId) =>
-        [.. entries.Where(entry => byMovie.TryGetValue(entry.Id, out var movieIdentities)
-            && peopleOf(movieIdentities).Any(item => item.Id == personId))];
 
     private static bool IsEligiblePerson(IReadOnlyList<RecommendationLibraryEntry> films) =>
         films.Count >= MinimumLibraryFilmsForPerson && films.Any(entry => entry.Review.IsLiked);
