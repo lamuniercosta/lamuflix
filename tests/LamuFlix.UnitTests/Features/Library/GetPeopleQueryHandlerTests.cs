@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using LamuFlix.Core.Features.Library;
+using LamuFlix.Core.Library;
 using LamuFlix.Core.Ports;
 using NSubstitute;
 
@@ -46,5 +47,25 @@ public sealed class GetPeopleQueryHandlerTests
         // assert
         result.ShouldBeEmpty();
         await catalog.Received(1).GetPeopleAsync(ct);
+    }
+
+    [Fact]
+    public async Task HandleAsync_LookupGiven_ReturnsLookupResultFromCatalog()
+    {
+        // arrange
+        IReadOnlyList<PersonFacet> expected = [new PersonFacet(1, "Ada")];
+        IReadOnlyList<PersonFacet> unexpected = [new PersonFacet(2, "Bert")];
+        var lookup = new PersonLookup.Search("Ada", 8);
+        var ct = CancellationToken.None;
+        catalog.LookupPeopleAsync(lookup, ct).Returns(expected);
+        catalog.GetPeopleAsync(ct).Returns(unexpected);
+
+        // act
+        var result = await handler.HandleAsync(new GetPeopleQuery { Lookup = lookup }, ct);
+
+        // assert
+        result.ShouldBe(expected);
+        await catalog.Received(1).LookupPeopleAsync(lookup, ct);
+        await catalog.DidNotReceive().GetPeopleAsync(ct);
     }
 }
