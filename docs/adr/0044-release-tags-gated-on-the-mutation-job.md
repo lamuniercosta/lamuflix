@@ -24,3 +24,4 @@ ADR 0039 publishes images from every `main` push that runs CI and deliberately d
 - The run needs `actions: read` to read the CI jobs and `contents: write` to create the release.
 - Pushing a tag before `stryker-core-gate` finishes fails the run. Wait for the job, then re-run the failed run; no new tag is needed.
 - The release tag shows in `RELEASE.json`, in the `env/home` history and in the GitHub Releases list. The cluster's deployed version is answered by the tag, not only by a sha.
+- A nightly that reused an earlier merged report for the same commit still satisfies the gate, because `stryker-core-gate` evaluates the report of that commit again (ADR 0016, amendment of 2026-12-26).

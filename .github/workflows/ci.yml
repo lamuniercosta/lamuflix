@@ -291,9 +291,40 @@ jobs:
           pwsh -NoProfile -File ./scripts/Test-ReleaseGateFixtures.ps1
           exit $LASTEXITCODE
 
+      - name: Check mutation-reuse fixtures
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File ./scripts/Test-MutationReuseFixtures.ps1
+          exit $LASTEXITCODE
+
+  mutation-reuse:
+    name: mutation-reuse
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run-id: ${{ steps.lookup.outputs.run-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # Manual workflow_dispatch runs always mutate; only the nightly schedule reuses a report.
+      - name: Resolve reusable mutation report
+        id: lookup
+        if: github.event_name == 'schedule'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pwsh -NoProfile -File ./scripts/Resolve-MutationReuse.ps1 -Sha "${{ github.sha }}" -Repo "${{ github.repository }}" -CurrentRunId "${{ github.run_id }}"
+          exit $LASTEXITCODE
+
   stryker-core:
     name: stryker-core (shard ${{ matrix.shard }}/16)
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    needs: mutation-reuse
+    if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.mutation-reuse.outputs.run-id == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 150
     strategy:
@@ -325,10 +356,13 @@ jobs:
 
   stryker-core-gate:
     name: stryker-core-gate
-    needs: stryker-core
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    needs: [mutation-reuse, stryker-core]
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.mutation-reuse.result == 'success' && (needs.stryker-core.result == 'success' || needs.mutation-reuse.outputs.run-id != '') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -338,16 +372,33 @@ jobs:
           global-json-file: global.json
 
       - name: Download shard reports
+        if: needs.mutation-reuse.outputs.run-id == ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: stryker-shard-*
           path: ${{ runner.temp }}/shards
 
+      # This step name is a contract with Resolve-MutationReuse.ps1: a run that reused a
+      # report skips it, so reuse never chains.
       - name: Merge shard reports
+        if: needs.mutation-reuse.outputs.run-id == ''
         run: |
           set -euo pipefail
           bash ./scripts/ci-stryker-shard.sh merge "${{ runner.temp }}/mutation-report.json" \
             "${{ runner.temp }}"/shards/stryker-shard-*/mutation-report.json
+
+      - name: Download reused mutation report
+        if: needs.mutation-reuse.outputs.run-id != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          run-id: ${{ needs.mutation-reuse.outputs.run-id }}
+          github-token: ${{ github.token }}
+          name: stryker-report-core
+          path: ${{ runner.temp }}
+
+      - name: Note reused mutation report in summary
+        if: needs.mutation-reuse.outputs.run-id != ''
+        run: echo "Reused mutation report from CI run ${{ needs.mutation-reuse.outputs.run-id }} for commit ${{ github.sha }}." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Evaluate whole-Core mutation gate
         shell: pwsh
@@ -356,7 +407,7 @@ jobs:
           exit $LASTEXITCODE
 
       - name: Upload merged Stryker report
-        if: always()
+        if: always() && needs.mutation-reuse.outputs.run-id == ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: stryker-report-core

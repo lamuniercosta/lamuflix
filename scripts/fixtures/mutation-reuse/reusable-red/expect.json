@@ -1,0 +1,7 @@
+{
+  "description": "Red gate from an earlier nightly is reused so the gate re-evaluates it and stays red",
+  "exitCode": 0,
+  "runId": "102",
+  "mustContain": ["Reusing the mutation report from CI run 102", "re-evaluates it"],
+  "mustNotContain": ["Shards will run"]
+}
