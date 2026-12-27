@@ -18,22 +18,17 @@ public sealed class PostgresFixture : IAsyncLifetime
 {
     private const string DefaultSchema = "public";
     private const string LockTimeoutStatement = "SET LOCAL lock_timeout = '10s'";
-    private const int MaxInitAttempts = 4;
-
-    private static readonly TimeSpan[] InitRetryDelays =
-    [
-        TimeSpan.FromSeconds(2),
-        TimeSpan.FromSeconds(4),
-        TimeSpan.FromSeconds(8),
-    ];
 
     private PostgreSqlContainer? _container;
+    private string? _connectionString;
 
     public PostgreSqlContainer Container =>
         _container ?? throw new InvalidOperationException(
             "PostgresFixture has not been initialized. InitializeAsync must run first.");
 
-    public string ConnectionString => Container.GetConnectionString();
+    public string ConnectionString =>
+        _connectionString ?? throw new InvalidOperationException(
+            "PostgresFixture has not been initialized. InitializeAsync must run first.");
 
     private const string ActiveLibraryRoot = "C:/library";
 
@@ -55,45 +50,29 @@ public sealed class PostgresFixture : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
-        Exception? lastFailure = null;
-        for (var attempt = 1; attempt <= MaxInitAttempts; attempt++)
-        {
-            try
-            {
-                await DiscardAsync();
-                _container = new PostgreSqlBuilder(
-                    "pgvector/pgvector:0.8.7-pg17@sha256:ac08538c6f8b9904c33c8224c5e5706dbe760aca29db1d096972b4052c22a75d")
-                    .WithCommand("-c", "jit=off")
-                    .Build();
-                await _container.StartAsync(cancellationToken);
-                await MigrateAsync(cancellationToken);
-                return;
-            }
-            catch (Exception failure) when (attempt < MaxInitAttempts && !cancellationToken.IsCancellationRequested)
-            {
-                lastFailure = failure;
-                await DiscardAsync();
-                await Task.Delay(InitRetryDelays[attempt - 1], cancellationToken);
-            }
-            catch
-            {
-                await DiscardAsync();
-                throw;
-            }
-        }
-
-        throw lastFailure ?? new InvalidOperationException("PostgresFixture initialization failed.");
+        var server = await PostgresServer.GetServerAsync(cancellationToken);
+        _container = server.Container;
+        _connectionString = await PostgresServer.CreateDatabaseAsync(cancellationToken);
     }
 
     public async ValueTask DisposeAsync()
     {
-        if (_container is not { } started)
+        var connectionString = _connectionString;
+        _connectionString = null;
+        _container = null;
+        if (connectionString is null)
         {
             return;
         }
 
-        await started.DisposeAsync();
-        _container = null;
+        try
+        {
+            await PostgresServer.DropDatabaseAsync(connectionString);
+        }
+        catch (Exception)
+        {
+            // Deliberately empty: a failed drop must not fail a passing test run.
+        }
     }
 
     public string FullConnectionString(LamuFlixDbContext context) =>
@@ -127,13 +106,6 @@ public sealed class PostgresFixture : IAsyncLifetime
         await transaction.CommitAsync(cancellationToken);
     }
 
-    private async Task MigrateAsync(CancellationToken cancellationToken)
-    {
-        await using var context = CreateMigratedContext();
-        await context.Database.MigrateAsync(cancellationToken);
-        await ActivateLibraryPathKeyAsync(context, cancellationToken);
-    }
-
     private static async Task<string?> BuildTruncateAsync(
         LamuFlixDbContext context,
         CancellationToken cancellationToken)
@@ -161,21 +133,4 @@ public sealed class PostgresFixture : IAsyncLifetime
         return $"TRUNCATE TABLE {string.Join(", ", targets)} RESTART IDENTITY CASCADE";
     }
 
-    private async ValueTask DiscardAsync()
-    {
-        if (_container is not { } started)
-        {
-            return;
-        }
-
-        _container = null;
-        try
-        {
-            await started.DisposeAsync();
-        }
-        catch (Exception)
-        {
-            // Deliberately empty: a cleanup failure must not replace the initialization failure.
-        }
-    }
 }

@@ -1,0 +1,26 @@
+{
+  "101": [
+    {
+      "name": "stryker-core-gate",
+      "conclusion": "success",
+      "steps": [
+        {
+          "name": "Download shard reports",
+          "conclusion": "success"
+        },
+        {
+          "name": "Merge shard reports",
+          "conclusion": "success"
+        },
+        {
+          "name": "Evaluate whole-Core mutation gate",
+          "conclusion": "success"
+        },
+        {
+          "name": "Upload merged Stryker report",
+          "conclusion": "success"
+        }
+      ]
+    }
+  ]
+}

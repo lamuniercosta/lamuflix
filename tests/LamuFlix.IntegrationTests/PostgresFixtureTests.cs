@@ -128,6 +128,104 @@ public sealed class PostgresFixtureTests(PostgresFixture fixture)
     }
 
     [Fact]
+    public async Task TwoFixtures_ShareOneContainerButNotDatabases_RowWrittenThroughOneIsInvisibleThroughTheOther()
+    {
+        // arrange
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var first = new PostgresFixture();
+        var second = new PostgresFixture();
+        await first.InitializeAsync();
+        await second.InitializeAsync();
+        try
+        {
+            await using (var seeding = first.CreateMigratedContext())
+            {
+                await MovieCatalogSeed.AddAsync(
+                    seeding,
+                    MovieCatalogSeed.Create("Only First", "fixture-isolation"),
+                    cancellationToken);
+            }
+
+            // act
+            await using var secondContext = second.CreateMigratedContext();
+            var visibleThroughSecond = await secondContext.Movies.CountAsync(cancellationToken);
+            await using var firstContext = first.CreateMigratedContext();
+            var visibleThroughFirst = await firstContext.Movies.CountAsync(cancellationToken);
+
+            // assert
+            second.Container.Id.ShouldBe(first.Container.Id);
+            second.ConnectionString.ShouldNotBe(first.ConnectionString);
+            visibleThroughSecond.ShouldBe(0);
+            visibleThroughFirst.ShouldBe(1);
+        }
+        finally
+        {
+            await first.DisposeAsync();
+            await second.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task DisposeAsync_OneFixture_LeavesTheOtherUsableAndDisposingTwiceDoesNotThrow()
+    {
+        // arrange
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var first = new PostgresFixture();
+        var second = new PostgresFixture();
+        await first.InitializeAsync();
+        await second.InitializeAsync();
+        try
+        {
+            // act
+            await first.DisposeAsync();
+            await using var context = second.CreateMigratedContext();
+            await MovieCatalogSeed.AddAsync(
+                context,
+                MovieCatalogSeed.Create("Still Usable", "fixture-dispose-other"),
+                cancellationToken);
+            var titles = await context.Movies.Select(movie => movie.Title).ToArrayAsync(cancellationToken);
+
+            // assert
+            titles.ShouldBe(["Still Usable"]);
+            await Should.NotThrowAsync(() => first.DisposeAsync().AsTask());
+        }
+        finally
+        {
+            await second.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task NewFixture_Database_HasMigrationsAppliedAndLibraryPathKeyActivated()
+    {
+        // arrange
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var fresh = new PostgresFixture();
+        await fresh.InitializeAsync();
+        try
+        {
+            await using var context = fresh.CreateMigratedContext();
+
+            // act
+            var applied = await context.Database.GetAppliedMigrationsAsync(cancellationToken);
+            var definitions = await context.Database
+                .SqlQueryRaw<string>(
+                    "SELECT indexdef AS \"Value\" FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'movies'")
+                .ToListAsync(cancellationToken);
+
+            // assert
+            applied.ShouldBe(context.Database.GetMigrations());
+            definitions.ShouldContain(definition => definition.Contains("IX_movies_library_path_key", StringComparison.Ordinal)
+                && definition.Contains("UNIQUE", StringComparison.Ordinal)
+                && definition.Contains("(library_path_key)", StringComparison.Ordinal));
+        }
+        finally
+        {
+            await fresh.DisposeAsync();
+        }
+    }
+
+    [Fact]
     public async Task SharedFactory_RoundTripsAParameterizedVectorAndMovieFeaturesOwnsTheOnlyVectorColumn()
     {
         // arrange

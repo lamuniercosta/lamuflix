@@ -1,0 +1,7 @@
+{
+  "description": "An expired report artifact cannot be downloaded",
+  "exitCode": 0,
+  "runId": "",
+  "mustContain": ["the stryker-report-core artifact is expired", "Shards will run"],
+  "mustNotContain": ["Reusing the mutation report"]
+}

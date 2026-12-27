@@ -1,0 +1,7 @@
+{
+  "description": "A report older than 7 days is re-proved by the shards",
+  "exitCode": 0,
+  "runId": "",
+  "mustContain": ["is older than 7 days", "Shards will run"],
+  "mustNotContain": ["Reusing the mutation report"]
+}

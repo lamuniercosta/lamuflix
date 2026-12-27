@@ -1,0 +1,7 @@
+{
+  "description": "A run whose merge step failed has no merged report to reuse",
+  "exitCode": 0,
+  "runId": "",
+  "mustContain": ["the 'Merge shard reports' step concluded 'failure'", "Shards will run"],
+  "mustNotContain": ["Reusing the mutation report"]
+}
