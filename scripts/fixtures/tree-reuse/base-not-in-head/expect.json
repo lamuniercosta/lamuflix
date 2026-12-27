@@ -1,0 +1,11 @@
+{
+  "exitCode": 0,
+  "output": "run-id=",
+  "mustContain": [
+    "did not contain the main commit"
+  ],
+  "mustNotContain": [
+    "::warning::",
+    "reusing PR"
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "exitCode": 0,
+  "output": "run-id=",
+  "mustContain": [
+    "e2e-smoke concluded 'skipped'"
+  ],
+  "mustNotContain": [
+    "::warning::"
+  ]
+}

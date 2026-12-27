@@ -32,8 +32,32 @@ permissions:
   contents: read
 
 jobs:
+  tree-reuse:
+    name: tree-reuse
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      run-id: ${{ steps.resolve.outputs.run-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Resolve whether this tree passed on a merged PR
+        id: resolve
+        if: github.event_name == 'push'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pwsh -NoProfile -File ./scripts/Resolve-TreeReuse.ps1 -Sha "${{ github.sha }}" -Repo "${{ github.repository }}"
+
   build:
     name: build-test-format
+    needs: tree-reuse
+    if: ${{ !cancelled() && needs.tree-reuse.outputs.run-id == '' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -106,6 +130,8 @@ jobs:
 
   web:
     name: web-lint-typecheck-test-build
+    needs: tree-reuse
+    if: ${{ !cancelled() && needs.tree-reuse.outputs.run-id == '' }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -137,6 +163,8 @@ jobs:
 
   e2e:
     name: e2e-smoke
+    needs: tree-reuse
+    if: ${{ !cancelled() && needs.tree-reuse.outputs.run-id == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -207,6 +235,8 @@ jobs:
 
   container-build:
     name: container-build
+    needs: tree-reuse
+    if: ${{ !cancelled() && needs.tree-reuse.outputs.run-id == '' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -291,6 +321,12 @@ jobs:
           pwsh -NoProfile -File ./scripts/Test-ReleaseGateFixtures.ps1
           exit $LASTEXITCODE
 
+      - name: Check tree-reuse fixtures
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File ./scripts/Test-TreeReuseFixtures.ps1
+          exit $LASTEXITCODE
+
   stryker-core:
     name: stryker-core (shard ${{ matrix.shard }}/16)
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -366,6 +402,8 @@ jobs:
 
   property-tests:
     name: property-tests
+    needs: tree-reuse
+    if: ${{ !cancelled() && needs.tree-reuse.outputs.run-id == '' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -389,8 +427,8 @@ jobs:
 
   publish-images:
     name: publish-images
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [build, web, e2e, container-build, property-tests]
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && ((needs.tree-reuse.outputs.run-id != '' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')) || (needs.build.result == 'success' && needs.web.result == 'success' && needs.e2e.result == 'success' && needs['container-build'].result == 'success' && needs['property-tests'].result == 'success')) }}
+    needs: [tree-reuse, build, web, e2e, container-build, property-tests]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:

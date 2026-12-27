@@ -1,0 +1,10 @@
+{
+  "exitCode": 0,
+  "output": "run-id=",
+  "mustContain": [
+    "differs from pushed tree"
+  ],
+  "mustNotContain": [
+    "::warning::"
+  ]
+}

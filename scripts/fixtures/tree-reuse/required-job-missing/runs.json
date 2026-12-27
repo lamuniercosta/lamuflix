@@ -1,0 +1,11 @@
+[
+  {
+    "id": 9001,
+    "event": "pull_request",
+    "path": ".github/workflows/ci.yml",
+    "head_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "created_at": "2026-12-01T10:05:00Z",
+    "status": "completed",
+    "conclusion": "success"
+  }
+]

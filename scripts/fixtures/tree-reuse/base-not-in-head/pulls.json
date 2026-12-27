@@ -1,0 +1,17 @@
+[
+  {
+    "number": 42,
+    "merged_at": "2026-12-01T10:00:00Z",
+    "base": {
+      "ref": "main"
+    },
+    "head": {
+      "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "repo": {
+        "full_name": "lamuniercosta/lamuflix"
+      }
+    },
+    "head_tree_sha": "cccccccccccccccccccccccccccccccccccccccc",
+    "head_contains_base": false
+  }
+]

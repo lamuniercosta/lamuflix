@@ -1,0 +1,24 @@
+{
+  "9001": [
+    {
+      "name": "build-test-format",
+      "conclusion": "success"
+    },
+    {
+      "name": "web-lint-typecheck-test-build",
+      "conclusion": "success"
+    },
+    {
+      "name": "e2e-smoke",
+      "conclusion": "success"
+    },
+    {
+      "name": "container-build",
+      "conclusion": "success"
+    },
+    {
+      "name": "property-tests",
+      "conclusion": "failure"
+    }
+  ]
+}

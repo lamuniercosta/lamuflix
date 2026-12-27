@@ -1,0 +1,10 @@
+{
+  "exitCode": 0,
+  "output": "run-id=",
+  "mustContain": [
+    "targets 'release', not main"
+  ],
+  "mustNotContain": [
+    "::warning::"
+  ]
+}

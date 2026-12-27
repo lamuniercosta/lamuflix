@@ -13,3 +13,7 @@ It does not wait for `stryker-core` or `stryker-core-gate`. Whole-Core mutation 
 Trade-off: a `main` commit whose whole-Core mutation gate fails after merge can still have published images. The failure stays visible in the `stryker-core-gate` job. Promotion is manual, so such an image reaches the home cluster only if the operator promotes it.
 
 Publishing only from `main` keeps fork pull requests and unreviewed branches away from package write access. Publishing on tags only was rejected, since it would need a manual tag for every change. The `main` tag moves with every publish; the `sha-` tag and the digest are the immutable references that promotion uses.
+
+## Amendment: publish on the evidence of a PR run for the identical tree
+
+A push to `main` may publish images without re-running the five gate jobs when the pushed tree is byte-identical to the head tree of a merged, same-repository pull request targeting `main` whose head already contained the `main` commit it was merged onto, and whose newest completed `pull_request` ci.yml run on that head succeeded and passed `build-test-format`, `web-lint-typecheck-test-build`, `e2e-smoke` and `container-build` (plus `property-tests` when the run has that job). The `tree-reuse` job resolves this evidence; any error, missing evidence or failed job leaves the tests running. `publish-images` still refuses to publish when any gate job failed or was cancelled, and a push that did not reuse evidence publishes only after all five gate jobs succeed.
