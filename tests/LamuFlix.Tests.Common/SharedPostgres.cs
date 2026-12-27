@@ -15,10 +15,9 @@ public static class SharedPostgres
 
     private static string Start()
     {
+        // PostgresServer owns the shared container's process-exit disposal.
         var fixture = new PostgresFixture();
         fixture.InitializeAsync().AsTask().GetAwaiter().GetResult();
-        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
-            fixture.DisposeAsync().AsTask().GetAwaiter().GetResult();
         return fixture.ConnectionString;
     }
 }
