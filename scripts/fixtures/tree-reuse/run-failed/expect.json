@@ -1,0 +1,10 @@
+{
+  "exitCode": 0,
+  "output": "run-id=",
+  "mustContain": [
+    "newest run 9001 concluded 'failure'"
+  ],
+  "mustNotContain": [
+    "::warning::"
+  ]
+}

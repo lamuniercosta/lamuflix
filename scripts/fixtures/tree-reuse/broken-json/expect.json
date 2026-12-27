@@ -1,0 +1,9 @@
+{
+  "exitCode": 0,
+  "output": "run-id=",
+  "mustContain": [
+    "::warning::",
+    "running tests because the lookup failed"
+  ],
+  "mustNotContain": []
+}

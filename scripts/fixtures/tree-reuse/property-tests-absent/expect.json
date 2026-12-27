@@ -1,0 +1,10 @@
+{
+  "exitCode": 0,
+  "output": "run-id=9001",
+  "mustContain": [
+    "reusing PR #42 run 9001"
+  ],
+  "mustNotContain": [
+    "::warning::"
+  ]
+}

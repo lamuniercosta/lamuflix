@@ -1,0 +1,10 @@
+{
+  "exitCode": 0,
+  "output": "run-id=",
+  "mustContain": [
+    "has no completed pull_request ci.yml run"
+  ],
+  "mustNotContain": [
+    "::warning::"
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "exitCode": 0,
+  "output": "run-id=",
+  "mustContain": [
+    "comes from fork"
+  ],
+  "mustNotContain": [
+    "::warning::"
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "exitCode": 0,
+  "output": "run-id=",
+  "mustContain": [
+    "no pull request references"
+  ],
+  "mustNotContain": [
+    "::warning::"
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "exitCode": 0,
+  "output": "run-id=",
+  "mustContain": [
+    "required job container-build is missing"
+  ],
+  "mustNotContain": [
+    "::warning::"
+  ]
+}
