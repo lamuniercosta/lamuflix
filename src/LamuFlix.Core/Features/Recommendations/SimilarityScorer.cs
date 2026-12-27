@@ -27,7 +27,7 @@ public static class SimilarityScorer
         return Score(a, b, options, genreWeights, PrepareKeywordWeights(options, keywordCounts));
     }
 
-    public static SimilarityResult Score(
+    private static SimilarityResult Score(
         MovieFeatures a,
         MovieFeatures b,
         RecommendationOptions options,
@@ -269,7 +269,7 @@ public static class SimilarityScorer
         return KeywordWeights(options, counts);
     }
 
-    internal static void ThrowIfInvalid(RecommendationOptions options)
+    private static void ThrowIfInvalid(RecommendationOptions options)
     {
         var failures = options.Validate(new System.ComponentModel.DataAnnotations.ValidationContext(options)).ToArray();
         if (failures.Length > 0)
@@ -553,10 +553,10 @@ public static class SimilarityScorer
     {
         var weights = context.Options.Weights;
         var collection = CollectionValue(a.CollectionId, b.CollectionId);
-        var director = SharedCount(a.Directors, b.Directors) > 0 ? 1.0 : 0.0;
+        var director = SharedCount(a.DirectorIdsSorted, b.DirectorIdsSorted) > 0 ? 1.0 : 0.0;
         var themes = ThemesPreparedValue(a, b, context);
         var plot = PlotPreparedValue(a, b, context);
-        var cast = Math.Min(1.0, SharedCount(a.Cast, b.Cast) / 2.0);
+        var cast = Math.Min(1.0, SharedCount(a.CastIdsSorted, b.CastIdsSorted) / 2.0);
         var genre = GenreWeights.SimilaritySorted(
             a.GenresSorted,
             a.GenreWeightValues,
@@ -564,15 +564,16 @@ public static class SimilarityScorer
             b.GenreWeightValues);
 
         var denominator = context.Denominator;
+        var crowd = CrowdValue(context.Crowd, a.Id, b.Id);
         var score = weights.Collection * collection / denominator
             + weights.Director * director / denominator
             + weights.Themes * themes / denominator
-            + weights.Crowd * CrowdValue(context.Crowd, a.Id, b.Id) / denominator
+            + weights.Crowd * crowd / denominator
             + weights.Plot * plot / denominator
             + weights.Cast * cast / denominator
             + weights.Genres * genre / denominator;
 
-        return new FastSimilarity(collection, director, themes, plot, cast, genre, score);
+        return new FastSimilarity(collection, director, themes, plot, cast, genre, crowd, score);
     }
 
     public static double StrongMatchThreshold(RecommendationOptions options, bool crowdActive)
@@ -584,36 +585,53 @@ public static class SimilarityScorer
             : options.MinimumSimilarity;
     }
 
-    internal static bool IsStrongPrepared(FastSimilarity similarity, ScoringContext context, IReadOnlySet<string> criteria)
-    {
-        if (similarity.Score >= StrongMatchThreshold(context.Options, context.Crowd.Active))
-        {
-            return true;
-        }
+    internal static bool IsStrongPrepared(FastSimilarity similarity, ScoringContext context, IReadOnlySet<string> criteria) =>
+        IsAboveBarPrepared(similarity, context) || IsStrongReasonPrepared(similarity, context, criteria);
 
-        return HasStrongTerm(similarity, context.Options.Weights, criteria);
-    }
+    internal static bool IsAboveBarPrepared(FastSimilarity similarity, ScoringContext context) =>
+        similarity.Score >= StrongMatchThreshold(context.Options, context.Crowd.Active);
+
+    internal static bool IsStrongReasonPrepared(FastSimilarity similarity, ScoringContext context, IReadOnlySet<string> criteria) =>
+        HasStrongTerm(similarity, context.Options.Weights, criteria);
 
     private static bool HasStrongTerm(FastSimilarity similarity, SimilarityWeights weights, IReadOnlySet<string> criteria) =>
+        HasStrongPrimaryTerm(similarity, weights, criteria)
+        || HasStrongSecondaryTerm(similarity, weights, criteria);
+
+    private static bool HasStrongPrimaryTerm(FastSimilarity similarity, SimilarityWeights weights, IReadOnlySet<string> criteria) =>
         IsStrongTerm("Collection", similarity.Collection, weights.Collection, criteria)
-            || IsStrongTerm("Director", similarity.Director, weights.Director, criteria)
-            || IsStrongTerm("Themes", similarity.Themes, weights.Themes, criteria)
-            || IsStrongTerm("Plot", similarity.Plot, weights.Plot, criteria)
-            || IsStrongTerm("Cast", similarity.Cast, weights.Cast, criteria)
-            || IsStrongTerm("Genre", similarity.Genre, weights.Genres, criteria);
+        || IsStrongTerm("Director", similarity.Director, weights.Director, criteria)
+        || IsStrongTerm("Themes", similarity.Themes, weights.Themes, criteria);
+
+    private static bool HasStrongSecondaryTerm(FastSimilarity similarity, SimilarityWeights weights, IReadOnlySet<string> criteria) =>
+        IsStrongTerm("Plot", similarity.Plot, weights.Plot, criteria)
+        || IsStrongTerm("Cast", similarity.Cast, weights.Cast, criteria)
+        || IsStrongTerm("Genre", similarity.Genre, weights.Genres, criteria)
+        || IsStrongTerm("Crowd", similarity.Crowd, weights.Crowd, criteria);
 
     private static bool IsStrongTerm(string name, double value, double weight, IReadOnlySet<string> criteria) =>
         weight > 0.0 && value >= 1.0 && criteria.Contains(name);
 
-    private static int SharedCount(HashSet<string> left, HashSet<string> right)
+    private static int SharedCount(int[] left, int[] right)
     {
-        var (smaller, larger) = left.Count <= right.Count ? (left, right) : (right, left);
+        var leftIndex = 0;
+        var rightIndex = 0;
         var count = 0;
-        foreach (var name in smaller)
+        while (leftIndex < left.Length && rightIndex < right.Length)
         {
-            if (larger.Contains(name))
+            if (left[leftIndex] == right[rightIndex])
             {
                 count++;
+                leftIndex++;
+                rightIndex++;
+            }
+            else if (left[leftIndex] < right[rightIndex])
+            {
+                leftIndex++;
+            }
+            else
+            {
+                rightIndex++;
             }
         }
 
@@ -633,15 +651,40 @@ public static class SimilarityScorer
         }
 
         var numerator = 0.0;
-        for (var index = 0; index < a.KeywordNames.Length; index++)
+        for (var index = 0; index < a.KeywordIds.Length; index++)
         {
-            if (b.Keywords.Contains(a.KeywordNames[index]))
+            if (ContainsSorted(b.KeywordIdsSorted, a.KeywordIds[index]))
             {
                 numerator += a.KeywordSquares[index];
             }
         }
 
         return Math.Min(1.0, numerator / (Math.Sqrt(a.KeywordNormSquares) * Math.Sqrt(b.KeywordNormSquares)) / context.Options.ThemesCeiling);
+    }
+
+    private static bool ContainsSorted(int[] sorted, int value)
+    {
+        var low = 0;
+        var high = sorted.Length - 1;
+        while (low <= high)
+        {
+            var middle = low + ((high - low) >> 1);
+            if (sorted[middle] == value)
+            {
+                return true;
+            }
+
+            if (sorted[middle] < value)
+            {
+                low = middle + 1;
+            }
+            else
+            {
+                high = middle - 1;
+            }
+        }
+
+        return false;
     }
 
     private static double PlotPreparedValue(PreparedMovie a, PreparedMovie b, ScoringContext context)
@@ -672,10 +715,12 @@ public static class SimilarityScorer
 
     private static double PlotCosine(PreparedMovie a, PreparedMovie b)
     {
+        var left = a.PlotEmbedding.AsSpan();
+        var right = b.PlotEmbedding.AsSpan();
         var dot = 0.0;
-        for (var index = 0; index < a.PlotEmbedding.Length; index++)
+        for (var index = 0; index < left.Length; index++)
         {
-            dot += a.PlotEmbedding[index] * b.PlotEmbedding[index];
+            dot += left[index] * right[index];
         }
 
         return Math.Clamp(dot / (Math.Sqrt(a.PlotNormSquares) * Math.Sqrt(b.PlotNormSquares)), -1.0, 1.0);
@@ -688,7 +733,8 @@ internal sealed class ScoringContext
         RecommendationOptions options,
         GenreWeights genreWeights,
         IReadOnlyDictionary<string, double> keywordWeights,
-        CrowdScoring? crowd = null)
+        CrowdScoring? crowd = null,
+        NameInterner? names = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(genreWeights);
@@ -698,6 +744,7 @@ internal sealed class ScoringContext
         GenreWeights = genreWeights;
         KeywordWeights = keywordWeights;
         Crowd = crowd ?? CrowdScoring.Disabled;
+        Names = names ?? new NameInterner();
         var weights = options.Weights;
         var total = weights.Collection + weights.Director + weights.Themes + weights.Plot + weights.Cast + weights.Genres;
         Denominator = Crowd.Active ? total + weights.Crowd : total;
@@ -725,6 +772,28 @@ internal sealed class ScoringContext
     public double Denominator { get; }
 
     public IReadOnlyDictionary<string, string> CanonicalKeywords { get; }
+
+    public NameInterner Names { get; }
+}
+
+internal sealed class NameInterner
+{
+    private readonly Dictionary<string, int> ids = new(StringComparer.OrdinalIgnoreCase);
+
+    private int next;
+
+    public int IdFor(string name)
+    {
+        if (ids.TryGetValue(name, out var existing))
+        {
+            return existing;
+        }
+
+        var id = next;
+        next++;
+        ids[name] = id;
+        return id;
+    }
 }
 
 internal sealed class PreparedMovie
@@ -734,29 +803,32 @@ internal sealed class PreparedMovie
         ArgumentNullException.ThrowIfNull(features);
         ArgumentNullException.ThrowIfNull(context);
 
+        Features = features;
         Id = id;
         CollectionId = features.CollectionId;
         CollectionName = features.CollectionName;
         CleanedGenres = SimilarityScorer.CleanNamesForRequest(features.Genres);
         Directors = SimilarityScorer.CleanNamesForRequest(features.Directors);
         Cast = SimilarityScorer.CleanNamesForRequest(features.Cast);
+        DirectorIdsSorted = SortedIds(Directors, context.Names);
+        CastIdsSorted = SortedIds(Cast, context.Names);
         GenresSorted = GenreWeights.PrepareSorted(features.Genres);
         GenreWeightValues = WeighGenres(GenresSorted, context.GenreWeights);
         CleanedKeywords = SimilarityScorer.CleanNamesForRequest(features.KeywordNames);
         Keywords = FilterKeywords(CleanedKeywords, context.KeywordWeights);
         KeywordNames = new string[Keywords.Count];
         Keywords.CopyTo(KeywordNames);
-        KeywordSquares = new double[KeywordNames.Length];
-        for (var index = 0; index < KeywordNames.Length; index++)
-        {
-            KeywordSquares[index] = Math.Pow(context.KeywordWeights[KeywordNames[index]], 2);
-        }
+        KeywordIds = AlignedIds(KeywordNames, context.Names);
+        KeywordIdsSorted = SortedCopy(KeywordIds);
+        KeywordSquares = WeighKeywords(KeywordNames, context.KeywordWeights);
 
         PlotEmbedding = features.PlotEmbedding;
         PlotNormSquares = PlotNormSquaresOf(features.PlotEmbedding, out var nonFinite);
         PlotHasNonFinite = nonFinite;
         KeywordNormSquares = KeywordSquares.Sum();
     }
+
+    public MovieFeatures Features { get; }
 
     public MovieId? Id { get; }
 
@@ -770,15 +842,23 @@ internal sealed class PreparedMovie
 
     public HashSet<string> Cast { get; }
 
+    public int[] DirectorIdsSorted { get; }
+
+    public int[] CastIdsSorted { get; }
+
     public string[] GenresSorted { get; }
 
     public double[] GenreWeightValues { get; }
 
     public HashSet<string> CleanedKeywords { get; }
 
-    public HashSet<string> Keywords { get; }
+    private HashSet<string> Keywords { get; }
 
-    public string[] KeywordNames { get; }
+    private string[] KeywordNames { get; }
+
+    public int[] KeywordIds { get; }
+
+    public int[] KeywordIdsSorted { get; }
 
     public double[] KeywordSquares { get; }
 
@@ -789,6 +869,50 @@ internal sealed class PreparedMovie
     public bool PlotHasNonFinite { get; }
 
     public double KeywordNormSquares { get; }
+
+    private static int[] SortedIds(HashSet<string> names, NameInterner interner)
+    {
+        var ids = new int[names.Count];
+        var index = 0;
+        foreach (var name in names)
+        {
+            ids[index] = interner.IdFor(name);
+            index++;
+        }
+
+        Array.Sort(ids);
+        return ids;
+    }
+
+    private static int[] AlignedIds(string[] names, NameInterner interner)
+    {
+        var ids = new int[names.Length];
+        for (var index = 0; index < names.Length; index++)
+        {
+            ids[index] = interner.IdFor(names[index]);
+        }
+
+        return ids;
+    }
+
+    private static int[] SortedCopy(int[] ids)
+    {
+        var copy = new int[ids.Length];
+        Array.Copy(ids, copy, ids.Length);
+        Array.Sort(copy);
+        return copy;
+    }
+
+    private static double[] WeighKeywords(string[] names, IReadOnlyDictionary<string, double> keywordWeights)
+    {
+        var squares = new double[names.Length];
+        for (var index = 0; index < names.Length; index++)
+        {
+            squares[index] = Math.Pow(keywordWeights[names[index]], 2);
+        }
+
+        return squares;
+    }
 
     private static double[] WeighGenres(string[] sorted, GenreWeights genreWeights)
     {
@@ -821,9 +945,10 @@ internal sealed class PreparedMovie
     {
         nonFinite = false;
         var norm = 0.0;
-        for (var index = 0; index < embedding.Length; index++)
+        var span = embedding.AsSpan();
+        for (var index = 0; index < span.Length; index++)
         {
-            var value = embedding[index];
+            var value = span[index];
             if (!float.IsFinite(value))
             {
                 nonFinite = true;
@@ -843,5 +968,6 @@ internal readonly record struct FastSimilarity(
     double Plot,
     double Cast,
     double Genre,
+    double Crowd,
     double Score);
 

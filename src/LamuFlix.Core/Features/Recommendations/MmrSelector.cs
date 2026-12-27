@@ -17,7 +17,34 @@ public static class MmrSelector
         GenreWeights genreWeights,
         KeywordCounts keywordCounts,
         int maxPerBestSeed = int.MaxValue,
-        int maxPerCollection = int.MaxValue)
+        int maxPerCollection = int.MaxValue) =>
+        SelectCore(candidates, take, lambda, options, genreWeights, keywordCounts, maxPerBestSeed, maxPerCollection, null);
+
+    internal static ImmutableList<MovieId> SelectWithState(
+        IReadOnlyList<MmrCandidate> candidates,
+        int take,
+        double lambda,
+        RecommendationOptions options,
+        GenreWeights genreWeights,
+        KeywordCounts keywordCounts,
+        int maxPerBestSeed,
+        int maxPerCollection,
+        PerSeedScoringContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return SelectCore(candidates, take, lambda, options, genreWeights, keywordCounts, maxPerBestSeed, maxPerCollection, context);
+    }
+
+    private static ImmutableList<MovieId> SelectCore(
+        IReadOnlyList<MmrCandidate> candidates,
+        int take,
+        double lambda,
+        RecommendationOptions options,
+        GenreWeights genreWeights,
+        KeywordCounts keywordCounts,
+        int maxPerBestSeed,
+        int maxPerCollection,
+        PerSeedScoringContext? context)
     {
         ArgumentNullException.ThrowIfNull(candidates);
         ArgumentNullException.ThrowIfNull(options);
@@ -37,106 +64,210 @@ public static class MmrSelector
         }
 
         var count = Math.Min(take, candidates.Count);
-        var keywordWeights = count > 1
-            ? SimilarityScorer.PrepareKeywordWeights(options, keywordCounts)
-            : new Dictionary<string, double>();
-
-        return SelectOrdered(candidates, count, lambda, options, genreWeights, keywordWeights, maxPerBestSeed, maxPerCollection);
+        var state = count > 1 ? ResolveState(options, genreWeights, keywordCounts, context) : null;
+        return SelectOrdered(candidates, count, lambda, maxPerBestSeed, maxPerCollection, state);
     }
+
+    private static RecommendationRequestState ResolveState(
+        RecommendationOptions options,
+        GenreWeights genreWeights,
+        KeywordCounts keywordCounts,
+        PerSeedScoringContext? context) =>
+        context is null
+            ? new RecommendationRequestState(options, genreWeights, keywordCounts, CrowdScoring.Disabled)
+            : context.GetState(options);
 
     private static ImmutableList<MovieId> SelectOrdered(
         IReadOnlyList<MmrCandidate> candidates,
         int count,
         double lambda,
-        RecommendationOptions options,
-        GenreWeights genreWeights,
-        IReadOnlyDictionary<string, double> keywordWeights,
         int maxPerBestSeed,
-        int maxPerCollection)
+        int maxPerCollection,
+        RecommendationRequestState? state)
     {
         var selected = new bool[candidates.Count];
         var maximumRedundancy = new double[candidates.Count];
-        var selectedFeatures = new List<MovieFeatures>(count);
+        var comparedPicks = new int[candidates.Count];
+        var picks = new List<PreparedMovie>(count);
         var seedCounts = new Dictionary<MovieId, int>();
         var collectionCounts = new Dictionary<int, int>();
         var builder = ImmutableList.CreateBuilder<MovieId>();
 
         while (builder.Count < count)
         {
-            var chosen = ChooseNext(candidates, selected, maximumRedundancy, lambda, seedCounts, collectionCounts, maxPerBestSeed, maxPerCollection);
+            var chosen = ChooseNext(
+                candidates,
+                selected,
+                maximumRedundancy,
+                comparedPicks,
+                picks,
+                lambda,
+                seedCounts,
+                collectionCounts,
+                maxPerBestSeed,
+                maxPerCollection,
+                state);
             if (chosen < 0)
             {
                 break;
             }
 
-            selected[chosen] = true;
-            builder.Add(candidates[chosen].MovieId);
-            selectedFeatures.Add(candidates[chosen].Features);
-            var candidate = candidates[chosen];
-            if (candidate.BestSeedId is { } seedId)
-            {
-                seedCounts[seedId] = seedCounts.GetValueOrDefault(seedId) + 1;
-            }
-
-            if (candidate.Features.CollectionId is { } collectionId)
-            {
-                collectionCounts[collectionId] = collectionCounts.GetValueOrDefault(collectionId) + 1;
-            }
-
-            if (builder.Count == count)
-            {
-                break;
-            }
-
-            UpdateMaximumRedundancy(
-                candidates,
-                selected,
-                maximumRedundancy,
-                selectedFeatures,
-                options,
-                genreWeights,
-                keywordWeights);
+            TakeCandidate(candidates[chosen], chosen, selected, picks, seedCounts, collectionCounts, builder, state);
         }
 
         return builder.ToImmutable();
+    }
+
+    private static void TakeCandidate(
+        MmrCandidate candidate,
+        int index,
+        bool[] selected,
+        List<PreparedMovie> picks,
+        Dictionary<MovieId, int> seedCounts,
+        Dictionary<int, int> collectionCounts,
+        ImmutableList<MovieId>.Builder builder,
+        RecommendationRequestState? state)
+    {
+        selected[index] = true;
+        builder.Add(candidate.MovieId);
+        if (state is not null)
+        {
+            picks.Add(state.GetOrPrepareLibrary(candidate.MovieId, candidate.Features));
+        }
+
+        if (candidate.BestSeedId is { } seedId)
+        {
+            seedCounts[seedId] = seedCounts.GetValueOrDefault(seedId) + 1;
+        }
+
+        if (candidate.Features.CollectionId is { } collectionId)
+        {
+            collectionCounts[collectionId] = collectionCounts.GetValueOrDefault(collectionId) + 1;
+        }
     }
 
     private static int ChooseNext(
         IReadOnlyList<MmrCandidate> candidates,
         bool[] selected,
         double[] maximumRedundancy,
+        int[] comparedPicks,
+        List<PreparedMovie> picks,
         double lambda,
+        Dictionary<MovieId, int> seedCounts,
+        Dictionary<int, int> collectionCounts,
+        int maxPerBestSeed,
+        int maxPerCollection,
+        RecommendationRequestState? state)
+    {
+        DiscardCapped(candidates, selected, seedCounts, collectionCounts, maxPerBestSeed, maxPerCollection);
+        var settled = new bool[candidates.Count];
+        var bestIndex = -1;
+        var bestObjective = 0.0;
+
+        while (true)
+        {
+            var candidateIndex = FindBestUnsettledUpperBound(candidates, selected, settled, maximumRedundancy, lambda);
+            if (candidateIndex < 0)
+            {
+                break;
+            }
+
+            var upperBound = Objective(candidates[candidateIndex].Relevance, maximumRedundancy[candidateIndex], lambda);
+            if (bestIndex >= 0 && upperBound < bestObjective)
+            {
+                break;
+            }
+
+            RefreshCandidate(candidateIndex, candidates, maximumRedundancy, comparedPicks, picks, lambda, state);
+            var objective = Objective(candidates[candidateIndex].Relevance, maximumRedundancy[candidateIndex], lambda);
+            if (ShouldReplace(bestIndex, candidates[candidateIndex], objective, candidates, bestObjective))
+            {
+                bestIndex = candidateIndex;
+                bestObjective = objective;
+            }
+
+            settled[candidateIndex] = true;
+        }
+
+        return bestIndex;
+    }
+
+    private static void DiscardCapped(
+        IReadOnlyList<MmrCandidate> candidates,
+        bool[] selected,
         Dictionary<MovieId, int> seedCounts,
         Dictionary<int, int> collectionCounts,
         int maxPerBestSeed,
         int maxPerCollection)
     {
-        var bestIndex = -1;
-        var bestObjective = 0.0;
-
         for (var index = 0; index < candidates.Count; index++)
         {
-            if (selected[index])
-            {
-                continue;
-            }
-
-            if (IsCapped(candidates[index], seedCounts, collectionCounts, maxPerBestSeed, maxPerCollection))
+            if (!selected[index]
+                && IsCapped(candidates[index], seedCounts, collectionCounts, maxPerBestSeed, maxPerCollection))
             {
                 selected[index] = true;
+            }
+        }
+    }
+
+    private static int FindBestUnsettledUpperBound(
+        IReadOnlyList<MmrCandidate> candidates,
+        bool[] selected,
+        bool[] settled,
+        double[] maximumRedundancy,
+        double lambda)
+    {
+        var bestIndex = -1;
+        var bestUpperBound = 0.0;
+        for (var index = 0; index < candidates.Count; index++)
+        {
+            if (selected[index] || settled[index])
+            {
                 continue;
             }
 
-            var objective = Objective(candidates[index].Relevance, maximumRedundancy[index], lambda);
-
-            if (ShouldReplace(bestIndex, candidates[index], objective, candidates, bestObjective))
+            var upperBound = Objective(candidates[index].Relevance, maximumRedundancy[index], lambda);
+            if (bestIndex < 0 || upperBound > bestUpperBound)
             {
                 bestIndex = index;
-                bestObjective = objective;
+                bestUpperBound = upperBound;
             }
         }
 
         return bestIndex;
+    }
+
+    private static void RefreshCandidate(
+        int index,
+        IReadOnlyList<MmrCandidate> candidates,
+        double[] maximumRedundancy,
+        int[] comparedPicks,
+        List<PreparedMovie> picks,
+        double lambda,
+        RecommendationRequestState? state)
+    {
+        if (comparedPicks[index] >= picks.Count)
+        {
+            return;
+        }
+
+        if (state is null || lambda.Equals(1.0))
+        {
+            comparedPicks[index] = picks.Count;
+            return;
+        }
+
+        var prepared = state.GetOrPrepareLibrary(candidates[index].MovieId, candidates[index].Features);
+        for (var pickIndex = comparedPicks[index]; pickIndex < picks.Count; pickIndex++)
+        {
+            var similarity = state.ScoreValues(prepared, picks[pickIndex], state.NoCrowdContext).Score;
+            if (similarity > maximumRedundancy[index])
+            {
+                maximumRedundancy[index] = similarity;
+            }
+        }
+
+        comparedPicks[index] = picks.Count;
     }
 
     private static bool IsCapped(
@@ -175,37 +306,6 @@ public static class MmrSelector
         objective > bestObjective
         // ReSharper disable once CompareOfFloatsByEqualityOperator // exact objective equality drives the spec-mandated ID tie-break; no epsilon
         || (objective == bestObjective && candidate.MovieId.Value < bestCandidate.MovieId.Value);
-
-    private static void UpdateMaximumRedundancy(
-        IReadOnlyList<MmrCandidate> candidates,
-        bool[] selected,
-        double[] maximumRedundancy,
-        List<MovieFeatures> selectedFeatures,
-        RecommendationOptions options,
-        GenreWeights genreWeights,
-        IReadOnlyDictionary<string, double> keywordWeights)
-    {
-        var newest = selectedFeatures[^1];
-
-        for (var index = 0; index < candidates.Count; index++)
-        {
-            if (selected[index])
-            {
-                continue;
-            }
-
-            var similarity = SimilarityScorer.Score(
-                candidates[index].Features,
-                newest,
-                options,
-                genreWeights,
-                keywordWeights).Score;
-            if (similarity > maximumRedundancy[index])
-            {
-                maximumRedundancy[index] = similarity;
-            }
-        }
-    }
 
     private static void ValidateCandidates(IReadOnlyList<MmrCandidate> candidates)
     {
