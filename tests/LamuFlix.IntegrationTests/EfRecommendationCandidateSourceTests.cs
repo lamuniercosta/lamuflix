@@ -1015,7 +1015,8 @@ public sealed class EfRecommendationCandidateSourceTests(PostgresFixture fixture
                 ct);
         }
 
-        await using var db = fixture.CreateMigratedContext();
+        var interceptor = new RecordingCommandInterceptor();
+        await using var db = OpenInstrumentedContext(interceptor);
         var source = new EfRecommendationCandidateSource(
             db,
             new EfCandidateEvidenceStore(db, new FixedTimeProvider(Now)),
@@ -1029,6 +1030,9 @@ public sealed class EfRecommendationCandidateSourceTests(PostgresFixture fixture
         snapshot.AdmittedCards.ShouldNotBeNull();
         snapshot.AdmittedCards.Select(card => card.TmdbId).ShouldBe([901]);
         snapshot.Contributions.Count.ShouldBe(6);
+        interceptor.ReaderCommands.Count(command => command.Contains(
+            "outside_library_candidate_evidence",
+            StringComparison.Ordinal)).ShouldBe(1);
     }
 
     [Fact]

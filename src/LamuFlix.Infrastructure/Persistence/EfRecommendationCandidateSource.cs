@@ -144,14 +144,7 @@ public sealed class EfRecommendationCandidateSource(
 
         ct.ThrowIfCancellationRequested();
 
-        HashSet<int> libraryTmdbIds = [];
-        foreach (var movie in library)
-        {
-            if (movie.TmdbId is { } tmdbId)
-            {
-                libraryTmdbIds.Add(tmdbId);
-            }
-        }
+        var libraryTmdbIds = LibraryTmdbIds(library);
 
         var marked = await ReadMarkedContributionsAsync(choiceRows, chosenIds, libraryTmdbIds, ct);
         OutsideLibraryRecommendationContribution[] allContributions =
@@ -167,17 +160,11 @@ public sealed class EfRecommendationCandidateSource(
             return snapshot;
         }
 
-        var evidence = new Dictionary<int, CandidateImdbEvidence>();
-        foreach (var tmdbId in allContributions
-            .Select(contribution => contribution.TmdbId)
-            .Distinct())
-        {
-            ct.ThrowIfCancellationRequested();
-            if (await evidenceStore.ReadAsync(tmdbId, ct) is { } found)
-            {
-                evidence[tmdbId] = found;
-            }
-        }
+        var evidence = await evidenceStore.ReadManyAsync(
+            [.. allContributions
+                .Select(contribution => contribution.TmdbId)
+                .Distinct()],
+            ct);
 
         if (evidenceResolver is null || quotaOptions is null)
         {
@@ -453,6 +440,9 @@ public sealed class EfRecommendationCandidateSource(
             row.ReleaseYear,
             row.PosterPath);
 
+    private static HashSet<int> LibraryTmdbIds(IEnumerable<OutsideLibraryIdentityRow> library) =>
+        [.. library.Select(movie => movie.TmdbId).OfType<int>()];
+
     private static OutsideLibraryMovieIdentity ToIdentity(OutsideLibraryIdentityRow row) =>
         new(row.TmdbId, row.Title, row.ReleaseYear?.Value ?? row.ParsedReleaseYear?.Value);
 
@@ -471,48 +461,91 @@ public sealed class EfRecommendationCandidateSource(
         IReadOnlyList<MovieRecord> rows,
         IReadOnlyList<MovieRecommendationRecord> pairs)
     {
-        var tmdbIdByMovieId = new Dictionary<MovieId, int>();
-        var movieIdsByTmdbId = new Dictionary<int, List<MovieId>>();
-
-        foreach (var row in rows)
-        {
-            if (row.Id is not { } movieId || row.TmdbId is not { } tmdbId)
-            {
-                continue;
-            }
-
-            tmdbIdByMovieId[movieId] = tmdbId;
-            if (!movieIdsByTmdbId.TryGetValue(tmdbId, out var libraryIds))
-            {
-                libraryIds = [];
-                movieIdsByTmdbId[tmdbId] = libraryIds;
-            }
-
-            libraryIds.Add(movieId);
-        }
-
+        var (tmdbIdByMovieId, movieIdsByTmdbId) = BuildCrowdIndexes(rows);
         var links = new List<(MovieId First, MovieId Second)>();
         foreach (var pair in pairs)
         {
-            if (pair.SourceMovieId is not { } sourceId
-                || !tmdbIdByMovieId.TryGetValue(sourceId, out var sourceTmdbId)
-                || !movieIdsByTmdbId.TryGetValue(pair.RecommendedTmdbId, out var targets))
-            {
-                continue;
-            }
-
-            if (sourceTmdbId == pair.RecommendedTmdbId)
-            {
-                continue;
-            }
-
-            foreach (var target in targets)
-            {
-                links.Add((sourceId, target));
-            }
+            AddCrowdLinks(pair, tmdbIdByMovieId, movieIdsByTmdbId, links);
         }
 
         return CrowdLinks.Create(links);
+    }
+
+    private static (Dictionary<MovieId, int> TmdbIdByMovieId, Dictionary<int, List<MovieId>> MovieIdsByTmdbId)
+        BuildCrowdIndexes(IReadOnlyList<MovieRecord> rows)
+    {
+        var tmdbIdByMovieId = new Dictionary<MovieId, int>();
+        var movieIdsByTmdbId = new Dictionary<int, List<MovieId>>();
+        foreach (var row in rows)
+        {
+            IndexCrowdRow(row, tmdbIdByMovieId, movieIdsByTmdbId);
+        }
+
+        return (tmdbIdByMovieId, movieIdsByTmdbId);
+    }
+
+    private static void IndexCrowdRow(
+        MovieRecord row,
+        Dictionary<MovieId, int> tmdbIdByMovieId,
+        Dictionary<int, List<MovieId>> movieIdsByTmdbId)
+    {
+        if (row.Id is not { } movieId || row.TmdbId is not { } tmdbId)
+        {
+            return;
+        }
+
+        tmdbIdByMovieId[movieId] = tmdbId;
+        if (!movieIdsByTmdbId.TryGetValue(tmdbId, out var libraryIds))
+        {
+            libraryIds = [];
+            movieIdsByTmdbId[tmdbId] = libraryIds;
+        }
+
+        libraryIds.Add(movieId);
+    }
+
+    private static void AddCrowdLinks(
+        MovieRecommendationRecord pair,
+        Dictionary<MovieId, int> tmdbIdByMovieId,
+        Dictionary<int, List<MovieId>> movieIdsByTmdbId,
+        List<(MovieId First, MovieId Second)> links)
+    {
+        if (!TryGetCrowdTargets(pair, tmdbIdByMovieId, movieIdsByTmdbId, out var sourceId, out var targets)
+            || sourceId is null)
+        {
+            return;
+        }
+
+        foreach (var target in targets)
+        {
+            links.Add((sourceId, target));
+        }
+    }
+
+    private static bool TryGetCrowdTargets(
+        MovieRecommendationRecord pair,
+        Dictionary<MovieId, int> tmdbIdByMovieId,
+        Dictionary<int, List<MovieId>> movieIdsByTmdbId,
+        out MovieId? sourceId,
+        out List<MovieId> targets)
+    {
+        sourceId = null;
+        targets = [];
+        if (pair.SourceMovieId is not { } resolvedSourceId
+            || !tmdbIdByMovieId.TryGetValue(resolvedSourceId, out var sourceTmdbId)
+            || !movieIdsByTmdbId.TryGetValue(pair.RecommendedTmdbId, out var resolvedTargets))
+        {
+            return false;
+        }
+
+        if (sourceTmdbId == pair.RecommendedTmdbId)
+        {
+            return false;
+        }
+
+        sourceId = resolvedSourceId;
+        targets = resolvedTargets;
+        return true;
     }
 
     private static RecommendationLibraryEntry ToLibraryEntry(Movie movie, Vector? vector)
@@ -563,22 +596,14 @@ public sealed class EfRecommendationCandidateSource(
             return 0.0;
         }
 
-        var dot = 0.0;
-        var selectedNormSquared = 0.0;
-        var candidateNormSquared = 0.0;
-
-        for (var index = 0; index < selected.Length; index++)
+        if (!TryComputeCosineSums(
+                selected,
+                candidate,
+                out var dot,
+                out var selectedNormSquared,
+                out var candidateNormSquared))
         {
-            var left = selected[index];
-            var right = candidate[index];
-            if (!float.IsFinite(left) || !float.IsFinite(right))
-            {
-                return 0.0;
-            }
-
-            dot += left * right;
-            selectedNormSquared += left * left;
-            candidateNormSquared += right * right;
+            return 0.0;
         }
 
         if (selectedNormSquared <= 0.0 || candidateNormSquared <= 0.0)
@@ -587,6 +612,33 @@ public sealed class EfRecommendationCandidateSource(
         }
 
         return Math.Clamp(dot / (Math.Sqrt(selectedNormSquared) * Math.Sqrt(candidateNormSquared)), -1.0, 1.0);
+    }
+
+    private static bool TryComputeCosineSums(
+        float[] selected,
+        ImmutableArray<float> candidate,
+        out double dot,
+        out double selectedNormSquared,
+        out double candidateNormSquared)
+    {
+        dot = 0.0;
+        selectedNormSquared = 0.0;
+        candidateNormSquared = 0.0;
+        for (var index = 0; index < selected.Length; index++)
+        {
+            var left = selected[index];
+            var right = candidate[index];
+            if (!float.IsFinite(left) || !float.IsFinite(right))
+            {
+                return false;
+            }
+
+            dot += left * right;
+            selectedNormSquared += left * left;
+            candidateNormSquared += right * right;
+        }
+
+        return true;
     }
 
     private static Movie ToDomain(MovieRecord record)

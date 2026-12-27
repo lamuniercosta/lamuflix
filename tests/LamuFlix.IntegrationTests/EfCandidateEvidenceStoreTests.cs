@@ -1,9 +1,12 @@
 using System;
+using System.Data.Common;
+using System.Threading;
 using System.Threading.Tasks;
 using LamuFlix.Core.Features.Recommendations;
 using LamuFlix.Infrastructure.Persistence;
 using LamuFlix.Tests.Common;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Shouldly;
 using Xunit;
 
@@ -128,6 +131,80 @@ public sealed class EfCandidateEvidenceStoreTests(PostgresFixture fixture) : IAs
         (await context.CandidateEvidences.CountAsync(cancellationToken)).ShouldBe(0);
     }
 
+    [Fact]
+    public async Task ReadManyAsync_ExpiredAndUnparsableRows_AreOmittedWithOnlyExpiredDeleted()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        await using var context = fixture.CreateMigratedContext();
+        var store = new EfCandidateEvidenceStore(context, new FixedTimeProvider(Now));
+        await store.WriteAsync(201, Evidence(CandidateEvidenceOutcome.Complete, Now.AddDays(1)), ct);
+        await store.WriteAsync(202, Evidence(CandidateEvidenceOutcome.Complete, Now), ct);
+        await store.WriteAsync(203, Evidence(CandidateEvidenceOutcome.Complete, Now.AddDays(1)), ct);
+        await using var transaction = await context.Database.BeginTransactionAsync(ct);
+        await context.Database.ExecuteSqlRawAsync(
+            "ALTER TABLE outside_library_candidate_evidence DROP CONSTRAINT ck_candidate_evidence_durable_outcome",
+            ct);
+        const string invalidOutcome = "Unexpected";
+        await context.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE outside_library_candidate_evidence SET outcome = {invalidOutcome} WHERE tmdb_id = {203}",
+            ct);
+
+        // act
+        var evidence = await store.ReadManyAsync([201, 202, 203], ct);
+
+        // assert
+        evidence.Keys.ShouldBe([201]);
+        (await context.CandidateEvidences.AnyAsync(record => record.TmdbId == 202, ct)).ShouldBeFalse();
+        (await context.CandidateEvidences.AnyAsync(record => record.TmdbId == 203, ct)).ShouldBeTrue();
+        await transaction.RollbackAsync(ct);
+    }
+
+    [Fact]
+    public async Task ReadManyAsync_EmptyIds_SendsNoSql()
+    {
+        // arrange
+        var interceptor = new CommandCounterInterceptor();
+        var options = new DbContextOptionsBuilder<LamuFlixDbContext>()
+            .UseNpgsql(fixture.ConnectionString, postgres => postgres.UseVector())
+            .AddInterceptors(interceptor)
+            .Options;
+        await using var context = new LamuFlixDbContext(options);
+        var store = new EfCandidateEvidenceStore(context, new FixedTimeProvider(Now));
+
+        // act
+        var evidence = await store.ReadManyAsync([], TestContext.Current.CancellationToken);
+
+        // assert
+        evidence.ShouldBeEmpty();
+        interceptor.CommandCount.ShouldBe(0);
+    }
+
     private static CandidateImdbEvidence Evidence(CandidateEvidenceOutcome outcome, DateTimeOffset expiresAtUtc) =>
         new("tt0133093", 3, 8.7m, 120000, outcome, expiresAtUtc);
+
+    private sealed class CommandCounterInterceptor : DbCommandInterceptor
+    {
+        public int CommandCount { get; private set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            CommandCount++;
+            return ValueTask.FromResult(result);
+        }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            CommandCount++;
+            return ValueTask.FromResult(result);
+        }
+    }
 }

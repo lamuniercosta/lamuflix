@@ -1,7 +1,10 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using LamuFlix.Core.Features.Recommendations;
+using LamuFlix.Infrastructure.Persistence.Records;
 using Microsoft.EntityFrameworkCore;
 
 namespace LamuFlix.Infrastructure.Persistence;
@@ -9,6 +12,10 @@ namespace LamuFlix.Infrastructure.Persistence;
 public interface ICandidateEvidenceStore
 {
     Task<CandidateImdbEvidence?> ReadAsync(int tmdbId, CancellationToken cancellationToken);
+
+    Task<IReadOnlyDictionary<int, CandidateImdbEvidence>> ReadManyAsync(
+        IReadOnlyCollection<int> tmdbIds,
+        CancellationToken cancellationToken);
 
     Task WriteAsync(int tmdbId, CandidateImdbEvidence evidence, CancellationToken cancellationToken);
 }
@@ -40,14 +47,57 @@ internal sealed class EfCandidateEvidenceStore(
             return null;
         }
 
-        return new CandidateImdbEvidence(
+        return ToEvidence(record, outcome);
+    }
+
+    public async Task<IReadOnlyDictionary<int, CandidateImdbEvidence>> ReadManyAsync(
+        IReadOnlyCollection<int> tmdbIds,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(tmdbIds);
+        if (tmdbIds.Count == 0)
+        {
+            return new Dictionary<int, CandidateImdbEvidence>();
+        }
+
+        var now = timeProvider.GetUtcNow();
+        var records = await db.CandidateEvidences
+            .AsNoTracking()
+            .Where(evidence => tmdbIds.Contains(evidence.TmdbId))
+            .ToListAsync(cancellationToken);
+        var expiredIds = records
+            .Where(record => record.ExpiresAtUtc <= now)
+            .Select(record => record.TmdbId)
+            .ToArray();
+        if (expiredIds.Length > 0)
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"DELETE FROM outside_library_candidate_evidence WHERE tmdb_id = ANY ({expiredIds}) AND expires_at_utc <= {now}",
+                cancellationToken);
+        }
+
+        var evidenceByTmdbId = new Dictionary<int, CandidateImdbEvidence>();
+        foreach (var record in records)
+        {
+            if (record.ExpiresAtUtc > now && Enum.TryParse(record.Outcome, out CandidateEvidenceOutcome outcome))
+            {
+                evidenceByTmdbId[record.TmdbId] = ToEvidence(record, outcome);
+            }
+        }
+
+        return evidenceByTmdbId;
+    }
+
+    private static CandidateImdbEvidence ToEvidence(
+        CandidateEvidenceRecord record,
+        CandidateEvidenceOutcome outcome) =>
+        new(
             record.ImdbId,
             record.CollectionId,
             record.Rating,
             record.Votes,
             outcome,
             record.ExpiresAtUtc);
-    }
 
     public async Task WriteAsync(
         int tmdbId,
