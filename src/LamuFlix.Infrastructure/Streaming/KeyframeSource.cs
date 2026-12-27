@@ -18,10 +18,14 @@ internal sealed class KeyframeSource(
     TimeProvider timeProvider,
     IConcurrencyGate gate,
     string ffprobePath,
-    TimeSpan scanTimeout)
+    TimeSpan scanTimeout,
+    Func<string, IEbmlByteSource>? openSource = null)
 {
     private readonly ConcurrentDictionary<string, KeyframeIndex> cueCache = new();
     private readonly ConcurrentDictionary<string, SharedScan<KeyframeIndex>> scans = new();
+    private readonly Func<string, IEbmlByteSource> openCueSource =
+        openSource ?? (path => new EbmlFileSource(path));
+    private readonly ConcurrentDictionary<string, Lazy<Task<CuesReadResult>>> cueReads = new();
 
     internal string SidecarRoot => Path.Combine(scratchRoot, "hls-sidecars");
 
@@ -84,15 +88,10 @@ internal sealed class KeyframeSource(
             return cached;
         }
 
-        using (var source = new EbmlFileSource(fullPath))
+        var cueIndex = await ReadCuesSharedAsync(movieId, version, fullPath, cancellationToken).ConfigureAwait(false);
+        if (cueIndex is not null)
         {
-            var cues = MatroskaCuesReader.TryRead(source);
-            HlsStreamingLog.CuesRead(logger, movieId, version, cues.Status.ToString());
-            if (cues.Status == CuesReadStatus.Ok && cues.Index is not null)
-            {
-                cueCache[version] = cues.Index;
-                return cues.Index;
-            }
+            return cueIndex;
         }
 
         if (TryLoadSidecar(SidecarPath(version), version, out var sidecar))
@@ -113,6 +112,48 @@ internal sealed class KeyframeSource(
         {
             sharedScan.AcknowledgeFailure(scan);
             throw;
+        }
+    }
+
+    private async Task<KeyframeIndex?> ReadCuesSharedAsync(
+        int movieId,
+        string version,
+        string fullPath,
+        CancellationToken cancellationToken)
+    {
+        // The read is shared, so one caller cancelling must not cancel it for the others; the caller's token stays on WaitAsync only.
+        var cueTask = cueReads
+            .GetOrAdd(
+                version,
+                _ => new Lazy<Task<CuesReadResult>>(() => Task.Run(() => ReadCues(movieId, version, fullPath), CancellationToken.None)))
+            .Value;
+        var cues = await cueTask.WaitAsync(cancellationToken).ConfigureAwait(false);
+        return cues.Status == CuesReadStatus.Ok && cues.Index is not null ? cues.Index : null;
+    }
+
+    private CuesReadResult ReadCues(int movieId, string version, string fullPath)
+    {
+        try
+        {
+            if (cueCache.TryGetValue(version, out var cached))
+            {
+                return new CuesReadResult(CuesReadStatus.Ok, cached, string.Empty);
+            }
+
+            using var source = new EbmlBufferedSource(openCueSource(fullPath));
+            var cues = MatroskaCuesReader.TryRead(source);
+            HlsStreamingLog.CuesRead(logger, movieId, version, cues.Status.ToString());
+            if (cues.Status == CuesReadStatus.Ok && cues.Index is { } index)
+            {
+                cueCache[version] = index;
+            }
+
+            return cues;
+        }
+        finally
+        {
+            // ReSharper disable once CSharpWarnings::CS8601 -- the removed value is discarded, and the compiler accepts it.
+            cueReads.TryRemove(version, out _);
         }
     }
 

@@ -438,6 +438,171 @@ public sealed class KeyframeSourceTests
         File.Exists(keyframes.SidecarPath(SourceVersionIdentity.FromFile(source))).ShouldBeFalse();
     }
 
+    [Fact]
+    public async Task TryGetAsync_LargeCuesIndex_ReadsSameKeyframesWithFewInnerReads()
+    {
+        // arrange
+        using var root = new HlsTempRoot();
+        var source = root.WriteSource("movie.mkv");
+        var bytes = HlsCuesFixture.Create(20_000);
+        File.WriteAllBytes(source, bytes);
+        File.SetLastWriteTimeUtc(source, StartedAt.UtcDateTime);
+        var expected = MatroskaCuesReader.TryRead(new EbmlMemorySource(bytes));
+        var inner = new CountingEbmlSource(bytes);
+        var keyframes = new KeyframeSource(
+            root.Path,
+            new HlsScriptedRunner(),
+            new HlsRecordingLogger(),
+            new ManualTimeProvider(StartedAt),
+            new FakeConcurrencyGate(2),
+            "ffprobe",
+            TimeSpan.FromMinutes(5),
+            _ => inner);
+
+        // act
+        var index = await keyframes.TryGetAsync(42, source, TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        // assert
+        expected.Status.ShouldBe(CuesReadStatus.Ok, expected.Reason);
+        index.ShouldNotBeNull();
+        expected.Index!.Keyframes.Count.ShouldBeGreaterThan(5000);
+        index!.Keyframes.ShouldBe(expected.Index.Keyframes, tolerance: 0.000001);
+        index.Duration.ShouldBe(expected.Index.Duration, tolerance: 0.000001);
+        inner.Reads.Count.ShouldBeLessThan(30);
+    }
+
+    [Fact]
+    public async Task TryGetAsync_TwoConcurrentCallers_OpensSourceOnceAndBothGetIndex()
+    {
+        // arrange
+        using var root = new HlsTempRoot();
+        var source = root.WriteSource("movie.mkv");
+        var bytes = HlsCuesFixture.Create(6);
+        File.WriteAllBytes(source, bytes);
+        File.SetLastWriteTimeUtc(source, StartedAt.UtcDateTime);
+        using var release = new ManualResetEventSlim(false);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var opened = 0;
+        var inner = new CountingEbmlSource(bytes);
+        var keyframes = new KeyframeSource(
+            root.Path,
+            new HlsScriptedRunner(),
+            new HlsRecordingLogger(),
+            new ManualTimeProvider(StartedAt),
+            new FakeConcurrencyGate(2),
+            "ffprobe",
+            TimeSpan.FromMinutes(5),
+            _ =>
+            {
+                Interlocked.Increment(ref opened);
+                entered.TrySetResult();
+                // ReSharper disable once AccessToDisposedClosure -- the lambda completes before the using scope disposes release.
+                release.Wait(TimeSpan.FromSeconds(5)).ShouldBeTrue();
+                return inner;
+            });
+        var first = keyframes.TryGetAsync(42, source, TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        var second = keyframes.TryGetAsync(43, source, TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        // act
+        release.Set();
+        var indexes = await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        // assert
+        indexes[0].ShouldNotBeNull();
+        indexes[1].ShouldNotBeNull();
+        indexes[0]!.Keyframes.ShouldBe([0, 2, 4], tolerance: 0.000001);
+        indexes[1]!.Keyframes.ShouldBe([0, 2, 4], tolerance: 0.000001);
+        Volatile.Read(ref opened).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task TryGetAsync_FirstCallerCancelsWhileBlocked_SecondStillGetsIndex()
+    {
+        // arrange
+        using var root = new HlsTempRoot();
+        var source = root.WriteSource("movie.mkv");
+        var bytes = HlsCuesFixture.Create(6);
+        File.WriteAllBytes(source, bytes);
+        File.SetLastWriteTimeUtc(source, StartedAt.UtcDateTime);
+        using var release = new ManualResetEventSlim(false);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var opened = 0;
+        var inner = new CountingEbmlSource(bytes);
+        using var firstCancellation = new CancellationTokenSource();
+        var keyframes = new KeyframeSource(
+            root.Path,
+            new HlsScriptedRunner(),
+            new HlsRecordingLogger(),
+            new ManualTimeProvider(StartedAt),
+            new FakeConcurrencyGate(2),
+            "ffprobe",
+            TimeSpan.FromMinutes(5),
+            _ =>
+            {
+                Interlocked.Increment(ref opened);
+                entered.TrySetResult();
+                // ReSharper disable once AccessToDisposedClosure -- the lambda completes before the using scope disposes release.
+                release.Wait(TimeSpan.FromSeconds(5)).ShouldBeTrue();
+                return inner;
+            });
+        var first = keyframes.TryGetAsync(42, source, TimeSpan.FromSeconds(10), firstCancellation.Token);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        var second = keyframes.TryGetAsync(43, source, TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        // act
+        firstCancellation.Cancel();
+        await Should.ThrowAsync<OperationCanceledException>(async () =>
+            await first.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+        release.Set();
+        var index = await second.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        // assert
+        index.ShouldNotBeNull();
+        index!.Keyframes.ShouldBe([0, 2, 4], tolerance: 0.000001);
+        Volatile.Read(ref opened).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task TryGetAsync_OpenSourceThrowsFirstTime_NextCallSucceeds()
+    {
+        // arrange
+        using var root = new HlsTempRoot();
+        var source = root.WriteSource("movie.mkv");
+        var bytes = HlsCuesFixture.Create(6);
+        File.WriteAllBytes(source, bytes);
+        File.SetLastWriteTimeUtc(source, StartedAt.UtcDateTime);
+        var calls = 0;
+        var keyframes = new KeyframeSource(
+            root.Path,
+            new HlsScriptedRunner(),
+            new HlsRecordingLogger(),
+            new ManualTimeProvider(StartedAt),
+            new FakeConcurrencyGate(2),
+            "ffprobe",
+            TimeSpan.FromMinutes(5),
+            _ =>
+            {
+                if (Interlocked.Increment(ref calls) == 1)
+                {
+                    throw new IOException("scripted open failure");
+                }
+
+                return new CountingEbmlSource(bytes);
+            });
+
+        // act
+        var failure = await Should.ThrowAsync<IOException>(() =>
+            keyframes.TryGetAsync(42, source, TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        var index = await keyframes.TryGetAsync(42, source, TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        // assert
+        failure.Message.ShouldBe("scripted open failure");
+        index.ShouldNotBeNull();
+        index!.Keyframes.ShouldBe([0, 2, 4], tolerance: 0.000001);
+        Volatile.Read(ref calls).ShouldBe(2);
+    }
+
     private static string BuildScanJson(int frameCount, double stepSeconds)
     {
         var builder = new StringBuilder();
