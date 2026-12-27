@@ -84,25 +84,13 @@ public sealed class GenreWeights
 
     internal static double SimilaritySorted(string[] left, double[] leftWeights, string[] right, double[] rightWeights)
     {
-        var rightMissing = MissingFlags(left, right);
         var weights = new GenreMergeWeights(0.0, 0.0);
         var leftIndex = 0;
         var rightIndex = 0;
-        MergeOverlap(left, leftWeights, right, rightWeights, rightMissing, ref weights, ref leftIndex, ref rightIndex);
+        MergeOverlap(left, leftWeights, right, rightWeights, ref weights, ref leftIndex, ref rightIndex);
         DrainLeft(left, leftWeights, right, ref weights, ref leftIndex);
-        DrainRight(right, rightWeights, rightMissing, ref weights, ref rightIndex);
+        DrainRight(left, right, rightWeights, ref weights, ref rightIndex);
         return NormalizeMerge(weights);
-    }
-
-    private static bool[] MissingFlags(string[] left, string[] right)
-    {
-        var missing = new bool[right.Length];
-        for (var index = 0; index < right.Length; index++)
-        {
-            missing[index] = !ContainsGenre(left, right[index]);
-        }
-
-        return missing;
     }
 
     private static void MergeOverlap(
@@ -110,14 +98,13 @@ public sealed class GenreWeights
         double[] leftWeights,
         string[] right,
         double[] rightWeights,
-        bool[] rightMissing,
         ref GenreMergeWeights weights,
         ref int leftIndex,
         ref int rightIndex)
     {
         while (leftIndex < left.Length && rightIndex < right.Length)
         {
-            if (!rightMissing[rightIndex])
+            if (ContainsGenre(left, right[rightIndex]))
             {
                 rightIndex++;
             }
@@ -143,11 +130,11 @@ public sealed class GenreWeights
         }
     }
 
-    private static void DrainRight(string[] right, double[] rightWeights, bool[] rightMissing, ref GenreMergeWeights weights, ref int rightIndex)
+    private static void DrainRight(string[] left, string[] right, double[] rightWeights, ref GenreMergeWeights weights, ref int rightIndex)
     {
         while (rightIndex < right.Length)
         {
-            if (rightMissing[rightIndex])
+            if (!ContainsGenre(left, right[rightIndex]))
             {
                 weights = AddRightMember(weights, rightWeights[rightIndex]);
             }

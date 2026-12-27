@@ -20,18 +20,7 @@ public static class SeedCollectionGrouper
         GenreWeights genreWeights,
         KeywordCounts keywordCounts)
     {
-        ArgumentNullException.ThrowIfNull(candidates);
-        ArgumentNullException.ThrowIfNull(mmrOrder);
-        ArgumentNullException.ThrowIfNull(seedFeatures);
-        ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(genreWeights);
-        ArgumentNullException.ThrowIfNull(keywordCounts);
-
-        if (take < 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(take), take, "Take cannot be negative.");
-        }
-
+        ValidateArguments(candidates, mmrOrder, seedFeatures, take, options, genreWeights, keywordCounts);
         if (seedFeatures.CollectionId is not { } collectionId)
         {
             return mmrOrder;
@@ -43,9 +32,70 @@ public static class SeedCollectionGrouper
             return mmrOrder;
         }
 
-        var keywordWeights = SimilarityScorer.PrepareKeywordWeights(options, keywordCounts);
+        var state = new RecommendationRequestState(options, genreWeights, keywordCounts, CrowdScoring.Disabled);
+        return GroupMatches(matches, mmrOrder, state.PrepareSeed(seedFeatures), take, state);
+    }
+
+    internal static ImmutableList<MovieId> GroupWithState(
+        IReadOnlyList<MmrCandidate> candidates,
+        ImmutableList<MovieId> mmrOrder,
+        MovieFeatures seedFeatures,
+        int take,
+        RecommendationOptions options,
+        GenreWeights genreWeights,
+        KeywordCounts keywordCounts,
+        PerSeedScoringContext context,
+        PreparedMovie seedPrepared)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(seedPrepared);
+        ValidateArguments(candidates, mmrOrder, seedFeatures, take, options, genreWeights, keywordCounts);
+        if (seedFeatures.CollectionId is not { } collectionId)
+        {
+            return mmrOrder;
+        }
+
+        var matches = MatchingCandidates(candidates, collectionId);
+        if (matches.Count == 0)
+        {
+            return mmrOrder;
+        }
+
+        var state = context.GetState(options);
+        return GroupMatches(matches, mmrOrder, seedPrepared, take, state);
+    }
+
+    private static void ValidateArguments(
+        IReadOnlyList<MmrCandidate> candidates,
+        ImmutableList<MovieId> mmrOrder,
+        MovieFeatures seedFeatures,
+        int take,
+        RecommendationOptions options,
+        GenreWeights genreWeights,
+        KeywordCounts keywordCounts)
+    {
+        ArgumentNullException.ThrowIfNull(candidates);
+        ArgumentNullException.ThrowIfNull(mmrOrder);
+        ArgumentNullException.ThrowIfNull(seedFeatures);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(genreWeights);
+        ArgumentNullException.ThrowIfNull(keywordCounts);
+
+        if (take < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(take), take, "Take cannot be negative.");
+        }
+    }
+
+    private static ImmutableList<MovieId> GroupMatches(
+        List<MmrCandidate> matches,
+        ImmutableList<MovieId> mmrOrder,
+        PreparedMovie seed,
+        int take,
+        RecommendationRequestState state)
+    {
         var blockSize = Math.Min(Math.Min(MaximumBlockSize, take), matches.Count);
-        var block = Rank(seedFeatures, matches, options, genreWeights, keywordWeights, blockSize);
+        var block = Rank(seed, matches, state, blockSize);
         if (block.Count == 0)
         {
             return mmrOrder;
@@ -72,23 +122,17 @@ public static class SeedCollectionGrouper
     }
 
     private static List<MovieId> Rank(
-        MovieFeatures seedFeatures,
+        PreparedMovie seed,
         List<MmrCandidate> matches,
-        RecommendationOptions options,
-        GenreWeights genreWeights,
-        IReadOnlyDictionary<string, double> keywordWeights,
+        RecommendationRequestState state,
         int blockSize)
     {
         var ranked = new List<(MovieId MovieId, double Score)>(matches.Count);
 
         foreach (var candidate in matches)
         {
-            var score = SimilarityScorer.Score(
-                seedFeatures,
-                candidate.Features,
-                options,
-                genreWeights,
-                keywordWeights).Score;
+            var prepared = state.GetOrPrepareLibrary(candidate.MovieId, candidate.Features);
+            var score = state.ScoreValues(seed, prepared, state.NoCrowdContext).Score;
             ranked.Add((candidate.MovieId, score));
         }
 
