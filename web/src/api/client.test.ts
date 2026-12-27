@@ -267,7 +267,7 @@ describe('typed API client', () => {
     server.use(http.get('*/api/people', () => HttpResponse.json(people)));
 
     // act
-    const ok = await client.GET('/api/people');
+    const ok = await client.GET('/api/people', { params: { query: { role: 'actor' } } });
 
     // assert
     expect(ok.error).toBeUndefined();
@@ -277,7 +277,7 @@ describe('typed API client', () => {
     server.use(http.get('*/api/people', () => problemResponse(422)));
 
     // act
-    const failed = await client.GET('/api/people');
+    const failed = await client.GET('/api/people', { params: { query: { role: 'actor' } } });
 
     // assert
     expect(failed.response.status).toBe(422);

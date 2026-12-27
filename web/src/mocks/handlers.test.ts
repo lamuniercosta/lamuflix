@@ -59,7 +59,7 @@ describe('generated MSW handlers', () => {
       params: { path: { id: 1 } },
     });
     const genreList = await client.GET('/api/genres');
-    const peopleList = await client.GET('/api/people');
+    const peopleList = await client.GET('/api/people', { params: { query: { role: 'actor' } } });
     const directorList = await client.GET('/api/directors');
     const thumbnail = await client.GET('/api/movies/{id}/thumbnail', {
       params: { path: { id: 1 } },
@@ -249,7 +249,7 @@ describe('generated MSW handlers', () => {
       label: 'GetPeople 422',
       status: 422,
       register: () => server.use(http.get('*/api/people', () => problemResponse(422))),
-      invoke: () => client.GET('/api/people'),
+      invoke: () => client.GET('/api/people', { params: { query: { role: 'actor' } } }),
     },
   ];
 

@@ -237,6 +237,68 @@ public sealed class EfMovieCatalog(LamuFlixDbContext dbContext) : IMovieCatalog
         return facets;
     }
 
+    public Task<IReadOnlyList<PersonFacet>> LookupPeopleAsync(PersonLookup lookup, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(lookup);
+        return lookup switch
+        {
+            PersonLookup.Search search => SearchPeopleAsync(search, ct),
+            PersonLookup.ByIds ids => GetPeopleByIdsAsync(ids, ct),
+            PersonLookup.MovieCast cast => GetMovieCastPeopleAsync(cast.MovieId, ct),
+            _ => throw new ArgumentOutOfRangeException(nameof(lookup), lookup, null),
+        };
+    }
+
+    private async Task<IReadOnlyList<PersonFacet>> SearchPeopleAsync(PersonLookup.Search search, CancellationToken ct)
+    {
+        var pattern = MovieRecordQueryExtensions.LikePattern(search.Text);
+        var facets = await dbContext.Actors.AsNoTracking()
+            .Where(actor => EF.Functions.ILike(actor.Name, pattern, "\\"))
+            .OrderBy(actor => actor.Name)
+            .ThenBy(actor => actor.Id)
+            .Take(search.Limit)
+            .Select(actor => new PersonFacet(actor.Id, actor.Name))
+            .ToArrayAsync(ct);
+        return facets;
+    }
+
+    private async Task<IReadOnlyList<PersonFacet>> GetPeopleByIdsAsync(PersonLookup.ByIds lookup, CancellationToken ct)
+    {
+        var ids = lookup.Ids.ToArray();
+        var facets = await dbContext.Actors.AsNoTracking()
+            .Where(actor => ids.Contains(actor.Id))
+            .OrderBy(actor => actor.Name)
+            .ThenBy(actor => actor.Id)
+            .Select(actor => new PersonFacet(actor.Id, actor.Name))
+            .ToArrayAsync(ct);
+        return facets;
+    }
+
+    private async Task<IReadOnlyList<PersonFacet>> GetMovieCastPeopleAsync(int movieId, CancellationToken ct)
+    {
+        var rows = await dbContext.Database.SqlQuery<PersonRow>($"""
+            SELECT actors.id AS "Id", actors.name AS "Name"
+            FROM actors
+            WHERE lower(btrim(normalize(actors.name, NFC))) IN (
+                SELECT lower(btrim(normalize(cast_member.name, NFC)))
+                FROM movie_actors
+                JOIN actors AS cast_member ON cast_member.id = movie_actors.actor_id
+                WHERE movie_actors.movie_id = {movieId}
+                UNION
+                SELECT lower(btrim(normalize(unnest(movies.tmdb_cast_order), NFC)))
+                FROM movies
+                WHERE movies.id = {movieId}
+                UNION
+                SELECT lower(btrim(normalize(cast_member.name, NFC)))
+                FROM movie_tmdb_cast
+                JOIN actors AS cast_member ON cast_member.id = movie_tmdb_cast.actor_id
+                WHERE movie_tmdb_cast.movie_id = {movieId}
+            )
+            ORDER BY actors.name, actors.id
+            """).ToArrayAsync(ct);
+        return [.. rows.Select(row => new PersonFacet(row.Id, row.Name))];
+    }
+
     public async Task<IReadOnlyList<DirectorFacet>> GetDirectorsAsync(CancellationToken ct)
     {
         var facets = await dbContext.Directors.AsNoTracking()
@@ -341,5 +403,14 @@ internal sealed class GenreCountRow
     public string? Genre { get; set; }
 
     public long MovieCount { get; set; }
+}
+// ReSharper restore UnusedAutoPropertyAccessor.Global
+
+// ReSharper disable UnusedAutoPropertyAccessor.Global // EF SqlQuery materialization sets these properties reflectively.
+internal sealed class PersonRow
+{
+    public int Id { get; set; }
+
+    public string Name { get; set; } = string.Empty;
 }
 // ReSharper restore UnusedAutoPropertyAccessor.Global

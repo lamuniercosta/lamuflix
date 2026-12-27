@@ -826,6 +826,52 @@ public sealed class OpenApiContractTests(ApiHostFactory factory) : IClassFixture
     }
 
     [Fact]
+    public async Task Document_GetPeople_DocumentsActorRoleAndSelectors()
+    {
+        // arrange
+        await using var development = CreateDevelopmentHost();
+        using var client = development.CreateClient();
+
+        // act
+        var document = await GenerateDocumentAsync(client);
+        using var parsed = JsonDocument.Parse(document);
+        var operation = parsed.RootElement.GetProperty("paths")
+            .GetProperty("/api/people")
+            .GetProperty("get");
+        var parameters = operation.GetProperty("parameters").EnumerateArray()
+            .ToDictionary(
+                parameter => parameter.GetProperty("name").GetString()
+                    ?? throw new InvalidOperationException("OpenAPI parameter is missing a name."),
+                StringComparer.Ordinal);
+
+        // assert
+        parameters.Keys.ShouldBe(["role", "search", "limit", "actorIds", "movieId"], ignoreOrder: true);
+        RequiredQuery(parameters["role"]).ShouldBeTrue();
+        parameters["role"].GetProperty("schema").GetProperty("enum").EnumerateArray()
+            .Select(item => item.GetString()).ShouldBe(["actor"]);
+        OptionalQuery(parameters["search"]);
+        parameters["search"].GetProperty("schema").GetProperty("maxLength").GetInt32().ShouldBe(200);
+        OptionalQuery(parameters["limit"]);
+        parameters["limit"].GetProperty("schema").GetProperty("default").GetInt32().ShouldBe(8);
+        parameters["limit"].GetProperty("schema").GetProperty("minimum").GetInt32().ShouldBe(1);
+        parameters["limit"].GetProperty("schema").GetProperty("maximum").GetInt32().ShouldBe(50);
+        OptionalQuery(parameters["actorIds"]);
+        var actorIdsStyle = parameters["actorIds"].TryGetProperty("style", out var styleElement)
+            ? styleElement.GetString()
+            : "form";
+        actorIdsStyle.ShouldBe("form");
+        var actorIdsExplode = parameters["actorIds"].TryGetProperty("explode", out var explodeElement)
+            ? explodeElement.GetBoolean()
+            : true;
+        actorIdsExplode.ShouldBeTrue();
+        var actorIdsSchema = parameters["actorIds"].GetProperty("schema");
+        actorIdsSchema.GetProperty("type").GetString().ShouldBe("array");
+        actorIdsSchema.GetProperty("items").GetProperty("type").GetString().ShouldBe("integer");
+        OptionalQuery(parameters["movieId"]);
+        parameters["movieId"].GetProperty("schema").GetProperty("type").GetString().ShouldBe("integer");
+    }
+
+    [Fact]
     public async Task Document_GetRecommendations_DocumentsOptionalTakeBoundsDtoArrayAndProblemResponses()
     {
         // arrange
@@ -1044,7 +1090,7 @@ public sealed class OpenApiContractTests(ApiHostFactory factory) : IClassFixture
         pageSchema.GetProperty("type").GetString().ShouldBe("integer");
         pageSchema.GetProperty("default").GetInt32().ShouldBe(1);
         pageSchema.GetProperty("minimum").GetInt32().ShouldBe(1);
-        (pageSchema.GetProperty("description").GetString() ?? string.Empty).ShouldContain("Positive Int32");
+        DescriptionOf(pageSchema).ShouldContain("Positive Int32");
 
         var pageSizeSchema = parameters["pageSize"].GetProperty("schema");
         pageSizeSchema.GetProperty("type").GetString().ShouldBe("integer");
@@ -1063,9 +1109,9 @@ public sealed class OpenApiContractTests(ApiHostFactory factory) : IClassFixture
         var seedItems = seedSchema.GetProperty("items");
         seedItems.GetProperty("type").GetString().ShouldBe("string");
         seedItems.GetProperty("pattern").GetString().ShouldBe("^(movie|tmdb):[1-9][0-9]*$");
-        (seedSchema.GetProperty("description").GetString() ?? string.Empty).ShouldContain("movie:<id>");
-        (seedSchema.GetProperty("description").GetString() ?? string.Empty).ShouldContain("tmdb:<id>");
-        (seedSchema.GetProperty("description").GetString() ?? string.Empty).ShouldContain("Repeatable");
+        DescriptionOf(seedSchema).ShouldContain("movie:<id>");
+        DescriptionOf(seedSchema).ShouldContain("tmdb:<id>");
+        DescriptionOf(seedSchema).ShouldContain("Repeatable");
 
         var decadeSchema = parameters["decade"].GetProperty("schema");
         decadeSchema.GetProperty("type").GetString().ShouldBe("array");
@@ -1073,9 +1119,9 @@ public sealed class OpenApiContractTests(ApiHostFactory factory) : IClassFixture
         decadeItems.GetProperty("type").GetString().ShouldBe("integer");
         decadeItems.GetProperty("minimum").GetInt32().ShouldBe(1000);
         decadeItems.GetProperty("maximum").GetInt32().ShouldBe(9990);
-        (decadeSchema.GetProperty("description").GetString() ?? string.Empty).ShouldContain("four-digit");
-        (decadeSchema.GetProperty("description").GetString() ?? string.Empty).ShouldContain("divisible by ten");
-        (decadeSchema.GetProperty("description").GetString() ?? string.Empty).ShouldContain("Repeatable");
+        DescriptionOf(decadeSchema).ShouldContain("four-digit");
+        DescriptionOf(decadeSchema).ShouldContain("divisible by ten");
+        DescriptionOf(decadeSchema).ShouldContain("Repeatable");
 
         var responses = operation.GetProperty("responses");
         responses.EnumerateObject().Select(response => response.Name)
@@ -1561,6 +1607,9 @@ public sealed class OpenApiContractTests(ApiHostFactory factory) : IClassFixture
         parameter.GetProperty("in").GetString().ShouldBe("query");
         return parameter.TryGetProperty("required", out var required) && required.GetBoolean();
     }
+
+    private static string DescriptionOf(JsonElement schema) =>
+        schema.GetProperty("description").GetString() ?? string.Empty;
 
     private static void OptionalQuery(JsonElement parameter)
     {

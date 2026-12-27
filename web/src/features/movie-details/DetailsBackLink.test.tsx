@@ -1,6 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
+import { people } from '../../mocks/fixtures';
+import { server } from '../../test/server';
 import DetailsBackLink from './DetailsBackLink';
 
 function renderLink(href: string) {
@@ -41,6 +44,40 @@ describe('DetailsBackLink', () => {
     expect(
       await screen.findByRole('link', { name: 'Library (Timothée Chalamet)' }),
     ).toBeInTheDocument();
+  });
+
+  it('does not request people when the href has no actor ids', async () => {
+    const requests: string[] = [];
+    server.use(
+      http.get('*/api/people', ({ request }) => {
+        requests.push(request.url);
+        return HttpResponse.json(people);
+      }),
+    );
+    renderLink('/?genreIds=2');
+
+    expect(await screen.findByRole('link', { name: 'Library (Sci-Fi)' })).toBeInTheDocument();
+    await waitFor(() => expect(requests).toHaveLength(0));
+  });
+
+  it('looks up only the actor ids in the href', async () => {
+    const requests: URL[] = [];
+    server.use(
+      http.get('*/api/people', ({ request }) => {
+        requests.push(new URL(request.url));
+        return HttpResponse.json(people);
+      }),
+    );
+    renderLink('/?actorIds=1');
+
+    expect(
+      await screen.findByRole('link', { name: 'Library (Timothée Chalamet)' }),
+    ).toBeInTheDocument();
+    expect(requests).toHaveLength(1);
+    expect(requests[0].searchParams.get('role')).toBe('actor');
+    expect(requests[0].searchParams.getAll('actorIds')).toEqual(['1']);
+    expect(requests[0].searchParams.get('search')).toBeNull();
+    expect(requests[0].searchParams.get('movieId')).toBeNull();
   });
 
   it('leaves out a genre id the lookup does not know', async () => {

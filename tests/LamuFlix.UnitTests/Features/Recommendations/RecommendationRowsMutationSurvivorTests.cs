@@ -721,6 +721,8 @@ public sealed class RecommendationRowsMutationSurvivorTests
 
         public Task<IReadOnlyList<PersonFacet>> GetPeopleAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<PersonFacet>>([]);
 
+        public Task<IReadOnlyList<PersonFacet>> LookupPeopleAsync(PersonLookup lookup, CancellationToken ct) => Task.FromResult<IReadOnlyList<PersonFacet>>([]);
+
         public Task<IReadOnlyList<DirectorFacet>> GetDirectorsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<DirectorFacet>>([]);
     }
 

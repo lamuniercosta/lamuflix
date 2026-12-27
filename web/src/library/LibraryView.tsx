@@ -10,7 +10,7 @@ import {
 } from '../features/library/filterQuery';
 import type { FilterQuery } from '../features/library/filterQuery';
 import type { components } from '../api/types';
-import { actorPeopleParams } from './peopleQuery';
+import { actorIdsParams, fetchPeople } from './peopleQuery';
 import LibraryBrowseView from './LibraryBrowseView';
 import LibraryErrorBoundary from './LibraryErrorBoundary';
 import './library.css';
@@ -32,6 +32,17 @@ function FolderCollectionDtoList(value: unknown): FolderCollectionDto[] {
 
 function PersonDtoList(value: unknown): PersonDto[] {
   return Array.isArray(value) ? (value as PersonDto[]) : [];
+}
+
+function mergeActorNames(
+  current: ReadonlyMap<string, string>,
+  actors: readonly PersonDto[],
+): ReadonlyMap<string, string> {
+  const next = new Map(current);
+  for (const actor of actors) {
+    next.set(String(actor.id), String(actor.name ?? ''));
+  }
+  return next;
 }
 
 function DirectorDtoList(value: unknown): DirectorDto[] {
@@ -174,18 +185,41 @@ export default function LibraryView({
     },
   });
 
+  const [knownActorNames, setKnownActorNames] = useState<ReadonlyMap<string, string>>(
+    () => new Map(),
+  );
+  const rememberActorName = useCallback((id: string, name: string) => {
+    setKnownActorNames((current) =>
+      current.get(id) === name ? current : new Map(current).set(id, name),
+    );
+  }, []);
+
+  const selectedActorIds = (query.actorIds ?? []).map(String);
   const actorsQuery = useQuery({
-    queryKey: ['people', 'actor'],
-    queryFn: async () => {
-      const { data, error } = await client.GET('/api/people', {
-        params: actorPeopleParams(),
-      });
-      if (error) {
-        throw new Error('Cast could not be loaded.');
+    queryKey: ['people', 'actorIds', selectedActorIds],
+    enabled: selectedActorIds.length > 0,
+    queryFn: async ({ signal }) => {
+      try {
+        return await fetchPeople(actorIdsParams(selectedActorIds), signal);
+      } catch (error) {
+        throw signal.aborted ? error : new Error('Cast could not be loaded.');
       }
-      return data;
     },
   });
+
+  const [prevActorsData, setPrevActorsData] = useState(actorsQuery.data);
+  if (actorsQuery.data !== prevActorsData) {
+    setPrevActorsData(actorsQuery.data);
+    setKnownActorNames((current) => mergeActorNames(current, PersonDtoList(actorsQuery.data)));
+  }
+
+  const knownActors = useMemo<PersonDto[]>(() => {
+    const names = new Map(knownActorNames);
+    for (const actor of PersonDtoList(actorsQuery.data)) {
+      names.set(String(actor.id), String(actor.name ?? ''));
+    }
+    return [...names.entries()].map(([id, name]) => ({ id: Number(id), name }) as PersonDto);
+  }, [knownActorNames, actorsQuery.data]);
 
   return (
     <LibraryErrorBoundary resetKey={apiUrl} clearFilters={handleClearFilters}>
@@ -203,7 +237,8 @@ export default function LibraryView({
         onOpenMovie={onOpenMovie}
         genres={GenreDtoList(genresQuery.data)}
         folderCollections={FolderCollectionDtoList(folderCollectionsQuery.data)}
-        actors={PersonDtoList(actorsQuery.data)}
+        actors={knownActors}
+        onActorNameKnown={rememberActorName}
         directors={DirectorDtoList(directorsQuery.data)}
         genresError={genresQuery.error}
         folderCollectionsError={folderCollectionsQuery.error}

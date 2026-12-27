@@ -19,9 +19,14 @@ public static class MovieRecordQueryExtensions
             return query;
         }
 
-        var escaped = text.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
-        return query.Where(movie => EF.Functions.ILike(movie.Title, $"%{escaped}%", "\\"));
+        return query.Where(movie => EF.Functions.ILike(movie.Title, LikePattern(text), "\\"));
     }
+
+    internal static string LikePattern(string text) =>
+        $"%{EscapeLikeText(text)}%";
+
+    private static string EscapeLikeText(string text) =>
+        text.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
 
     public static IQueryable<MovieRecord> WhereGenres(this IQueryable<MovieRecord> query, ImmutableArray<int> ids) =>
         ids.IsDefaultOrEmpty ? query : query.Where(movie => movie.Genres.Any(genre => ids.Contains(genre.Id)));

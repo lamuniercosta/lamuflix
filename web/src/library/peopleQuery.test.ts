@@ -1,15 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { ACTOR_PEOPLE_QUERY, actorPeopleParams } from './peopleQuery';
+import { actorIdsParams, actorSearchParams, movieCastParams } from './peopleQuery';
 
-describe('peopleQuery actor directory', () => {
-  it('supplies the role=actor query the endpoint requires', () => {
-    expect(ACTOR_PEOPLE_QUERY).toEqual({ role: 'actor' });
-    expect(actorPeopleParams()).toEqual({ query: { role: 'actor' } });
+describe('peopleQuery scoped lookups', () => {
+  it('builds an actorIds lookup with role=actor', () => {
+    expect(actorIdsParams(['2', 1])).toEqual({
+      query: { role: 'actor', actorIds: [2, 1] },
+    });
   });
 
-  it('hands back a fresh params object so callers cannot corrupt the literal', () => {
-    const first = actorPeopleParams();
-    expect(first).not.toBe(actorPeopleParams());
-    expect(first.query).toBe(ACTOR_PEOPLE_QUERY);
+  it('builds a search lookup with the requested limit', () => {
+    expect(actorSearchParams('Ada', 8)).toEqual({
+      query: { role: 'actor', search: 'Ada', limit: 8 },
+    });
+  });
+
+  it('builds a movie cast lookup by movieId', () => {
+    expect(movieCastParams(7)).toEqual({
+      query: { role: 'actor', movieId: 7 },
+    });
   });
 });

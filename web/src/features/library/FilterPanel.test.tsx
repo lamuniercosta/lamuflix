@@ -1,11 +1,14 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render as renderRtl, screen, waitFor, within } from '@testing-library/react';
 import React from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { http, HttpResponse } from 'msw';
 import { act } from '@testing-library/react';
 import type { components } from '../../api/types';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import FilterPanel from './FilterPanel';
 import { navigate } from '../app-navigation/appNavigation';
 import { currentYearExtent, parseFilterQuery, YEAR_MIN_EXTENT } from './filterQuery';
+import { server } from '../../test/server';
 
 type GenreDto = components['schemas']['GenreDto'];
 type PersonDto = components['schemas']['PersonDto'];
@@ -16,6 +19,15 @@ function genre(value: Partial<GenreDto>): GenreDto {
 
 function person(value: Partial<PersonDto>): PersonDto {
   return { id: 1, name: 'Person', ...value } as PersonDto;
+}
+
+function render(ui: React.ReactElement) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return renderRtl(ui, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
 }
 
 describe('FilterPanel', () => {
@@ -60,31 +72,84 @@ describe('FilterPanel', () => {
     expect(action.compareDocumentPosition(zoo) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('filters cast suggestions by typed text and sorts them by name', () => {
-    render(
-      <FilterPanel
-        genres={[]}
-        actors={[person({ id: 2, name: 'Zoe' }), person({ id: 1, name: 'Zack' })]}
-      />,
+  it('queries cast search after typing and shows the matching names', async () => {
+    const requests: URL[] = [];
+    server.use(
+      http.get('*/api/people', ({ request }) => {
+        requests.push(new URL(request.url));
+        return HttpResponse.json([person({ id: 1, name: 'Zack' }), person({ id: 2, name: 'Zoe' })]);
+      }),
     );
+    render(<FilterPanel genres={[]} />);
 
+    expect(screen.queryByText('No matching cast members.')).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Add a cast member'), { target: { value: 'z' } });
-    const zack = screen.getByRole('button', { name: 'Zack' });
+    expect(requests).toHaveLength(0);
+
+    const zack = await screen.findByRole('button', { name: 'Zack' });
     const zoe = screen.getByRole('button', { name: 'Zoe' });
     expect(zack.compareDocumentPosition(zoe) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-
-    fireEvent.change(screen.getByLabelText('Add a cast member'), { target: { value: 'Zo' } });
-    expect(screen.queryByRole('button', { name: 'Zack' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Zoe' })).toBeInTheDocument();
+    expect(requests).toHaveLength(1);
+    expect(requests[0].searchParams.get('role')).toBe('actor');
+    expect(requests[0].searchParams.get('search')).toBe('z');
+    expect(requests[0].searchParams.get('limit')).toBe('8');
   });
 
-  it('keeps selected cast members as chips while the search text changes', () => {
+  it('hides stale suggestions without a no-match note while the next search is held back', async () => {
+    server.use(
+      http.get('*/api/people', async ({ request }) => {
+        const search = new URL(request.url).searchParams.get('search');
+        if (search === 'zz') {
+          await new Promise(() => {});
+        }
+        return HttpResponse.json([person({ id: 3, name: 'Tom Hanks' })]);
+      }),
+    );
+    render(<FilterPanel genres={[]} />);
+
+    fireEvent.change(screen.getByLabelText('Add a cast member'), { target: { value: 'tom' } });
+    expect(await screen.findByRole('button', { name: 'Tom Hanks' })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Add a cast member'), { target: { value: 'zz' } });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    });
+    expect(screen.queryByRole('button', { name: 'Tom Hanks' })).not.toBeInTheDocument();
+    expect(screen.queryByText('No matching cast members.')).not.toBeInTheDocument();
+  });
+
+  it('shows no no-match note for new text before its answer arrives', async () => {
+    server.use(
+      http.get('*/api/people', async ({ request }) => {
+        const search = new URL(request.url).searchParams.get('search');
+        if (search === 'to') {
+          await new Promise(() => {});
+        }
+        return HttpResponse.json([]);
+      }),
+    );
+    render(<FilterPanel genres={[]} />);
+
+    fireEvent.change(screen.getByLabelText('Add a cast member'), { target: { value: 'x' } });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    });
+    expect(await screen.findByText('No matching cast members.')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Add a cast member'), { target: { value: 'to' } });
+    expect(screen.queryByText('No matching cast members.')).not.toBeInTheDocument();
+  });
+
+  it('keeps selected cast members as chips while the search text changes', async () => {
     const onChange = vi.fn();
+    server.use(
+      http.get('*/api/people', () => HttpResponse.json([person({ id: 1, name: 'Aaron' })])),
+    );
     render(
       <FilterPanel
         query={{ actorIds: [2] }}
         genres={[]}
-        actors={[person({ id: 1, name: 'Aaron' }), person({ id: 2, name: 'Zoe' })]}
+        actors={[person({ id: 2, name: 'Zoe' })]}
         onChange={onChange}
       />,
     );
@@ -93,10 +158,9 @@ describe('FilterPanel', () => {
     expect(within(selected).getByText('Zoe')).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Add a cast member'), { target: { value: 'Aar' } });
-    // selected actors persist in the list even when filtered from view
     expect(within(selected).getByText('Zoe')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Aaron' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Aaron' }));
     expect(onChange).toHaveBeenCalled();
     const last = onChange.mock.calls.at(-1)?.[0];
     expect(last.actorIds.map(String)).toEqual(['2', '1']);
@@ -345,7 +409,7 @@ describe('FilterPanel', () => {
     expect(screen.getByLabelText('Add a cast member')).toBeInTheDocument();
   });
 
-  it('shows independent cast error and keeps genres usable', () => {
+  it('shows independent cast error and keeps genres and cast field usable', () => {
     render(
       <FilterPanel
         castError={new Error('cast failed')}
@@ -354,6 +418,7 @@ describe('FilterPanel', () => {
     );
     expect(screen.getByText(/Cast could not be loaded/i)).toBeInTheDocument();
     expect(screen.getByText('Action')).toBeInTheDocument();
+    expect(screen.getByLabelText('Add a cast member')).toBeInTheDocument();
   });
 
   it('shows Collapse only when a handler is given and calls it', () => {
@@ -1254,5 +1319,146 @@ describe('FilterPanel director combobox', () => {
     fireEvent.blur(input, { relatedTarget: document.body });
 
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  });
+
+  it('shows the empty message only after a finished search with no match', async () => {
+    let release: (() => void) | undefined;
+    server.use(
+      http.get('*/api/people', async () => {
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        return HttpResponse.json([]);
+      }),
+    );
+    render(<FilterPanel />);
+
+    fireEvent.change(screen.getByLabelText('Add a cast member'), { target: { value: 'zz' } });
+    await waitFor(() => expect(release).toBeTypeOf('function'));
+    expect(screen.queryByText('No matching cast members.')).not.toBeInTheDocument();
+
+    release?.();
+    expect(await screen.findByText('No matching cast members.')).toBeInTheDocument();
+  });
+
+  it('keeps the last results while the next cast search loads', async () => {
+    const requests: string[] = [];
+    let holdSecond: (() => void) | undefined;
+    server.use(
+      http.get('*/api/people', async ({ request }) => {
+        const search = new URL(request.url).searchParams.get('search') ?? '';
+        requests.push(search);
+        if (search === 'ab') {
+          await new Promise<void>((resolve) => {
+            holdSecond = resolve;
+          });
+        }
+        return HttpResponse.json([
+          person({ id: search.length, name: search === 'a' ? 'Match ab' : `Match ${search}` }),
+        ]);
+      }),
+    );
+    render(<FilterPanel />);
+
+    fireEvent.change(screen.getByLabelText('Add a cast member'), { target: { value: 'a' } });
+    expect(await screen.findByRole('button', { name: 'Match ab' })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Add a cast member'), { target: { value: 'ab' } });
+    await waitFor(() => expect(requests).toContain('ab'));
+    expect(screen.getByRole('button', { name: 'Match ab' })).toBeInTheDocument();
+
+    holdSecond?.();
+    expect(await screen.findByRole('button', { name: 'Match ab' })).toBeInTheDocument();
+  });
+
+  it('ignores a stale cast search response and cancels its request', async () => {
+    let resolveStale: ((response: Response) => void) | undefined;
+    let staleSignal: AbortSignal | undefined;
+    server.use(
+      http.get('*/api/people', async ({ request }) => {
+        const search = new URL(request.url).searchParams.get('search');
+        if (search === 'a') {
+          staleSignal = request.signal;
+          return new Promise<Response>((resolve) => {
+            resolveStale = resolve;
+          });
+        }
+        return HttpResponse.json([person({ id: 2, name: 'Abe' })]);
+      }),
+    );
+    render(<FilterPanel />);
+
+    fireEvent.change(screen.getByLabelText('Add a cast member'), { target: { value: 'a' } });
+    await waitFor(() => expect(resolveStale).toBeTypeOf('function'));
+    fireEvent.change(screen.getByLabelText('Add a cast member'), { target: { value: 'ab' } });
+    expect(await screen.findByRole('button', { name: 'Abe' })).toBeInTheDocument();
+
+    resolveStale?.(HttpResponse.json([person({ id: 1, name: 'Zed' })]));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(screen.queryByRole('button', { name: 'Zed' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Abe' })).toBeInTheDocument();
+    expect(staleSignal?.aborted).toBe(true);
+  });
+
+  it('excludes selected actors and asks for eight plus the selected count', async () => {
+    const requests: URL[] = [];
+    const results = [
+      person({ id: 1, name: 'Aaron' }),
+      person({ id: 2, name: 'Abby' }),
+      person({ id: 3, name: 'Adam' }),
+      person({ id: 4, name: 'Alan' }),
+      person({ id: 5, name: 'Alex' }),
+      person({ id: 6, name: 'Alice' }),
+      person({ id: 7, name: 'Alma' }),
+      person({ id: 8, name: 'Amos' }),
+      person({ id: 9, name: 'Andy' }),
+      person({ id: 10, name: 'Anna' }),
+    ];
+    server.use(
+      http.get('*/api/people', ({ request }) => {
+        requests.push(new URL(request.url));
+        return HttpResponse.json(results);
+      }),
+    );
+    render(
+      <FilterPanel
+        query={{ actorIds: [1, 2] }}
+        actors={[person({ id: 1, name: 'Aaron' }), person({ id: 2, name: 'Abby' })]}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText('Add a cast member'), { target: { value: 'a' } });
+    expect(await screen.findByRole('button', { name: 'Adam' })).toBeInTheDocument();
+    expect(requests[0].searchParams.get('limit')).toBe('10');
+    expect(screen.queryByRole('button', { name: 'Aaron' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Abby' })).not.toBeInTheDocument();
+    expect(
+      screen.getAllByRole('button', { name: /^(Adam|Alan|Alex|Alice|Alma|Amos|Andy|Anna)$/ }),
+    ).toHaveLength(8);
+  });
+
+  it('shows the cast error then retries on the next typed search', async () => {
+    let calls = 0;
+    server.use(
+      http.get('*/api/people', () => {
+        calls += 1;
+        if (calls === 1) {
+          return new HttpResponse(null, { status: 500 });
+        }
+        return HttpResponse.json([person({ id: 4, name: 'Ada' })]);
+      }),
+    );
+    render(<FilterPanel />);
+    const input = screen.getByLabelText('Add a cast member');
+
+    fireEvent.change(input, { target: { value: 'Ada' } });
+    expect(await screen.findByText(/Cast could not be loaded/i)).toBeInTheDocument();
+    expect(input).toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: 'Ad' } });
+    expect(await screen.findByRole('button', { name: 'Ada' })).toBeInTheDocument();
+    expect(calls).toBe(2);
   });
 });

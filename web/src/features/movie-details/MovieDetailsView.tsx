@@ -30,9 +30,10 @@ import {
 import { matchPersonIds } from './movieDetailsLabels';
 import {
   EnrichmentRequestError,
+  invalidateMovieDetails,
   useDetailsEnrichmentBridge,
   useLibraryEnrichmentStatus,
-  usePeopleLookup,
+  useMovieCastPeople,
   useRequestEnrichment,
   type EnrichmentStatus,
 } from './movieDetailsQueries';
@@ -167,11 +168,11 @@ function MovieDetailsViewInner({
   const showMatchManually = hasMetadata && currentStatus !== 'Pending';
   useEffect(() => {
     if (libraryStatus === 'Enriched' && !hasMetadata) {
-      void detailsClient.invalidateQueries({ queryKey: ['movieDetails', movieId] });
+      void invalidateMovieDetails(detailsClient, movieId);
     }
   }, [libraryStatus, hasMetadata, detailsClient, movieId]);
 
-  const people = usePeopleLookup();
+  const people = useMovieCastPeople(movieId);
   const peopleList: readonly PersonDto[] = people.data ?? [];
   const deleteMutation = useDeleteMovie(movieId);
   const feedbackClients = useMemo(
