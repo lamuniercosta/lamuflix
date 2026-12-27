@@ -66,8 +66,9 @@ internal static class FacetEndpoints
         CancellationToken cancellationToken)
     {
         EnsureActorRole(httpRequest.Query);
+        var lookup = PeopleLookupParser.Parse(httpRequest.Query);
 
-        var people = await handler.HandleAsync(new GetPeopleQuery(), cancellationToken);
+        var people = await handler.HandleAsync(new GetPeopleQuery { Lookup = lookup }, cancellationToken);
         return TypedResults.Ok(people.Select(person => new PersonDto(person.Id, person.Name)).ToArray());
     }
 

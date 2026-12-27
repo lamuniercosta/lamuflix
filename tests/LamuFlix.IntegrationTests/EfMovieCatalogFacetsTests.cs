@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using LamuFlix.Core.Domain;
+using LamuFlix.Core.Library;
 using LamuFlix.Core.Options;
 using LamuFlix.Core.Ports;
 using LamuFlix.Infrastructure.Persistence;
@@ -334,6 +335,251 @@ public sealed class EfMovieCatalogFacetsTests(PostgresFixture fixture) : IAsyncL
 
         // assert
         facets.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task LookupPeopleAsync_Search_MatchesCaseAndAccentsAndOrdersByNameThenId()
+    {
+        // arrange
+        await using var context = fixture.CreateMigratedContext();
+        var lead = new ActorRecord { Name = "Timothée Chalamet" };
+        var leadAgain = new ActorRecord { Name = "Timothée Chalamet" };
+        var zoe = new ActorRecord { Name = "Zoe Saldaña" };
+        context.Actors.AddRange(lead, leadAgain, zoe);
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        var catalog = new EfMovieCatalog(context);
+
+        // act
+        var accented = await catalog.LookupPeopleAsync(
+            new PersonLookup.Search("timothée", 8),
+            TestContext.Current.CancellationToken);
+        var asciiCase = await catalog.LookupPeopleAsync(
+            new PersonLookup.Search("ZOE", 8),
+            TestContext.Current.CancellationToken);
+
+        // assert
+        accented.Select(facet => facet.Id).ShouldBe([lead.Id, leadAgain.Id]);
+        accented.Select(facet => facet.Name).ShouldBe(["Timothée Chalamet", "Timothée Chalamet"]);
+        asciiCase.Select(facet => facet.Id).ShouldBe([zoe.Id]);
+    }
+
+    [Fact]
+    public async Task LookupPeopleAsync_Search_TreatsLikeWildcardsAndBackslashLiterally()
+    {
+        // arrange
+        await using var context = fixture.CreateMigratedContext();
+        var percent = new ActorRecord { Name = "100% Real" };
+        var percentDecoy = new ActorRecord { Name = "100X Real" };
+        var underscore = new ActorRecord { Name = "A_B" };
+        var underscoreDecoy = new ActorRecord { Name = "AXB" };
+        var backslash = new ActorRecord { Name = "Back\\Slash" };
+        var backslashDecoy = new ActorRecord { Name = "BackXSlash" };
+        context.Actors.AddRange(percent, percentDecoy, underscore, underscoreDecoy, backslash, backslashDecoy);
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        var catalog = new EfMovieCatalog(context);
+
+        // act
+        var percentMatch = await catalog.LookupPeopleAsync(
+            new PersonLookup.Search("100%", 8),
+            TestContext.Current.CancellationToken);
+        var underscoreMatch = await catalog.LookupPeopleAsync(
+            new PersonLookup.Search("_", 8),
+            TestContext.Current.CancellationToken);
+        var backslashMatch = await catalog.LookupPeopleAsync(
+            new PersonLookup.Search("\\", 8),
+            TestContext.Current.CancellationToken);
+
+        // assert
+        percentMatch.Select(facet => facet.Id).ShouldBe([percent.Id]);
+        underscoreMatch.Select(facet => facet.Id).ShouldBe([underscore.Id]);
+        backslashMatch.Select(facet => facet.Id).ShouldBe([backslash.Id]);
+    }
+
+    [Fact]
+    public async Task LookupPeopleAsync_Search_AppliesLimitAfterNameThenIdOrdering()
+    {
+        // arrange
+        await using var context = fixture.CreateMigratedContext();
+        var ada = new ActorRecord { Name = "Ada" };
+        var adaAgain = new ActorRecord { Name = "Ada" };
+        var alan = new ActorRecord { Name = "Alan" };
+        context.Actors.AddRange(ada, adaAgain, alan);
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        var catalog = new EfMovieCatalog(context);
+
+        // act
+        var limited = await catalog.LookupPeopleAsync(
+            new PersonLookup.Search("a", 2),
+            TestContext.Current.CancellationToken);
+        var all = await catalog.LookupPeopleAsync(
+            new PersonLookup.Search("a", 8),
+            TestContext.Current.CancellationToken);
+
+        // assert
+        limited.Select(facet => facet.Id).ShouldBe([ada.Id, adaAgain.Id]);
+        all.Select(facet => facet.Name).ShouldBe(["Ada", "Ada", "Alan"]);
+    }
+
+    [Fact]
+    public async Task LookupPeopleAsync_ByIds_LeavesUnknownIdsOutAndOrdersByNameThenId()
+    {
+        // arrange
+        await using var context = fixture.CreateMigratedContext();
+        var zoe = new ActorRecord { Name = "Zoe" };
+        var ada = new ActorRecord { Name = "Ada" };
+        var adaAgain = new ActorRecord { Name = "Ada" };
+        context.Actors.AddRange(zoe, ada, adaAgain);
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        var catalog = new EfMovieCatalog(context);
+
+        // act
+        var facets = await catalog.LookupPeopleAsync(
+            new PersonLookup.ByIds([zoe.Id, 999999, adaAgain.Id, ada.Id]),
+            TestContext.Current.CancellationToken);
+
+        // assert
+        facets.Select(facet => facet.Name).ShouldBe(["Ada", "Ada", "Zoe"]);
+        facets.Select(facet => facet.Id).ShouldBe([ada.Id, adaAgain.Id, zoe.Id]);
+    }
+
+    [Fact]
+    public async Task LookupPeopleAsync_MovieCast_MatchesNormalizedNamesAndIncludesFullCast()
+    {
+        // arrange
+        await using var context = fixture.CreateMigratedContext();
+        var lead = new ActorRecord { Name = "Timothée Chalamet" };
+        var duplicate = new ActorRecord { Name = "Timothée Chalamet" };
+        var padded = new ActorRecord { Name = "  timothée chalamet  " };
+        var decomposed = new ActorRecord { Name = "Timothe\u0301e Chalamet" };
+        var fullCastOnly = new ActorRecord { Name = "Full Cast Only" };
+        var unrelated = new ActorRecord { Name = "Zoe" };
+        context.Actors.AddRange(lead, duplicate, padded, decomposed, fullCastOnly, unrelated);
+        var movie = MovieCatalogSeed.Create("Dune", "people-movie-cast");
+        movie.Actors.Add(lead);
+        movie.FullCast.Add(fullCastOnly);
+        context.Movies.Add(movie);
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        var catalog = new EfMovieCatalog(context);
+
+        // act
+        var facets = await catalog.LookupPeopleAsync(
+            new PersonLookup.MovieCast(movie.Id.ShouldNotBeNull().Value),
+            TestContext.Current.CancellationToken);
+
+        // assert
+        facets.Select(facet => facet.Id).ShouldBe(
+            [lead.Id, duplicate.Id, padded.Id, decomposed.Id, fullCastOnly.Id],
+            ignoreOrder: true);
+        facets.ShouldNotContain(facet => facet.Id == unrelated.Id);
+    }
+
+    [Fact]
+    public async Task LookupPeopleAsync_MovieCast_IncludesNameOnlyInTmdbCastOrder()
+    {
+        // arrange
+        await using var context = fixture.CreateMigratedContext();
+        var orderOnly = new ActorRecord { Name = "Order Only" };
+        var baseActor = new ActorRecord { Name = "Base Actor" };
+        context.Actors.AddRange(orderOnly, baseActor);
+        var movie = MovieCatalogSeed.Create("Dune", "people-movie-cast-order");
+        movie.TmdbCastOrder = ["  order only  "];
+        movie.Actors.Add(baseActor);
+        context.Movies.Add(movie);
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        var catalog = new EfMovieCatalog(context);
+
+        // act
+        var facets = await catalog.LookupPeopleAsync(
+            new PersonLookup.MovieCast(movie.Id.ShouldNotBeNull().Value),
+            TestContext.Current.CancellationToken);
+
+        // assert
+        facets.Select(facet => facet.Id).ShouldBe([orderOnly.Id, baseActor.Id], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task LookupPeopleAsync_MovieCast_IncludesNameOnlyInMovieTmdbCastWhenCastOrderNull()
+    {
+        // arrange
+        await using var context = fixture.CreateMigratedContext();
+        var fullCastOnly = new ActorRecord { Name = "Full Cast Only" };
+        var unrelated = new ActorRecord { Name = "Zoe" };
+        context.Actors.AddRange(fullCastOnly, unrelated);
+        var movie = MovieCatalogSeed.Create("Dune", "people-movie-cast-full");
+        movie.TmdbCastOrder = null;
+        movie.FullCast.Add(fullCastOnly);
+        context.Movies.Add(movie);
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        var catalog = new EfMovieCatalog(context);
+
+        // act
+        var facets = await catalog.LookupPeopleAsync(
+            new PersonLookup.MovieCast(movie.Id.ShouldNotBeNull().Value),
+            TestContext.Current.CancellationToken);
+
+        // assert
+        facets.Select(facet => facet.Id).ShouldBe([fullCastOnly.Id]);
+    }
+
+    [Fact]
+    public async Task LookupPeopleAsync_MovieCast_UnknownMovie_ReturnsEmpty()
+    {
+        // arrange
+        await using var context = fixture.CreateMigratedContext();
+        context.Actors.Add(new ActorRecord { Name = "Ada" });
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        var catalog = new EfMovieCatalog(context);
+
+        // act
+        var facets = await catalog.LookupPeopleAsync(
+            new PersonLookup.MovieCast(999999),
+            TestContext.Current.CancellationToken);
+
+        // assert
+        facets.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task LookupPeopleAsync_EachSelector_ExecutesOneSqlCommand()
+    {
+        // arrange
+        await using var seed = fixture.CreateMigratedContext();
+        var actor = new ActorRecord { Name = "Ada" };
+        var movie = MovieCatalogSeed.Create("One", "people-single-command");
+        movie.Actors.Add(actor);
+        seed.Movies.Add(movie);
+        await seed.SaveChangesAsync(TestContext.Current.CancellationToken);
+        var connectionString = fixture.ConnectionString;
+        connectionString.ShouldNotBeNullOrWhiteSpace();
+        var interceptor = new CommandCaptureInterceptor();
+        var options = new DbContextOptionsBuilder<LamuFlixDbContext>()
+            .UseNpgsql(connectionString, optionsBuilder => optionsBuilder.UseVector())
+            .AddInterceptors(interceptor)
+            .Options;
+        await using var context = new LamuFlixDbContext(options);
+        var catalog = new EfMovieCatalog(context);
+
+        // act
+        interceptor.Commands.Clear();
+        _ = await catalog.LookupPeopleAsync(
+            new PersonLookup.Search("Ada", 8),
+            TestContext.Current.CancellationToken);
+        var searchCommands = interceptor.Commands.Count;
+        interceptor.Commands.Clear();
+        _ = await catalog.LookupPeopleAsync(
+            new PersonLookup.ByIds([actor.Id]),
+            TestContext.Current.CancellationToken);
+        var idsCommands = interceptor.Commands.Count;
+        interceptor.Commands.Clear();
+        _ = await catalog.LookupPeopleAsync(
+            new PersonLookup.MovieCast(movie.Id.ShouldNotBeNull().Value),
+            TestContext.Current.CancellationToken);
+        var movieCommands = interceptor.Commands.Count;
+
+        // assert
+        searchCommands.ShouldBe(1);
+        idsCommands.ShouldBe(1);
+        movieCommands.ShouldBe(1);
     }
 
     [Fact]

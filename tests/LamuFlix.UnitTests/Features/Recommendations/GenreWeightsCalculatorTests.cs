@@ -216,6 +216,9 @@ public sealed class GenreWeightsCalculatorTests
         public Task<IReadOnlyList<PersonFacet>> GetPeopleAsync(CancellationToken ct) =>
             throw new NotSupportedException();
 
+        public Task<IReadOnlyList<PersonFacet>> LookupPeopleAsync(PersonLookup lookup, CancellationToken ct) =>
+            throw new NotSupportedException();
+
         public Task<IReadOnlyList<DirectorFacet>> GetDirectorsAsync(CancellationToken ct) =>
             throw new NotSupportedException();
     }

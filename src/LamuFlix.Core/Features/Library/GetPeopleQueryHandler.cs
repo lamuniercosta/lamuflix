@@ -12,5 +12,7 @@ public sealed class GetPeopleQueryHandler(IMovieCatalog catalog)
     public Task<IReadOnlyList<PersonFacet>> HandleAsync(
         GetPeopleQuery query,
         CancellationToken cancellationToken) =>
-        catalog.GetPeopleAsync(cancellationToken);
+        query.Lookup is null
+            ? catalog.GetPeopleAsync(cancellationToken)
+            : catalog.LookupPeopleAsync(query.Lookup, cancellationToken);
 }

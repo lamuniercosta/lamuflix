@@ -123,20 +123,122 @@ describe('LibraryView composition', () => {
     expect(observed).toBe('text=dune&genreIds=1&sort=Title&direction=Ascending&page=1&pageSize=20');
   });
 
-  it('requests the people lookup with role=actor through the shared helper', async () => {
-    const recorded: (string | null)[] = [];
+  it('does not request people on Library load without selected actors', async () => {
+    const requested: string[] = [];
     server.use(
       http.get('*/api/people', ({ request }) => {
-        recorded.push(new URL(request.url).searchParams.get('role'));
+        requested.push(request.url);
         return HttpResponse.json(successPeople);
       }),
     );
 
     renderLibraryView();
     await screen.findByText('Dune');
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(requested).toHaveLength(0);
+  });
 
-    await waitFor(() => expect(recorded.length).toBeGreaterThan(0));
-    recorded.forEach((role) => expect(role).toBe('actor'));
+  it('fetches only the selected actor names for chips and the cast panel', async () => {
+    window.history.replaceState({}, '', '/?actorIds=1&actorIds=2');
+    const requests: URL[] = [];
+    server.use(
+      http.get('*/api/people', ({ request }) => {
+        requests.push(new URL(request.url));
+        return HttpResponse.json(successPeople);
+      }),
+    );
+
+    renderLibraryView();
+    await screen.findByText('Dune');
+    const selected = screen.getByRole('list', { name: 'Selected cast' });
+    expect(await within(selected).findByText('Timothée Chalamet')).toBeInTheDocument();
+    expect(within(selected).getByText('Rebecca Ferguson')).toBeInTheDocument();
+    await waitFor(() => expect(requests.length).toBeGreaterThan(0));
+    requests.forEach((url) => {
+      expect(url.searchParams.get('role')).toBe('actor');
+      expect(url.searchParams.getAll('actorIds')).toEqual(['1', '2']);
+      expect(url.searchParams.get('search')).toBeNull();
+      expect(url.searchParams.get('movieId')).toBeNull();
+    });
+  });
+
+  it('shows a picked cast chip name immediately without an unknown flash', async () => {
+    server.use(
+      http.get('*/api/people', ({ request }) => {
+        const search = new URL(request.url).searchParams.get('search');
+        if (search === 'Ada') {
+          return HttpResponse.json([{ id: 7, name: 'Ada Lovelace' }]);
+        }
+        return HttpResponse.json([{ id: 7, name: 'Ada Lovelace' }]);
+      }),
+    );
+
+    renderLibraryView();
+    await screen.findByText('Dune');
+    fireEvent.change(screen.getByLabelText('Add a cast member'), { target: { value: 'Ada' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Ada Lovelace' }));
+
+    const selected = screen.getByRole('list', { name: 'Selected cast' });
+    expect(within(selected).getByText('Ada Lovelace')).toBeInTheDocument();
+    expect(screen.queryByText(/Unknown cast member/)).not.toBeInTheDocument();
+  });
+
+  it('keeps loaded and just-picked cast names in chips and selected cast while the next lookup is held back', async () => {
+    window.history.replaceState({}, '', '/?actorIds=1');
+    let rejectHeldLookup: ((reason?: unknown) => void) | undefined;
+    server.use(
+      http.get('*/api/people', async ({ request }) => {
+        const url = new URL(request.url);
+        if (url.searchParams.get('search') === 'Ada') {
+          return HttpResponse.json([{ id: 7, name: 'Ada Lovelace' }]);
+        }
+        const ids = url.searchParams.getAll('actorIds');
+        if (ids.length > 1) {
+          await new Promise((_, reject) => {
+            rejectHeldLookup = reject;
+          });
+        }
+        return HttpResponse.json([{ id: 1, name: 'Timothée Chalamet' }]);
+      }),
+    );
+
+    renderLibraryView();
+    await screen.findByText('Dune');
+    const selected = screen.getByRole('list', { name: 'Selected cast' });
+    expect(await within(selected).findByText('Timothée Chalamet')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Add a cast member'), { target: { value: 'Ada' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Ada Lovelace' }));
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(within(selected).getByText('Timothée Chalamet')).toBeInTheDocument();
+    expect(within(selected).getByText('Ada Lovelace')).toBeInTheDocument();
+    expect(screen.getAllByText('Timothée Chalamet').length).toBeGreaterThan(1);
+    expect(screen.getAllByText('Ada Lovelace').length).toBeGreaterThan(1);
+    expect(screen.queryByText(/Unknown cast member/)).not.toBeInTheDocument();
+
+    await act(async () => {
+      rejectHeldLookup?.(new Error('held lookup failed'));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(within(selected).getByText('Timothée Chalamet')).toBeInTheDocument();
+    expect(within(selected).getByText('Ada Lovelace')).toBeInTheDocument();
+    expect(screen.getAllByText('Ada Lovelace').length).toBeGreaterThan(1);
+    expect(screen.queryByText(/Unknown cast member/)).not.toBeInTheDocument();
+  });
+
+  it('keeps the movie grid working when the selected cast lookup fails', async () => {
+    window.history.replaceState({}, '', '/?actorIds=1');
+    server.use(http.get('*/api/people', () => new HttpResponse(null, { status: 500 })));
+
+    renderLibraryView();
+    expect(await screen.findByText('Dune')).toBeInTheDocument();
+    expect(await screen.findByText('Cast could not be loaded.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Add a cast member')).toBeInTheDocument();
   });
 
   it('shows loading frames and stable controls before movie data resolves', async () => {

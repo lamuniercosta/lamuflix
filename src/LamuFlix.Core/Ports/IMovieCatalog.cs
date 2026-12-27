@@ -22,6 +22,8 @@ public interface IMovieCatalog
 
     Task<IReadOnlyList<PersonFacet>> GetPeopleAsync(CancellationToken ct);
 
+    Task<IReadOnlyList<PersonFacet>> LookupPeopleAsync(PersonLookup lookup, CancellationToken ct);
+
     Task<IReadOnlyList<DirectorFacet>> GetDirectorsAsync(CancellationToken ct);
 }
 

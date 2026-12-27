@@ -1335,6 +1335,13 @@ public sealed class LibraryEndpointsTests(ApiHostFactory factory) : IClassFixtur
             return Task.FromResult<IReadOnlyList<PersonFacet>>([]);
         }
 
+        public Task<IReadOnlyList<PersonFacet>> LookupPeopleAsync(PersonLookup lookup, CancellationToken ct)
+        {
+            ArgumentNullException.ThrowIfNull(lookup);
+            ct.ThrowIfCancellationRequested();
+            return Task.FromResult<IReadOnlyList<PersonFacet>>([]);
+        }
+
         public Task<IReadOnlyList<DirectorFacet>> GetDirectorsAsync(CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();

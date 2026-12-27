@@ -9,7 +9,7 @@ import {
 import { client } from '../../api/client';
 import type { components } from '../../api/types';
 import { invalidateBrowseMovies, markRowPending } from '../../library/libraryQueries';
-import { actorPeopleParams } from '../../library/peopleQuery';
+import { actorIdsParams, fetchPeople, movieCastParams } from '../../library/peopleQuery';
 import type { EnrichmentStatusSubscription } from '../../library/useEnrichmentStatus';
 
 type BrowseMoviesResponse = components['schemas']['BrowseMoviesResponse'];
@@ -34,19 +34,19 @@ export function useGenresLookup() {
   });
 }
 
-export function usePeopleLookup() {
+export function useMovieCastPeople(movieId: ActorId) {
   return useQuery({
-    queryKey: ['detailsPeople'],
-    queryFn: async ({ signal }) => {
-      const { data, error, response } = await client.GET('/api/people', {
-        params: actorPeopleParams(),
-        signal,
-      });
-      if (error || !data) {
-        throw new Error(`People request failed (${response.status})`);
-      }
-      return data;
-    },
+    queryKey: ['detailsPeople', 'movieCast', String(movieId)],
+    queryFn: async ({ signal }) => fetchPeople(movieCastParams(movieId), signal),
+  });
+}
+
+export function usePeopleByIds(actorIds: readonly ActorId[]) {
+  const ids = actorIds.map(String);
+  return useQuery({
+    queryKey: ['detailsPeople', 'actorIds', ids],
+    enabled: ids.length > 0,
+    queryFn: async ({ signal }) => fetchPeople(actorIdsParams(ids), signal),
   });
 }
 
@@ -163,6 +163,16 @@ export function useMatchImdbId(movieId: ActorId, libraryClient: QueryClient) {
   });
 }
 
+export function invalidateMovieDetails(
+  detailsClient: QueryClient,
+  movieId: ActorId,
+): Promise<void> {
+  return Promise.all([
+    detailsClient.invalidateQueries({ queryKey: ['movieDetails', movieId] }),
+    detailsClient.invalidateQueries({ queryKey: ['detailsPeople', 'movieCast', String(movieId)] }),
+  ]).then(() => undefined);
+}
+
 function refreshAfterPendingMark(
   libraryClient: QueryClient,
   detailsClient: QueryClient,
@@ -173,7 +183,7 @@ function refreshAfterPendingMark(
     markRowPending(current, id),
   );
   invalidateBrowseMovies(libraryClient);
-  void detailsClient.invalidateQueries({ queryKey: ['movieDetails', movieId] });
+  void invalidateMovieDetails(detailsClient, movieId);
 }
 
 export function readLibraryEnrichmentStatus(
@@ -214,7 +224,7 @@ export function useDetailsEnrichmentBridge(
       if (notification.kind === 'event' && String(notification.payload.id) !== String(movieId)) {
         return;
       }
-      void detailsClient.invalidateQueries({ queryKey: ['movieDetails', movieId] }).catch(() => {});
+      void invalidateMovieDetails(detailsClient, movieId).catch(() => {});
     });
   }, [subscription, detailsClient, movieId]);
 }

@@ -96,6 +96,7 @@ export interface LibraryBrowseViewProps {
   directorsError?: unknown;
   directorsLoading?: boolean;
   onRetryDirectors?: () => void;
+  onActorNameKnown?: (id: string, name: string) => void;
 }
 
 export function LibraryBrowseView({
@@ -120,6 +121,7 @@ export function LibraryBrowseView({
   directorsError,
   directorsLoading,
   onRetryDirectors,
+  onActorNameKnown,
 }: LibraryBrowseViewProps) {
   const filters = useMemo(() => buildBrowseParams(query, currentYear), [query, currentYear]);
   const watchlistActive = inWatchlist || isWatchlistFlag(query.inWatchlist);
@@ -300,6 +302,7 @@ export function LibraryBrowseView({
             directorError={directorsError}
             directorLoading={directorsLoading}
             onRetryDirectors={onRetryDirectors}
+            onActorNameKnown={onActorNameKnown}
             integrated={integrated}
             showTitleSearch={!integrated}
             showSort={false}

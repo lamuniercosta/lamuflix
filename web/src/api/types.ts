@@ -1501,6 +1501,15 @@ export interface operations {
   };
   /** List the stored actor people. */
   GetPeople: {
+    parameters: {
+      query: {
+        role: "actor";
+        search?: string;
+        limit?: number;
+        actorIds?: number[];
+        movieId?: number;
+      };
+    };
     responses: {
       /** @description OK */
       200: {

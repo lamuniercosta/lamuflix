@@ -109,6 +109,7 @@ builder.Services.AddOpenApi("v1", static options =>
     options.AddDocumentTransformer<EnrichmentHubSchemaTransformer>();
     options.AddOperationTransformer<BrowseMoviesOperationTransformer>();
     options.AddOperationTransformer<RecommendationsOperationTransformer>();
+    options.AddOperationTransformer<PeopleOperationTransformer>();
     options.AddOperationTransformer<StreamProblemOperationTransformer>();
 });
 var app = builder.Build();

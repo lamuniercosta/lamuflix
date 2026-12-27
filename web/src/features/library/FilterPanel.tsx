@@ -1,5 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { components } from '../../api/types';
+import { actorSearchParams, fetchPeople } from '../../library/peopleQuery';
+import { useDebouncedValue } from './useDebouncedSearch';
 import { CloseIcon } from '../../ui/icons';
 import {
   currentYearExtent,
@@ -48,6 +51,7 @@ export interface FilterPanelProps {
   directorsError?: unknown;
   directorLoading?: boolean;
   onRetryDirectors?: () => void;
+  onActorNameKnown?: (id: string, name: string) => void;
   integrated?: boolean;
   showTitleSearch?: boolean;
   showSort?: boolean;
@@ -63,6 +67,8 @@ const STATUS_OPTIONS = [
 ] as const;
 
 const CAST_SUGGESTION_LIMIT = 8;
+const CAST_SEARCH_MAX_LIMIT = 50;
+const CAST_SEARCH_DEBOUNCE_MS = 200;
 const DIRECTOR_SUGGESTION_LIMIT = 8;
 const FOLDER_COLLECTION_FIND_THRESHOLD = 8;
 
@@ -153,6 +159,32 @@ export function FilterPanel(props: FilterPanelProps) {
     [sortedActors],
   );
 
+  const [castDraft, setCastDraft] = useState('');
+  const debouncedCastDraft = useDebouncedValue(castDraft.trim(), CAST_SEARCH_DEBOUNCE_MS);
+  const castSearchLimit = Math.min(
+    CAST_SEARCH_MAX_LIMIT,
+    CAST_SUGGESTION_LIMIT + query.actorIds.length,
+  );
+  const typedCastText = castDraft.trim();
+  const castSearch = useQuery({
+    queryKey: ['people', 'actorSearch', debouncedCastDraft, castSearchLimit],
+    enabled: debouncedCastDraft !== '',
+    retry: false,
+    placeholderData: keepPreviousData,
+    queryFn: async ({ signal }) => {
+      try {
+        return await fetchPeople(actorSearchParams(debouncedCastDraft, castSearchLimit), signal);
+      } catch (error) {
+        throw signal.aborted ? error : new Error('Cast could not be loaded.');
+      }
+    },
+  });
+  const castSearchSettled =
+    castSearch.isSuccess &&
+    !castSearch.isPlaceholderData &&
+    typedCastText !== '' &&
+    debouncedCastDraft === typedCastText;
+
   const commit = (next: FilterQuery) => {
     next.page = 1;
     if (!isControlled) {
@@ -215,7 +247,7 @@ export function FilterPanel(props: FilterPanelProps) {
     id,
     name: actorNameById.get(String(id)) ?? `Unknown cast member ${String(id)}`,
   }));
-  const castOptions: FacetOption[] = sortedActors
+  const castOptions: FacetOption[] = (castSearch.data ?? [])
     .filter((actor) => !selectedActorIds.has(String(actor.id)))
     .map((actor) => ({ id: actor.id, name: String(actor.name ?? '') }));
 
@@ -262,9 +294,10 @@ export function FilterPanel(props: FilterPanelProps) {
       next.folderCollection = on ? name : null;
     });
 
-  const addActor = (id: string | number) => {
+  const addActor = (option: FacetOption) => {
+    props.onActorNameKnown?.(String(option.id), option.name);
     update((next) => {
-      next.actorIds = [...next.actorIds, id];
+      next.actorIds = [...next.actorIds, option.id];
     });
   };
 
@@ -310,6 +343,7 @@ export function FilterPanel(props: FilterPanelProps) {
     setDraftEpoch((epoch) => epoch + 1);
     setClearEpoch((epoch) => epoch + 1);
     setFolderCollectionText('');
+    setCastDraft('');
     update((next) => {
       next.text = '';
       next.genreIds = [];
@@ -439,45 +473,44 @@ export function FilterPanel(props: FilterPanelProps) {
 
       <fieldset className="lamu-filter-group">
         <legend className="lamu-filter-legend">Cast</legend>
-        {castFailed ? (
+        {castFailed || castSearch.isError ? (
           <p role="alert" className="lamu-filter-error">
             Cast could not be loaded.
           </p>
-        ) : (
-          <>
-            {selectedCast.length > 0 ? (
-              <ul className="lamu-filter-selected" aria-label="Selected cast">
-                {selectedCast.map((member, index) => (
-                  <li key={`${String(member.id)}-${index}`} className="lamu-filter-selected-item">
-                    <span className="lamu-filter-row-name">{member.name}</span>
-                    <button
-                      type="button"
-                      className="lamu-tag-remove"
-                      aria-label={`Remove ${member.name} from cast filter`}
-                      onClick={() => removeActor(member.id)}
-                    >
-                      <CloseIcon size={14} />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-            <FilterFacetCombobox
-              key={`cast-${clearEpoch}`}
-              kind="suggestions"
-              inputId={castInputId}
-              label="Add a cast member"
-              placeholder="Type a name"
-              listId={castListId}
-              listLabel="Cast suggestions"
-              options={castOptions}
-              limit={CAST_SUGGESTION_LIMIT}
-              onSelect={(option) => addActor(option.id)}
-              focusSignal={castFocusSignal}
-              emptyMessage="No matching cast members."
-            />
-          </>
-        )}
+        ) : null}
+        {selectedCast.length > 0 ? (
+          <ul className="lamu-filter-selected" aria-label="Selected cast">
+            {selectedCast.map((member, index) => (
+              <li key={`${String(member.id)}-${index}`} className="lamu-filter-selected-item">
+                <span className="lamu-filter-row-name">{member.name}</span>
+                <button
+                  type="button"
+                  className="lamu-tag-remove"
+                  aria-label={`Remove ${member.name} from cast filter`}
+                  onClick={() => removeActor(member.id)}
+                >
+                  <CloseIcon size={14} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <FilterFacetCombobox
+          key={`cast-${clearEpoch}`}
+          kind="suggestions"
+          inputId={castInputId}
+          label="Add a cast member"
+          placeholder="Type a name"
+          listId={castListId}
+          listLabel="Cast suggestions"
+          options={castOptions}
+          serverMatched={castSearchSettled}
+          limit={CAST_SUGGESTION_LIMIT}
+          onSelect={addActor}
+          onDraftChange={setCastDraft}
+          focusSignal={castFocusSignal}
+          emptyMessage={castSearchSettled ? 'No matching cast members.' : undefined}
+        />
       </fieldset>
 
       <fieldset className="lamu-filter-group">

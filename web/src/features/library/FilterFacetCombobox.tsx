@@ -25,6 +25,7 @@ export interface FilterFacetComboboxProps {
   listLabel?: string;
   optionId?: (index: number) => string;
   options: readonly FacetOption[];
+  serverMatched?: boolean;
   limit?: number;
   emptyMessage?: string;
   status?: ReactNode;
@@ -235,9 +236,10 @@ function facetView(
   draft: string,
   options: readonly FacetOption[],
   limit: number | undefined,
+  serverMatched: boolean,
 ): FacetView {
   const needle = draft.trim().toLowerCase();
-  const matched = matchOptions(options, needle);
+  const matched = serverMatched ? [...options] : matchOptions(options, needle);
   const visible = limit === undefined ? matched : matched.slice(0, limit);
   return {
     needle,
@@ -257,6 +259,7 @@ export function FilterFacetCombobox({
   listLabel,
   optionId,
   options,
+  serverMatched = false,
   limit,
   emptyMessage,
   status,
@@ -278,6 +281,7 @@ export function FilterFacetCombobox({
   const reset = () => {
     setDraft('');
     setActiveIndex(-1);
+    onDraftChange?.('');
   };
 
   const commit = (option: FacetOption) => {
@@ -286,7 +290,7 @@ export function FilterFacetCombobox({
     inputRef.current?.focus();
   };
 
-  const view = facetView(kind, draft, options, limit);
+  const view = facetView(kind, draft, options, limit, serverMatched);
   const { needle, visible, draftOpen, optionsOpen } = view;
   const activeOptionId = activeOptionIdOf(optionsOpen, optionId, activeIndex, visible.length);
   const onEnter = () => {

@@ -214,6 +214,42 @@ describe('MovieDetailsView', () => {
     const retried = await screen.findByAltText('Dune poster');
     expect(retried).toHaveAttribute('src', '/posters/dune-b.jpg');
   });
+
+  it('shows cast buttons after an enrichment event for a movie opened without metadata', async () => {
+    let enriched = false;
+    server.use(
+      http.get('*/api/movies/:id', () =>
+        HttpResponse.json(enriched ? fullMovie : movieDetailsNullMetadata),
+      ),
+      http.get('*/api/people', () => HttpResponse.json(enriched ? people : [])),
+    );
+    const listeners = new Set<(notification: EnrichmentStatusNotification) => void>();
+    const seam: EnrichmentStatusSubscription = {
+      subscribe: (listener: (notification: EnrichmentStatusNotification) => void) => {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+    };
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MovieDetailsView movieId={1} enrichmentStatus={seam} />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText('No metadata available yet.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Timothée Chalamet' })).not.toBeInTheDocument();
+
+    enriched = true;
+    act(() => {
+      for (const listener of [...listeners]) {
+        listener({ kind: 'event', payload: { id: 1, enrichmentStatus: 'Enriched' } });
+      }
+    });
+
+    expect(await heroActorButton('Timothée Chalamet')).toBeInTheDocument();
+  });
 });
 
 describe('MovieDetailsView browser Play default', () => {
@@ -579,19 +615,24 @@ describe('MovieDetailsView cast and more-with', () => {
     dispatch.mockRestore();
   });
 
-  it('requests the people lookup with role=actor', async () => {
-    const recorded: (string | null)[] = [];
+  it('requests the cast lookup by movieId and never the unfiltered list', async () => {
+    const requests: URL[] = [];
     server.use(
       http.get('*/api/movies/:id', () => HttpResponse.json(movieWithActors(['Timothée Chalamet']))),
       http.get('*/api/people', ({ request }) => {
-        recorded.push(new URL(request.url).searchParams.get('role'));
+        requests.push(new URL(request.url));
         return HttpResponse.json(people, { status: 200 });
       }),
     );
     renderView();
 
-    await waitFor(() => expect(recorded.length).toBeGreaterThan(0));
-    recorded.forEach((role) => expect(role).toBe('actor'));
+    await waitFor(() => expect(requests.length).toBeGreaterThan(0));
+    requests.forEach((url) => {
+      expect(url.searchParams.get('role')).toBe('actor');
+      expect(url.searchParams.get('movieId')).toBe('1');
+      expect(url.searchParams.get('search')).toBeNull();
+      expect(url.searchParams.getAll('actorIds')).toEqual([]);
+    });
   });
 });
 
