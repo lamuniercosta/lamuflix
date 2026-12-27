@@ -16,6 +16,7 @@
 param(
     [string]$Project = '',
     [string]$Category = 'Property',
+    [switch]$NoBuild,
     [switch]$Help
 )
 
@@ -45,6 +46,8 @@ OPTIONS:
   -Project <path>   A single test .csproj (default: every discovered one).
                     A solution is rejected - omit -Project instead.
   -Category <name>  Trait category to filter on (default: Property)
+  -NoBuild          Skip the build. Only right after a build of the current code,
+                    such as in /verify; a stale or missing binary would test old code.
   -Help             Show this help
 
 EXAMPLES:
@@ -181,7 +184,14 @@ try {
 
     $sharedBuildOk = $false
 
-    if ($targets.Count -ge 2) {
+    # With -NoBuild the caller has already built this code, so skip the build
+    # here and pass --no-build to every run below, parallel or serial.
+    $noBuildArgs = [string[]]@()
+    if ($NoBuild) {
+        $noBuildArgs = [string[]]@('--no-build')
+        $sharedBuildOk = $true
+    }
+    elseif ($targets.Count -ge 2) {
         # Build exactly the target projects once, not the solution: a solution
         # configuration can leave a project out and --no-build would then test a
         # stale dll. Restore and Build are two calls on purpose because restore
@@ -286,7 +296,7 @@ try {
     }
     else {
         foreach ($target in $targets) {
-            $output = dotnet test $target --filter "Category=$Category" --verbosity minimal 2>&1 | ForEach-Object { $_.ToString() }
+            $output = dotnet test $target --filter "Category=$Category" @noBuildArgs --verbosity minimal 2>&1 | ForEach-Object { $_.ToString() }
             $exitCode = $LASTEXITCODE
             Write-TestProjectResult -Target $target -Output @($output) -ExitCode $exitCode
         }
