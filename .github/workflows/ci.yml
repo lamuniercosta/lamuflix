@@ -58,6 +58,18 @@ jobs:
       - name: Test
         run: dotnet test --configuration Release --no-build --verbosity normal --filter "Category!=OllamaIntegration"
 
+      # The Test step above already runs every Category=Property test. This only lists
+      # them, and fails when a project has none, because an empty filter match is a
+      # success for VSTest and a lost trait would otherwise go unnoticed.
+      - name: Property tests are present
+        run: |
+          for project in LamuFlix.UnitTests LamuFlix.IntegrationTests; do
+            listed=$(dotnet test "tests/$project/$project.csproj" --configuration Release --no-build --list-tests --filter "Category=Property")
+            count=$(grep -c "^    $project\." <<< "$listed" || true)
+            echo "$project: $count property tests"
+            [ "$count" -gt 0 ] || { echo "::error::$project has no Category=Property tests"; exit 1; }
+          done
+
       # DEV-469: the blame hang dump and Sequence.xml land under TestResults on a
       # hung run; keep them for diagnosis. ignore finds nothing on a clean run.
       - name: Upload hang dumps
@@ -126,14 +138,19 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      # Together the Typecheck and Build steps equal `npm run build` (its script runs the
+      # same type checks, then vite build). Each check runs once here, not twice.
       - name: Typecheck
-        run: npx tsc --noEmit
+        run: |
+          npx tsc --noEmit
+          npx tsc --noEmit -p tsconfig.node.json
+          npm run typecheck:e2e
 
       - name: Test
         run: npm test
 
       - name: Build
-        run: npm run build
+        run: npx vite build
 
   e2e:
     name: e2e-smoke
@@ -364,33 +381,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  property-tests:
-    name: property-tests
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Setup .NET
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
-        with:
-          global-json-file: global.json
-
-      - name: Property tests (LamuFlix.UnitTests)
-        shell: pwsh
-        run: |
-          pwsh -NoProfile -File ./scripts/run-property-tests.ps1 -Project tests/LamuFlix.UnitTests/LamuFlix.UnitTests.csproj
-          exit $LASTEXITCODE
-
-      - name: Property tests (LamuFlix.IntegrationTests)
-        shell: pwsh
-        run: |
-          pwsh -NoProfile -File ./scripts/run-property-tests.ps1 -Project tests/LamuFlix.IntegrationTests/LamuFlix.IntegrationTests.csproj
-          exit $LASTEXITCODE
-
   publish-images:
     name: publish-images
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [build, web, e2e, container-build, property-tests]
+    needs: [build, web, e2e, container-build]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:

@@ -6,7 +6,7 @@ status: Accepted
 
 The home deployment (DEV-496) promotes an exact published image by digest, so every green commit on `main` needs its API and Web images in GHCR before anyone decides to promote it (DEV-495, PR A).
 
-The `publish-images` job in `.github/workflows/ci.yml` runs only on `push` to `main` and needs `build`, `web`, `e2e`, `container-build` and `property-tests`. It pushes `ghcr.io/lamuniercosta/lamuflix-api` and `ghcr.io/lamuniercosta/lamuflix-web`, each tagged `sha-<full commit sha>` and `main`, for `linux/amd64`, with OCI labels from `docker/metadata-action` and a per-image GitHub Actions build cache. The job-level `packages: write` permission is the only write scope; the workflow default stays `contents: read`.
+The `publish-images` job in `.github/workflows/ci.yml` runs only on `push` to `main` and needs `build`, `web`, `e2e` and `container-build`. The Property tests run inside `build`, so that job covers them. It pushes `ghcr.io/lamuniercosta/lamuflix-api` and `ghcr.io/lamuniercosta/lamuflix-web`, each tagged `sha-<full commit sha>` and `main`, for `linux/amd64`, with OCI labels from `docker/metadata-action` and a per-image GitHub Actions build cache. The job-level `packages: write` permission is the only write scope; the workflow default stays `contents: read`.
 
 It does not wait for `stryker-core` or `stryker-core-gate`. Whole-Core mutation runs 16 shards of up to 150 minutes each (ADR 0016), so waiting for it would delay every publish by hours. It is also not a release gate for the home deployment, which promotes only by a deliberate manual act (DEV-496 keeps promotion a deliberate operator action).
 
