@@ -111,6 +111,94 @@ public sealed class OutsideLibraryRankingPropertyTests
 
     [Property(MaxTest = 100)]
     [Trait("Category", "Property")]
+    public bool OutsideLibraryLibraryIndex_MatchesPreviousScan(
+        int[] librarySeeds,
+        int[] candidateSeeds)
+    {
+        // arrange
+        var library = BuildLibraryIdentities(librarySeeds);
+        var index = new OutsideLibraryLibraryIndex(library);
+        var candidates = BuildIndexCandidates(candidateSeeds);
+
+        // act
+        var matches = candidates.Select(candidate => index.Contains(
+            candidate.TmdbId,
+            candidate.Title,
+            candidate.Year) == PreviousScanContains(library, candidate.TmdbId, candidate.Title, candidate.Year)).ToArray();
+
+        // assert
+        return matches.All(match => match);
+    }
+
+    private static OutsideLibraryMovieIdentity[] BuildLibraryIdentities(int[] librarySeeds) =>
+        [.. librarySeeds.Select(seed => new OutsideLibraryMovieIdentity(
+            seed % 3 == 0 ? null : (int)((uint)seed % 30),
+            Title(seed),
+            seed % 4 == 0 ? null : (int)((uint)seed % 5 + 1990)))];
+
+    private static (int TmdbId, string Title, int? Year)[] BuildIndexCandidates(int[] candidateSeeds) =>
+        [.. candidateSeeds.Select(seed => (
+            TmdbId: (int)((uint)seed % 30),
+            Title: Title(seed),
+            Year: seed % 4 == 0 ? (int?)null : (int)((uint)seed % 5 + 1990)))];
+
+    private static bool PreviousScanContains(
+        OutsideLibraryMovieIdentity[] library,
+        int tmdbId,
+        string title,
+        int? year) =>
+        library.Any(movie => movie.TmdbId == tmdbId || MatchesByTitleAndYear(movie, title, year));
+
+    private static bool MatchesByTitleAndYear(
+        OutsideLibraryMovieIdentity movie,
+        string candidateTitle,
+        int? candidateYear) =>
+        movie.TmdbId is null
+        && movie.ReleaseYear is { } movieYear
+        && candidateYear is { } expectedYear
+        && movieYear == expectedYear
+        && string.Equals(NormalizeTitle(movie.Title), NormalizeTitle(candidateTitle), StringComparison.OrdinalIgnoreCase);
+
+    private static string Title(int seed) => ((uint)seed % 4) switch
+    {
+        0 => "  Alpha   Beta ",
+        1 => "alpha beta",
+        2 => "Gamma\tDelta",
+        _ => "gamma delta",
+    };
+
+    private static string NormalizeTitle(string? value)
+    {
+        if (value is null)
+        {
+            return string.Empty;
+        }
+
+        var composed = value.Normalize(System.Text.NormalizationForm.FormC).Trim();
+        var builder = new System.Text.StringBuilder(composed.Length);
+        var pendingSpace = false;
+        foreach (var character in composed)
+        {
+            if (char.IsWhiteSpace(character))
+            {
+                pendingSpace = builder.Length > 0;
+                continue;
+            }
+
+            if (pendingSpace)
+            {
+                builder.Append(' ');
+                pendingSpace = false;
+            }
+
+            builder.Append(character);
+        }
+
+        return builder.ToString();
+    }
+
+    [Property(MaxTest = 100)]
+    [Trait("Category", "Property")]
     public bool RankAll_CurrentMarkedChoice_ControlsWeightAndReasonButNotIdentity(
         bool liked,
         int markedSeed,
@@ -122,7 +210,7 @@ public sealed class OutsideLibraryRankingPropertyTests
         Contribution[] contributions =
         [
             Contribution(1, candidateId, liked: true),
-            Marked(markedId, candidateId, liked ? OutsideLibraryChoice.Liked : OutsideLibraryChoice.Watched, "Marked Choice"),
+            Marked(markedId, candidateId, MarkedChoice(liked), "Marked Choice"),
         ];
 
         // act
@@ -132,10 +220,15 @@ public sealed class OutsideLibraryRankingPropertyTests
         var candidate = ranked.ShouldHaveSingleItem();
         return candidate.TmdbId == candidateId
                && candidate.SeedCount == 2
-               && candidate.Score == (liked ? 4L : 3L)
+               && candidate.Score == MarkedSeedScore(liked)
                && string.Equals(candidate.Card.Reason, "Recommended for Seed 1 and Marked Choice", StringComparison.Ordinal)
                && string.Equals(candidate.Card.Title, $"Candidate {candidateId}", StringComparison.Ordinal);
     }
+
+    private static OutsideLibraryChoice MarkedChoice(bool liked) =>
+        liked ? OutsideLibraryChoice.Liked : OutsideLibraryChoice.Watched;
+
+    private static long MarkedSeedScore(bool liked) => liked ? 4L : 3L;
 
     [Property(MaxTest = 100)]
     [Trait("Category", "Property")]
@@ -203,16 +296,34 @@ public sealed class OutsideLibraryRankingPropertyTests
             new OutsideLibraryEvidenceLookup(evidence, now));
 
         // assert
-        return selected.Select(card => card.TmdbId).SequenceEqual(expectedIds)
-               && selected.Select(card => card.TmdbId).Distinct().Count() == selected.Count
-               && selected.GroupBy(card => CollectionFor(card.TmdbId))
-                   .Where(group => group.Key is { } id && id > 0)
-                   .All(group => group.Count() == 1)
-               && rankedIds.Where(id => CollectionFor(id) is null)
-                   .All(id => selected.Any(card => card.TmdbId == id))
-               && reselected.Select(card => card.TmdbId).SequenceEqual(selected.Select(card => card.TmdbId))
-               && reselected.SequenceEqual(selected);
+        return SelectionMatchesExpected(selected, expectedIds)
+               && SelectionHasUniqueCollections(selected)
+               && AllUncollectedSelected(selected, rankedIds)
+               && ReselectionMatches(selected, reselected);
     }
+
+    private static bool SelectionMatchesExpected(
+        IReadOnlyList<OutsideLibraryRecommendation> selected,
+        int[] expectedIds) =>
+        selected.Select(card => card.TmdbId).SequenceEqual(expectedIds);
+
+    private static bool SelectionHasUniqueCollections(IReadOnlyList<OutsideLibraryRecommendation> selected) =>
+        selected.Select(card => card.TmdbId).Distinct().Count() == selected.Count
+        && selected.GroupBy(card => CollectionFor(card.TmdbId))
+            .Where(group => group.Key is { } id && id > 0)
+            .All(group => group.Count() == 1);
+
+    private static bool AllUncollectedSelected(
+        IReadOnlyList<OutsideLibraryRecommendation> selected,
+        int[] rankedIds) =>
+        rankedIds.Where(id => CollectionFor(id) is null)
+            .All(id => selected.Any(card => card.TmdbId == id));
+
+    private static bool ReselectionMatches(
+        IReadOnlyList<OutsideLibraryRecommendation> selected,
+        IReadOnlyList<OutsideLibraryRecommendation> reselected) =>
+        reselected.Select(card => card.TmdbId).SequenceEqual(selected.Select(card => card.TmdbId))
+        && reselected.SequenceEqual(selected);
 
     [Property(MaxTest = 100)]
     [Trait("Category", "Property")]
@@ -224,46 +335,16 @@ public sealed class OutsideLibraryRankingPropertyTests
         int pageSizePick)
     {
         // arrange
-        var ids = tmdbSeeds
-            .Select(value => (int)(Math.Abs((long)value) % 40) + 100)
-            .Distinct()
-            .Take(12)
-            .ToArray();
-        var pinned = ids.Select((id, index) => new OutsideLibraryRecommendation(
-            id,
-            $"Title {id % 5}",
-            id % 7 == 0 ? null : 1975 + (id % 40),
-            null,
-            "Recommended",
-            SeedsFor(index))).ToArray();
-        string? seed = ((Math.Abs(seedPick) % 4) switch
-        {
-            0 => null,
-            1 => "movie:1",
-            2 => "movie:2",
-            _ => "tmdb:700",
-        });
-        int? decade = (Math.Abs(decadePick) % 4) switch
-        {
-            0 => null,
-            1 => 1980,
-            2 => 1990,
-            _ => 2000,
-        };
-        var sort = (Math.Abs(sortPick) % 3) switch
-        {
-            0 => OutsideLibrarySort.Match,
-            1 => OutsideLibrarySort.Title,
-            _ => OutsideLibrarySort.Year,
-        };
+        var ids = BuildPageIds(tmdbSeeds);
+        var pinned = BuildPinnedCards(ids);
+        var seedList = SeedFilter(seedPick);
+        var decadeList = DecadeFilter(decadePick);
+        var sort = PickSort(sortPick);
         var pageSize = (Math.Abs(pageSizePick) % 4) + 1;
-
-        string[]? seedList = seed is null ? null : [seed];
-        int[]? decadeList = decade is null ? null : [decade.Value];
 
         // act
         var reference = OutsideLibraryPagePipeline.Apply(pinned, 1, 100, sort, seedList, decadeList);
-        var pageCount = reference.TotalCount == 0 ? 0 : (reference.TotalCount + pageSize - 1) / pageSize;
+        var pageCount = PageCount(reference.TotalCount, pageSize);
         var pages = Enumerable.Range(1, pageCount)
             .Select(page => OutsideLibraryPagePipeline.Apply(pinned, page, pageSize, sort, seedList, decadeList))
             .ToArray();
@@ -271,16 +352,80 @@ public sealed class OutsideLibraryRankingPropertyTests
         var pastEnd = OutsideLibraryPagePipeline.Apply(pinned, pageCount + 1, pageSize, sort, seedList, decadeList);
 
         // assert
-        return concatenated.Select(card => card.TmdbId).SequenceEqual(reference.Items.Select(card => card.TmdbId))
-            && concatenated.Select(card => card.TmdbId).Distinct().Count() == concatenated.Length
-            && pages.All(page => page.TotalCount == reference.TotalCount)
-            && pages.All(page => page.Facets.Seeds.SequenceEqual(reference.Facets.Seeds))
-            && pages.All(page => page.Facets.Decades.SequenceEqual(reference.Facets.Decades))
-            && pastEnd.Items.Count == 0
-            && pastEnd.TotalCount == reference.TotalCount
-            && pastEnd.Facets.Seeds.SequenceEqual(reference.Facets.Seeds)
-            && pastEnd.Facets.Decades.SequenceEqual(reference.Facets.Decades);
+        return ConcatenationMatchesReference(concatenated, reference)
+            && PagesShareTotals(pages, reference)
+            && PagesShareFacets(pages, reference)
+            && PastEndIsEmpty(pastEnd, reference);
     }
+
+    private static int[] BuildPageIds(int[] tmdbSeeds) =>
+        [.. tmdbSeeds
+            .Select(value => (int)(Math.Abs((long)value) % 40) + 100)
+            .Distinct()
+            .Take(12)];
+
+    private static OutsideLibraryRecommendation[] BuildPinnedCards(int[] ids) =>
+        [.. ids.Select((id, index) => new OutsideLibraryRecommendation(
+            id,
+            $"Title {id % 5}",
+            id % 7 == 0 ? null : 1975 + (id % 40),
+            null,
+            "Recommended",
+            SeedsFor(index)))];
+
+    private static string[]? SeedFilter(int seedPick)
+    {
+        var seed = (Math.Abs(seedPick) % 4) switch
+        {
+            0 => null,
+            1 => "movie:1",
+            2 => "movie:2",
+            _ => "tmdb:700",
+        };
+        return seed is null ? null : [seed];
+    }
+
+    private static int[]? DecadeFilter(int decadePick)
+    {
+        var decade = (Math.Abs(decadePick) % 4) switch
+        {
+            0 => (int?)null,
+            1 => 1980,
+            2 => 1990,
+            _ => 2000,
+        };
+        return decade is null ? null : [decade.Value];
+    }
+
+    private static OutsideLibrarySort PickSort(int sortPick) =>
+        (Math.Abs(sortPick) % 3) switch
+        {
+            0 => OutsideLibrarySort.Match,
+            1 => OutsideLibrarySort.Title,
+            _ => OutsideLibrarySort.Year,
+        };
+
+    private static int PageCount(int totalCount, int pageSize) =>
+        totalCount == 0 ? 0 : (totalCount + pageSize - 1) / pageSize;
+
+    private static bool ConcatenationMatchesReference(
+        OutsideLibraryRecommendation[] concatenated,
+        OutsideLibraryPageResult reference) =>
+        concatenated.Select(card => card.TmdbId).SequenceEqual(reference.Items.Select(card => card.TmdbId))
+        && concatenated.Select(card => card.TmdbId).Distinct().Count() == concatenated.Length;
+
+    private static bool PagesShareTotals(OutsideLibraryPageResult[] pages, OutsideLibraryPageResult reference) =>
+        pages.All(page => page.TotalCount == reference.TotalCount);
+
+    private static bool PagesShareFacets(OutsideLibraryPageResult[] pages, OutsideLibraryPageResult reference) =>
+        pages.All(page => page.Facets.Seeds.SequenceEqual(reference.Facets.Seeds))
+        && pages.All(page => page.Facets.Decades.SequenceEqual(reference.Facets.Decades));
+
+    private static bool PastEndIsEmpty(OutsideLibraryPageResult pastEnd, OutsideLibraryPageResult reference) =>
+        pastEnd.Items.Count == 0
+        && pastEnd.TotalCount == reference.TotalCount
+        && pastEnd.Facets.Seeds.SequenceEqual(reference.Facets.Seeds)
+        && pastEnd.Facets.Decades.SequenceEqual(reference.Facets.Decades);
 
     private static OutsideLibrarySeed[] SeedsFor(int index)
     {
@@ -558,16 +703,21 @@ public sealed class OutsideLibraryRankingPropertyTests
         OutsideLibraryEvidenceCounts counters,
         int rankedCount,
         int rankedIdCount,
-        int expectedAdmitted)
-    {
-        var expectedDeferrals = rankedIdCount == 0 ? 0 : 1;
-        return counters.Traversals == 1
-               && counters.CandidateEvaluations == rankedCount
-               && counters.OutboundResolutions == 0
-               && counters.Admitted == expectedAdmitted
-               && counters.Deferred == expectedDeferrals
-               && counters.Rejected == 0;
-    }
+        int expectedAdmitted) =>
+        CoreCountersAreValid(counters, rankedCount, expectedAdmitted)
+        && counters.Deferred == ExpectedDeferrals(rankedIdCount)
+        && counters.Rejected == 0;
+
+    private static bool CoreCountersAreValid(
+        OutsideLibraryEvidenceCounts counters,
+        int rankedCount,
+        int expectedAdmitted) =>
+        counters.Traversals == 1
+        && counters.CandidateEvaluations == rankedCount
+        && counters.OutboundResolutions == 0
+        && counters.Admitted == expectedAdmitted;
+
+    private static int ExpectedDeferrals(int rankedIdCount) => rankedIdCount == 0 ? 0 : 1;
 
     private static bool ServedBatchIsValid(
         OutsideLibraryPartitionEvidence partition,

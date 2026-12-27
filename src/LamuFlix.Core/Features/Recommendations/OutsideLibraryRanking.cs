@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using LamuFlix.Core.Domain;
@@ -88,13 +87,14 @@ public static class OutsideLibraryRanking
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(options);
 
-        var eligible = Eligible(snapshot, options);
+        var libraryIndex = new OutsideLibraryLibraryIndex(snapshot.Library);
+        var eligible = Eligible(snapshot, options, libraryIndex);
         var results = new List<OutsideLibraryRankedCandidate>();
         foreach (var group in eligible.GroupBy(contribution => contribution.TmdbId))
         {
             OutsideLibraryEligibleContribution[] contributors = [.. group];
             var canonical = Canonical(contributors);
-            if (IsInLibrary(snapshot.Library, canonical))
+            if (libraryIndex.Contains(canonical.TmdbId, canonical.CandidateTitle, canonical.CandidateReleaseYear))
             {
                 continue;
             }
@@ -137,14 +137,15 @@ public static class OutsideLibraryRanking
 
     private static List<OutsideLibraryEligibleContribution> Eligible(
         OutsideLibraryRecommendationSnapshot snapshot,
-        RecommendationOptions options)
+        RecommendationOptions options,
+        OutsideLibraryLibraryIndex libraryIndex)
     {
         var eligible = new List<OutsideLibraryEligibleContribution>(snapshot.Contributions.Count);
         var seen = new HashSet<(bool IsMarked, int SourceId, int TmdbId)>();
 
         foreach (var contribution in snapshot.Contributions)
         {
-            AddIfEligible(eligible, seen, snapshot.Library, contribution, options);
+            AddIfEligible(eligible, seen, libraryIndex, contribution, options);
         }
 
         return eligible;
@@ -153,11 +154,11 @@ public static class OutsideLibraryRanking
     private static void AddIfEligible(
         List<OutsideLibraryEligibleContribution> eligible,
         HashSet<(bool IsMarked, int SourceId, int TmdbId)> seen,
-        IReadOnlyList<OutsideLibraryMovieIdentity> library,
+        OutsideLibraryLibraryIndex libraryIndex,
         OutsideLibraryRecommendationContribution contribution,
         RecommendationOptions options)
     {
-        var built = TryBuildContribution(contribution, options, library, seen);
+        var built = TryBuildContribution(contribution, options, libraryIndex, seen);
         if (built is null)
         {
             return;
@@ -169,11 +170,11 @@ public static class OutsideLibraryRanking
     private static OutsideLibraryEligibleContribution? TryBuildContribution(
         OutsideLibraryRecommendationContribution contribution,
         RecommendationOptions options,
-        IReadOnlyList<OutsideLibraryMovieIdentity> library,
+        OutsideLibraryLibraryIndex libraryIndex,
         HashSet<(bool IsMarked, int SourceId, int TmdbId)> seen)
     {
         var marked = contribution.MarkedSeed;
-        var weight = ContributionWeight(contribution, marked, library, options);
+        var weight = ContributionWeight(contribution, marked, libraryIndex, options);
         if (weight is null || string.IsNullOrWhiteSpace(contribution.CandidateTitle))
         {
             return null;
@@ -210,12 +211,12 @@ public static class OutsideLibraryRanking
     private static long? ContributionWeight(
         OutsideLibraryRecommendationContribution contribution,
         OutsideLibraryMarkedSeed? marked,
-        IReadOnlyList<OutsideLibraryMovieIdentity> library,
+        OutsideLibraryLibraryIndex libraryIndex,
         RecommendationOptions options)
     {
         if (marked is not null)
         {
-            return MarkedContributionWeight(marked, library, options);
+            return MarkedContributionWeight(marked, libraryIndex, options);
         }
 
         if (IsSuppressed(contribution))
@@ -229,10 +230,10 @@ public static class OutsideLibraryRanking
 
     private static long? MarkedContributionWeight(
         OutsideLibraryMarkedSeed marked,
-        IReadOnlyList<OutsideLibraryMovieIdentity> library,
+        OutsideLibraryLibraryIndex libraryIndex,
         RecommendationOptions options)
     {
-        if (HasLibraryTmdbId(library, marked.MarkedTmdbId) || !IsMarkedSeedEligible(marked.Choice))
+        if (libraryIndex.HasTmdbId(marked.MarkedTmdbId) || !IsMarkedSeedEligible(marked.Choice))
         {
             return null;
         }
@@ -261,11 +262,6 @@ public static class OutsideLibraryRanking
             OutsideLibraryChoice.Watched.StoredValue,
             StringComparison.Ordinal);
 
-    private static bool HasLibraryTmdbId(
-        IReadOnlyList<OutsideLibraryMovieIdentity> library,
-        int tmdbId) =>
-        library.Any(movie => movie.TmdbId == tmdbId);
-
     private static bool IsSuppressed(OutsideLibraryRecommendationContribution contribution) =>
         contribution.Review.IsDisliked
             || (contribution.IsInWatchlist
@@ -290,70 +286,4 @@ public static class OutsideLibraryRanking
         IReadOnlyList<OutsideLibraryEligibleContribution> contributors) =>
         ByPreference(contributors).First();
 
-    private static bool IsInLibrary(
-        IReadOnlyList<OutsideLibraryMovieIdentity> library,
-        OutsideLibraryEligibleContribution candidate)
-    {
-        var title = NormalizeTitle(candidate.CandidateTitle);
-        foreach (var movie in library)
-        {
-            if (movie.TmdbId == candidate.TmdbId)
-            {
-                return true;
-            }
-
-            if (MatchesTitleYear(movie, candidate, title))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static bool MatchesTitleYear(
-        OutsideLibraryMovieIdentity movie,
-        OutsideLibraryEligibleContribution candidate,
-        string title)
-    {
-        if (movie.TmdbId is not null
-            || movie.ReleaseYear is not { } movieYear
-            || candidate.CandidateReleaseYear is not { } candidateYear)
-        {
-            return false;
-        }
-
-        return movieYear == candidateYear
-            && string.Equals(NormalizeTitle(movie.Title), title, StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static string NormalizeTitle(string? value)
-    {
-        if (value is null)
-        {
-            return string.Empty;
-        }
-
-        var composed = value.Normalize(NormalizationForm.FormC).Trim();
-        var builder = new StringBuilder(composed.Length);
-        var pendingSpace = false;
-        foreach (var character in composed)
-        {
-            if (char.IsWhiteSpace(character))
-            {
-                pendingSpace = builder.Length > 0;
-                continue;
-            }
-
-            if (pendingSpace)
-            {
-                builder.Append(' ');
-                pendingSpace = false;
-            }
-
-            builder.Append(character);
-        }
-
-        return builder.ToString();
-    }
 }
