@@ -1,0 +1,7 @@
+{
+  "description": "The current run never reuses its own report",
+  "exitCode": 0,
+  "runId": "",
+  "mustContain": ["it is the current run 900", "Shards will run"],
+  "mustNotContain": ["Reusing the mutation report"]
+}

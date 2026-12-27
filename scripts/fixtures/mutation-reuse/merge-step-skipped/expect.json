@@ -1,0 +1,7 @@
+{
+  "description": "A run that reused a report never serves as a source, so reuse does not chain",
+  "exitCode": 0,
+  "runId": "",
+  "mustContain": ["run 104 is not reusable", "the 'Merge shard reports' step concluded 'skipped'", "Shards will run"],
+  "mustNotContain": ["Reusing the mutation report"]
+}

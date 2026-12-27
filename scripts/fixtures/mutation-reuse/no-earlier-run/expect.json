@@ -1,0 +1,7 @@
+{
+  "description": "No ci.yml run on main for this commit means the shards run",
+  "exitCode": 0,
+  "runId": "",
+  "mustContain": ["there is no ci.yml run on main for this commit within the age limit", "Shards will run"],
+  "mustNotContain": ["Reusing the mutation report"]
+}

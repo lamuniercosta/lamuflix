@@ -401,3 +401,8 @@ project exclusions and `-WholeProject`. `Stryker native exit for` is now printed
 Stryker run; `scripts/new-mutation-receipt.ps1` still reads the first, which is the narrowed
 run when selection applied. `mutation-timing.json` records every run and which one gave the
 verdict.
+
+## Amendment: nightly reuses an earlier report for the same commit (2026-12-26)
+
+- When an earlier `ci.yml` schedule or manual run on `main` already merged a `stryker-report-core` report for the same commit, the nightly downloads that report and evaluates it again with `-EvaluateReport` instead of running the 16 shards. `scripts/Resolve-MutationReuse.ps1` picks that run. The report must be no older than 7 days, because the runner image and tools drift, and its `Merge shard reports` step must have succeeded.
+- A run that reused a report skips the merge step, so it never serves as a source and the age always counts from the run that did the work. A red report is reused and stays red. Manual runs always mutate.

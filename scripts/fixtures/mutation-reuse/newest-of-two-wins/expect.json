@@ -1,0 +1,7 @@
+{
+  "description": "Of two usable runs the newest is reused",
+  "exitCode": 0,
+  "runId": "121",
+  "mustContain": ["Reusing the mutation report from CI run 121"],
+  "mustNotContain": ["CI run 120"]
+}

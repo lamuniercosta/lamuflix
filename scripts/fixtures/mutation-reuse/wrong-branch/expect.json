@@ -1,0 +1,7 @@
+{
+  "description": "Only runs on main are reusable",
+  "exitCode": 0,
+  "runId": "",
+  "mustContain": ["head_branch 'feature/nightly-test' is not 'main'", "Shards will run"],
+  "mustNotContain": ["Reusing the mutation report"]
+}

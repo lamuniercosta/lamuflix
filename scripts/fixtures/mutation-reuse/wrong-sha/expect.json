@@ -1,0 +1,7 @@
+{
+  "description": "A report for another commit is never reused",
+  "exitCode": 0,
+  "runId": "",
+  "mustContain": ["does not match", "Shards will run"],
+  "mustNotContain": ["Reusing the mutation report"]
+}
