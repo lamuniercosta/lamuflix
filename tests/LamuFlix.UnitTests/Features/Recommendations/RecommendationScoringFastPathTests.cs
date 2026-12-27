@@ -62,21 +62,13 @@ public sealed class RecommendationScoringFastPathTests
 
     [Property(MaxTest = 120)]
     [Trait("Category", "Property")]
-    public void ScoreSeed_GeneratedLibrary_MatchesReference(int seed, int takeSeed, int variantSeed)
-    {
-        // arrange
-        var options = OptionsForVariant(variantSeed);
-        var take = Takes[Index(takeSeed, Takes.Length)];
-        var entries = BuildLibrary(seed);
-        var (scorer, context) = ScorerFor(options, new TmdbOptions(), CrowdLinks.Empty);
+    public void ScoreSeed_GeneratedNames_MatchesReference(int seed, int takeSeed, int variantSeed) =>
+        AssertGeneratedScoreSeedMatchesReference(seed, takeSeed, variantSeed, NamesOnlyFeatures);
 
-        // act
-        var actual = scorer.ScoreSeed(entries[0].Features, entries, entries[0].Id, take, context, CancellationToken.None);
-        var expected = ReferenceScoreSeed(entries[0].Features, entries, entries[0].Id, take, options, context);
-
-        // assert
-        AssertMoviesMatch(actual, expected);
-    }
+    [Property(MaxTest = 120)]
+    [Trait("Category", "Property")]
+    public void ScoreSeed_GeneratedCollectionsAndEmbeddings_MatchesReference(int seed, int takeSeed, int variantSeed) =>
+        AssertGeneratedScoreSeedMatchesReference(seed, takeSeed, variantSeed, CollectionsAndEmbeddingsFeatures);
 
     [Property(MaxTest = 100)]
     [Trait("Category", "Property")]
@@ -308,6 +300,41 @@ public sealed class RecommendationScoringFastPathTests
 
     private static List<RecommendationLibraryEntry> BuildLibrary(int seed) =>
         [.. Enumerable.Range(0, LibrarySize).Select(index => BuildEntry(seed, index))];
+
+    private static void AssertGeneratedScoreSeedMatchesReference(
+        int seed,
+        int takeSeed,
+        int variantSeed,
+        Func<MovieFeatures, MovieFeatures> transform)
+    {
+        // arrange
+        var options = OptionsForVariant(variantSeed);
+        var take = Takes[Index(takeSeed, Takes.Length)];
+        var entries = BuildLibrary(seed)
+            .Select(entry => new RecommendationLibraryEntry(transform(entry.Features), entry.Summary))
+            .ToList();
+        var (scorer, context) = ScorerFor(options, new TmdbOptions(), CrowdLinks.Empty);
+
+        // act
+        var actual = scorer.ScoreSeed(entries[0].Features, entries, entries[0].Id, take, context, CancellationToken.None);
+        var expected = ReferenceScoreSeed(entries[0].Features, entries, entries[0].Id, take, options, context);
+
+        // assert
+        AssertMoviesMatch(actual, expected);
+    }
+
+    private static MovieFeatures NamesOnlyFeatures(MovieFeatures features) =>
+        new(
+            genres: features.Genres,
+            directors: features.Directors,
+            cast: features.Cast,
+            keywordNames: features.KeywordNames);
+
+    private static MovieFeatures CollectionsAndEmbeddingsFeatures(MovieFeatures features) =>
+        new(
+            collectionId: features.CollectionId,
+            collectionName: features.CollectionName,
+            plotEmbedding: features.PlotEmbedding);
 
     private static List<RecommendationLibraryEntry> EmbeddingEntries() =>
         [.. Embeddings.Select((embedding, index) => EmbeddingEntry(index + 1, embedding))];
