@@ -283,6 +283,32 @@ public sealed class StreamConversionServiceTests
     }
 
     [Fact]
+    public async Task CleanupAsync_LockedOldestSidecar_FinishesAndDeletesTheNextOne()
+    {
+        // arrange
+        using var temporary = new TemporaryDirectory();
+        var runner = new ScriptedRunner();
+        var store = new HlsSegmentStore(Path.Combine(temporary.Path, "scratch"), TimeProvider.System);
+        var service = CreateService(temporary, runner, scratchSizeLimitBytes: 1);
+        var older = Path.Combine(store.SidecarRoot, "older.json");
+        var newer = Path.Combine(store.SidecarRoot, "newer.json");
+        await File.WriteAllTextAsync(older, "{}", TestContext.Current.CancellationToken);
+        File.SetLastWriteTimeUtc(older, new DateTime(2026, 1, 1, 0, 0, 1, DateTimeKind.Utc));
+        await File.WriteAllTextAsync(newer, "{}", TestContext.Current.CancellationToken);
+        File.SetLastWriteTimeUtc(newer, new DateTime(2026, 1, 1, 0, 0, 2, DateTimeKind.Utc));
+        await using var locked = new FileStream(older, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+
+        // act
+        var cleanup = Task.Run(
+            () => service.CleanupAsync(TestContext.Current.CancellationToken),
+            TestContext.Current.CancellationToken);
+        await cleanup.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        // assert
+        File.Exists(newer).ShouldBeFalse();
+    }
+
+    [Fact]
     public void Port_AfterWholeFileRemoval_ExposesOnlyHlsOperations()
     {
         // arrange
@@ -302,7 +328,8 @@ public sealed class StreamConversionServiceTests
     private static StreamConversionService CreateService(
         TemporaryDirectory temporary,
         ScriptedRunner runner,
-        RecordingLogger? logger = null)
+        RecordingLogger? logger = null,
+        long? scratchSizeLimitBytes = null)
     {
         var environment = Substitute.For<IHostEnvironment>();
         environment.ContentRootPath.Returns(temporary.Path);
@@ -310,6 +337,7 @@ public sealed class StreamConversionServiceTests
             Microsoft.Extensions.Options.Options.Create(new StreamConversionOptions
             {
                 ScratchDirectory = Path.Combine(temporary.Path, "scratch"),
+                ScratchSizeLimitBytes = scratchSizeLimitBytes ?? new StreamConversionOptions().ScratchSizeLimitBytes,
             }),
             Microsoft.Extensions.Options.Options.Create(new ThumbnailOptions
             {

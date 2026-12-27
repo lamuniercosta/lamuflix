@@ -227,7 +227,7 @@ public sealed class HlsSegmentStoreTests
     }
 
     [Fact]
-    public void OldestSidecar_PrefersLeastRecentlyWrittenSidecar()
+    public void SidecarsOldestFirst_OrdersByLastWriteTime()
     {
         // arrange
         using var root = new HlsTempRoot();
@@ -240,14 +240,14 @@ public sealed class HlsSegmentStoreTests
         File.SetLastWriteTimeUtc(older, StartedAt.UtcDateTime.AddMinutes(1));
 
         // act
-        var victim = store.OldestSidecar();
+        var sidecars = store.SidecarsOldestFirst();
 
         // assert
-        victim.ShouldBe(older);
-        HlsSegmentStore.DeleteSidecar(victim!);
+        sidecars.ShouldBe([older, newer]);
+        HlsSegmentStore.DeleteSidecar(sidecars[0]);
         File.Exists(older).ShouldBeFalse();
         File.Exists(newer).ShouldBeTrue();
-        store.OldestSidecar().ShouldBe(newer);
+        store.SidecarsOldestFirst().ShouldBe([newer]);
     }
 
     [Fact]

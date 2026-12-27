@@ -265,7 +265,7 @@ try {
 
     $linkTarget = New-FixtureDir 'link-into-checkout'
     New-Item -ItemType Directory -Force -Path (Join-Path $linkTarget '.git') | Out-Null
-    $linkPath = Join-Path $overrideRoot 'LamuFlix/linked-ticket'
+    $linkPath = Join-Path $overrideRoot 'LamuFlix/DEV-999'
     New-Item -ItemType Directory -Force -Path (Join-Path $overrideRoot 'LamuFlix') | Out-Null
     $linkCreated = $false
     try {
@@ -274,9 +274,17 @@ try {
     } catch {
         $linkCreated = $false
     }
+    if ((-not $linkCreated) -and $IsWindows) {
+        try {
+            New-Item -ItemType Junction -Path $linkPath -Target $linkTarget -ErrorAction Stop | Out-Null
+            $linkCreated = $true
+        } catch {
+            $linkCreated = $false
+        }
+    }
     if ($linkCreated) {
-        $linkProbe = Invoke-CommonProbe -Expression "Get-ArtifactTicketDir -TicketId 'linked-ticket' -Root '$overrideRoot'" -Environment @{}
-        Assert-Case 'symlink escape into a checkout is rejected' (-not $linkProbe.ok) "message: $($linkProbe.message)"
+        $linkProbe = Invoke-CommonProbe -Expression "Get-ArtifactTicketDir -TicketId 'DEV-999' -Root '$overrideRoot'" -Environment @{}
+        Assert-Case 'symlink escape into a checkout is rejected' ((-not $linkProbe.ok) -and ($linkProbe.message -match 'inside a repository or worktree')) "message: $($linkProbe.message)"
     } else {
         Write-Host 'SKIP  symlink escape case (link creation is not permitted on this host)'
     }
@@ -837,7 +845,7 @@ Release-ArtifactTicketOwnership ([pscustomobject]@{ TICKET_DIR = '$contentionTic
     $releasedWriter = Invoke-ChildScript -Script $script:SetupPlanScript -Arguments @('-Json') -Environment $contentionEnv -WorkingDirectory $contentionCheckout
     Assert-Case 'the real writer proceeds after explicit release' ($releasedWriter.ExitCode -eq 0) "exit $($releasedWriter.ExitCode): $($releasedWriter.Output)"
     Assert-Case 'the released writer writes its record privately' (Test-Path -LiteralPath (Join-Path $contentionTicket 'plan.md') -PathType Leaf)
-    Assert-Case 'the released writer writes no public duplicate' (-not (Test-Path -LiteralPath (Join-Path $contentionCheckout 'specs/001-contended/plan.md') -PathType Leaf))
+    Assert-Case 'the released writer writes no public duplicate' (-not (Test-Path -LiteralPath (Join-Path $contentionCheckout 'specs/DEV-912/plan.md') -PathType Leaf))
 
     $mutableProbe = Invoke-CommonProbe -Expression @"
 `$runDir = Get-ArtifactRunDir -TicketDir '$contentionTicket' -CommitSha ('c' * 40) -Kind 'receipts'
