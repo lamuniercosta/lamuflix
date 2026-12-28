@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { server } from '../../test/server';
 import { movieDetails } from '../../mocks/fixtures';
 import { MovieDetailsError, useMovieDetails } from './movieDetailsApi';
+import { usePeopleByIds } from './movieDetailsQueries';
 
 function useDetails(body: object) {
   server.use(http.get('*/api/movies/:id', () => HttpResponse.json(body)));
@@ -83,5 +84,44 @@ describe('movieDetailsApi About field contract', () => {
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(result.current.error).toBeInstanceOf(MovieDetailsError);
     expect(result.current.data).toBeUndefined();
+  });
+});
+
+describe('usePeopleByIds', () => {
+  it('sends one request for reordered or repeated actor ids and returns all names in order', async () => {
+    // arrange
+    let requests = 0;
+    server.use(
+      http.get('*/api/people', () => {
+        requests += 1;
+        return HttpResponse.json([
+          { id: 1, name: 'Timothee Chalamet' },
+          { id: 2, name: 'Rebecca Ferguson' },
+        ]);
+      }),
+    );
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+
+    // act
+    const { result, rerender } = renderHook(({ ids }) => usePeopleByIds(ids), {
+      wrapper,
+      initialProps: { ids: [2, 1] as number[] },
+    });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    const initialNames = result.current.data?.map((person) => person.name);
+
+    rerender({ ids: [1, 2, 1] });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    // assert
+    expect(requests).toBe(1);
+    expect(initialNames).toEqual(['Timothee Chalamet', 'Rebecca Ferguson']);
+    expect(result.current.data?.map((person) => person.name)).toEqual([
+      'Timothee Chalamet',
+      'Rebecca Ferguson',
+    ]);
   });
 });

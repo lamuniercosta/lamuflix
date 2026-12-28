@@ -118,6 +118,112 @@ describe('FilterPanel', () => {
     expect(screen.queryByText('No matching cast members.')).not.toBeInTheDocument();
   });
 
+  it('ignores cast search text longer than 200 characters without requesting or showing an error', async () => {
+    const requests: URL[] = [];
+    server.use(
+      http.get('*/api/people', ({ request }) => {
+        requests.push(new URL(request.url));
+        return HttpResponse.json([person({ id: 1, name: 'Long Name' })]);
+      }),
+    );
+    render(<FilterPanel genres={[]} />);
+
+    const input = screen.getByLabelText('Add a cast member');
+    expect(input).toHaveAttribute('maxlength', '200');
+    fireEvent.change(input, { target: { value: 'a'.repeat(201) } });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    });
+
+    expect(requests).toHaveLength(0);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByText('Cast could not be loaded.')).not.toBeInTheDocument();
+  });
+
+  it('offers Retry when cast search fails and reloads on click', async () => {
+    let attempts = 0;
+    server.use(
+      http.get('*/api/people', () => {
+        attempts += 1;
+        if (attempts === 1) {
+          return HttpResponse.json({ message: 'boom' }, { status: 500 });
+        }
+        return HttpResponse.json([person({ id: 7, name: 'Keanu Reeves' })]);
+      }),
+    );
+    render(<FilterPanel genres={[]} />);
+
+    fireEvent.change(screen.getByLabelText('Add a cast member'), { target: { value: 'keanu' } });
+    expect(await screen.findByText('Cast could not be loaded.')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('button', { name: 'Keanu Reeves' })).toBeInTheDocument();
+    expect(attempts).toBe(2);
+  });
+
+  it('sends a single request when typing 5 letters quickly', async () => {
+    const requests: URL[] = [];
+    server.use(
+      http.get('*/api/people', ({ request }) => {
+        requests.push(new URL(request.url));
+        return HttpResponse.json([person({ id: 8, name: 'Alice' })]);
+      }),
+    );
+    render(<FilterPanel genres={[]} />);
+
+    const input = screen.getByLabelText('Add a cast member');
+    for (const value of ['a', 'al', 'ali', 'alic', 'alice']) {
+      fireEvent.change(input, { target: { value } });
+    }
+    expect(requests).toHaveLength(0);
+
+    expect(await screen.findByRole('button', { name: 'Alice' })).toBeInTheDocument();
+    expect(requests).toHaveLength(1);
+    expect(requests[0].searchParams.get('search')).toBe('alice');
+  });
+
+  it('ignores an older cast search response that resolves after a newer one', async () => {
+    let resolveOld!: (value: Response) => void;
+    let resolveNew!: (value: Response) => void;
+    server.use(
+      http.get('*/api/people', ({ request }) => {
+        const search = new URL(request.url).searchParams.get('search');
+        if (search === 'old') {
+          return new Promise<Response>((resolve) => {
+            resolveOld = resolve;
+          });
+        }
+        return new Promise<Response>((resolve) => {
+          resolveNew = resolve;
+        });
+      }),
+    );
+    render(<FilterPanel genres={[]} />);
+
+    const input = screen.getByLabelText('Add a cast member');
+    fireEvent.change(input, { target: { value: 'old' } });
+    await waitFor(() => {
+      expect(resolveOld).toBeDefined();
+    });
+
+    fireEvent.change(input, { target: { value: 'new' } });
+    await waitFor(() => {
+      expect(resolveNew).toBeDefined();
+    });
+
+    await act(async () => {
+      resolveNew(HttpResponse.json([person({ id: 10, name: 'New Actor' })]));
+    });
+    expect(await screen.findByRole('button', { name: 'New Actor' })).toBeInTheDocument();
+
+    await act(async () => {
+      resolveOld(HttpResponse.json([person({ id: 9, name: 'Old Actor' })]));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(screen.getByRole('button', { name: 'New Actor' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Old Actor' })).not.toBeInTheDocument();
+  });
+
   it('shows no no-match note for new text before its answer arrives', async () => {
     server.use(
       http.get('*/api/people', async ({ request }) => {

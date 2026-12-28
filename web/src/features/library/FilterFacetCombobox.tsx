@@ -32,6 +32,7 @@ export interface FilterFacetComboboxProps {
   onSelect: (option: FacetOption) => void;
   onDraftChange?: (draft: string) => void;
   focusSignal?: number;
+  maxLength?: number;
 }
 
 function nextIndex(key: string, current: number, length: number): number {
@@ -266,6 +267,7 @@ export function FilterFacetCombobox({
   onSelect,
   onDraftChange,
   focusSignal,
+  maxLength,
 }: FilterFacetComboboxProps) {
   const [draft, setDraft] = useState('');
   const [activeIndex, setActiveIndex] = useState(-1);
@@ -346,6 +348,7 @@ export function FilterFacetCombobox({
       className="lamu-filter-find"
       placeholder={placeholder}
       autoComplete="off"
+      maxLength={maxLength}
       {...aria}
       aria-activedescendant={activeOptionId}
       value={draft}

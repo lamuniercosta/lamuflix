@@ -8,6 +8,7 @@ import type { components, paths } from '../api/types';
 import App from '../App';
 import { retryAcceptedHandler } from '../test/handlers';
 import { server } from '../test/server';
+import { invalidateBrowseMovies } from './libraryQueries';
 import {
   useEnrichmentStatus,
   type EnrichmentConnectionFactory,
@@ -398,5 +399,20 @@ describe('event and mutation reconciliation without polling', () => {
     await settle(browse);
     expect(rowText('Lost Film')).not.toContain('Pending');
     await expectNoIntervalRequests(browse);
+  });
+});
+
+describe('invalidateBrowseMovies', () => {
+  it('invalidates both browseMovies and people queries', () => {
+    // arrange
+    const queryClient = new QueryClient();
+    const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries').mockResolvedValue();
+
+    // act
+    invalidateBrowseMovies(queryClient);
+
+    // assert
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['browseMovies'] });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['people'] });
   });
 });
