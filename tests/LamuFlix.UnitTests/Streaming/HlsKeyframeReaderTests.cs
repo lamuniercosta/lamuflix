@@ -30,6 +30,9 @@ public sealed class HlsKeyframeReaderTests
     private static readonly byte[] CueTimeId = [0xB3];
     private static readonly byte[] CueTrackPositionsId = [0xB7];
     private static readonly byte[] CueTrackId = [0xF7];
+    private static readonly byte[] Crc32Id = [0xBF];
+    private static readonly byte[] VoidId = [0xEC];
+    private static readonly byte[] UnknownId = [0x9A];
 
     public static TheoryData<int> VintWidths => new() { 1, 2, 3, 4, 5, 6, 7, 8 };
 
@@ -339,6 +342,227 @@ public sealed class HlsKeyframeReaderTests
         result.Status.ShouldBe(CuesReadStatus.Invalid);
     }
 
+    [Fact]
+    public void TryRead_Crc32FirstInSeekHead_ReadsIndex()
+    {
+        // arrange
+        var info = Info(1_000_000, 6);
+        var tracks = Tracks();
+        var cues = Cues(1, 0, 2, 4);
+        var head = SeekHeadWithForeigns(info, tracks, [Crc32Element()], []);
+        var bytes = FileWith(info, tracks, [.. head, .. cues]);
+
+        // act
+        var result = MatroskaCuesReader.TryRead(new EbmlMemorySource(bytes));
+
+        // assert
+        result.Status.ShouldBe(CuesReadStatus.Ok, result.Reason);
+        result.Index!.Keyframes.ShouldBe([0, 2, 4], tolerance: 0.000001);
+    }
+
+    [Fact]
+    public void TryRead_Crc32FirstInTracks_ReadsIndex()
+    {
+        // arrange
+        var info = Info(1_000_000, 6);
+        var tracks = Element(TracksId, [.. Crc32Element(), .. TrackEntryBytes(1, 1)]);
+        var cues = Cues(1, 0, 2, 4);
+        var head = CuesSeekHead(info, tracks);
+        var bytes = FileWith(info, tracks, [.. head, .. cues]);
+
+        // act
+        var result = MatroskaCuesReader.TryRead(new EbmlMemorySource(bytes));
+
+        // assert
+        result.Status.ShouldBe(CuesReadStatus.Ok, result.Reason);
+        result.Index!.Keyframes.ShouldBe([0, 2, 4], tolerance: 0.000001);
+    }
+
+    [Fact]
+    public void TryRead_Crc32FirstInCues_ReadsIndex()
+    {
+        // arrange
+        var info = Info(1_000_000, 6);
+        var tracks = Tracks();
+        var cues = Element(CuesId, [.. Crc32Element(), .. CuePoints(1, 1_000_000, 0, 2, 4)]);
+        var head = CuesSeekHead(info, tracks);
+        var bytes = FileWith(info, tracks, [.. head, .. cues]);
+
+        // act
+        var result = MatroskaCuesReader.TryRead(new EbmlMemorySource(bytes));
+
+        // assert
+        result.Status.ShouldBe(CuesReadStatus.Ok, result.Reason);
+        result.Index!.Keyframes.ShouldBe([0, 2, 4], tolerance: 0.000001);
+    }
+
+    [Fact]
+    public void TryRead_Crc32FirstInAllThree_ReadsIndex()
+    {
+        // arrange
+        var info = Info(1_000_000, 6);
+        var tracks = Element(TracksId, [.. Crc32Element(), .. TrackEntryBytes(1, 1)]);
+        var cues = Element(CuesId, [.. Crc32Element(), .. CuePoints(1, 1_000_000, 0, 2, 4)]);
+        var head = SeekHeadWithForeigns(info, tracks, [Crc32Element()], []);
+        var bytes = FileWith(info, tracks, [.. head, .. cues]);
+
+        // act
+        var result = MatroskaCuesReader.TryRead(new EbmlMemorySource(bytes));
+
+        // assert
+        result.Status.ShouldBe(CuesReadStatus.Ok, result.Reason);
+        result.Index!.Keyframes.ShouldBe([0, 2, 4], tolerance: 0.000001);
+    }
+
+    [Fact]
+    public void TryRead_VoidBetweenChildren_ReadsIndex()
+    {
+        // arrange
+        var info = Info(1_000_000, 6);
+        var tracks = Element(
+            TracksId,
+            [.. TrackEntryBytes(2, 2), .. VoidElement(), .. TrackEntryBytes(1, 1)]);
+        var cues = Element(
+            CuesId,
+            [
+                .. CuePoints(1, 1_000_000, 0),
+                .. VoidElement(),
+                .. CuePoints(1, 1_000_000, 2),
+                .. CuePoints(1, 1_000_000, 4),
+            ]);
+        var head = SeekHeadWithForeigns(info, tracks, [], [VoidElement()]);
+        var bytes = FileWith(info, tracks, [.. head, .. cues]);
+
+        // act
+        var result = MatroskaCuesReader.TryRead(new EbmlMemorySource(bytes));
+
+        // assert
+        result.Status.ShouldBe(CuesReadStatus.Ok, result.Reason);
+        result.Index!.Keyframes.ShouldBe([0, 2, 4], tolerance: 0.000001);
+    }
+
+    [Fact]
+    public void TryRead_UnknownElementBetweenCuePoints_ReadsIndex()
+    {
+        // arrange
+        var info = Info(1_000_000, 6);
+        var tracks = Tracks();
+        var cues = Element(
+            CuesId,
+            [
+                .. CuePoints(1, 1_000_000, 0),
+                .. UnknownElement(),
+                .. CuePoints(1, 1_000_000, 2, 4),
+            ]);
+        var head = CuesSeekHead(info, tracks);
+        var bytes = FileWith(info, tracks, [.. head, .. cues]);
+
+        // act
+        var result = MatroskaCuesReader.TryRead(new EbmlMemorySource(bytes));
+
+        // assert
+        result.Status.ShouldBe(CuesReadStatus.Ok, result.Reason);
+        result.Index!.Keyframes.ShouldBe([0, 2, 4], tolerance: 0.000001);
+    }
+
+    [Fact]
+    public void TryRead_ForeignElementOverrunningCues_ReturnsInvalid()
+    {
+        // arrange
+        var info = Info(1_000_000, 6);
+        var tracks = Tracks();
+        var cues = Element(CuesId, [.. OverrunningForeign(), .. CuePoints(1, 1_000_000, 0, 2, 4)]);
+        var head = CuesSeekHead(info, tracks);
+        var bytes = FileWith(info, tracks, [.. head, .. cues]);
+
+        // act
+        var result = MatroskaCuesReader.TryRead(new EbmlMemorySource(bytes));
+
+        // assert
+        result.Status.ShouldBe(CuesReadStatus.Invalid);
+        result.Index.ShouldBeNull();
+    }
+
+    [Fact]
+    public void TryRead_ForeignElementOverrunningTracks_ReturnsUnusable()
+    {
+        // arrange
+        var info = Info(1_000_000, 6);
+        var tracks = Element(TracksId, [.. OverrunningForeign(), .. TrackEntryBytes(1, 1)]);
+        var cues = Cues(1, 0, 2, 4);
+        var head = CuesSeekHead(info, tracks);
+        var bytes = FileWith(info, tracks, [.. head, .. cues]);
+
+        // act
+        var result = MatroskaCuesReader.TryRead(new EbmlMemorySource(bytes));
+
+        // assert
+        result.Status.ShouldBe(CuesReadStatus.UnusableBounds);
+        result.Index.ShouldBeNull();
+    }
+
+    [Fact]
+    public void TryRead_ForeignElementOverrunningSeekHead_ReturnsMissingCues()
+    {
+        // arrange
+        var info = Info(1_000_000, 6);
+        var tracks = Tracks();
+        var cues = Cues(1, 0, 2, 4);
+        var head = SeekHeadWithForeigns(info, tracks, [OverrunningForeign()], []);
+        var bytes = FileWith(info, tracks, [.. head, .. cues]);
+
+        // act
+        var result = MatroskaCuesReader.TryRead(new EbmlMemorySource(bytes));
+
+        // assert
+        result.Status.ShouldBe(CuesReadStatus.MissingCues);
+        result.Index.ShouldBeNull();
+    }
+
+    [Fact]
+    public void TryRead_CuesWithOnlyCrc32_ReturnsNoVideoCue()
+    {
+        // arrange
+        var info = Info(1_000_000, 6);
+        var tracks = Tracks();
+        var cues = Element(CuesId, Crc32Element());
+        var head = CuesSeekHead(info, tracks);
+        var bytes = FileWith(info, tracks, [.. head, .. cues]);
+
+        // act
+        var result = MatroskaCuesReader.TryRead(new EbmlMemorySource(bytes));
+
+        // assert
+        result.Status.ShouldBe(CuesReadStatus.NoVideoCue);
+        result.Index.ShouldBeNull();
+    }
+
+    [Fact]
+    [Trait("Category", "Property")]
+    public void TryRead_RandomForeignElementsInSeekHeadTracksAndCues_NeverChangeResult()
+    {
+        // arrange
+        var baseline = MatroskaCuesReader.TryRead(new EbmlMemorySource(BuildSynthetic(null)));
+        var random = new Random(20261227);
+
+        // act
+        var results = new List<CuesReadResult>();
+        for (var iteration = 0; iteration < 200; iteration++)
+        {
+            results.Add(MatroskaCuesReader.TryRead(new EbmlMemorySource(BuildSynthetic(random))));
+        }
+
+        // assert
+        baseline.Status.ShouldBe(CuesReadStatus.Ok, baseline.Reason);
+        baseline.Index!.Keyframes.ShouldBe([0, 2, 4], tolerance: 0.000001);
+        foreach (var result in results)
+        {
+            result.Status.ShouldBe(CuesReadStatus.Ok, result.Reason);
+            result.Index!.Keyframes.ShouldBe(baseline.Index.Keyframes, tolerance: 0.000001);
+            result.Index.Duration.ShouldBe(baseline.Index.Duration, tolerance: 0.000001);
+        }
+    }
+
     private static byte[] FileWith(
         byte[] info,
         byte[] tracks,
@@ -402,6 +626,88 @@ public sealed class HlsKeyframeReaderTests
                 .. Element(SeekPositionId, UintValue((ulong)position, width)),
             ]);
         return Element(SeekHeadId, seek);
+    }
+
+    private static byte[] Crc32Element() => Element(Crc32Id, [0x11, 0x22, 0x33, 0x44]);
+
+    private static byte[] VoidElement() => Element(VoidId, [0x00]);
+
+    private static byte[] UnknownElement() => Element(UnknownId, [0x09, 0x09]);
+
+    private static byte[] OverrunningForeign() =>
+        Element(Crc32Id, [0x01, 0x02, 0x03, 0x04], overrideSize: 500);
+
+    private static byte[] TrackEntryBytes(ulong number, ulong type) =>
+        Element(TrackEntryId, [.. Uint(TrackNumberId, number), .. Uint(TrackTypeId, type)]);
+
+    private static byte[] SeekEntryBytes(long cuesPosition) =>
+        Element(
+            SeekId,
+            [
+                .. Element(SeekIdId, CuesId),
+                .. Element(SeekPositionId, UintValue((ulong)cuesPosition, 8)),
+            ]);
+
+    private static byte[] SeekHeadWithForeigns(
+        byte[] info,
+        byte[] tracks,
+        byte[][] before,
+        byte[][] after)
+    {
+        var probe = Element(SeekHeadId, [.. Concat(before), .. SeekEntryBytes(0), .. Concat(after)]);
+        var cuesPosition = info.Length + tracks.Length + probe.Length;
+        return Element(
+            SeekHeadId,
+            [.. Concat(before), .. SeekEntryBytes(cuesPosition), .. Concat(after)]);
+    }
+
+    private static byte[] Concat(IEnumerable<byte[]> parts)
+    {
+        var result = new List<byte>();
+        foreach (var part in parts)
+        {
+            result.AddRange(part);
+        }
+
+        return [.. result];
+    }
+
+    private static void InsertRandomForeigns(Random? random, List<byte[]> children)
+    {
+        if (random is null)
+        {
+            return;
+        }
+
+        for (var inserted = 0; inserted < random.Next(0, 4); inserted++)
+        {
+            var foreign = random.Next(2) == 0 ? Crc32Element() : VoidElement();
+            children.Insert(random.Next(children.Count + 1), foreign);
+        }
+    }
+
+    private static byte[] BuildSynthetic(Random? random)
+    {
+        var info = Info(1_000_000, 6);
+        var trackChildren = new List<byte[]> { TrackEntryBytes(1, 1), TrackEntryBytes(2, 2) };
+        InsertRandomForeigns(random, trackChildren);
+        var tracks = Element(TracksId, Concat(trackChildren));
+        var cueChildren = new List<byte[]>
+        {
+            CuePoints(1, 1_000_000, 0),
+            CuePoints(1, 1_000_000, 2),
+            CuePoints(1, 1_000_000, 4),
+        };
+        InsertRandomForeigns(random, cueChildren);
+        var cues = Element(CuesId, Concat(cueChildren));
+        var placeholder = SeekEntryBytes(0);
+        var seekChildren = new List<byte[]> { placeholder };
+        InsertRandomForeigns(random, seekChildren);
+        var probe = Element(SeekHeadId, Concat(seekChildren));
+        var cuesPosition = info.Length + tracks.Length + probe.Length;
+        seekChildren[seekChildren.IndexOf(placeholder)] = SeekEntryBytes(cuesPosition);
+        var head = Element(SeekHeadId, Concat(seekChildren));
+        return FileWith(info, tracks, [.. head, .. cues]);
     }
 
     private static byte[] Cues(int track, params double[] seconds) => CuesWithWidth(track, 1, seconds);

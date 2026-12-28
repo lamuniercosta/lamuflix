@@ -266,10 +266,15 @@ internal static class MatroskaCuesReader
             var position = seekHead.DataStart;
             while (position < seekHead.End)
             {
-                if (!cursor.TryReadElement(position, seekHead.End, out var seek)
-                    || !seek.Id.SequenceEqual(SeekId))
+                if (!cursor.TryReadElement(position, seekHead.End, out var seek))
                 {
                     return cues;
+                }
+
+                if (!seek.Id.SequenceEqual(SeekId))
+                {
+                    position = seek.End;
+                    continue;
                 }
 
                 if (!TryReadSeek(cursor, seek, out var id, out var target))
@@ -357,10 +362,15 @@ internal static class MatroskaCuesReader
         var position = tracks.DataStart;
         while (position < tracks.End)
         {
-            if (!cursor.TryReadElement(position, tracks.End, out var entry)
-                || !entry.Id.SequenceEqual(TrackEntryId))
+            if (!cursor.TryReadElement(position, tracks.End, out var entry))
             {
                 return null;
+            }
+
+            if (!entry.Id.SequenceEqual(TrackEntryId))
+            {
+                position = entry.End;
+                continue;
             }
 
             ulong? number = null;
@@ -406,10 +416,15 @@ internal static class MatroskaCuesReader
         var position = cues.DataStart;
         while (position < cues.End)
         {
-            if (!cursor.TryReadElement(position, cues.End, out var point)
-                || !point.Id.SequenceEqual(CuePointId))
+            if (!cursor.TryReadElement(position, cues.End, out var point))
             {
                 return false;
+            }
+
+            if (!point.Id.SequenceEqual(CuePointId))
+            {
+                position = point.End;
+                continue;
             }
 
             ulong? time = null;
