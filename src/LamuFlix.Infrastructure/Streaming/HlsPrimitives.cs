@@ -30,6 +30,19 @@ internal sealed record CuesReadResult(CuesReadStatus Status, KeyframeIndex? Inde
     public static CuesReadResult Fail(CuesReadStatus status, string reason) => new(status, null, reason);
 }
 
+internal enum Mp4ReadStatus
+{
+    Ok,
+    NotMp4,
+    Invalid,
+    Unusable,
+}
+
+internal sealed record Mp4ReadResult(Mp4ReadStatus Status, KeyframeIndex? Index, string Reason)
+{
+    public static Mp4ReadResult Fail(Mp4ReadStatus status, string reason) => new(status, null, reason);
+}
+
 internal interface IEbmlByteSource : IDisposable
 {
     long Length { get; }

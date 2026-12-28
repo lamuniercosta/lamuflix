@@ -21,3 +21,7 @@ Authorize each HLS GET through the existing folder boundary and serve only final
 The manifest can advertise the full duration while media is still being generated. The scheduler can start a run near a seek target without converting earlier segments. Stable init and source timestamps make cross-run playback and subtitle timing explicit proof obligations. T002 passed P1–P5 before production HLS implementation. This ADR was accepted in the Build PR after HLS delivery and whole-file removal. Recheck ADR number collisions at the Build pre-PR rebase.
 
 Basis for the architecture and lifecycle. [Brief, Q1–Q11 and C1–C10](../../specs/DEV-575/brief.md), [implementation plan](../../specs/DEV-575/plan.md), [Patron rulings and pickup receipt](../../specs/DEV-575/CONCLUSIONS.md)
+
+## Amendment: MP4 keyframe table
+
+For MP4 sources the keyframe index is read from the moov sample tables first, and the shared ffprobe scan runs only when that read is unusable. Matroska Cues and the scan behaviour for other files are unchanged.

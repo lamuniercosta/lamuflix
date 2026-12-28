@@ -603,6 +603,115 @@ public sealed class KeyframeSourceTests
         Volatile.Read(ref calls).ShouldBe(2);
     }
 
+    [Fact]
+    public async Task TryGetAsync_UsableMp4_DoesNotStartFfprobeScan()
+    {
+        // arrange
+        using var root = new HlsTempRoot();
+        var source = root.WriteSource("movie.mp4");
+        File.WriteAllBytes(source, Mp4Fixture.Create());
+        File.SetLastWriteTimeUtc(source, StartedAt.UtcDateTime);
+        var runner = new HlsScriptedRunner();
+        var keyframes = new KeyframeSource(
+            root.Path,
+            runner,
+            new HlsRecordingLogger(),
+            new ManualTimeProvider(StartedAt),
+            new FakeConcurrencyGate(2),
+            "ffprobe", TimeSpan.FromMinutes(5));
+
+        // act
+        var index = await keyframes.TryGetAsync(42, source, TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        // assert
+        index!.Keyframes.ShouldBe([0, 4], tolerance: 0.000001);
+        index.Duration.ShouldBe(8, tolerance: 0.000001);
+        runner.Snapshot().ShouldBeEmpty();
+        File.Exists(keyframes.SidecarPath(SourceVersionIdentity.FromFile(source))).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task TryGetAsync_UnusableMp4_RunsOneScanAndWritesSidecar()
+    {
+        // arrange
+        using var root = new HlsTempRoot();
+        var source = root.WriteSource("movie.mp4");
+        File.WriteAllBytes(source, Mp4Fixture.Create(new Mp4FileSpec { FragmentedMoof = true }));
+        File.SetLastWriteTimeUtc(source, StartedAt.UtcDateTime);
+        var runner = new HlsScriptedRunner
+        {
+            Responder = (_, _) => Task.FromResult(new ProcessResult(
+                true,
+                0,
+                "{\"frames\":[{\"best_effort_timestamp_time\":\"0\"},{\"best_effort_timestamp_time\":\"2\"},{\"best_effort_timestamp_time\":\"4\"}],\"format\":{\"duration\":\"6\"}}",
+                string.Empty,
+                null)),
+        };
+        var keyframes = new KeyframeSource(
+            root.Path,
+            runner,
+            new HlsRecordingLogger(),
+            new ManualTimeProvider(StartedAt),
+            new FakeConcurrencyGate(2),
+            "ffprobe", TimeSpan.FromMinutes(5));
+        var hash = SourceVersionIdentity.FromFile(source);
+
+        // act
+        var index = await keyframes.TryGetAsync(42, source, TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        var again = await keyframes.TryGetAsync(42, source, TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        // assert
+        index!.Keyframes.ShouldBe([0, 2, 4], tolerance: 0.000001);
+        again!.Keyframes.ShouldBe([0, 2, 4], tolerance: 0.000001);
+        runner.Snapshot().Count.ShouldBe(1);
+        File.Exists(keyframes.SidecarPath(hash)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task TryGetAsync_TwoConcurrentCallers_ShareOneMp4Read()
+    {
+        // arrange
+        using var root = new HlsTempRoot();
+        var source = root.WriteSource("movie.mp4");
+        var bytes = Mp4Fixture.Create();
+        File.WriteAllBytes(source, bytes);
+        File.SetLastWriteTimeUtc(source, StartedAt.UtcDateTime);
+        using var release = new ManualResetEventSlim(false);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var opened = 0;
+        var inner = new CountingEbmlSource(bytes);
+        var runner = new HlsScriptedRunner();
+        var keyframes = new KeyframeSource(
+            root.Path,
+            runner,
+            new HlsRecordingLogger(),
+            new ManualTimeProvider(StartedAt),
+            new FakeConcurrencyGate(2),
+            "ffprobe",
+            TimeSpan.FromMinutes(5),
+            _ =>
+            {
+                Interlocked.Increment(ref opened);
+                entered.TrySetResult();
+                // ReSharper disable once AccessToDisposedClosure -- the lambda completes before the using scope disposes release.
+                release.Wait(TimeSpan.FromSeconds(5)).ShouldBeTrue();
+                return inner;
+            });
+        var first = keyframes.TryGetAsync(42, source, TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        var second = keyframes.TryGetAsync(43, source, TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        // act
+        release.Set();
+        var indexes = await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        // assert
+        indexes[0]!.Keyframes.ShouldBe([0, 4], tolerance: 0.000001);
+        indexes[1]!.Keyframes.ShouldBe([0, 4], tolerance: 0.000001);
+        Volatile.Read(ref opened).ShouldBe(1);
+        runner.Snapshot().ShouldBeEmpty();
+    }
+
     private static string BuildScanJson(int frameCount, double stepSeconds)
     {
         var builder = new StringBuilder();
