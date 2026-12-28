@@ -1559,6 +1559,53 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
     }
 
     [Fact]
+    public async Task ConcurrentEnrichment_TwoMoviesResolvingToTheSameImdbId_OneIsEnrichedAndTheOtherStaysPending()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        await fixture.ResetAsync(ct);
+        await using var contextA = fixture.CreateMigratedContext();
+        await using var contextB = fixture.CreateMigratedContext();
+        var repositoryA = Repository(contextA);
+        var repositoryB = Repository(contextB);
+        var movieA = Movie.Create(await repositoryA.NextIdentityAsync(ct), "Alpha", new LibraryPath("C:/library/race-imdb-a.mkv"), new MediaFormat("mkv"));
+        var movieB = Movie.Create(await repositoryB.NextIdentityAsync(ct), "Bravo", new LibraryPath("C:/library/race-imdb-b.mkv"), new MediaFormat("mkv"));
+        await repositoryA.AddAsync(movieA, ct);
+        await repositoryB.AddAsync(movieB, ct);
+        await repositoryA.SaveChangesAsync(ct);
+        await repositoryB.SaveChangesAsync(ct);
+        movieA.MarkEnriched(new MovieMetadata("Alpha", imdbId: new ImdbId("tt9900200")), Now);
+        movieB.MarkEnriched(new MovieMetadata("Bravo", imdbId: new ImdbId("tt9900200")), Now);
+
+        // act
+        async Task<bool> SaveAsync(EfMovieRepository repository)
+        {
+            try
+            {
+                await repository.SaveChangesAsync(ct);
+                return true;
+            }
+            catch (DuplicateImdbIdException)
+            {
+                return false;
+            }
+        }
+
+        var results = await Task.WhenAll(SaveAsync(repositoryA), SaveAsync(repositoryB));
+
+        // assert
+        results.Count(saved => saved).ShouldBe(1);
+        await using var verify = fixture.CreateMigratedContext();
+        var verifyRepository = Repository(verify);
+        var reloadedA = await verifyRepository.GetAsync(movieA.Id, ct);
+        var reloadedB = await verifyRepository.GetAsync(movieB.Id, ct);
+        var reloaded = new[] { reloadedA, reloadedB }.Select(movie => movie.ShouldNotBeNull()).ToArray();
+        reloaded.Count(movie => movie.Metadata?.ImdbId == new ImdbId("tt9900200")).ShouldBe(1);
+        reloaded.Single(movie => movie.Metadata?.ImdbId == new ImdbId("tt9900200")).Status.ShouldBe(EnrichmentStatus.Enriched);
+        reloaded.Single(movie => movie.Metadata?.ImdbId != new ImdbId("tt9900200")).Status.ShouldBe(EnrichmentStatus.Pending);
+    }
+
+    [Fact]
     public async Task SaveChanges_NullImdbIds_AllowsBothSaves()
     {
         // arrange
@@ -2255,6 +2302,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
         return id;
     }
 
+    // ReSharper disable once ParameterOnlyUsedForPreconditionCheck.Local - the sibling marker documents which context the verification read must not reuse; the fixture owns the connection string.
     private LamuFlixDbContext OpenSibling(LamuFlixDbContext source)
     {
         ArgumentNullException.ThrowIfNull(source);

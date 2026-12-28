@@ -28,6 +28,11 @@ public sealed record RabbitMqOptions : IValidatableObject
     [Range(1, ushort.MaxValue)]
     public ushort Prefetch { get; init; } = 1;
 
+    [Range(1, 32)]
+    public int EnrichmentConcurrency { get; init; } = 4;
+
+    public ushort EffectivePrefetch => (ushort)Math.Max(Prefetch, EnrichmentConcurrency);
+
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         if (RetryDelay <= TimeSpan.Zero)
@@ -48,8 +53,9 @@ public sealed record RabbitMqOptions : IValidatableObject
         builder.Append(", Port = ").Append(Port);
         builder.Append(", UserName = ").Append(UserName);
         builder.Append(", Password = ").Append(RedactedSecret);
-        builder.Append(", RetryDelay = ").Append(RetryDelay);
+        builder.Append(", RetryDelay = ").Append(RetryDelay.ToString("c", CultureInfo.InvariantCulture));
         builder.Append(", Prefetch = ").Append(Prefetch);
+        builder.Append(", EnrichmentConcurrency = ").Append(EnrichmentConcurrency);
         return true;
     }
 

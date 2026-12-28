@@ -123,6 +123,66 @@ public sealed class RabbitMqOptionsTests
     }
 
     [Fact]
+    public void Default_EnrichmentConcurrency_IsFour()
+    {
+        // arrange
+        var options = new RabbitMqOptions { HostName = "localhost" };
+
+        // act
+        var concurrency = options.EnrichmentConcurrency;
+
+        // assert
+        concurrency.ShouldBe(4);
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    [InlineData(32, true)]
+    [InlineData(33, false)]
+    public void TryValidateObject_EnrichmentConcurrency_IsValidOnlyInsideTheRange(int concurrency, bool expectedValid)
+    {
+        // arrange
+        var options = new RabbitMqOptions { HostName = "localhost", EnrichmentConcurrency = concurrency };
+
+        // act
+        var results = Validate(options);
+
+        // assert
+        if (expectedValid)
+        {
+            results.ShouldBeEmpty();
+        }
+        else
+        {
+            ShouldReject(results, nameof(RabbitMqOptions.EnrichmentConcurrency));
+        }
+    }
+
+    [Theory]
+    [InlineData(1, 1, 1)]
+    [InlineData(1, 4, 4)]
+    [InlineData(8, 4, 8)]
+    [InlineData(8, 1, 8)]
+    [InlineData(100, 1, 100)]
+    [InlineData(2, 6, 6)]
+    [InlineData(1, 32, 32)]
+    public void EffectivePrefetch_IsTheLargerOfPrefetchAndEnrichmentConcurrency(
+        ushort prefetch,
+        int concurrency,
+        ushort expected)
+    {
+        // arrange
+        var options = new RabbitMqOptions { HostName = "localhost", Prefetch = prefetch, EnrichmentConcurrency = concurrency };
+
+        // act
+        var effective = options.EffectivePrefetch;
+
+        // assert
+        effective.ShouldBe(expected);
+    }
+
+    [Fact]
     public void ToString_Password_IsRedacted()
     {
         // arrange

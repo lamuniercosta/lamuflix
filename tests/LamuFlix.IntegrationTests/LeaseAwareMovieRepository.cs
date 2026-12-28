@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -12,7 +13,8 @@ namespace LamuFlix.IntegrationTests;
 /// past the lease, and a successful claim stamps LastAttemptAt and increments the attempt counter.
 public sealed class LeaseAwareMovieRepository(TimeProvider time, TimeSpan claimLease) : IMovieRepository
 {
-    private readonly Dictionary<MovieId, Movie> movies = [];
+    private readonly ConcurrentDictionary<MovieId, Movie> movies = [];
+    private readonly object claimGate = new();
 
     public void Add(Movie movie) => movies[movie.Id] = movie;
 
@@ -28,7 +30,7 @@ public sealed class LeaseAwareMovieRepository(TimeProvider time, TimeSpan claimL
     }
 
     public Task<bool> TryDeleteAsync(MovieId id, CancellationToken ct) =>
-        Task.FromResult(movies.Remove(id));
+        Task.FromResult(movies.TryRemove(id, out _));
 
     public Task<MovieId> NextIdentityAsync(CancellationToken ct) =>
         Task.FromResult(new MovieId(movies.Count + 1));
@@ -37,30 +39,33 @@ public sealed class LeaseAwareMovieRepository(TimeProvider time, TimeSpan claimL
 
     public Task<bool> TryClaimForEnrichmentAsync(MovieId id, CancellationToken ct)
     {
-        if (!movies.TryGetValue(id, out var movie))
+        lock (claimGate)
         {
-            return Task.FromResult(false);
-        }
+            if (!movies.TryGetValue(id, out var movie))
+            {
+                return Task.FromResult(false);
+            }
 
-        if (movie.Status != EnrichmentStatus.Pending || !LeaseExpired(movie))
-        {
-            return Task.FromResult(false);
-        }
+            if (movie.Status != EnrichmentStatus.Pending || !LeaseExpired(movie))
+            {
+                return Task.FromResult(false);
+            }
 
-        var now = time.GetUtcNow();
-        movies[id] = Movie.Rehydrate(
-            movie.Id,
-            movie.Title,
-            movie.Path,
-            movie.Format,
-            movie.IsInWatchlist,
-            movie.Metadata,
-            movie.Status,
-            movie.EnrichedAt,
-            movie.EnrichmentAttempts + 1,
-            movie.LastFailureCategory,
-            now);
-        return Task.FromResult(true);
+            var now = time.GetUtcNow();
+            movies[id] = Movie.Rehydrate(
+                movie.Id,
+                movie.Title,
+                movie.Path,
+                movie.Format,
+                movie.IsInWatchlist,
+                movie.Metadata,
+                movie.Status,
+                movie.EnrichedAt,
+                movie.EnrichmentAttempts + 1,
+                movie.LastFailureCategory,
+                now);
+            return Task.FromResult(true);
+        }
     }
 
     public Task<MovieId?> FindMovieIdByImdbIdAsync(ImdbId imdbId, CancellationToken ct) =>
