@@ -19,6 +19,7 @@ public static class OutboxRelayServiceCollectionExtensions
             ServiceDescriptor.Singleton<IValidateOptions<OutboxRelayOptions>, OutboxRelayOptionsValidator>());
         services.TryAddSingleton<OutboxRelayState>();
         services.TryAddSingleton<OutboxRelayMetrics>();
+        services.TryAddSingleton<OutboxRelayWakeSignal>();
         services.AddHostedService<OutboxRelayHostedService>();
         services.AddHealthChecks()
             .AddCheck<OutboxRelayHealthCheck>(OutboxRelayHealthCheck.HealthCheckName, tags: [HealthCheckTags.Ready]);

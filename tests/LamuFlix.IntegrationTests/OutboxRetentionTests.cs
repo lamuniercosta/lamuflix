@@ -283,8 +283,9 @@ public sealed class OutboxRetentionTests(PostgresFixture postgres) : IAsyncLifet
         IEnrichmentQueue queue,
         OutboxRelayState state,
         OutboxRelayMetrics metrics,
+        OutboxRelayWakeSignal wakeSignal,
         ILogger<OutboxRelayHostedService> logger)
-        : OutboxRelayHostedService(scopeFactory, options, timeProvider, queue, state, metrics, logger)
+        : OutboxRelayHostedService(scopeFactory, options, timeProvider, queue, state, metrics, wakeSignal, logger)
     {
         public Func<IReadOnlyList<long>, Task> AfterReadExpired { get; set; } = _ => Task.CompletedTask;
 

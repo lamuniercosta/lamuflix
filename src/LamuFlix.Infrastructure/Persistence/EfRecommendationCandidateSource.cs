@@ -10,6 +10,7 @@ using LamuFlix.Core.Features.Recommendations;
 using LamuFlix.Core.Options;
 using LamuFlix.Core.Ports;
 using LamuFlix.Infrastructure.Adapters;
+using LamuFlix.Infrastructure.Enrichment;
 using LamuFlix.Infrastructure.Persistence.Records;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -25,7 +26,8 @@ public sealed class EfRecommendationCandidateSource(
     IOutsideLibraryEvidenceResolver? evidenceResolver = null,
     IOptions<OmdbQuotaOptions>? quotaOptions = null,
     EfOutsideLibraryChoiceStore? choiceStore = null,
-    IEnrichmentOutbox? outbox = null) : IRecommendationCandidateSource
+    IEnrichmentOutbox? outbox = null,
+    OutboxRelayWakeSignal? wakeSignal = null) : IRecommendationCandidateSource
 {
     private readonly LamuFlixDbContext db = db ?? throw new ArgumentNullException(nameof(db));
 
@@ -34,6 +36,8 @@ public sealed class EfRecommendationCandidateSource(
     private readonly EfOutsideLibraryChoiceStore? choices = choiceStore;
 
     private readonly IEnrichmentOutbox? outbox = outbox;
+
+    private readonly OutboxRelayWakeSignal? wakeSignal = wakeSignal;
 
     public async Task<RecommendationLibrarySnapshot> GetLibraryFeaturesAsync(CancellationToken ct)
     {
@@ -209,6 +213,15 @@ public sealed class EfRecommendationCandidateSource(
             activeOutbox.Stage(new MarkedTitleRecommendationRequested(tmdbId, 1));
             await db.SaveChangesAsync(token);
         }, ct);
+        NotifyWakeSignalAfterCommit();
+    }
+
+    private void NotifyWakeSignalAfterCommit()
+    {
+        if (db.Database.CurrentTransaction is null)
+        {
+            wakeSignal?.Notify();
+        }
     }
 
     public async Task RemoveOutsideLibraryChoiceAsync(int tmdbId, CancellationToken ct)

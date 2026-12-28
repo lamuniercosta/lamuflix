@@ -5,6 +5,7 @@ using LamuFlix.Core.Options;
 using LamuFlix.Core.Pipeline;
 using LamuFlix.Core.Ports;
 using LamuFlix.Infrastructure.Adapters;
+using LamuFlix.Infrastructure.Enrichment;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Configuration;
@@ -41,6 +42,7 @@ public static class PersistenceServiceCollectionExtensions
         services.AddHybridCache()
             .AddSerializer(profileSerializer);
         services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<OutboxRelayWakeSignal>();
         services.TryAddSingleton<GenreWeightsCache>();
         services.TryAddSingleton<KeywordWeightsCache>();
         services.TryAddScoped<IMovieCatalog, EfMovieCatalog>();
@@ -82,7 +84,8 @@ public static class PersistenceServiceCollectionExtensions
             provider.GetService<IOutsideLibraryEvidenceResolver>(),
             provider.GetService<IOptions<OmdbQuotaOptions>>(),
             provider.GetService<EfOutsideLibraryChoiceStore>(),
-            provider.GetService<IEnrichmentOutbox>()));
+            provider.GetService<IEnrichmentOutbox>(),
+            provider.GetService<OutboxRelayWakeSignal>()));
         services.AddScoped<EfRecommendationProfileSource>();
         services.AddSingleton(provider => new HybridCachedRecommendationProfileSource(
             provider.GetRequiredService<HybridCache>(),

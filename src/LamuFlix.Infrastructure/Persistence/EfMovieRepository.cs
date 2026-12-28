@@ -10,6 +10,7 @@ using LamuFlix.Core.Domain;
 using LamuFlix.Core.Options;
 using LamuFlix.Core.Pipeline;
 using LamuFlix.Core.Ports;
+using LamuFlix.Infrastructure.Enrichment;
 using LamuFlix.Infrastructure.Persistence.Records;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -50,6 +51,7 @@ public sealed class EfMovieRepository : IMovieRepository, IAsyncDisposable, IDis
     private readonly GenreWeightsCache cache;
     private readonly KeywordWeightsCache keywordWeightsCache;
     private readonly HybridCachedRecommendationProfileSource? tasteProfileCache;
+    private readonly OutboxRelayWakeSignal? outboxWakeSignal;
     private readonly Dictionary<MovieId, TrackedMovie> identityMap = [];
 
     private List<StatusTransition> pendingAmbientTransitions = [];
@@ -63,7 +65,8 @@ public sealed class EfMovieRepository : IMovieRepository, IAsyncDisposable, IDis
         ILogger<EfMovieRepository> logger,
         GenreWeightsCache? cache = null,
         HybridCachedRecommendationProfileSource? tasteProfileCache = null,
-        KeywordWeightsCache? keywordWeightsCache = null)
+        KeywordWeightsCache? keywordWeightsCache = null,
+        OutboxRelayWakeSignal? outboxWakeSignal = null)
     {
         this.db = db;
         this.timeProvider = timeProvider;
@@ -73,6 +76,7 @@ public sealed class EfMovieRepository : IMovieRepository, IAsyncDisposable, IDis
         this.cache = cache ?? new GenreWeightsCache();
         this.keywordWeightsCache = keywordWeightsCache ?? new KeywordWeightsCache();
         this.tasteProfileCache = tasteProfileCache;
+        this.outboxWakeSignal = outboxWakeSignal;
         if (claimLease <= TimeSpan.Zero)
         {
             throw new ArgumentOutOfRangeException(nameof(options), claimLease, "Claim lease must be positive.");
@@ -245,6 +249,8 @@ public sealed class EfMovieRepository : IMovieRepository, IAsyncDisposable, IDis
 
     public async Task SaveChangesAsync(CancellationToken ct)
     {
+        var stagedOutbox = HasStagedOutboxRows();
+        var ambientTransaction = db.Database.CurrentTransaction is not null;
         var transitions = CaptureStatusTransitions();
         var committedDeferred = await TakeCommittedDeferredAsync();
         var carryOver = identityMap.Values.Any(tracked =>
@@ -263,6 +269,8 @@ public sealed class EfMovieRepository : IMovieRepository, IAsyncDisposable, IDis
             await SaveInlineAsync(carryOver, ct);
         }
 
+        NotifyOutboxStaged(stagedOutbox, ambientTransaction);
+
         cache.Invalidate();
         keywordWeightsCache.Invalidate();
         try
@@ -274,6 +282,17 @@ public sealed class EfMovieRepository : IMovieRepository, IAsyncDisposable, IDis
             await DispatchStatusTransitionsAsync(transitions, committedDeferred);
         }
     }
+
+    private void NotifyOutboxStaged(bool stagedOutbox, bool ambientTransaction)
+    {
+        if (stagedOutbox && !ambientTransaction)
+        {
+            outboxWakeSignal?.Notify();
+        }
+    }
+
+    private bool HasStagedOutboxRows() =>
+        db.ChangeTracker.Entries<OutboxMessageRecord>().Any(entry => entry.State == EntityState.Added);
 
     private async Task SaveInlineAsync(bool carryOver, CancellationToken ct)
     {
