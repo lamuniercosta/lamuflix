@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using LamuFlix.Infrastructure.RabbitMq;
 using LamuFlix.Tests.Common;
+using RabbitMQ.Client.Exceptions;
 using Shouldly;
 using Xunit;
 
@@ -61,6 +62,101 @@ public sealed class RabbitMqFixtureTests(RabbitMqFixture fixture)
 
         // assert
         message.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task ResetTopologyAsync_MessagesOnThumbnailQueues_AreInNoQueueAfterwards()
+    {
+        // arrange
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await fixture.ResetTopologyAsync(cancellationToken);
+        await probe.PublishAsync(RabbitMqTopology.ThumbnailRoutingKey, "thumbnail-body"u8.ToArray(), cancellationToken);
+        await probe.PublishAsync(
+            RabbitMqTopology.ThumbnailDeadLetterRoutingKey,
+            "thumbnail-dead-body"u8.ToArray(),
+            cancellationToken);
+        (await probe.PollMessageCountAsync(RabbitMqTopology.ThumbnailQueue, cancellationToken)).ShouldBe(1U);
+        (await probe.PollMessageCountAsync(RabbitMqTopology.ThumbnailDeadLetterQueue, cancellationToken)).ShouldBe(1U);
+
+        // act
+        await fixture.ResetTopologyAsync(cancellationToken);
+
+        // assert
+        (await probe.DeclarePassiveAsync(RabbitMqTopology.ThumbnailQueue, cancellationToken)).MessageCount.ShouldBe(0U);
+        (await probe.DeclarePassiveAsync(RabbitMqTopology.ThumbnailDeadLetterQueue, cancellationToken)).MessageCount
+            .ShouldBe(0U);
+    }
+
+    [Fact]
+    public async Task DeleteTopologyAsync_RemovesTheThumbnailQueues()
+    {
+        // arrange
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await fixture.ResetTopologyAsync(cancellationToken);
+        try
+        {
+            // act
+            await fixture.DeleteTopologyAsync(cancellationToken);
+
+            // assert
+            await Should.ThrowAsync<OperationInterruptedException>(async () =>
+            {
+                await probe.DeclarePassiveAsync(RabbitMqTopology.ThumbnailQueue, cancellationToken);
+            });
+            await Should.ThrowAsync<OperationInterruptedException>(async () =>
+            {
+                await probe.DeclarePassiveAsync(RabbitMqTopology.ThumbnailDeadLetterQueue, cancellationToken);
+            });
+        }
+        finally
+        {
+            await fixture.ResetTopologyAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    public async Task PollConsumeAsync_RejectedDeliveryBeforeMatch_RemainsAvailableForLaterPoll()
+    {
+        // arrange
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await fixture.ResetTopologyAsync(cancellationToken);
+        await probe.PublishAsync(RabbitMqTopology.RequestedRoutingKey, "first"u8.ToArray(), cancellationToken);
+        await probe.PublishAsync(RabbitMqTopology.RequestedRoutingKey, "second"u8.ToArray(), cancellationToken);
+
+        // act
+        var matched = await probe.PollConsumeAsync(
+            RabbitMqTopology.RequestedQueue,
+            message => Encoding.UTF8.GetString(message.Body) == "second",
+            cancellationToken);
+        var leftover = await probe.PollConsumeAsync(
+            RabbitMqTopology.RequestedQueue,
+            message => Encoding.UTF8.GetString(message.Body) == "first",
+            cancellationToken);
+
+        // assert
+        matched.ShouldNotBeNull();
+        leftover.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task DrainAsync_WhenMessagesRemainAtTheDeadline_ThrowsTimeoutNamingTheQueue()
+    {
+        // arrange
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await fixture.ResetTopologyAsync(cancellationToken);
+        for (var index = 0; index < 5; index++)
+        {
+            await probe.PublishAsync(RabbitMqTopology.RequestedRoutingKey, "drain"u8.ToArray(), cancellationToken);
+        }
+
+        // act
+        var failure = await Should.ThrowAsync<TimeoutException>(
+            () => probe.DrainAsync(RabbitMqTopology.RequestedQueue, cancellationToken, TimeSpan.FromMilliseconds(150)));
+
+        // assert
+        failure.Message.ShouldContain(RabbitMqTopology.RequestedQueue);
+        failure.Message.ShouldContain("message(s) remaining");
+        await fixture.ResetTopologyAsync(cancellationToken);
     }
 
     [Fact]

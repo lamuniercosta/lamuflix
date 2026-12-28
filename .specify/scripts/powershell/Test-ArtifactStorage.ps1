@@ -186,6 +186,14 @@ $branchFeatureDir = Join-Path $branchCheckout 'specs/DEV-579'
 New-Item -ItemType Directory -Force -Path $branchFeatureDir | Out-Null
 Write-FixtureText -Path (Join-Path $branchFeatureDir 'plan.md') -Text "# Plan`n"
 Write-FixtureText -Path (Join-Path $branchFeatureDir 'tasks.md') -Text "# Tasks`n"
+Write-FixtureText -Path (Join-Path $branchFeatureDir 'spec.md') -Text "# Spec`n"
+Write-FixtureText -Path (Join-Path $branchFeatureDir 'research.md') -Text "# Research`n"
+Write-FixtureText -Path (Join-Path $branchFeatureDir 'data-model.md') -Text "# Data model`n"
+Write-FixtureText -Path (Join-Path $branchFeatureDir 'quickstart.md') -Text "# Quickstart`n"
+New-Item -ItemType Directory -Force -Path (Join-Path $branchFeatureDir 'contracts') | Out-Null
+Write-FixtureText -Path (Join-Path $branchFeatureDir 'contracts/contract.md') -Text "# Contract`n"
+New-Item -ItemType Directory -Force -Path (Join-Path $branchCheckout '.specify/templates') | Out-Null
+Write-FixtureText -Path (Join-Path $branchCheckout '.specify/templates/tasks-template.md') -Text "# Tasks template`n"
 
 foreach ($branch in @('feature/DEV-543', 'feature/dev-571', 'bug/DEV-575', 'feature/DEV-564-ci-vocabulary-check')) {
     $prerequisites = Invoke-ChildScript -Script $script:CheckPrereqScript -Arguments @('-Json', '-RequireTasks', '-IncludeTasks') -Environment @{ SPECIFY_FEATURE = $branch; SPECIFY_FEATURE_DIRECTORY = $branchFeatureDir } -WorkingDirectory $branchCheckout
@@ -198,6 +206,21 @@ foreach ($branch in @('main', 'feature/no-ticket')) {
 }
 
 try {
+    Write-Host ''
+    Write-Host 'Spec Kit prerequisite text output:'
+
+    $textPrereqEnv = @{ SPECIFY_FEATURE = 'feature/DEV-579'; SPECIFY_FEATURE_DIRECTORY = $branchFeatureDir; LAMUFLIX_ARTIFACT_ROOT = (Join-Path $script:Root 'text-prereq-root') }
+    $textPrereq = Invoke-ChildScript -Script $script:CheckPrereqScript -Arguments @('-IncludeTasks') -Environment $textPrereqEnv -WorkingDirectory $branchCheckout
+    Assert-Case 'text prerequisites exit 0' ($textPrereq.ExitCode -eq 0) "exit $($textPrereq.ExitCode): $($textPrereq.Output)"
+    Assert-Case 'text prerequisites list each available document' (($textPrereq.Output -match '  ✓ research\.md') -and ($textPrereq.Output -match '  ✓ data-model\.md') -and ($textPrereq.Output -match '  ✓ contracts/') -and ($textPrereq.Output -match '  ✓ quickstart\.md') -and ($textPrereq.Output -match '  ✓ tasks\.md')) $textPrereq.Output
+    Assert-Case 'text prerequisites keep boolean results out of the output' (-not ($textPrereq.Output -match '(?m)^\s*(True|False)\s*$')) $textPrereq.Output
+
+    $textTasksEnv = @{ SPECIFY_FEATURE = 'feature/DEV-579'; SPECIFY_FEATURE_DIRECTORY = $branchFeatureDir; LAMUFLIX_ARTIFACT_ROOT = (Join-Path $script:Root 'text-tasks-root') }
+    $textTasks = Invoke-ChildScript -Script $script:SetupTasksScript -Arguments @() -Environment $textTasksEnv -WorkingDirectory $branchCheckout
+    Assert-Case 'text task setup exits 0' ($textTasks.ExitCode -eq 0) "exit $($textTasks.ExitCode): $($textTasks.Output)"
+    Assert-Case 'text task setup lists each available document' (($textTasks.Output -match '  ✓ research\.md') -and ($textTasks.Output -match '  ✓ data-model\.md') -and ($textTasks.Output -match '  ✓ contracts/') -and ($textTasks.Output -match '  ✓ quickstart\.md')) $textTasks.Output
+    Assert-Case 'text task setup keeps boolean results out of the output' (-not ($textTasks.Output -match '(?m)^\s*(True|False)\s*$')) $textTasks.Output
+
     Write-Host ''
     Write-Host 'Private root resolution:'
 
@@ -248,6 +271,12 @@ try {
     $canonicalProbe = Invoke-CommonProbe -Expression "Get-ArtifactTicketDir -TicketId 'DEV-473'" -Environment @{ LAMUFLIX_ARTIFACT_ROOT = $overrideRoot }
     $expectedCanonical = [System.IO.Path]::GetFullPath((Join-Path $overrideRoot 'LamuFlix/DEV-473'))
     Assert-Case 'canonical ticket directory is <root>/<repository-id>/DEV-###' ($canonicalProbe.ok -and $canonicalProbe.value -eq $expectedCanonical) "$($canonicalProbe.message) got $($canonicalProbe.value)"
+
+    $slashRootProbe = Invoke-CommonProbe -Expression "ConvertTo-ArtifactComparisonPath '//'"
+    Assert-Case 'a slash-only artifact root keeps its root marker' ($slashRootProbe.ok -and $slashRootProbe.value -eq '/') "$($slashRootProbe.message) got '$($slashRootProbe.value)'"
+
+    $slashRootInsideProbe = Invoke-CommonProbe -Expression "Test-ArtifactPathInside -Path '//foo/bar' -Container '//'"
+    Assert-Case 'a child beneath a slash-only root is inside it' ($slashRootInsideProbe.ok -and $slashRootInsideProbe.value) "$($slashRootInsideProbe.message) got '$($slashRootInsideProbe.value)'"
 
     foreach ($badTicket in @('DEV473', 'dev-473', '../../etc', 'DEV-473/../x', '')) {
         $badProbe = Invoke-CommonProbe -Expression "Get-ArtifactTicketDir -TicketId '$badTicket' -Root '$overrideRoot'" -Environment @{}

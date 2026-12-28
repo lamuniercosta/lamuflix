@@ -413,11 +413,12 @@ public sealed partial class SubDlSubtitleProvider(
     private static async Task<T> ReadJsonAsync<T>(
         HttpResponseMessage response,
         CancellationToken cancellationToken)
-        where T : class, new()
+        where T : class
     {
         try
         {
-            return await response.Content.ReadFromJsonAsync<T>(SerializerOptions, cancellationToken) ?? new T();
+            return await response.Content.ReadFromJsonAsync<T>(SerializerOptions, cancellationToken)
+                ?? throw new SubtitleProviderFailureException("The subtitle provider returned an unusable response.");
         }
         catch (Exception exception) when (exception is JsonException or NotSupportedException)
         {

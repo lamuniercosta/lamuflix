@@ -32,7 +32,6 @@ public sealed class RabbitMqTopologyTests(RabbitMqFixture fixture) : IClassFixtu
         // arrange
         var ct = TestContext.Current.CancellationToken;
         await fixture.DeleteTopologyAsync(ct);
-        await RabbitMqThumbnailQueues.PurgeThumbnailQueuesAsync(fixture, ct);
     }
 
     public async ValueTask DisposeAsync() => await fixture.ResetTopologyAsync(CancellationToken.None);

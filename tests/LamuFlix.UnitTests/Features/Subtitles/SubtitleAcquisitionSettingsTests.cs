@@ -34,6 +34,25 @@ public sealed class SubtitleAcquisitionSettingsTests
     }
 
     [Fact]
+    public void Require_WhitespaceOnlyPreferredLanguages_ThrowsAcquisitionUnavailable()
+    {
+        // arrange
+        var subtitles = Microsoft.Extensions.Options.Options.Create(new SubtitlesOptions
+        {
+            SaveEnabled = true,
+            PreferredLanguages = [" "],
+        });
+
+        // act
+        var act = () => SubtitleAcquisitionSettings.Require(
+            subtitles,
+            Microsoft.Extensions.Options.Options.Create(ConfiguredProvider()));
+
+        // assert
+        Should.Throw<SubtitleAcquisitionUnavailableException>(act);
+    }
+
+    [Fact]
     public void Require_InvalidProviderSettings_ThrowsAcquisitionUnavailableWithoutLeakingTheKey()
     {
         // arrange

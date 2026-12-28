@@ -27,7 +27,7 @@ export function parseMovieId(pathname: string): number | null {
     return null;
   }
   const id = Number(match[1]);
-  if (!Number.isInteger(id) || id <= 0) {
+  if (!Number.isSafeInteger(id) || id <= 0) {
     return null;
   }
   return id;

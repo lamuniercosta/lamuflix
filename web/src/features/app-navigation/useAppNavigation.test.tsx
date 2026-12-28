@@ -21,12 +21,17 @@ describe('parseMovieId', () => {
     expect(parseMovieId(path)).toBe(id);
   });
 
-  it.each([['/'], ['/movies/0'], ['/movies/-3'], ['/movies/abc'], ['/movies/1.5'], ['/other']])(
-    'falls back to the library for %s',
-    (path) => {
-      expect(parseMovieId(path)).toBeNull();
-    },
-  );
+  it.each([
+    ['/'],
+    ['/movies/0'],
+    ['/movies/-3'],
+    ['/movies/abc'],
+    ['/movies/1.5'],
+    ['/movies/9007199254740993'],
+    ['/other'],
+  ])('falls back to the library for %s', (path) => {
+    expect(parseMovieId(path)).toBeNull();
+  });
 });
 
 describe('isLibraryRoute', () => {
@@ -157,6 +162,20 @@ describe('useAppNavigation', () => {
     });
 
     expect(result.current.route.routeKey).toBe(before + 1);
+  });
+
+  it('returns false for a malformed navigation target instead of throwing', () => {
+    window.history.replaceState({}, '', '/');
+    const { result } = renderHook(() => useAppNavigation());
+
+    let navigated: boolean | undefined;
+    expect(() => {
+      act(() => {
+        navigated = result.current.navigate('http://[');
+      });
+    }).not.toThrow();
+    expect(navigated).toBe(false);
+    expect(window.location.pathname).toBe('/');
   });
 
   it('tears down its popstate listener on unmount', () => {

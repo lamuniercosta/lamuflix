@@ -93,11 +93,17 @@ public static class LoopbackWireMock
     {
         ValidateFields(element, file);
         var method = RequiredString(element, "method", file);
-        var path = element.TryGetProperty("path", out var pathValue)
+        var hasPath = element.TryGetProperty("path", out var pathValue);
+        var hasUrlPath = element.TryGetProperty("urlPath", out var urlPathValue);
+        if (hasPath == hasUrlPath)
+        {
+            throw new InvalidOperationException(
+                string.Concat("Mapping must have exactly one of path and urlPath: ", file));
+        }
+
+        var path = hasPath
             ? ReadString(pathValue, "path", file)
-            : element.TryGetProperty("urlPath", out var urlPathValue)
-                ? ReadString(urlPathValue, "urlPath", file)
-                : throw new InvalidOperationException(string.Concat("Mapping has no path: ", file));
+            : ReadString(urlPathValue, "urlPath", file);
         var status = element.TryGetProperty("status", out var statusValue) && statusValue.TryGetInt32(out var code)
             ? code
             : throw new InvalidOperationException(string.Concat("Mapping has no numeric status: ", file));

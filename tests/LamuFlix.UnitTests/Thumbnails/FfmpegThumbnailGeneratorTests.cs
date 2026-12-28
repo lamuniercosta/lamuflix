@@ -166,6 +166,34 @@ public sealed class FfmpegThumbnailGeneratorTests
         runner.Invocations[1].Arguments[11].ShouldBe("scale=min(640\\,iw):-2");
     }
 
+    [Fact]
+    public async Task GenerateAsync_UnparsableStreamDuration_FallsBackToFormatDuration()
+    {
+        // arrange
+        using var temporary = new TemporaryDirectory();
+        var runner = new ScriptedRunner
+        {
+            Responder = (executable, arguments) =>
+            {
+                if (executable == "ffprobe")
+                {
+                    return Succeeded("{\"streams\":[{\"codec_type\":\"video\",\"duration\":\"N/A\"}],\"format\":{\"duration\":\"100\"}}");
+                }
+
+                File.WriteAllBytes(arguments[^1], ValidJpeg);
+                return Succeeded();
+            },
+        };
+        var generator = CreateGenerator(temporary, runner);
+
+        // act
+        var result = await generator.GenerateAsync(Path.Combine(temporary.Path, "movie.mkv"), TestContext.Current.CancellationToken);
+
+        // assert
+        result.Success.ShouldBeTrue();
+        runner.Invocations[1].Arguments[3].ShouldBe("10");
+    }
+
     [Theory]
     [MemberData(nameof(OutputArtifacts))]
     public async Task GenerateAsync_ValidatesJpegStartOfImage(byte[] artifact, bool expectedSuccess)

@@ -669,6 +669,35 @@ public sealed class HlsRunSchedulerTests
         File.ReadAllBytes(store.SegmentPath(Key, 2)).ShouldBe([9, 9]);
     }
 
+    [Fact]
+    public async Task StartRun_ProcessExits_ReleasesTheLinkedCancellationSource()
+    {
+        // arrange
+        using var root = new HlsTempRoot();
+        var release = new TaskCompletionSource<ProcessResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var captured = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var runner = new HlsScriptedRunner
+        {
+            Responder = (_, token) =>
+            {
+                captured.TrySetResult(token);
+                return release.Task;
+            },
+        };
+        var store = new HlsSegmentStore(root.Path, new ManualTimeProvider(StartedAt));
+        var scheduler = CreateScheduler(new FakeConcurrencyGate(2), runner, store, new ManualTimeProvider(StartedAt));
+
+        // act
+        var runId = scheduler.StartRun(42, "source", Key, 2, Keyframes);
+        var run = scheduler.Runs.Single(value => value.Id == runId);
+        var runnerToken = await captured.Task.WaitAsync(TestContext.Current.CancellationToken);
+        release.TrySetResult(new ProcessResult(true, 0, string.Empty, string.Empty, null));
+        await run.Completion.Task.WaitAsync(TestContext.Current.CancellationToken);
+
+        // assert
+        Should.Throw<ObjectDisposedException>(() => _ = runnerToken.WaitHandle);
+    }
+
     private static HlsRunScheduler CreateScheduler(
         FakeConcurrencyGate gate,
         HlsScriptedRunner runner,

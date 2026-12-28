@@ -28,7 +28,7 @@ public sealed class LiveStatusFlight(
             else
             {
                 active = RunSharedAsync();
-                flight = active;
+                flight = active.IsCompleted ? null : active;
             }
         }
 
@@ -86,10 +86,7 @@ public sealed class LiveStatusFlight(
     {
         lock (gate)
         {
-            if (flight is { IsCompleted: true })
-            {
-                flight = null;
-            }
+            flight = null;
         }
     }
 }

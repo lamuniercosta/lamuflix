@@ -89,7 +89,16 @@ export function markApiTransportFailure(error: unknown): unknown {
   return marked;
 }
 
-export function normalizeApiFailure(value: unknown): NormalizedApiFailure | null {
+function normalizeApiFailureWithVisited(
+  value: unknown,
+  visited: Set<object>,
+): NormalizedApiFailure | null {
+  if (typeof value === 'object' && value !== null) {
+    if (visited.has(value)) {
+      return null;
+    }
+    visited.add(value);
+  }
   if (isAbort(value)) {
     return null;
   }
@@ -115,9 +124,13 @@ export function normalizeApiFailure(value: unknown): NormalizedApiFailure | null
     return normalizeHttp(value, undefined);
   }
   if (value instanceof Error && value.cause !== undefined) {
-    return normalizeApiFailure(value.cause);
+    return normalizeApiFailureWithVisited(value.cause, visited);
   }
   return null;
+}
+
+export function normalizeApiFailure(value: unknown): NormalizedApiFailure | null {
+  return normalizeApiFailureWithVisited(value, new Set());
 }
 
 export function reportApiFailure(

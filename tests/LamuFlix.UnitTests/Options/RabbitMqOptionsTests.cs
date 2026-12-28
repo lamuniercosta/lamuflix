@@ -97,6 +97,23 @@ public sealed class RabbitMqOptionsTests
     }
 
     [Fact]
+    public void TryValidateObject_FractionalMillisecondRetryDelay_IsInvalid()
+    {
+        // arrange
+        var options = new RabbitMqOptions
+        {
+            HostName = "localhost",
+            RetryDelay = TimeSpan.FromMilliseconds(1500.5),
+        };
+
+        // act
+        var results = Validate(options);
+
+        // assert
+        ShouldReject(results, nameof(RabbitMqOptions.RetryDelay));
+    }
+
+    [Fact]
     public void TryValidateObject_ZeroPrefetch_IsInvalid()
     {
         // arrange

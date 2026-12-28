@@ -27,10 +27,24 @@ async function playbackState(region: Locator): Promise<PlaybackState> {
 export async function startPlayback(region: Locator, timeout: number): Promise<void> {
   const video = region.locator('video');
   await expect(video).toBeVisible({ timeout });
-  await expect.poll(async () => playbackState(region), { timeout }).not.toBe('starting');
-  if ((await playbackState(region)) === 'stopped') {
-    await region.getByRole('button', { name: /^play$/i }).click({ timeout });
-  }
+  let clicked = false;
+  await expect
+    .poll(
+      async () => {
+        const state = await playbackState(region);
+        if (state === 'playing') {
+          return true;
+        }
+        if (state === 'stopped' && !clicked) {
+          clicked = true;
+          await region.getByRole('button', { name: /^play$/i }).click({ timeout });
+          return true;
+        }
+        return false;
+      },
+      { timeout },
+    )
+    .toBe(true);
   await expect
     .poll(async () => video.evaluate((element) => (element as HTMLVideoElement).paused), {
       timeout,

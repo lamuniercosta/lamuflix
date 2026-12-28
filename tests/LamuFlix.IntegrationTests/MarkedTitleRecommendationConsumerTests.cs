@@ -354,6 +354,26 @@ public sealed class MarkedTitleRecommendationConsumerTests(
         tmdb.RequestPaths.ShouldContain(RecommendationsPath);
     }
 
+    [Fact]
+    public async Task FetchMarkedTitle_NotFoundPage_CompletesWithNoRecommendations()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        await SeedChoiceAsync(OutsideLibraryChoice.Liked, ct);
+        await SeedRowsAsync([new MarkedTitleRecommendation(970, "Prior page", 1998, "/prior.jpg")], ct);
+        tmdb.StubPath(RecommendationsPath, 404, string.Empty);
+        await using var context = fixture.CreateMigratedContext();
+        using var scope = tmdb.BuildServices().CreateScope();
+        var fetcher = TmdbFetcher(scope);
+
+        // act
+        var result = await Processor(context, fetcher).FetchAndReplaceAsync(MarkedId, ct);
+
+        // assert
+        result.ShouldBe(MarkedTitleRecommendationProcessResult.Completed());
+        (await RowsAsync(ct)).ShouldBeEmpty();
+    }
+
     private static IMarkedTitleRecommendationFetcher TmdbFetcher(IServiceScope scope) =>
         scope.ServiceProvider.GetRequiredService<IMarkedTitleRecommendationFetcher>();
 

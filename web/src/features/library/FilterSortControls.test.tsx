@@ -15,7 +15,7 @@ describe('FilterSortControls', () => {
 
     const group = screen.getByRole('group', { name: 'Sort' });
     expect(group).toBeInTheDocument();
-    expect(screen.getAllByRole('button')).toHaveLength(5);
+    expect(screen.getAllByRole('button')).toHaveLength(6);
     expect(screen.queryByRole('slider')).not.toBeInTheDocument();
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
   });
@@ -36,6 +36,22 @@ describe('FilterSortControls', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Rating' }));
     expect(onSortChange).toHaveBeenCalledWith('Rating');
+  });
+
+  it('marks Added as active and reports it when selected', () => {
+    const onSortChange = vi.fn();
+    render(
+      <FilterSortControls
+        sort="Added"
+        direction="Descending"
+        onSortChange={onSortChange}
+        onDirectionToggle={() => undefined}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Added' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Added' }));
+    expect(onSortChange).toHaveBeenCalledWith('Added');
   });
 
   it('labels the direction toggle with the current direction and reports a toggle', () => {

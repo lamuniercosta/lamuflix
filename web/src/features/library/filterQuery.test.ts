@@ -251,6 +251,16 @@ describe('filterQuery Added sort', () => {
   });
 });
 
+describe('filterQuery direction validation', () => {
+  it('defaults an unsupported direction instead of serializing it', () => {
+    expect(toApiQuery('direction=banana')).toBe(
+      'sort=Title&direction=Ascending&page=1&pageSize=20',
+    );
+    expect(parseFilterQuery('direction=banana').direction).toBe('Ascending');
+    expect(parseFilterQuery({ direction: 'banana' }).direction).toBe('Ascending');
+  });
+});
+
 describe('filterQuery sort literal typing', () => {
   it('accepts only the existing sort fields and directions', () => {
     for (const sort of ['Title', 'Year', 'Rating', 'Runtime', 'Added']) {

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Linq;
 using FsCheck.Xunit;
 using LamuFlix.Core.Domain;
@@ -542,9 +543,19 @@ public sealed class SimilarityScorerTests
         var first = Features(keywordNames: ["I"]);
         var second = Features(keywordNames: ["i"]);
         var counts = Keywords(10, ("i", 2));
+        var previousCulture = CultureInfo.CurrentCulture;
+        SimilarityResult result;
 
         // act
-        var result = SimilarityScorer.Score(first, second, Options(), GenreTable(), counts);
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("tr-TR");
+            result = SimilarityScorer.Score(first, second, Options(), GenreTable(), counts);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previousCulture;
+        }
 
         // assert
         result.Breakdown[2].Value.ShouldBe(1.0);
@@ -605,12 +616,29 @@ public sealed class SimilarityScorerTests
     }
 
     [Fact]
-    public void Score_ZeroNormOnOneSide_ValuesThemesZeroWithNoReason()
+    public void Score_DisjointThemes_ValuesThemesZeroWithNoReason()
     {
         // arrange
         var first = Features(keywordNames: ["theme"]);
         var second = Features(keywordNames: ["other"]);
         var counts = Keywords(10, ("theme", 2), ("other", 3));
+
+        // act
+        var result = SimilarityScorer.Score(first, second, Options(), GenreTable(), counts);
+
+        // assert
+        result.Breakdown[2].Value.ShouldBe(0.0);
+        result.Reasons.ShouldBeEmpty();
+        double.IsFinite(result.Score).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Score_ZeroNormOnOneSide_ValuesThemesZeroWithNoReason()
+    {
+        // arrange
+        var first = Features(keywordNames: ["ubiquitous"]);
+        var second = Features(keywordNames: ["theme"]);
+        var counts = Keywords(10, ("ubiquitous", 10), ("theme", 2));
 
         // act
         var result = SimilarityScorer.Score(first, second, Options(), GenreTable(), counts);

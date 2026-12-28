@@ -109,11 +109,14 @@ public sealed class TasteProfileCalculatorTests
     {
         // arrange
         var weights = Weights(100, ("gA", 1), ("gB", 9));
+        var rarityA = weights.GetWeight("gA");
         var playedAt = ImmutableArray.Create(Now, Now.AddDays(-30));
         var marked = ImmutableArray.Create(
-            Movie(1, ["gA"], ImmutableArray<float>.Empty, playedAt, isWatched: true));
+            Movie(1, ["gA"], ImmutableArray<float>.Empty, playedAt, isWatched: true),
+            Movie(2, ["gB"], ImmutableArray<float>.Empty, [Now]));
         var unmarked = ImmutableArray.Create(
-            Movie(1, ["gA"], ImmutableArray<float>.Empty, playedAt, isWatched: false));
+            Movie(1, ["gA"], ImmutableArray<float>.Empty, playedAt, isWatched: false),
+            Movie(2, ["gB"], ImmutableArray<float>.Empty, [Now]));
 
         // act
         var markedProfile = Calculator(new CountingTimeProvider(Now)).Calculate(marked, weights);
@@ -121,7 +124,7 @@ public sealed class TasteProfileCalculatorTests
 
         // assert
         markedProfile.GenrePreferences["gA"].ShouldBe(unmarkedProfile.GenrePreferences["gA"], Tolerance);
-        unmarkedProfile.GenrePreferences["gA"].ShouldBe(weights.GetWeight("gA"), Tolerance);
+        markedProfile.GenrePreferences["gA"].ShouldBe((1.5 / 2.5) * rarityA, Tolerance);
     }
 
     [Fact]
@@ -557,6 +560,7 @@ public sealed class TasteProfileCalculatorTests
 
         // assert
         profile.GenrePreferences["gA"].ShouldBe(weights.GetWeight("gA"), Tolerance);
+        profile.PlaybackByMovieId[new MovieId(1)].ShouldBe([Now, Now, Now]);
     }
 
     [Fact]

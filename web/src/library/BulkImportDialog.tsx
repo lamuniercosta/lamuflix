@@ -256,7 +256,9 @@ export default function BulkImportDialog({ open, onClose }: BulkImportDialogProp
                   ))}
                 </ul>
                 {scanning && summary === null ? (
-                  <p className="lamu-dialog-hint">Looking for movies to import…</p>
+                  <p role="status" className="lamu-dialog-hint">
+                    Looking for movies to import…
+                  </p>
                 ) : null}
               </>
             )}

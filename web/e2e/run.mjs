@@ -864,7 +864,7 @@ async function captureRolloutReadback() {
     migration: 'outside_library_candidate_evidence present and seeded',
     candidateEvidenceRows: evidenceCount,
     configuredDailyAllowance: configured,
-    chargedUsageUtcDate: usage,
+    chargedUsageCount: usage,
   };
   mkdirSync(evidenceDir, { recursive: true });
   writeFileSync(

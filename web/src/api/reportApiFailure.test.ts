@@ -108,6 +108,15 @@ describe('normalizeApiFailure', () => {
     });
   });
 
+  it('returns null when an error cause chain contains a cycle', () => {
+    const first = new Error('first');
+    const second = new Error('second', { cause: first });
+    first.cause = second;
+
+    expect(normalizeApiFailure(first)).toBeNull();
+    expect(normalizeApiFailure(second)).toBeNull();
+  });
+
   it('reads diagnostics carried on an error instance', () => {
     const carried = new Error('Browse failed (503)') as Error & {
       response: unknown;

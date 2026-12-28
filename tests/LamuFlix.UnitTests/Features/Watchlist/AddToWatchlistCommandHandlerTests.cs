@@ -95,5 +95,5 @@ public sealed class AddToWatchlistCommandHandlerTests
         return Movie.Create(NewId(), string.IsNullOrWhiteSpace(title) ? "Title" : title, new LibraryPath("C:/library/a"), new MediaFormat("mkv"));
     }
 
-    private MovieId NewId() => new(System.Math.Abs(fixture.Create<int>()) + 1);
+    private MovieId NewId() => new((int)(System.Math.Abs((long)fixture.Create<int>()) % int.MaxValue) + 1);
 }

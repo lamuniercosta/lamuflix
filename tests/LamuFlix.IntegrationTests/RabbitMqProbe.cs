@@ -213,18 +213,35 @@ internal sealed class RabbitMqProbe(RabbitMqFixture fixture) : IAsyncLifetime
         var deadline = clock.GetUtcNow() + Bound;
         await using var channel = await OpenChannelAsync(cancellationToken);
         var received = new TaskCompletionSource<ConsumedMessage?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var rejected = new List<ulong>();
+        var settlement = new object();
+        var settled = false;
+        ulong? matchedTag = null;
         var consumer = new AsyncEventingBasicConsumer(channel);
         consumer.ReceivedAsync += (_, delivery) =>
         {
             var snapshot = Snapshot(delivery);
-            if (accept(snapshot))
+            lock (settlement)
             {
-                received.TrySetResult(snapshot);
+                if (settled)
+                {
+                    return Task.CompletedTask;
+                }
+
+                if (accept(snapshot))
+                {
+                    matchedTag ??= delivery.DeliveryTag;
+                    received.TrySetResult(snapshot);
+                }
+                else
+                {
+                    rejected.Add(delivery.DeliveryTag);
+                }
             }
 
             return Task.CompletedTask;
         };
-        var tag = await channel.BasicConsumeAsync(queue, autoAck: true, consumer, cancellationToken);
+        var tag = await channel.BasicConsumeAsync(queue, autoAck: false, consumer, cancellationToken);
         try
         {
             while (clock.GetUtcNow() < deadline)
@@ -250,6 +267,24 @@ internal sealed class RabbitMqProbe(RabbitMqFixture fixture) : IAsyncLifetime
             if (channel.IsOpen)
             {
                 await channel.BasicCancelAsync(tag, cancellationToken: CancellationToken.None);
+                ulong? accepted;
+                ulong[] rejectedTags;
+                lock (settlement)
+                {
+                    settled = true;
+                    accepted = matchedTag;
+                    rejectedTags = [.. rejected];
+                }
+
+                if (accepted is { } acceptedTag)
+                {
+                    await channel.BasicAckAsync(acceptedTag, multiple: false, CancellationToken.None);
+                }
+
+                foreach (var rejectedTag in rejectedTags)
+                {
+                    await channel.BasicNackAsync(rejectedTag, multiple: false, requeue: true, CancellationToken.None);
+                }
             }
         }
     }
@@ -262,10 +297,11 @@ internal sealed class RabbitMqProbe(RabbitMqFixture fixture) : IAsyncLifetime
                 : new Dictionary<string, object?>(StringComparer.Ordinal),
             delivery.BasicProperties.Persistent);
 
-    public async Task DrainAsync(string queue, CancellationToken cancellationToken)
+    public async Task DrainAsync(string queue, CancellationToken cancellationToken, TimeSpan? bound = null)
     {
+        var effectiveBound = bound ?? Bound;
         var clock = TimeProvider.System;
-        var deadline = clock.GetUtcNow() + Bound;
+        var deadline = clock.GetUtcNow() + effectiveBound;
         while (clock.GetUtcNow() < deadline)
         {
             await using var channel = await OpenChannelAsync(cancellationToken);
@@ -276,6 +312,13 @@ internal sealed class RabbitMqProbe(RabbitMqFixture fixture) : IAsyncLifetime
             }
 
             await Task.Delay(PollInterval, cancellationToken);
+        }
+
+        var remaining = await DeclarePassiveAsync(queue, cancellationToken);
+        if (remaining.MessageCount > 0)
+        {
+            throw new TimeoutException(
+                $"DrainAsync timed out with {remaining.MessageCount} message(s) remaining in queue '{queue}'.");
         }
     }
 

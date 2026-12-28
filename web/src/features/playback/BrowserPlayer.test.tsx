@@ -3438,7 +3438,7 @@ describe('BrowserPlayer volume boost without persistence', () => {
 
   it('keeps unrelated storage, including subtitle preferences, through the load', async () => {
     audio = installAudioStubs();
-    const subtitleDelayKey = `${SUBTITLE_DELAY_KEY_PREFIX}1:f8a2c1`;
+    const subtitleDelayKey = delayKey();
     window.localStorage.setItem(BOOST_STORAGE_KEY, '175');
     window.localStorage.setItem(SUBTITLE_STYLE_KEY, '{"edge":"outline"}');
     window.localStorage.setItem(subtitleDelayKey, '100');

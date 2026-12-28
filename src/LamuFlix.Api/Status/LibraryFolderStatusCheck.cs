@@ -111,9 +111,16 @@ public sealed class LibraryFolderStatusCheck(
         }
         finally
         {
-            if (fileSystem.File.Exists(probe))
+            try
             {
-                fileSystem.File.Delete(probe);
+                if (fileSystem.File.Exists(probe))
+                {
+                    fileSystem.File.Delete(probe);
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // Best-effort cleanup; a failed delete must not mask the probe result.
             }
         }
     }

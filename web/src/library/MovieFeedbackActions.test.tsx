@@ -578,7 +578,8 @@ describe('MovieFeedbackActions navigation isolation', () => {
 
   it('keeps the row above the stretched title overlay', () => {
     // arrange / act
-    const zIndex = actionsCss.match(/z-index:\s*(\d+)/);
+    const actionsRule = /\.movie-feedback-actions\s*\{[^}]*\}/.exec(actionsCss)?.[0] ?? '';
+    const zIndex = actionsRule.match(/z-index:\s*(\d+)/);
 
     // assert
     expect(zIndex).not.toBeNull();

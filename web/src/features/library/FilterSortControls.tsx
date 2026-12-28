@@ -7,7 +7,7 @@ export interface FilterSortControlsProps {
   onDirectionToggle: () => void;
 }
 
-const SORT_FIELDS: readonly LibrarySort[] = ['Title', 'Year', 'Rating', 'Runtime'];
+const SORT_FIELDS: readonly LibrarySort[] = ['Title', 'Year', 'Rating', 'Runtime', 'Added'];
 
 export function FilterSortControls({
   sort,

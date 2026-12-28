@@ -23,6 +23,7 @@ public sealed class ImdbIdSurvivorTests
     [InlineData("tt123456")]
     [InlineData("tt123456789")]
     [InlineData("TT1234567")]
+    [InlineData("tt1234567\n")]
     public void Constructor_InvalidValue_ThrowsArgumentExceptionWithParamNameAndMessage(string? value)
     {
         // act
@@ -48,6 +49,7 @@ public sealed class ImdbIdSurvivorTests
     [Theory]
     [InlineData(null)]
     [InlineData("tt123456")]
+    [InlineData("tt1234567\n")]
     public void TryCreate_InvalidValue_ReturnsFalseWithNullResult(string? value)
     {
         // act

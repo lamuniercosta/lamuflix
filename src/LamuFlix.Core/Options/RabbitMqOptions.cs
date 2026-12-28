@@ -56,7 +56,9 @@ public sealed record RabbitMqOptions : IValidatableObject
     private static bool IsIntegerMilliseconds(TimeSpan retryDelay)
     {
         var milliseconds = retryDelay.TotalMilliseconds;
-        return milliseconds >= 1 && milliseconds <= int.MaxValue;
+        return milliseconds >= 1
+            && milliseconds <= int.MaxValue
+            && retryDelay.Ticks % TimeSpan.TicksPerMillisecond == 0;
     }
 
     private static ValidationResult RetryDelayResult() =>

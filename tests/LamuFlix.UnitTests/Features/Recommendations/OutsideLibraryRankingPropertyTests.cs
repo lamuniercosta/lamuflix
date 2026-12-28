@@ -74,9 +74,9 @@ public sealed class OutsideLibraryRankingPropertyTests
         int shuffleSeed)
     {
         // arrange
-        var librarySources = sourceSeeds.Select(value => Math.Abs(value) % 4 + 1).Distinct().Take(4).ToArray();
-        var markedIds = markedSeeds.Select(value => Math.Abs(value) % 4 + 700).Distinct().Take(4).ToArray();
-        var candidates = candidateSeeds.Select(value => Math.Abs(value) % 6 + 900).Distinct().Take(6).ToArray();
+        var librarySources = sourceSeeds.Select(value => (int)(Math.Abs((long)value) % 4) + 1).Distinct().Take(4).ToArray();
+        var markedIds = markedSeeds.Select(value => (int)(Math.Abs((long)value) % 4) + 700).Distinct().Take(4).ToArray();
+        var candidates = candidateSeeds.Select(value => (int)(Math.Abs((long)value) % 6) + 900).Distinct().Take(6).ToArray();
         Contribution[] contributions =
         [
             .. librarySources.SelectMany(source => candidates.Select(candidate => Contribution(
@@ -340,7 +340,7 @@ public sealed class OutsideLibraryRankingPropertyTests
         var seedList = SeedFilter(seedPick);
         var decadeList = DecadeFilter(decadePick);
         var sort = PickSort(sortPick);
-        var pageSize = (Math.Abs(pageSizePick) % 4) + 1;
+        var pageSize = (int)(Math.Abs((long)pageSizePick) % 4) + 1;
 
         // act
         var reference = OutsideLibraryPagePipeline.Apply(pinned, 1, 100, sort, seedList, decadeList);
@@ -375,7 +375,7 @@ public sealed class OutsideLibraryRankingPropertyTests
 
     private static string[]? SeedFilter(int seedPick)
     {
-        var seed = (Math.Abs(seedPick) % 4) switch
+        var seed = (Math.Abs((long)seedPick) % 4) switch
         {
             0 => null,
             1 => "movie:1",
@@ -387,7 +387,7 @@ public sealed class OutsideLibraryRankingPropertyTests
 
     private static int[]? DecadeFilter(int decadePick)
     {
-        var decade = (Math.Abs(decadePick) % 4) switch
+        var decade = (Math.Abs((long)decadePick) % 4) switch
         {
             0 => (int?)null,
             1 => 1980,
@@ -398,7 +398,7 @@ public sealed class OutsideLibraryRankingPropertyTests
     }
 
     private static OutsideLibrarySort PickSort(int sortPick) =>
-        (Math.Abs(sortPick) % 3) switch
+        (Math.Abs((long)sortPick) % 3) switch
         {
             0 => OutsideLibrarySort.Match,
             1 => OutsideLibrarySort.Title,
@@ -854,12 +854,12 @@ public sealed class OutsideLibraryRankingPropertyTests
         int[] tmdbSeeds)
     {
         var sources = sourceSeeds
-            .Select(value => Math.Abs(value) % 6 + 1)
+            .Select(value => (int)(Math.Abs((long)value) % 6) + 1)
             .Distinct()
             .Take(6)
             .ToArray();
         var tmdbIds = tmdbSeeds
-            .Select(value => Math.Abs(value) % 8 + 100)
+            .Select(value => (int)(Math.Abs((long)value) % 8) + 100)
             .Distinct()
             .Take(8)
             .ToArray();
