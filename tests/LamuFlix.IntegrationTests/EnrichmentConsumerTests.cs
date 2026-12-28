@@ -494,6 +494,258 @@ public sealed class EnrichmentConsumerTests(RabbitMqFixture fixture) : IClassFix
     }
 
     [Fact]
+    public async Task Consumer_FourEnrichmentConcurrency_RunsFourFilmsAtOnceAndNeverFive()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        var entered = new int[1];
+        var inFlight = new int[1];
+        var maxInFlight = new int[1];
+        var fourEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var host = NewHost(
+            _ => new MetadataLookupResult.Found(new MovieMetadata("Enriched")),
+            prefetch: 4,
+            enrichmentConcurrency: 4,
+            beforeLookup: async (_, token) =>
+            {
+                var now = Interlocked.Increment(ref entered[0]);
+                var inFlightNow = Interlocked.Increment(ref inFlight[0]);
+                int seen;
+                while ((seen = Volatile.Read(ref maxInFlight[0])) < inFlightNow)
+                {
+                    if (Interlocked.CompareExchange(ref maxInFlight[0], inFlightNow, seen) == seen)
+                    {
+                        break;
+                    }
+                }
+
+                if (now == 4)
+                {
+                    fourEntered.TrySetResult();
+                }
+
+                try
+                {
+                    await release.Task.WaitAsync(token);
+                }
+                finally
+                {
+                    Interlocked.Decrement(ref inFlight[0]);
+                }
+            });
+        var movies = new[] { 501, 502, 503, 504, 505, 506 }.Select(host.AddPendingMovie).ToArray();
+        await host.Topology.EnsureDeclaredAsync(ct);
+        await probe.DrainAsync(RabbitMqTopology.RequestedQueue, ct);
+        foreach (var movie in movies)
+        {
+            await host.Publisher.EnqueueAsync(new EnrichmentRequested(movie, 1), ct);
+        }
+
+        // act
+        await host.StartAsync(ct);
+        int enteredWhileHeld;
+        try
+        {
+            await fourEntered.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
+            await Task.Delay(TimeSpan.FromMilliseconds(500), ct);
+            enteredWhileHeld = Volatile.Read(ref entered[0]);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+        foreach (var movie in movies)
+        {
+            await host.WaitForStatusAsync(ct, movie, EnrichmentStatus.Enriched);
+        }
+
+        await host.StopAsync(CancellationToken.None);
+
+        // assert
+        enteredWhileHeld.ShouldBe(4);
+        Volatile.Read(ref maxInFlight[0]).ShouldBe(4);
+        host.Provider.Calls.ShouldBe(6);
+        (await ReadyMessageCountAsync(RabbitMqTopology.RequestedQueue, ct)).ShouldBe(0U);
+    }
+
+    [Fact]
+    public async Task Consumer_ConcurrencyOfOne_RunsFilmsSerially()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        var entered = new int[1];
+        var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var host = NewHost(
+            _ => new MetadataLookupResult.Found(new MovieMetadata("Enriched")),
+            prefetch: 1,
+            enrichmentConcurrency: 1,
+            beforeLookup: async (_, token) =>
+            {
+                if (Interlocked.Increment(ref entered[0]) == 1)
+                {
+                    firstEntered.TrySetResult();
+                    await release.Task.WaitAsync(token);
+                }
+            });
+        var first = host.AddPendingMovie(511);
+        var second = host.AddPendingMovie(512);
+        await host.Topology.EnsureDeclaredAsync(ct);
+        await probe.DrainAsync(RabbitMqTopology.RequestedQueue, ct);
+        await host.Publisher.EnqueueAsync(new EnrichmentRequested(first, 1), ct);
+        await host.Publisher.EnqueueAsync(new EnrichmentRequested(second, 1), ct);
+
+        // act
+        await host.StartAsync(ct);
+        await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
+        await Task.Delay(TimeSpan.FromMilliseconds(500), ct);
+        var enteredWhileHeld = Volatile.Read(ref entered[0]);
+        release.TrySetResult();
+        await host.WaitForStatusAsync(ct, first, EnrichmentStatus.Enriched);
+        await host.WaitForStatusAsync(ct, second, EnrichmentStatus.Enriched);
+        await host.StopAsync(CancellationToken.None);
+
+        // assert
+        enteredWhileHeld.ShouldBe(1);
+        host.Provider.Calls.ShouldBe(2);
+    }
+
+    [Theory]
+    [InlineData(8, 1, 711)]
+    [InlineData(8, 4, 721)]
+    public async Task Consumer_PrefetchAboveConcurrency_NeverExceedsTheConcurrency(ushort prefetch, int concurrency, int firstMovieId)
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        var entered = new int[1];
+        var inFlight = new int[1];
+        var maxInFlight = new int[1];
+        var expectedEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var host = NewHost(
+            _ => new MetadataLookupResult.Found(new MovieMetadata("Enriched")),
+            prefetch: prefetch,
+            enrichmentConcurrency: concurrency,
+            beforeLookup: async (_, token) =>
+            {
+                var now = Interlocked.Increment(ref entered[0]);
+                var inFlightNow = Interlocked.Increment(ref inFlight[0]);
+                int seen;
+                while ((seen = Volatile.Read(ref maxInFlight[0])) < inFlightNow)
+                {
+                    if (Interlocked.CompareExchange(ref maxInFlight[0], inFlightNow, seen) == seen)
+                    {
+                        break;
+                    }
+                }
+
+                if (now == concurrency)
+                {
+                    expectedEntered.TrySetResult();
+                }
+
+                try
+                {
+                    await release.Task.WaitAsync(token);
+                }
+                finally
+                {
+                    Interlocked.Decrement(ref inFlight[0]);
+                }
+            });
+        var movies = Enumerable.Range(firstMovieId, concurrency + 2).Select(host.AddPendingMovie).ToArray();
+        await host.Topology.EnsureDeclaredAsync(ct);
+        await probe.DrainAsync(RabbitMqTopology.RequestedQueue, ct);
+        foreach (var movie in movies)
+        {
+            await host.Publisher.EnqueueAsync(new EnrichmentRequested(movie, 1), ct);
+        }
+
+        // act
+        await host.StartAsync(ct);
+        int enteredWhileHeld;
+        try
+        {
+            await expectedEntered.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
+            await Task.Delay(TimeSpan.FromMilliseconds(500), ct);
+            enteredWhileHeld = Volatile.Read(ref entered[0]);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        foreach (var movie in movies)
+        {
+            await host.WaitForStatusAsync(ct, movie, EnrichmentStatus.Enriched);
+        }
+
+        await host.StopAsync(CancellationToken.None);
+
+        // assert
+        enteredWhileHeld.ShouldBe(concurrency);
+        Volatile.Read(ref maxInFlight[0]).ShouldBe(concurrency);
+        host.Provider.Calls.ShouldBe(movies.Length);
+        (await ReadyMessageCountAsync(RabbitMqTopology.RequestedQueue, ct)).ShouldBe(0U);
+    }
+
+    [Fact]
+    public async Task Consumer_StopWithFourInFlight_RestartLosesNothing()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        var entered = new int[1];
+        var fourEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var host = NewHost(
+            _ => new MetadataLookupResult.Found(new MovieMetadata("Enriched")),
+            prefetch: 4,
+            enrichmentConcurrency: 4,
+            beforeLookup: async (_, token) =>
+            {
+                if (Interlocked.Increment(ref entered[0]) == 4)
+                {
+                    fourEntered.TrySetResult();
+                }
+
+                await Task.Delay(Timeout.Infinite, token);
+            });
+        var movies = new[] { 601, 602, 603, 604 }.Select(host.AddPendingMovie).ToArray();
+        await host.Topology.EnsureDeclaredAsync(ct);
+        await probe.DrainAsync(RabbitMqTopology.RequestedQueue, ct);
+        foreach (var movie in movies)
+        {
+            await host.Publisher.EnqueueAsync(new EnrichmentRequested(movie, 1), ct);
+        }
+
+        // act
+        await host.StartAsync(ct);
+        await fourEntered.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
+        await host.StopAsync(CancellationToken.None);
+        host.Time.Advance(ClaimLease + TimeSpan.FromMilliseconds(250));
+        await using var restarted = NewHost(
+            _ => new MetadataLookupResult.Found(new MovieMetadata("Enriched")),
+            prefetch: 4,
+            enrichmentConcurrency: 4,
+            repositoryOverride: host.Repository);
+        await restarted.StartAsync(ct);
+        foreach (var movie in movies)
+        {
+            await restarted.WaitForStatusAsync(ct, movie, EnrichmentStatus.Enriched);
+        }
+
+        await restarted.StopAsync(CancellationToken.None);
+
+        // assert
+        (await ReadyMessageCountAsync(RabbitMqTopology.RequestedQueue, ct)).ShouldBe(0U);
+        (await ReadyMessageCountAsync(RabbitMqTopology.DeadLetterQueue, ct)).ShouldBe(0U);
+        foreach (var movie in movies)
+        {
+            host.Repository.Find(movie).ShouldNotBeNull().Status.ShouldBe(EnrichmentStatus.Enriched);
+        }
+    }
+
+    [Fact]
     public async Task Consumer_AFailedRepublish_NeverSuccessAcksAndLeavesTheMoviePending()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -1237,15 +1489,21 @@ public sealed class EnrichmentConsumerTests(RabbitMqFixture fixture) : IClassFix
         IWorkerLiveness? liveness = null,
         ILogger<EnrichmentConsumer>? logger = null,
         Func<RabbitMqEnrichmentQueuePublisher, FeaturesRequested, CancellationToken, Task>? featuresPublish = null,
-        ThumbnailOptions? thumbnailOptions = null)
+        ThumbnailOptions? thumbnailOptions = null,
+        int enrichmentConcurrency = 1,
+        LeaseAwareMovieRepository? repositoryOverride = null)
     {
         var clock = new AdjustableTimeProvider(new DateTimeOffset(2026, 9, 30, 12, 0, 0, TimeSpan.Zero));
         var provider = new ScriptedMetadataProvider(script);
         IMetadataProvider metadata = beforeLookup is null
             ? provider
             : new PausingMetadataProvider(provider, beforeLookup);
-        var repository = new LeaseAwareMovieRepository(clock, ClaimLease);
-        var options = (rabbitOptions ?? fixture.Options) with { Prefetch = prefetch };
+        var repository = repositoryOverride ?? new LeaseAwareMovieRepository(clock, ClaimLease);
+        var options = (rabbitOptions ?? fixture.Options) with
+        {
+            Prefetch = prefetch,
+            EnrichmentConcurrency = enrichmentConcurrency,
+        };
         var owner = new RabbitMqConnectionOwner(Options.Create(options));
         var enrichment = Options.Create(new EnrichmentOptions { MaxAttempts = maxAttempts, ClaimLease = ClaimLease });
         var topology = new RabbitMqTopology(owner, Options.Create(options), enrichment);

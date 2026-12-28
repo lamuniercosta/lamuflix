@@ -26,7 +26,8 @@ public sealed partial class TmdbMetadataProvider(
     IOptions<OmdbOptions> matchOptions,
     TimeProvider timeProvider,
     ILogger<TmdbMetadataProvider> logger,
-    SecondaryMetadataProviderHealthState healthState) : IMetadataProvider
+    SecondaryMetadataProviderHealthState healthState,
+    TmdbCallPacer? callPacer = null) : IMetadataProvider
 {
     private const string NoStatus = "none";
     private const string MalformedBody = "malformed body";
@@ -45,6 +46,7 @@ public sealed partial class TmdbMetadataProvider(
 
     private readonly TmdbOptions tmdbOptions = options.Value;
     private readonly double matchThreshold = matchOptions.Value.MatchThreshold;
+    private readonly TmdbCallPacer callPacer = callPacer ?? TmdbCallPacer.Disabled;
 
     public async Task<MetadataLookupResult> FindAsync(MetadataLookup lookup, CancellationToken ct)
     {
@@ -77,6 +79,7 @@ public sealed partial class TmdbMetadataProvider(
 
         try
         {
+            await callPacer.WaitAsync(ct);
             using var response = await httpClient.GetAsync(BuildExternalIdsUri(tmdbId), ct);
             if (!response.IsSuccessStatusCode)
             {
@@ -114,6 +117,7 @@ public sealed partial class TmdbMetadataProvider(
 
         try
         {
+            await callPacer.WaitAsync(ct);
             using var response = await httpClient.GetAsync(BuildExternalIdsUri(tmdbId), ct);
             if (!response.IsSuccessStatusCode)
             {
@@ -149,6 +153,7 @@ public sealed partial class TmdbMetadataProvider(
 
         try
         {
+            await callPacer.WaitAsync(ct);
             using var response = await httpClient.GetAsync(BuildDetailsUri(tmdbId), ct);
             if (!response.IsSuccessStatusCode)
             {
@@ -382,6 +387,7 @@ public sealed partial class TmdbMetadataProvider(
     {
         try
         {
+            await callPacer.WaitAsync(ct);
             using var response = await httpClient.GetAsync(BuildVideosUri(movieId, language), ct);
             if (!response.IsSuccessStatusCode)
             {
@@ -439,6 +445,7 @@ public sealed partial class TmdbMetadataProvider(
     {
         try
         {
+            await callPacer.WaitAsync(ct);
             using var response = await httpClient.GetAsync(uri, ct);
             return await ReadAsync(response, kind, ct);
         }

@@ -14,11 +14,13 @@ public sealed class ScriptedMetadataProvider : IMetadataProvider
         this.script = script;
     }
 
-    public int Calls { get; private set; }
+    private int calls;
+
+    public int Calls => Volatile.Read(ref calls);
 
     public Task<MetadataLookupResult> FindAsync(MetadataLookup lookup, CancellationToken ct)
     {
-        Calls++;
+        Interlocked.Increment(ref calls);
         ct.ThrowIfCancellationRequested();
         return Task.FromResult(script(lookup));
     }

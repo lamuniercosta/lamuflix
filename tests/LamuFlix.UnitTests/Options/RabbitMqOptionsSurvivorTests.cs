@@ -14,15 +14,10 @@ public sealed class RabbitMqOptionsSurvivorTests
         // arrange
         var options = new RabbitMqOptions();
 
-        // act
-        var hostName = options.HostName;
-        var userName = options.UserName;
-        var password = options.Password;
-
         // assert
-        hostName.ShouldBe(string.Empty);
-        userName.ShouldBe(string.Empty);
-        password.ShouldBe(string.Empty);
+        options.HostName.ShouldBe(string.Empty);
+        options.UserName.ShouldBe(string.Empty);
+        options.Password.ShouldBe(string.Empty);
     }
 
     [Fact]
@@ -44,7 +39,7 @@ public sealed class RabbitMqOptionsSurvivorTests
 
         // assert
         printed.ShouldBe(
-            "RabbitMqOptions { HostName = broker.internal, Port = 5673, UserName = lamuflix, Password = ***, RetryDelay = 00:00:45, Prefetch = 7 }");
+            "RabbitMqOptions { HostName = broker.internal, Port = 5673, UserName = lamuflix, Password = ***, RetryDelay = 00:00:45, Prefetch = 7, EnrichmentConcurrency = 4 }");
     }
 
     [Theory]

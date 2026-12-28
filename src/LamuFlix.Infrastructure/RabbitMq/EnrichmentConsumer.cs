@@ -46,6 +46,7 @@ public sealed class EnrichmentConsumer(
         new Dictionary<string, object?>(StringComparer.Ordinal);
 
     private readonly ConsumerDrain drain = new();
+    private readonly SemaphoreSlim settlementGate = new(1, 1);
     private IChannel? channel;
     private string? consumerTag;
     private CancellationToken hostShutdown;
@@ -59,11 +60,17 @@ public sealed class EnrichmentConsumer(
                 await topology.EnsureDeclaredAsync(stoppingToken);
 
                 var connection = await owner.GetAsync(stoppingToken);
-                var active = await connection.CreateChannelAsync(cancellationToken: stoppingToken);
+                var active = await connection.CreateChannelAsync(
+                    new CreateChannelOptions(
+                        publisherConfirmationsEnabled: false,
+                        publisherConfirmationTrackingEnabled: false,
+                        outstandingPublisherConfirmationsRateLimiter: null,
+                        consumerDispatchConcurrency: checked((ushort)options.Value.EnrichmentConcurrency)),
+                    stoppingToken);
                 channel = active;
                 try
                 {
-                    await active.BasicQosAsync(0, options.Value.Prefetch, global: false, stoppingToken);
+                    await active.BasicQosAsync(0, options.Value.EffectivePrefetch, global: false, stoppingToken);
 
                     var consumer = new AsyncEventingBasicConsumer(active);
                     consumer.ReceivedAsync += (_, delivery) => drain.Track(() => HandleAsync(active, delivery, stoppingToken));
@@ -205,7 +212,7 @@ public sealed class EnrichmentConsumer(
             logger.LogWarning(
                 "Enrichment message could not be read as a request and is dead-lettered redelivered {Redelivered}",
                 delivery.Redelivered);
-            await DeadLetterAsync(consumerChannel, delivery);
+            await SettleDeliveryAsync(consumerChannel, delivery, static (channel, tag) => channel.BasicNackAsync(tag, multiple: false, requeue: false, CancellationToken.None));
             return;
         }
 
@@ -221,7 +228,7 @@ public sealed class EnrichmentConsumer(
                 "Enrichment for {MovieId} attempt {Attempt} requeued because the host is stopping",
                 request.MovieId.Value,
                 request.Attempt);
-            await consumerChannel.BasicNackAsync(delivery.DeliveryTag, multiple: false, requeue: true, CancellationToken.None);
+            await SettleDeliveryAsync(consumerChannel, delivery, static (channel, tag) => channel.BasicNackAsync(tag, multiple: false, requeue: true, CancellationToken.None));
         }
         catch (Exception exception)
         {
@@ -231,7 +238,7 @@ public sealed class EnrichmentConsumer(
                 "Enrichment for {MovieId} attempt {Attempt} failed unexpectedly and is dead-lettered",
                 request.MovieId.Value,
                 request.Attempt);
-            await DeadLetterAsync(consumerChannel, delivery);
+            await SettleDeliveryAsync(consumerChannel, delivery, static (channel, tag) => channel.BasicNackAsync(tag, multiple: false, requeue: false, CancellationToken.None));
         }
     }
 
@@ -260,7 +267,7 @@ public sealed class EnrichmentConsumer(
         if (disposition.Action == EnrichmentRouting.Ack)
         {
             await PublishThumbnailAsync(request, outcome, CancellationToken.None);
-            await AckAsync(consumerChannel, delivery);
+            await SettleDeliveryAsync(consumerChannel, delivery, static (channel, tag) => channel.BasicAckAsync(tag, multiple: false, CancellationToken.None));
             return;
         }
 
@@ -278,7 +285,7 @@ public sealed class EnrichmentConsumer(
             headers,
             CancellationToken.None,
             expiration);
-        await AckAsync(consumerChannel, delivery);
+        await SettleDeliveryAsync(consumerChannel, delivery, static (channel, tag) => channel.BasicAckAsync(tag, multiple: false, CancellationToken.None));
     }
 
     private int? ExpirationFor(ProcessEnrichmentOutcome outcome) =>
@@ -386,11 +393,21 @@ public sealed class EnrichmentConsumer(
             [FailureAttemptHeader] = request.Attempt,
         };
 
-    private static ValueTask AckAsync(IChannel consumerChannel, BasicDeliverEventArgs delivery) =>
-            consumerChannel.BasicAckAsync(delivery.DeliveryTag, multiple: false, CancellationToken.None);
-
-    private static ValueTask DeadLetterAsync(IChannel consumerChannel, BasicDeliverEventArgs delivery) =>
-        consumerChannel.BasicNackAsync(delivery.DeliveryTag, multiple: false, requeue: false, CancellationToken.None);
+    private async Task SettleDeliveryAsync(
+        IChannel consumerChannel,
+        BasicDeliverEventArgs delivery,
+        Func<IChannel, ulong, ValueTask> settle)
+    {
+        await settlementGate.WaitAsync(CancellationToken.None);
+        try
+        {
+            await settle(consumerChannel, delivery.DeliveryTag);
+        }
+        finally
+        {
+            settlementGate.Release();
+        }
+    }
 
     private void LogOutcome(Activity? activity, ProcessEnrichmentOutcome outcome, EnrichmentRequested request)
     {

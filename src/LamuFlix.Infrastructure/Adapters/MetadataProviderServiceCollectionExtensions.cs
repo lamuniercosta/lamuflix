@@ -64,6 +64,9 @@ public static class MetadataProviderServiceCollectionExtensions
         });
 
         services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton(provider => new TmdbCallPacer(
+            provider.GetRequiredService<TimeProvider>(),
+            TmdbCallPacer.DefaultInterval));
         services.TryAddSingleton<MetadataProviderHealthState>();
         services.TryAddSingleton<SecondaryMetadataProviderHealthState>();
 
