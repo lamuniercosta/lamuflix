@@ -223,6 +223,7 @@ internal sealed class RabbitMqProbe(RabbitMqFixture fixture) : IAsyncLifetime
             var snapshot = Snapshot(delivery);
             lock (settlement)
             {
+                // ReSharper disable once AccessToModifiedClosure // shared with the settling code under the same lock
                 if (settled)
                 {
                     return Task.CompletedTask;
