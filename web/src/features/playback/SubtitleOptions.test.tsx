@@ -11,6 +11,8 @@ import {
   SUBTITLE_DELAY_HELP_COPY,
   SUBTITLE_DELAY_LABEL,
   SUBTITLE_DELAY_LATER_LABEL,
+  SUBTITLE_TIMING_AUTOMATIC_COPY,
+  SUBTITLE_TIMING_MEASURING_COPY,
   SUBTITLE_EDGE_LABEL,
   SUBTITLE_FONT_LABEL,
   SUBTITLE_PREVIEW_LABEL,
@@ -119,6 +121,76 @@ describe('SubtitleOptions timing cluster', () => {
       target: { value: '150' },
     });
     expect(onUpdateStyle).toHaveBeenCalledWith({ textSize: 150 });
+  });
+});
+
+describe('SubtitleOptions automatic timing line', () => {
+  it('shows the measuring line while timing is being checked', () => {
+    render(<SubtitleOptions {...props({ timingStatus: 'measuring' })} />);
+
+    expect(screen.getByText(SUBTITLE_TIMING_MEASURING_COPY)).toBeInTheDocument();
+    expect(screen.queryByText(SUBTITLE_TIMING_AUTOMATIC_COPY)).toBeNull();
+  });
+
+  it('shows the automatic line when the automatic value is in use and not zero', () => {
+    render(
+      <SubtitleOptions
+        {...props({
+          timingStatus: 'measured',
+          automaticDelayMs: -8200,
+          delayIsAutomatic: true,
+        })}
+      />,
+    );
+
+    expect(screen.getByText(SUBTITLE_TIMING_AUTOMATIC_COPY)).toBeInTheDocument();
+    expect(screen.queryByText(SUBTITLE_TIMING_MEASURING_COPY)).toBeNull();
+    expect(screen.getByText(SUBTITLE_DELAY_HELP_COPY).className).toBe(
+      screen.getByText(SUBTITLE_TIMING_AUTOMATIC_COPY).className,
+    );
+  });
+
+  it('shows no line when a saved delay is in use', () => {
+    render(
+      <SubtitleOptions
+        {...props({
+          timingStatus: 'measured',
+          automaticDelayMs: -8200,
+          delayIsAutomatic: false,
+        })}
+      />,
+    );
+
+    expect(screen.queryByText(SUBTITLE_TIMING_AUTOMATIC_COPY)).toBeNull();
+    expect(screen.queryByText(SUBTITLE_TIMING_MEASURING_COPY)).toBeNull();
+  });
+
+  it('shows no line when the automatic value is zero or timing is idle or unclear', () => {
+    const zero = render(
+      <SubtitleOptions
+        {...props({
+          timingStatus: 'measured',
+          automaticDelayMs: 0,
+          delayIsAutomatic: true,
+        })}
+      />,
+    );
+    expect(screen.queryByText(SUBTITLE_TIMING_AUTOMATIC_COPY)).toBeNull();
+    zero.unmount();
+
+    for (const timingStatus of ['idle', 'unclear'] as const) {
+      const view = render(
+        <SubtitleOptions
+          {...props({
+            timingStatus,
+            automaticDelayMs: -8200,
+            delayIsAutomatic: true,
+          })}
+        />,
+      );
+      expect(screen.queryByText(SUBTITLE_TIMING_AUTOMATIC_COPY)).toBeNull();
+      view.unmount();
+    }
   });
 });
 

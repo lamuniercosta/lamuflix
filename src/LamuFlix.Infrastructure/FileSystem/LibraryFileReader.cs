@@ -31,15 +31,7 @@ public sealed partial class LibraryFileReader(
 
     public Stream OpenRead(LibraryPath file)
     {
-        ArgumentNullException.ThrowIfNull(file);
-
-        var authorized = AuthorizeExisting(file.Value);
-        if (Directory.Exists(authorized))
-        {
-            throw Denied();
-        }
-
-        RejectNonRegularFile(authorized);
+        var authorized = AuthorizeRegularFile(file);
 
         var stream = OpenAuthorized(authorized);
         try
@@ -52,6 +44,22 @@ public sealed partial class LibraryFileReader(
             stream.Dispose();
             throw;
         }
+    }
+
+    public string ResolveFilePath(LibraryPath file) => AuthorizeRegularFile(file);
+
+    private string AuthorizeRegularFile(LibraryPath file)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+
+        var authorized = AuthorizeExisting(file.Value);
+        if (Directory.Exists(authorized))
+        {
+            throw Denied();
+        }
+
+        RejectNonRegularFile(authorized);
+        return authorized;
     }
 
     public IReadOnlyList<string> EnumerateFiles(LibraryPath folder)

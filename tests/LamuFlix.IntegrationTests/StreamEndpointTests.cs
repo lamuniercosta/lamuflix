@@ -1543,6 +1543,12 @@ public sealed class StreamEndpointTests(ApiHostFactory factory)
             ArgumentNullException.ThrowIfNull(folder);
             return [];
         }
+
+        public string ResolveFilePath(LibraryPath file)
+        {
+            ArgumentNullException.ThrowIfNull(file);
+            return streamPath;
+        }
     }
 
     private sealed class TrackingStream(Stream inner) : Stream

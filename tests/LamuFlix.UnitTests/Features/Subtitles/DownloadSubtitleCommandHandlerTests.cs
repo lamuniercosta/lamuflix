@@ -25,6 +25,8 @@ public sealed class DownloadSubtitleCommandHandlerTests
     private const string PrimaryFileName = "Heat.1995.1080p.mkv";
     private const string ReleaseName = "Heat.1995.1080p.BluRay-GROUP";
     private static readonly byte[] SidcarPayload = "1\n00:00:01,000 --> 00:00:02,000\nhello subtitle\n"u8.ToArray();
+    private const string FullVideoPath = @"C:\library\Heat (1995)\Heat.1995.1080p.mkv";
+    private const string FullSubtitlePath = @"C:\library\Heat (1995)\Subs\Heat.1995.1080p-en.srt";
 
     private readonly IMovieCatalog catalog = Substitute.For<IMovieCatalog>();
     private readonly IMediaLibraryScanner scanner = Substitute.For<IMediaLibraryScanner>();
@@ -631,6 +633,74 @@ public sealed class DownloadSubtitleCommandHandlerTests
         entry.Level.ShouldBe(LogLevel.Information);
         entry.Message.ShouldContain(MovieIdValue.ToString());
         entry.Message.ShouldContain("en");
+    }
+
+    [Fact]
+    public async Task HandleAsync_Success_StartsTimingMeasurementForPublishedTrack()
+    {
+        // arrange
+        Arrange();
+        var candidateId = IssueCandidate();
+        ArrangeDownload();
+        ArrangePublication();
+        reader.ResolveFilePath(new LibraryPath($"{MovieFolder}/{PrimaryFileName}")).Returns(FullVideoPath);
+        reader.ResolveFilePath(new LibraryPath($"{MovieFolder}/Subs/Heat.1995.1080p-en.srt")).Returns(FullSubtitlePath);
+        var timing = Substitute.For<ISubtitleTimingService>();
+        timing.GetOrStart(Arg.Any<string>(), Arg.Any<string>())
+            .Returns(new SubtitleTimingState(SubtitleTimingStatus.Measuring, 0));
+        var handler = CreateHandler(timing: timing);
+
+        // act
+        await handler.HandleAsync(
+            new DownloadSubtitleCommand(new MovieId(MovieIdValue), candidateId),
+            CancellationToken.None);
+
+        // assert
+        timing.Received(1).GetOrStart(FullVideoPath, FullSubtitlePath);
+    }
+
+    [Fact]
+    public async Task HandleAsync_TimingStartFails_DownloadStillSucceeds()
+    {
+        // arrange
+        Arrange();
+        var candidateId = IssueCandidate();
+        ArrangeDownload();
+        ArrangePublication();
+        reader.ResolveFilePath(Arg.Any<LibraryPath>()).Returns(FullVideoPath);
+        var timing = Substitute.For<ISubtitleTimingService>();
+        timing.GetOrStart(Arg.Any<string>(), Arg.Any<string>()).Throws(new InvalidOperationException("timing unavailable"));
+        var handler = CreateHandler(timing: timing);
+
+        // act
+        var result = await handler.HandleAsync(
+            new DownloadSubtitleCommand(new MovieId(MovieIdValue), candidateId),
+            CancellationToken.None);
+
+        // assert
+        result.Track.Label.ShouldNotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
+    public async Task HandleAsync_TimingPathResolveFails_DownloadStillSucceeds()
+    {
+        // arrange
+        Arrange();
+        var candidateId = IssueCandidate();
+        ArrangeDownload();
+        ArrangePublication();
+        reader.ResolveFilePath(Arg.Any<LibraryPath>()).Throws(new NotFoundException());
+        var timing = Substitute.For<ISubtitleTimingService>();
+        var handler = CreateHandler(timing: timing);
+
+        // act
+        var result = await handler.HandleAsync(
+            new DownloadSubtitleCommand(new MovieId(MovieIdValue), candidateId),
+            CancellationToken.None);
+
+        // assert
+        result.Track.Label.ShouldBe("English");
+        timing.DidNotReceiveWithAnyArgs().GetOrStart(Arg.Any<string>(), Arg.Any<string>());
     }
 
     [Fact]
@@ -1267,7 +1337,8 @@ public sealed class DownloadSubtitleCommandHandlerTests
         ILogger<DownloadSubtitleCommandHandler>? logger = null,
         SubtitleLinkHostRefusals? refusals = null,
         TimeProvider? timeProvider = null,
-        SubtitleProviderLookup? lookup = null) =>
+        SubtitleProviderLookup? lookup = null,
+        ISubtitleTimingService? timing = null) =>
         new(
             catalog,
             scanner,
@@ -1294,7 +1365,8 @@ public sealed class DownloadSubtitleCommandHandlerTests
             refusals ?? new SubtitleLinkHostRefusals(),
             downloadRecords,
             timeProvider ?? TimeProvider.System,
-            lookup);
+            lookup,
+            timing);
 
     private static Microsoft.Extensions.Options.IOptions<SubtitleProviderOptions> UnconfiguredProviderOptions()
     {

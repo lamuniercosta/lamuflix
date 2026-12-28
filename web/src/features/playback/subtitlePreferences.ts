@@ -76,12 +76,26 @@ export function sanitizeSubtitleDelay(value: unknown): number {
   return value === 0 ? 0 : value;
 }
 
-function parseStoredDelay(raw: string | null): number {
-  if (raw === null) return 0;
+function parseStoredDelay(raw: string | null): number | null {
+  if (raw === null) return null;
   const trimmed = raw.trim();
-  if (!SAFE_INTEGER_PATTERN.test(trimmed)) return 0;
+  if (!SAFE_INTEGER_PATTERN.test(trimmed)) return null;
   const parsed = Number(trimmed);
-  return Number.isSafeInteger(parsed) ? parsed : 0;
+  return Number.isSafeInteger(parsed) ? parsed : null;
+}
+
+export function readStoredSubtitleDelay(
+  storage: SubtitleStorage,
+  movieId: number | string,
+  trackId: string,
+): number | null {
+  const key = subtitleDelayKey(movieId, trackId);
+  if (key === null) return null;
+  try {
+    return parseStoredDelay(storage.getItem(key));
+  } catch {
+    return null;
+  }
 }
 
 export function readSubtitleDelay(
@@ -89,13 +103,7 @@ export function readSubtitleDelay(
   movieId: number | string,
   trackId: string,
 ): number {
-  const key = subtitleDelayKey(movieId, trackId);
-  if (key === null) return 0;
-  try {
-    return parseStoredDelay(storage.getItem(key));
-  } catch {
-    return 0;
-  }
+  return readStoredSubtitleDelay(storage, movieId, trackId) ?? 0;
 }
 
 export function writeSubtitleDelay(

@@ -30,6 +30,18 @@ public static class StreamingServiceCollectionExtensions
                 provider.GetRequiredService<ILogger<StreamConversionService>>(),
                 provider.GetService<TimeProvider>()));
         services.AddHostedService<HlsCleanupService>();
+        services.AddSingleton<SubtitleTimingService>(static provider =>
+            new SubtitleTimingService(
+                provider.GetRequiredService<IOptions<StreamConversionOptions>>(),
+                provider.GetRequiredService<IOptions<ThumbnailOptions>>(),
+                provider.GetRequiredService<IProcessRunner>(),
+                provider.GetRequiredService<IHostEnvironment>(),
+                provider.GetRequiredService<ILogger<SubtitleTimingService>>(),
+                provider.GetService<TimeProvider>()));
+        services.AddSingleton<ISubtitleTimingService>(
+            static provider => provider.GetRequiredService<SubtitleTimingService>());
+        services.AddHostedService(
+            static provider => provider.GetRequiredService<SubtitleTimingService>());
 
         return services;
     }

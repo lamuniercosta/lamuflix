@@ -18,7 +18,9 @@ import {
   SUBTITLE_TEXT_COLOR_LABEL,
   SUBTITLE_TEXT_OPACITY_LABEL,
   SUBTITLE_TEXT_SIZE_LABEL,
+  SUBTITLE_TIMING_AUTOMATIC_COPY,
   SUBTITLE_TIMING_LABEL,
+  SUBTITLE_TIMING_MEASURING_COPY,
 } from './subtitleCopy';
 import {
   SUBTITLE_EDGE_TOKENS,
@@ -34,11 +36,15 @@ import {
   type SubtitleStyleProfile,
 } from './subtitlePreferences';
 import { formatSubtitleDelay, type SubtitleDelayDirection } from './subtitleTiming';
+import type { SubtitleTimingStatus } from './useSubtitleTiming';
 import './subtitleOptions.css';
 
 export interface SubtitleOptionsProps {
   delayMs: number;
   timingEnabled: boolean;
+  timingStatus?: SubtitleTimingStatus;
+  automaticDelayMs?: number;
+  delayIsAutomatic?: boolean;
   style: SubtitleStyleProfile;
   onAdjustDelay: (direction: SubtitleDelayDirection, shift: boolean) => void;
   onResetDelay: () => void;
@@ -87,9 +93,24 @@ function StyleRangeRow({ label, inputId, min, max, step, value, onChange }: Styl
   );
 }
 
+function timingNoticeCopy(
+  timingStatus: SubtitleTimingStatus,
+  automaticDelayMs: number,
+  delayIsAutomatic: boolean,
+): string | null {
+  if (timingStatus === 'measuring') return SUBTITLE_TIMING_MEASURING_COPY;
+  if (timingStatus === 'measured' && delayIsAutomatic && automaticDelayMs !== 0) {
+    return SUBTITLE_TIMING_AUTOMATIC_COPY;
+  }
+  return null;
+}
+
 export default function SubtitleOptions({
   delayMs,
   timingEnabled,
+  timingStatus = 'idle',
+  automaticDelayMs = 0,
+  delayIsAutomatic = true,
   style,
   onAdjustDelay,
   onResetDelay,
@@ -99,6 +120,7 @@ export default function SubtitleOptions({
   const id = useId();
   const timingId = `${id}-timing`;
   const styleId = `${id}-style`;
+  const timingNotice = timingNoticeCopy(timingStatus, automaticDelayMs, delayIsAutomatic);
   return (
     <div className="subtitle-options">
       <section className="subtitle-options-section" aria-labelledby={timingId}>
@@ -132,6 +154,7 @@ export default function SubtitleOptions({
           </div>
         </div>
         <p className="subtitle-options-help">{SUBTITLE_DELAY_HELP_COPY}</p>
+        {timingNotice === null ? null : <p className="subtitle-options-help">{timingNotice}</p>}
         <button
           type="button"
           className="subtitle-options-reset"

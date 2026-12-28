@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   DEFAULT_SUBTITLE_STYLE,
-  readSubtitleDelay,
+  readStoredSubtitleDelay,
   readSubtitleStyle,
   removeSubtitleDelay,
   removeSubtitleStyle,
@@ -18,10 +18,12 @@ export interface UseSubtitleOptionsOptions {
   movieId: number | string;
   trackId: string | null;
   storage: () => SubtitleStorage | null;
+  automaticDelayMs?: number;
 }
 
 export interface SubtitleOptionsState {
   delayMs: number;
+  delayIsAutomatic: boolean;
   style: SubtitleStyleProfile;
   delayPersisted: boolean;
   stylePersisted: boolean;
@@ -33,7 +35,7 @@ export interface SubtitleOptionsState {
 
 interface PreferenceSnapshot {
   key: string | null;
-  delayMs: number;
+  storedDelayMs: number | null;
   style: SubtitleStyleProfile;
   delayPersisted: boolean;
   stylePersisted: boolean;
@@ -64,7 +66,8 @@ function initialSnapshot(
   const key = pairKey(movieId, trackId);
   return {
     key,
-    delayMs: store && trackId !== null ? readSubtitleDelay(store, movieId, trackId) : 0,
+    storedDelayMs:
+      store && trackId !== null ? readStoredSubtitleDelay(store, movieId, trackId) : null,
     style: store ? readSubtitleStyle(store) : defaultStyle(),
     delayPersisted: store !== null,
     stylePersisted: store !== null,
@@ -75,6 +78,7 @@ export function useSubtitleOptions({
   movieId,
   trackId,
   storage,
+  automaticDelayMs = 0,
 }: UseSubtitleOptionsOptions): SubtitleOptionsState {
   const accessorRef = useRef(storage);
   useEffect(() => {
@@ -91,7 +95,8 @@ export function useSubtitleOptions({
     const store = resolveStorage(accessorRef.current);
     setSnapshot((previous) => ({
       key,
-      delayMs: store && trackId !== null ? readSubtitleDelay(store, movieId, trackId) : 0,
+      storedDelayMs:
+        store && trackId !== null ? readStoredSubtitleDelay(store, movieId, trackId) : null,
       style: previous.style,
       delayPersisted: store !== null,
       stylePersisted: previous.stylePersisted,
@@ -102,24 +107,24 @@ export function useSubtitleOptions({
     (direction: SubtitleDelayDirection, shift: boolean) => {
       if (key === null || trackId === null) return;
       const store = resolveStorage(accessorRef.current);
-      const base =
+      const stored =
         snapshot.key === key
-          ? snapshot.delayMs
+          ? snapshot.storedDelayMs
           : store
-            ? readSubtitleDelay(store, movieId, trackId)
-            : 0;
-      const delayMs = shiftSubtitleDelay(base, direction, shift);
+            ? readStoredSubtitleDelay(store, movieId, trackId)
+            : null;
+      const delayMs = shiftSubtitleDelay(stored ?? automaticDelayMs, direction, shift);
       const persisted = store ? writeSubtitleDelay(store, movieId, trackId, delayMs) : false;
-      setSnapshot({ ...snapshot, key, delayMs, delayPersisted: persisted });
+      setSnapshot({ ...snapshot, key, storedDelayMs: delayMs, delayPersisted: persisted });
     },
-    [key, movieId, snapshot, trackId],
+    [automaticDelayMs, key, movieId, snapshot, trackId],
   );
 
   const resetDelay = useCallback(() => {
     if (key === null || trackId === null) return;
     const store = resolveStorage(accessorRef.current);
     const persisted = store ? removeSubtitleDelay(store, movieId, trackId) : false;
-    setSnapshot({ ...snapshot, key, delayMs: 0, delayPersisted: persisted });
+    setSnapshot({ ...snapshot, key, storedDelayMs: null, delayPersisted: persisted });
   }, [key, movieId, snapshot, trackId]);
 
   const updateStyle = useCallback(
@@ -139,7 +144,8 @@ export function useSubtitleOptions({
   }, [snapshot]);
 
   return {
-    delayMs: snapshot.delayMs,
+    delayMs: snapshot.storedDelayMs ?? automaticDelayMs,
+    delayIsAutomatic: snapshot.storedDelayMs === null,
     style: snapshot.style,
     delayPersisted: snapshot.delayPersisted,
     stylePersisted: snapshot.stylePersisted,

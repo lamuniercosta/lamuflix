@@ -367,6 +367,10 @@ const subtitleDownloadData = {
 } satisfies Schemas['SubtitleDownloadResponse'];
 
 export const subtitleDownload = Object.freeze(subtitleDownloadData);
+export const subtitleTiming = Object.freeze({
+  status: 'unclear',
+  delayMs: 0,
+} satisfies Schemas['SubtitleTimingDto']);
 export const subtitleContent = subtitleContentData;
 export const subtitleSidecar = subtitleSidecarData;
 export const playbackCapabilities = Object.freeze(playbackCapabilitiesData);
@@ -421,6 +425,7 @@ export const success = Object.freeze({
   DownloadMovieSubtitle: subtitleDownload,
   GetMovieSubtitleContent: subtitleContent,
   GetMovieSubtitleSidecar: subtitleSidecar,
+  GetMovieSubtitleTiming: subtitleTiming,
   GetPlaybackCapabilities: playbackCapabilities,
   RescanLibrary: rescanLibrary,
   RescanMovie: rescanMovie,

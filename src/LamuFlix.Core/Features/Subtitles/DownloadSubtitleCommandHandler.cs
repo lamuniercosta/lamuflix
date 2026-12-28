@@ -26,7 +26,8 @@ public sealed class DownloadSubtitleCommandHandler(
     SubtitleLinkHostRefusals refusals,
     ISubtitleDownloadRecordStore downloadRecords,
     TimeProvider timeProvider,
-    SubtitleProviderLookup? lookup = null)
+    SubtitleProviderLookup? lookup = null,
+    ISubtitleTimingService? timing = null)
     : ICommandHandler<DownloadSubtitleCommand, DownloadSubtitleResult>
 {
     private const string SubsFilePrefix = "Subs/";
@@ -89,6 +90,7 @@ public sealed class DownloadSubtitleCommandHandler(
         EnsureValidSrt(download.Content, libraryOptions.Value);
 
         var published = await PublishAsync(target, binding, download.Content, settings, cancellationToken);
+        StartTimingMeasurement(target, published);
 
         var relativePath = SubtitleDownloadPath.Canonicalize(
             string.Concat(SubsFilePrefix, published.FileName));
@@ -108,6 +110,28 @@ public sealed class DownloadSubtitleCommandHandler(
             timeProvider.GetUtcNow());
 
         return await RecordOrFallbackAsync(provenance, track, download.Quota, cancellationToken);
+    }
+
+    private void StartTimingMeasurement(SubtitlePreparationTarget target, SubtitlePublishResult published)
+    {
+        if (timing is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var subtitlePath = SubtitleMovieResolution.CombinePath(
+                target.Folder,
+                string.Concat(SubsFilePrefix, published.FileName));
+            _ = timing.GetOrStart(
+                reader.ResolveFilePath(target.PrimaryFile),
+                reader.ResolveFilePath(subtitlePath));
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(exception, "Subtitle timing measurement could not be started.");
+        }
     }
 
     private static void EnsureDownloadWithinBound(byte[] content, SubtitlesOptions settings)

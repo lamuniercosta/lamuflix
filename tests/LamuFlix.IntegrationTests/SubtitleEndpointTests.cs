@@ -14,10 +14,12 @@ using LamuFlix.Core.Features.Subtitles;
 using LamuFlix.Core.Options;
 using LamuFlix.Core.Ports;
 using LamuFlix.Infrastructure.FileSystem;
+using LamuFlix.Infrastructure.Thumbnails;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -766,6 +768,83 @@ public sealed class SubtitleEndpointTests(ApiHostFactory factory)
     }
 
     [Fact]
+    public async Task GetTiming_EligibleTrack_ReturnsMeasuringOrUnclearWithZeroDelay()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        using var library = new TemporaryLibrary();
+        library.WriteMoviePrimary(MovieFolder, PrimaryFileName);
+        library.WriteMovieFile(MovieFolder, $"{Stem}.en.srt", Srt(
+            "1", "00:00:01,000 --> 00:00:02,000", "eligible cue"));
+        DetailsReturning(KnownDetails(MovieFolder));
+        await using var host = CreateHost(library.Root);
+        using var client = host.CreateClient();
+        var token = await ListSingleToken(client, ct);
+
+        // act
+        var response = await client.GetAsync(TimingRoute(KnownId, token), ct);
+        var body = await response.Content.ReadAsStringAsync(ct);
+
+        // assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        AssertFrozenNoStore(response);
+        var timing = JsonSerializer.Deserialize<JsonElement>(body);
+        timing.GetProperty("status").GetString().ShouldBeOneOf("measuring", "unclear");
+        timing.GetProperty("delayMs").GetInt32().ShouldBe(0);
+        body.ShouldNotContain(library.Root);
+    }
+
+    [Fact]
+    public async Task GetTiming_RelativeStoredFolderPath_StartsMeasurementWithFullExistingPaths()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        using var library = new TemporaryLibrary();
+        library.WriteMoviePrimary(MovieFolder, PrimaryFileName);
+        library.WriteMovieFile(MovieFolder, $"{Stem}.en.srt", Srt(
+            "1", "00:00:01,000 --> 00:00:02,000", "eligible cue"));
+        DetailsReturning(KnownDetails(MovieFolder));
+        var runner = new GatedProcessRunner();
+        await using var host = CreateHost(library.Root, processRunner: runner);
+        using var client = host.CreateClient();
+        var token = await ListSingleToken(client, ct);
+
+        // act
+        var response = await client.GetAsync(TimingRoute(KnownId, token), ct);
+        var body = await response.Content.ReadAsStringAsync(ct);
+        await runner.Entered.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
+
+        // assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        JsonSerializer.Deserialize<JsonElement>(body).GetProperty("status").GetString().ShouldBe("measuring");
+        var expectedVideo = Path.GetFullPath(Path.Combine(library.Root, MovieFolder, PrimaryFileName));
+        runner.AllArguments.ShouldContain(expectedVideo);
+        File.Exists(expectedVideo).ShouldBeTrue();
+        runner.Release();
+    }
+
+    [Fact]
+    public async Task GetTiming_UnknownToken_ReturnsNotFoundProblem()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        using var library = new TemporaryLibrary();
+        library.WriteMoviePrimary(MovieFolder, PrimaryFileName);
+        library.WriteMovieFile(MovieFolder, $"{Stem}.en.srt", Srt(
+            "1", "00:00:01,000 --> 00:00:02,000", "eligible cue"));
+        DetailsReturning(KnownDetails(MovieFolder));
+        await using var host = CreateHost(library.Root);
+        using var client = host.CreateClient();
+
+        // act
+        var response = await client.GetAsync(TimingRoute(KnownId, "tampered-token"), ct);
+
+        // assert
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        AssertFrozenNoStore(response);
+    }
+
+    [Fact]
     public async Task Get_OneBadTrackAmongMany_KeepsListingAndOtherTrackContentAvailable()
     {
         // arrange
@@ -1138,6 +1217,8 @@ public sealed class SubtitleEndpointTests(ApiHostFactory factory)
 
     private static string ContentRoute(int id, string trackId) => $"/api/movies/{id}/subtitles/{trackId}/content";
 
+    private static string TimingRoute(int id, string trackId) => $"/api/movies/{id}/subtitles/{trackId}/timing";
+
     private static string FirstTrackToken(string body) =>
         TrackElements(body).First().GetProperty("id").GetString()
         ?? throw new InvalidOperationException("The subtitle track list must expose an id.");
@@ -1162,7 +1243,8 @@ public sealed class SubtitleEndpointTests(ApiHostFactory factory)
         string libraryRoot,
         IReadOnlyDictionary<string, string?>? additionalSettings = null,
         Func<IServiceProvider, ILibraryFileReader>? readerFactory = null,
-        Func<IServiceProvider, ISubtitleProvider>? providerFactory = null) =>
+        Func<IServiceProvider, ISubtitleProvider>? providerFactory = null,
+        IProcessRunner? processRunner = null) =>
         factory.WithWebHostBuilder(builder =>
         {
             var settings = new Dictionary<string, string?>
@@ -1188,6 +1270,12 @@ public sealed class SubtitleEndpointTests(ApiHostFactory factory)
                 {
                     services.AddSingleton(providerFactory);
                 }
+
+                if (processRunner is not null)
+                {
+                    services.RemoveAll<IProcessRunner>();
+                    services.AddSingleton(processRunner);
+                }
             });
         });
 
@@ -1201,6 +1289,8 @@ public sealed class SubtitleEndpointTests(ApiHostFactory factory)
 
         public IReadOnlyList<string> EnumerateFiles(LibraryPath folder) => inner.EnumerateFiles(folder);
 
+        public string ResolveFilePath(LibraryPath file) => inner.ResolveFilePath(file);
+
         public Stream OpenRead(LibraryPath file)
         {
             if (string.Equals(Path.GetFileName(file.Value), sidecarFileName, StringComparison.Ordinal))
@@ -1211,6 +1301,44 @@ public sealed class SubtitleEndpointTests(ApiHostFactory factory)
             }
 
             return inner.OpenRead(file);
+        }
+    }
+
+    private sealed class GatedProcessRunner : IProcessRunner
+    {
+        private readonly List<string> arguments = [];
+        private readonly TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public IReadOnlyList<string> AllArguments
+        {
+            get
+            {
+                lock (arguments)
+                {
+                    return [.. arguments];
+                }
+            }
+        }
+
+        public void Release() => release.TrySetResult();
+
+        public async Task<ProcessResult> RunAsync(
+            string executable,
+            IReadOnlyList<string> argumentsList,
+            TimeSpan timeout,
+            CancellationToken cancellationToken = default,
+            string? workingDirectory = null)
+        {
+            lock (arguments)
+            {
+                arguments.AddRange(argumentsList);
+            }
+
+            Entered.TrySetResult();
+            await release.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            return new ProcessResult(false, 1, string.Empty, "gated", "NonZeroExit");
         }
     }
 

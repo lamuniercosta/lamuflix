@@ -54,6 +54,10 @@ export interface paths {
     /** Serve one eligible sidecar subtitle track converted to WebVTT. */
     get: operations["GetMovieSubtitleContent"];
   };
+  "/api/movies/{id}/subtitles/{trackId}/timing": {
+    /** Report the measured subtitle delay for one eligible sidecar subtitle track. */
+    get: operations["GetMovieSubtitleTiming"];
+  };
   "/api/movies/{id}/subtitles/download": {
     /** Download one selected subtitle candidate into the movie Subs folder. */
     post: operations["DownloadMovieSubtitle"];
@@ -526,6 +530,11 @@ export interface components {
       /** Format: int32 */
       settledProviderCount: number;
     };
+    SubtitleTimingDto: {
+      status: string;
+      /** Format: int32 */
+      delayMs: number | string;
+    };
     SubtitleTrackDto: {
       id: string;
       label: string;
@@ -986,6 +995,47 @@ export interface operations {
       };
       /** @description Unprocessable Entity */
       422: {
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
+        };
+      };
+    };
+  };
+  /** Report the measured subtitle delay for one eligible sidecar subtitle track. */
+  GetMovieSubtitleTiming: {
+    parameters: {
+      path: {
+        id: number;
+        trackId: string;
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        content: {
+          "application/json": components["schemas"]["SubtitleTimingDto"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetails"];
+        };
+      };
+      /** @description Not Found */
+      404: {
         content: {
           "application/problem+json": components["schemas"]["ProblemDetails"];
         };

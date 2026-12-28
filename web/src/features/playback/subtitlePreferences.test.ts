@@ -12,6 +12,7 @@ import {
   SUBTITLE_TEXT_SIZE_MIN,
   SUBTITLE_TEXT_SIZE_STEP,
   isHexColor,
+  readStoredSubtitleDelay,
   readSubtitleDelay,
   readSubtitleStyle,
   removeSubtitleDelay,
@@ -232,6 +233,33 @@ describe('readSubtitleDelay', () => {
 
   it('returns zero when storage reads fail', () => {
     expect(readSubtitleDelay(brokenStorage(), 7, 'token-en')).toBe(0);
+  });
+});
+
+describe('readStoredSubtitleDelay', () => {
+  it('returns null when nothing was saved for the pair', () => {
+    expect(readStoredSubtitleDelay(memoryStorage(), 7, 'token-en')).toBeNull();
+  });
+
+  it('distinguishes a saved zero from nothing saved', () => {
+    const storage = memoryStorage();
+    writeSubtitleDelay(storage, 7, 'token-en', 0);
+    expect(readStoredSubtitleDelay(storage, 7, 'token-en')).toBe(0);
+    expect(readStoredSubtitleDelay(storage, 7, 'token-pob')).toBeNull();
+  });
+
+  it('returns saved negative and positive values and null for invalid data', () => {
+    const storage = memoryStorage({
+      [subtitleDelayKey(7, 'token-en') as string]: '-8000',
+      [subtitleDelayKey(7, 'token-bad') as string]: 'not-a-number',
+    });
+    expect(readStoredSubtitleDelay(storage, 7, 'token-en')).toBe(-8000);
+    expect(readStoredSubtitleDelay(storage, 7, 'token-bad')).toBeNull();
+  });
+
+  it('returns null on unusable ids and storage read failures', () => {
+    expect(readStoredSubtitleDelay(memoryStorage(), Number.NaN, 'token-en')).toBeNull();
+    expect(readStoredSubtitleDelay(brokenStorage(), 7, 'token-en')).toBeNull();
   });
 });
 
