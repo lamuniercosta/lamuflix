@@ -48,7 +48,7 @@ public sealed record RabbitMqOptions : IValidatableObject
         builder.Append(", Port = ").Append(Port);
         builder.Append(", UserName = ").Append(UserName);
         builder.Append(", Password = ").Append(RedactedSecret);
-        builder.Append(", RetryDelay = ").Append(RetryDelay);
+        builder.Append(", RetryDelay = ").Append(RetryDelay.ToString("c", CultureInfo.InvariantCulture));
         builder.Append(", Prefetch = ").Append(Prefetch);
         return true;
     }

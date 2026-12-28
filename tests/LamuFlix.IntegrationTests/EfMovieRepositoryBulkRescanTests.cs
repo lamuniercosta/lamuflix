@@ -55,7 +55,7 @@ public sealed class EfMovieRepositoryBulkRescanTests(PostgresFixture fixture) : 
         result.FailedMovieIds.Select(id => id.Value)
             .ShouldBe([missingFolder.Id.Value, noEligibleVideo.Id.Value]);
 
-        await using var verify = OpenSibling(db);
+        await using var verify = OpenSibling();
         var rows = await verify.Movies.AsNoTracking().OrderBy(movie => movie.Id).ToArrayAsync(ct);
         rows.Length.ShouldBe(4);
         rows[0].Format.ShouldBe(new MediaFormat("mkv"));
@@ -170,9 +170,8 @@ public sealed class EfMovieRepositoryBulkRescanTests(PostgresFixture fixture) : 
     private static PrimaryVideo Primary(LibraryPath folder, string extension) =>
         new(new LibraryPath($"{folder.Value}/primary.{extension}"), new MediaFormat(extension));
 
-    private LamuFlixDbContext OpenSibling(LamuFlixDbContext source)
+    private LamuFlixDbContext OpenSibling()
     {
-        ArgumentNullException.ThrowIfNull(source);
         var connectionString = fixture.ConnectionString;
         connectionString.ShouldNotBeNullOrWhiteSpace();
         return LamuFlixDbContextFactory.OpenContext(connectionString);

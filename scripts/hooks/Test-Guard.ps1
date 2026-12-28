@@ -107,6 +107,25 @@ Assert-Blocked 'delete abbrev --de'       (Bash 'git push origin --de main')
 Assert-Blocked 'delete abbrev --delet'    (Bash 'git push origin --delet master')
 
 Write-Host ''
+Write-Host 'Destroying the live home cluster is blocked:'
+Assert-Blocked 'Remove-HomeCluster -Confirm'          (Bash 'pwsh -NoProfile -File scripts/home/Remove-HomeCluster.ps1 -Confirm')
+Assert-Blocked 'Remove-HomeCluster with a name'       (Bash 'pwsh -NoProfile -File scripts/home/Remove-HomeCluster.ps1 -ClusterName lamuflix-home -Confirm')
+Assert-Blocked 'Remove-HomeCluster with ConfigPath'   (Bash 'pwsh -NoProfile -File F:\Dev\LamuFlix\scripts\home\Remove-HomeCluster.ps1 -ConfigPath F:\x\home.config.json -ClusterName x -Confirm')
+Assert-Blocked 'Remove-HomeCluster called directly'   (Bash './scripts/home/Remove-HomeCluster.ps1 -ClusterName lamuflix-home -Confirm')
+Assert-Blocked 'Remove-HomeCluster dot-sourced path'  (Bash '. scripts/home/Remove-HomeCluster.ps1 -Confirm')
+Assert-Blocked 'Remove-HomeCluster inside pwsh -c'    (Bash 'pwsh -NoProfile -Command "& scripts/home/Remove-HomeCluster.ps1 -ClusterName lamuflix-home -Confirm"')
+Assert-Blocked 'Remove-HomeCluster after cd'          (Bash 'cd scripts/home && pwsh -File Remove-HomeCluster.ps1 -Confirm')
+Assert-Blocked 'Remove-HomeCluster -WhatIf:$false'    (Bash 'pwsh -File scripts/home/Remove-HomeCluster.ps1 -ClusterName x -Confirm -WhatIf:$false')
+Assert-Blocked 'kind delete cluster'                  (Bash 'kind delete cluster --name lamuflix-home')
+Assert-Blocked 'kind.exe by path'                     (Bash 'F:\Dev\lamuflix-home\tools\kind.exe delete cluster --name lamuflix-home')
+Assert-Blocked 'kind delete cluster, bare'            (Bash 'kind delete cluster')
+Assert-Blocked 'kind delete clusters'                 (Bash 'kind delete clusters --all')
+Assert-Blocked 'docker rm -f control-plane'           (Bash 'docker rm -f lamuflix-home-control-plane')
+Assert-Blocked 'docker kill control-plane'            (Bash 'docker kill lamuflix-home-control-plane')
+Assert-Blocked 'docker stop control-plane'            (Bash 'docker stop lamuflix-home-control-plane')
+Assert-Blocked 'docker container rm control-plane'    (Bash 'docker container rm -f lamuflix-home-control-plane')
+
+Write-Host ''
 Write-Host 'The escaped-quote bypass is closed:'
 # A grep -o '"command"[^"]*"' extractor truncates at the escaped quote and sees
 # only `echo `, so every pattern below it misses the rm that follows.
@@ -153,6 +172,18 @@ Assert-Allowed 'plain push to protected branch' (Bash 'git push origin main')
 Assert-Allowed 'task delete beside protected fast-forward' (Bash 'git push origin :old-feature main')
 Assert-Allowed 'negated --no-delete to protected' (Bash 'git push --no-delete origin main')
 Assert-Allowed 'dry-run push to protected' (Bash 'git push --dry-run origin main')
+Assert-Allowed 'Remove-HomeCluster -WhatIf'           (Bash 'pwsh -NoProfile -File scripts/home/Remove-HomeCluster.ps1 -ClusterName lamuflix-home -Confirm -WhatIf')
+Assert-Allowed 'Remove-HomeCluster -WhatIf first'     (Bash 'pwsh -File scripts/home/Remove-HomeCluster.ps1 -WhatIf -ClusterName lamuflix-home -Confirm')
+Assert-Allowed 'Remove-HomeCluster -WhatIf in -c'     (Bash 'pwsh -Command "& scripts/home/Remove-HomeCluster.ps1 -ClusterName x -Confirm -WhatIf"')
+Assert-Allowed 'Test-RemoveHomeCluster companion'     (Bash 'pwsh -NoProfile -File scripts/home/Test-RemoveHomeCluster.ps1')
+Assert-Allowed 'commit message naming the script'     (Bash 'git commit -m "DEV-1 - Back up the catalog in Remove-HomeCluster"')
+Assert-Allowed 'echo about kind delete cluster'       (Bash 'echo "do not run kind delete cluster"')
+Assert-Allowed 'grep for Remove-HomeCluster'          (Bash 'rg Remove-HomeCluster scripts')
+Assert-Allowed 'kind get clusters'                    (Bash 'kind get clusters')
+Assert-Allowed 'kind create cluster'                  (Bash 'kind create cluster --name scratch')
+Assert-Allowed 'docker ps'                            (Bash 'docker ps --filter name=control-plane')
+Assert-Allowed 'docker logs control-plane'            (Bash 'docker logs lamuflix-home-control-plane')
+Assert-Allowed 'docker rm an unrelated container'     (Bash 'docker rm -f scratch-postgres')
 Assert-Allowed 'reset --hard HEAD~1'  (Bash 'git reset --hard HEAD~1')
 Assert-Allowed 'restore one path'     (Bash 'git checkout -- src/Foo.cs')
 Assert-Allowed 'edit source'          (Edit '/repo/src/Api/Program.cs')
@@ -168,8 +199,8 @@ $sessionCwd = $PSScriptRoot
 $insideAbsolute = Join-Path $PSScriptRoot 'guard.ps1'
 Assert-Blocked 'absolute path outside git toplevel' (Edit $outside -Cwd $sessionCwd)
 Assert-Blocked 'apply_patch outside git toplevel' (Apply-Patch "*** Begin Patch`n*** Add File: $outside`n*** End Patch" -Cwd $sessionCwd)
-Assert-Blocked 'relative ../../ escape' (Edit '../../outside.cs' -Cwd $sessionCwd)
-$rootedTraversal = if ($IsWindows) { Join-Path $PSScriptRoot '..\..\outside.cs' } else { Join-Path $PSScriptRoot '/../../outside.cs' }
+Assert-Blocked 'relative ../../../ escape' (Edit '../../../outside.cs' -Cwd $sessionCwd)
+$rootedTraversal = if ($IsWindows) { Join-Path $PSScriptRoot '..\..\..\outside.cs' } else { Join-Path $PSScriptRoot '/../../../outside.cs' }
 Assert-Blocked 'rooted path with .. traversal' (Edit $rootedTraversal -Cwd $sessionCwd)
 Assert-Allowed 'path inside git toplevel' (Edit $insideAbsolute -Cwd $sessionCwd)
 Assert-Allowed 'relative path inside git toplevel' (Edit 'guard.ps1' -Cwd $sessionCwd)

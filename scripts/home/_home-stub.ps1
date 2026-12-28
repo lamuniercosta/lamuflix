@@ -7,6 +7,8 @@
 #   stdout          text written to stdout
 #   stdoutSequence  answers returned in turn on successive matches (the last one repeats)
 #   createFile      path to create, so a fake Job can leave a dump behind
+#   createFromLastArg  true: create the file named by the last argument (a fake "kubectl cp" destination)
+#   createFromLastArgAgeMinutes  age the created file by this many minutes
 # A call that matches no rule exits 0 with no output.
 
 $tool = [string]$args[0]
@@ -39,6 +41,14 @@ if ($env:LAMUFLIX_STUB_RULES -and (Test-Path -LiteralPath $env:LAMUFLIX_STUB_RUL
         }
         if ($rule.createFile) {
             Set-Content -LiteralPath ([string]$rule.createFile) -Value 'stub dump'
+        }
+        if ($rule.createFromLastArg -and $rest.Count -gt 0) {
+            # A fake "kubectl cp" leaves its destination (the last argument, relative to the working directory) behind.
+            $createdPath = [string]$rest[-1]
+            Set-Content -LiteralPath $createdPath -Value 'stub dump'
+            if ($rule.createFromLastArgAgeMinutes -gt 0) {
+                (Get-Item -LiteralPath $createdPath).LastWriteTime = (Get-Date).AddMinutes(-[double]$rule.createFromLastArgAgeMinutes)
+            }
         }
         break
     }

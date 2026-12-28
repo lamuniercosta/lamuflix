@@ -188,7 +188,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
 
         // assert
         (await repository.GetAsync(id, ct)).ShouldBeSameAs(movie);
-        await using var read = OpenSibling(db);
+        await using var read = OpenSibling();
         var loaded = await Repository(read).GetAsync(id, ct);
         loaded.ShouldNotBeNull();
         loaded.Title.ShouldBe("Library title");
@@ -277,7 +277,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
 
         // assert
         removed.ShouldBeTrue();
-        await using var verify = OpenSibling(db);
+        await using var verify = OpenSibling();
         (await verify.Movies.CountAsync(movie => movie.Id == alpha, ct)).ShouldBe(0);
         (await verify.Movies.CountAsync(movie => movie.Id == bravo, ct)).ShouldBe(1);
     }
@@ -336,7 +336,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
         (await repository.GetAsync(id, ct)).ShouldBeNull();
         db.ChangeTracker.Entries<MovieRecord>().ShouldBeEmpty();
         await repository.SaveChangesAsync(ct);
-        await using var verify = OpenSibling(db);
+        await using var verify = OpenSibling();
         (await verify.Movies.CountAsync(movie => movie.Id == id, ct)).ShouldBe(0);
     }
 
@@ -359,7 +359,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
         await repository.SaveChangesAsync(ct);
 
         // assert
-        await using var verify = OpenSibling(db);
+        await using var verify = OpenSibling();
         var record = await verify.Movies.AsNoTracking().SingleAsync(item => item.Id == id, ct);
         record.MetadataTitle.ShouldBe("Full metadata");
         record.Plot.ShouldBe("Synopsis");
@@ -402,7 +402,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
         await repository.SaveChangesAsync(ct);
 
         // assert
-        await using var read = OpenSibling(db);
+        await using var read = OpenSibling();
         var loaded = await Repository(read).GetAsync(id, ct);
         loaded.ShouldNotBeNull();
         loaded.Metadata.ShouldNotBeNull();
@@ -429,7 +429,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
         await repository.SaveChangesAsync(ct);
 
         // assert
-        await using var verify = OpenSibling(db);
+        await using var verify = OpenSibling();
         var record = await verify.Movies.AsNoTracking().SingleAsync(item => item.Id == id, ct);
         record.MetadataTitle.ShouldBeNull();
         record.Plot.ShouldBeNull();
@@ -463,7 +463,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
         await repository.SaveChangesAsync(ct);
 
         // assert
-        await using var verify = OpenSibling(db);
+        await using var verify = OpenSibling();
         var cleared = await verify.Movies.AsNoTracking().SingleAsync(item => item.Id == id, ct);
         cleared.MetadataTitle.ShouldBeNull();
         cleared.Plot.ShouldBeNull();
@@ -492,7 +492,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
         await repository.SaveChangesAsync(ct);
 
         // assert
-        await using var verify = OpenSibling(db);
+        await using var verify = OpenSibling();
         var record = await verify.Movies.AsNoTracking().SingleAsync(item => item.Id == id, ct);
         record.IsInWatchlist.ShouldBeTrue();
         record.Status.ShouldBe(EnrichmentStatus.Pending);
@@ -514,7 +514,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
         await repository.SaveChangesAsync(ct);
 
         // assert
-        await using var verify = OpenSibling(db);
+        await using var verify = OpenSibling();
         var record = await verify.Movies.AsNoTracking().SingleAsync(item => item.Id == id, ct);
         record.IsInWatchlist.ShouldBeFalse();
         record.Status.ShouldBe(EnrichmentStatus.Pending);
@@ -538,7 +538,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
         await repository.SaveChangesAsync(ct);
 
         // assert
-        await using var verify = OpenSibling(db);
+        await using var verify = OpenSibling();
         var record = await verify.Movies.AsNoTracking().SingleAsync(item => item.Id == id, ct);
         record.Status.ShouldBe(EnrichmentStatus.Enriched);
         record.EnrichedAt.ShouldBe(Now);
@@ -566,7 +566,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
         await repository.SaveChangesAsync(ct);
 
         // assert
-        await using var verify = OpenSibling(db);
+        await using var verify = OpenSibling();
         var record = await verify.Movies.AsNoTracking().SingleAsync(item => item.Id == id, ct);
         record.PosterUrl.ShouldBe("https://example.test/new.jpg");
     }
@@ -588,7 +588,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
         await repository.SaveChangesAsync(ct);
 
         // assert
-        await using var verify = OpenSibling(db);
+        await using var verify = OpenSibling();
         var record = await verify.Movies.AsNoTracking().SingleAsync(item => item.Id == id, ct);
         record.CollectionId.ShouldBe(778);
         var collection = await verify.Collections.AsNoTracking().SingleAsync(ct);
@@ -616,7 +616,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
         await repository.SaveChangesAsync(ct);
 
         // assert
-        await using var verify = OpenSibling(db);
+        await using var verify = OpenSibling();
         var record = await verify.Movies.AsNoTracking().SingleAsync(item => item.Id == id, ct);
         record.CollectionId.ShouldBe(779);
         var collection = await verify.Collections.AsNoTracking().SingleAsync(ct);
@@ -640,7 +640,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
         await repository.SaveChangesAsync(ct);
 
         // assert
-        await using var verify = OpenSibling(db);
+        await using var verify = OpenSibling();
         var record = await verify.Movies.AsNoTracking().SingleAsync(item => item.Id == id, ct);
         record.Status.ShouldBe(EnrichmentStatus.Failed);
         record.EnrichmentFailureCategory.ShouldBe(EnrichmentFailureCategory.InvalidResponse);
@@ -664,7 +664,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
         await repository.SaveChangesAsync(ct);
 
         // assert
-        await using var verify = OpenSibling(db);
+        await using var verify = OpenSibling();
         var record = await verify.Movies.AsNoTracking().SingleAsync(item => item.Id == id, ct);
         record.Status.ShouldBe(EnrichmentStatus.NotFound);
         record.LastAttemptAt.ShouldBe(Now);
@@ -691,7 +691,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
         // assert
         first.ShouldBeTrue();
         second.ShouldBeFalse();
-        await using var verify = OpenSibling(db);
+        await using var verify = OpenSibling();
         var record = await verify.Movies.SingleAsync(item => item.Id == movie.Id, ct);
         record.EnrichmentAttempts.ShouldBe(1);
         record.LastAttemptAt.ShouldBe(Now);
@@ -738,7 +738,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
         unexpired.ShouldBeFalse();
         boundary.ShouldBeFalse();
         expired.ShouldBeTrue();
-        await using var verify = OpenSibling(db);
+        await using var verify = OpenSibling();
         var record = await verify.Movies.AsNoTracking().SingleAsync(item => item.Id == expiredId, ct);
         record.EnrichmentAttempts.ShouldBe(1);
         record.LastAttemptAt.ShouldBe(Now);
@@ -760,7 +760,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
 
         // assert
         claimed.ShouldBeTrue();
-        await using var verify = OpenSibling(db);
+        await using var verify = OpenSibling();
         var record = await verify.Movies.SingleAsync(item => item.Id == id, ct);
         record.EnrichmentAttempts.ShouldBe(4);
         record.LastAttemptAt.ShouldBe(Now);
@@ -788,7 +788,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
         await repository.SaveChangesAsync(ct);
 
         // assert
-        await using var verify = OpenSibling(db);
+        await using var verify = OpenSibling();
         var record = await verify.Movies.SingleAsync(item => item.Id == id, ct);
         record.EnrichmentAttempts.ShouldBe(4);
         record.Status.ShouldBe(EnrichmentStatus.Enriched);
@@ -816,7 +816,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
         await repository.SaveChangesAsync(ct);
 
         // assert
-        await using var verify = OpenSibling(db);
+        await using var verify = OpenSibling();
         var record = await verify.Movies.SingleAsync(item => item.Id == movie.Id, ct);
         record.LastAttemptAt.ShouldBe(Now);
         record.EnrichmentAttempts.ShouldBe(1);
@@ -835,12 +835,12 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
 
         // act
         (await repository.TryClaimForEnrichmentAsync(id, ct)).ShouldBeTrue();
-        await using var secondContext = OpenSibling(db);
+        await using var secondContext = OpenSibling();
         var refused = await Repository(secondContext).TryClaimForEnrichmentAsync(id, ct);
 
         // assert
         refused.ShouldBeFalse();
-        await using var verify = OpenSibling(db);
+        await using var verify = OpenSibling();
         var record = await verify.Movies.SingleAsync(item => item.Id == id, ct);
         record.EnrichmentAttempts.ShouldBe(1);
     }
@@ -898,7 +898,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
         await repository.SaveChangesAsync(ct);
 
         // assert
-        await using var verify = OpenSibling(db);
+        await using var verify = OpenSibling();
         var record = await verify.Movies.AsNoTracking()
             .Include(item => item.Actors).Include(item => item.Directors)
             .Include(item => item.Genres).Include(item => item.Writers)
@@ -940,7 +940,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
         await repository.SaveChangesAsync(ct);
 
         // assert
-        await using var verify = OpenSibling(db);
+        await using var verify = OpenSibling();
         (await verify.Genres.CountAsync(ct)).ShouldBe(1);
         (await verify.Directors.CountAsync(ct)).ShouldBe(1);
         (await verify.Writers.CountAsync(ct)).ShouldBe(1);
@@ -975,7 +975,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
         await repository.SaveChangesAsync(ct);
 
         // assert
-        await using var verify = OpenSibling(db);
+        await using var verify = OpenSibling();
         (await verify.Writers.Select(writer => writer.Name).ToArrayAsync(ct)).ShouldBe(["WANDA WRITER"]);
         (await verify.Genres.Select(genre => genre.Name).ToArrayAsync(ct)).ShouldBe(["drama"]);
         var record = await verify.Movies.AsNoTracking().Include(item => item.Writers).Include(item => item.Genres)
@@ -1008,7 +1008,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
         await repository.SaveChangesAsync(ct);
 
         // assert
-        await using var verify = OpenSibling(db);
+        await using var verify = OpenSibling();
         var record = await verify.Movies.AsNoTracking()
             .Include(item => item.Actors).Include(item => item.Directors)
             .Include(item => item.Genres).Include(item => item.Writers)
@@ -1063,7 +1063,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
         await repository.SaveChangesAsync(ct);
 
         // assert
-        await using var verify = OpenSibling(db);
+        await using var verify = OpenSibling();
         var record = await verify.Movies.AsNoTracking().SingleAsync(item => item.Id == id, ct);
         record.PosterUrl.ShouldBe("https://example.test/double.jpg");
         record.Status.ShouldBe(EnrichmentStatus.Enriched);
@@ -1101,7 +1101,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
         await repository.SaveChangesAsync(ct);
 
         // assert
-        await using var read = OpenSibling(db);
+        await using var read = OpenSibling();
         var loaded = await Repository(read).GetAsync(id, ct);
         loaded.ShouldNotBeNull();
         loaded.Metadata.ShouldNotBeNull();
@@ -1350,7 +1350,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
         await ambient.CommitAsync(ct);
 
         // assert
-        await using var verify = OpenSibling(db);
+        await using var verify = OpenSibling();
         var record = await verify.Movies.AsNoTracking()
             .Include(item => item.Writers)
             .SingleAsync(item => item.Id == id, ct);
@@ -1377,7 +1377,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
         await repository.SaveChangesAsync(ct);
 
         // assert
-        await using var verify = OpenSibling(db);
+        await using var verify = OpenSibling();
         var record = await verify.Movies.AsNoTracking().SingleAsync(item => item.Id == id, ct);
         record.IsInWatchlist.ShouldBeFalse();
     }
@@ -1573,7 +1573,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
         await repository.SaveChangesAsync(ct);
 
         // assert
-        await using var verify = OpenSibling(db);
+        await using var verify = OpenSibling();
         (await verify.Movies.CountAsync(item => item.Id == firstId || item.Id == secondId, ct)).ShouldBe(2);
     }
 
@@ -1605,7 +1605,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
         failure.InnerException.ShouldNotBeNull();
         db.ChangeTracker.Entries().ShouldBeEmpty();
         (await repository.GetAsync(loser.Id, ct)).ShouldNotBeSameAs(loser);
-        await using var verify = OpenSibling(db);
+        await using var verify = OpenSibling();
         (await verify.Movies.CountAsync(movie => movie.Id == loser.Id, ct)).ShouldBe(1);
         (await verify.Movies.AsNoTracking().SingleAsync(movie => movie.Id == loser.Id, ct)).ImdbId.ShouldBeNull();
     }
@@ -1734,7 +1734,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
         await repository.SaveChangesAsync(ct);
 
         // assert
-        await using var verify = OpenSibling(db);
+        await using var verify = OpenSibling();
         var record = await verify.Movies.AsNoTracking().SingleAsync(item => item.Id == id, ct);
         record.MetadataTitle.ShouldBe("Empty Roles");
         (await verify.Genres.CountAsync(ct)).ShouldBe(0);
@@ -1799,7 +1799,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
         await repository.SaveChangesAsync(ct);
 
         // assert
-        await using var verify = OpenSibling(db);
+        await using var verify = OpenSibling();
         (await verify.Movies.AsNoTracking().SingleAsync(item => item.Id == id, ct)).IsWatched.ShouldBeTrue();
 
         // act
@@ -1807,7 +1807,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
         await repository.SaveChangesAsync(ct);
 
         // assert
-        await using var reread = OpenSibling(db);
+        await using var reread = OpenSibling();
         (await reread.Movies.AsNoTracking().SingleAsync(item => item.Id == id, ct)).IsWatched.ShouldBeFalse();
     }
 
@@ -1828,7 +1828,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
         await repository.SaveChangesAsync(ct);
 
         // assert
-        await using var verify = OpenSibling(db);
+        await using var verify = OpenSibling();
         (await verify.Movies.AsNoTracking().SingleAsync(item => item.Id == id, ct)).Review.ShouldBe(Review.Disliked);
 
         // act
@@ -1836,7 +1836,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
         await repository.SaveChangesAsync(ct);
 
         // assert
-        await using var reread = OpenSibling(db);
+        await using var reread = OpenSibling();
         (await reread.Movies.AsNoTracking().SingleAsync(item => item.Id == id, ct)).Review.ShouldBe(Review.None);
     }
 
@@ -1858,7 +1858,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
         await repository.SaveChangesAsync(ct);
 
         // assert
-        await using var liked = OpenSibling(db);
+        await using var liked = OpenSibling();
         var likedRow = await liked.Movies.AsNoTracking().SingleAsync(item => item.Id == id, ct);
         likedRow.Review.ShouldBe(Review.Liked);
         likedRow.IsWatched.ShouldBeTrue();
@@ -1890,7 +1890,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
         await repository.SaveChangesAsync(ct);
 
         // assert
-        await using var disliked = OpenSibling(db);
+        await using var disliked = OpenSibling();
         (await disliked.Movies.AsNoTracking().SingleAsync(item => item.Id == id, ct)).Review.ShouldBe(Review.Disliked);
 
         // act
@@ -1902,7 +1902,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
         await unmarkRepository.SaveChangesAsync(ct);
 
         // assert
-        await using var reread = OpenSibling(db);
+        await using var reread = OpenSibling();
         (await reread.Movies.AsNoTracking().SingleAsync(item => item.Id == id, ct)).Review.ShouldBe(Review.None);
     }
 
@@ -1923,7 +1923,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
         await repository.SaveChangesAsync(ct);
 
         // assert
-        await using var verify = OpenSibling(db);
+        await using var verify = OpenSibling();
         var record = await verify.Movies.AsNoTracking().SingleAsync(item => item.Id == id, ct);
         record.ManualImdbId.ShouldBe(new ImdbId("tt0000057"));
         record.Status.ShouldBe(EnrichmentStatus.Pending);
@@ -2255,9 +2255,8 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
         return id;
     }
 
-    private LamuFlixDbContext OpenSibling(LamuFlixDbContext source)
+    private LamuFlixDbContext OpenSibling()
     {
-        ArgumentNullException.ThrowIfNull(source);
         var connectionString = fixture.ConnectionString;
         connectionString.ShouldNotBeNullOrWhiteSpace();
         return LamuFlixDbContextFactory.OpenContext(connectionString);

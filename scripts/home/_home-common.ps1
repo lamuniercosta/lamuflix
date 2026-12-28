@@ -213,6 +213,74 @@ function Set-SubDlKey {
     }
 }
 
+function New-CatalogBackup {
+    <#
+    Dumps the lamuflix catalog from postgres-0 into the backups folder as a custom-format .dump and verifies it
+    with pg_restore -l. Returns the dump path. Throws on any failure, so a caller that must not proceed without
+    a backup can simply let the exception stop it. Never overwrites an existing dump.
+    #>
+    param(
+        [Parameter(Mandatory)]$Cfg,
+        [string]$Label = 'preremove',
+        [string]$Namespace = 'lamuflix-home',
+        [string]$PostgresPod = 'postgres-0',
+        [string]$DatabaseName = 'lamuflix',
+        [int]$MaxAgeMinutes = 10
+    )
+    $dbUser = Read-EnvValue -Path (Join-Path (Join-Path $Cfg.OpsRoot 'secrets') 'postgres.env') -Key 'POSTGRES_USER'
+    if (-not $dbUser) { throw 'POSTGRES_USER not found in secrets\postgres.env; cannot take the backup' }
+    if ($Label -notmatch '^[a-z0-9-]{1,30}$') { throw "invalid backup label: $Label" }
+
+    New-Item -ItemType Directory -Force -Path $Cfg.BackupPath | Out-Null
+    $name = "lamuflix-home-$Label-$(Get-Date -Format 'yyyyMMdd-HHmmss').dump"
+    $dumpPath = Join-Path $Cfg.BackupPath $name
+    if (Test-Path -LiteralPath $dumpPath) { throw "backup already exists: $dumpPath" }
+
+    $remote = "/tmp/$Label.dump"
+    $context = "kind-$($Cfg.ClusterName)"
+    Assert-Kube -Cfg $Cfg -KubeArgs @('--context', $context, '-n', $Namespace, 'exec', $PostgresPod, '--', 'pg_dump', '-U', $dbUser, '-d', $DatabaseName, '-Fc', '-f', $remote) `
+        -What 'pg_dump inside postgres' | Out-Null
+    try {
+        # Relative local name from the backups folder: a drive letter in the destination is read as pod:path.
+        Push-Location -LiteralPath $Cfg.BackupPath
+        try {
+            Assert-Kube -Cfg $Cfg -KubeArgs @('--context', $context, '-n', $Namespace, 'cp', "${PostgresPod}:$remote", $name) -What 'copy the dump out of postgres' | Out-Null
+        }
+        finally {
+            Pop-Location
+        }
+    }
+    finally {
+        Invoke-Kube -Cfg $Cfg -KubeArgs @('--context', $context, '-n', $Namespace, 'exec', $PostgresPod, '--', 'rm', '-f', $remote) | Out-Null
+    }
+
+    if (-not (Test-Path -LiteralPath $dumpPath -PathType Leaf) -or (Get-Item -LiteralPath $dumpPath).Length -le 0) {
+        throw "backup file is missing or empty: $dumpPath"
+    }
+    if (-not (Test-DumpWithPgRestore -Cfg $Cfg -DumpPath $dumpPath)) {
+        throw "pg_restore -l rejected the new backup: $dumpPath"
+    }
+    if (-not (Test-DumpFresh -DumpPath $dumpPath -MaxAgeMinutes $MaxAgeMinutes)) {
+        throw "backup is older than $MaxAgeMinutes minutes, so it is not the dump this run just took: $dumpPath"
+    }
+    return $dumpPath
+}
+
+function Test-DumpFresh {
+    <#
+    True when the dump's timestamp is no more than MaxAgeMinutes old at Now. A copy that is older than the run
+    (a leftover file, a stale kubectl cp) is refused. Now is a parameter so tests can use a fixed clock.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$DumpPath,
+        [int]$MaxAgeMinutes = 10,
+        [datetime]$Now = (Get-Date)
+    )
+    if (-not (Test-Path -LiteralPath $DumpPath -PathType Leaf)) { return $false }
+    $age = $Now - (Get-Item -LiteralPath $DumpPath).LastWriteTime
+    return ($age.TotalMinutes -ge -1) -and ($age.TotalMinutes -le $MaxAgeMinutes)
+}
+
 # Same digest as deploy/k8s/base (postgres) and phase2-decisions. Used only to run pg_restore -l on the host.
 $HomePostgresImage = 'pgvector/pgvector:0.8.7-pg17@sha256:ac08538c6f8b9904c33c8224c5e5706dbe760aca29db1d096972b4052c22a75d'
 

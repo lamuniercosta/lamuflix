@@ -45,7 +45,7 @@ public sealed class EfMovieRepositoryRescanTests(PostgresFixture fixture) : IAsy
         result.OldFormat.ShouldBe(new MediaFormat("avi"));
         result.NewFormat.ShouldBe(new MediaFormat("mkv"));
 
-        await using var verify = OpenSibling(db);
+        await using var verify = OpenSibling();
         var rows = await verify.Movies.AsNoTracking()
             .Where(movie => movie.Id == seeded.Id)
             .ToArrayAsync(ct);
@@ -94,7 +94,7 @@ public sealed class EfMovieRepositoryRescanTests(PostgresFixture fixture) : IAsy
 
         // assert
         result.Changed.ShouldBeTrue();
-        await using var verify = OpenSibling(db);
+        await using var verify = OpenSibling();
         var row = await verify.Movies.AsNoTracking().SingleAsync(movie => movie.Id == seeded.Id, ct);
         row.Format.ShouldBe(new MediaFormat("mkv"));
         row.Status.ShouldBe(EnrichmentStatus.NotFound);
@@ -171,9 +171,8 @@ public sealed class EfMovieRepositoryRescanTests(PostgresFixture fixture) : IAsy
         return scanner;
     }
 
-    private LamuFlixDbContext OpenSibling(LamuFlixDbContext source)
+    private LamuFlixDbContext OpenSibling()
     {
-        ArgumentNullException.ThrowIfNull(source);
         var connectionString = fixture.ConnectionString;
         connectionString.ShouldNotBeNullOrWhiteSpace();
         return LamuFlixDbContextFactory.OpenContext(connectionString);

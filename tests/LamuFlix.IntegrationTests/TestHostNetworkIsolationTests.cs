@@ -74,7 +74,7 @@ public sealed class TestHostNetworkIsolationTests
         });
 
         // act
-        var sources = ((IConfigurationBuilder)builder.Configuration).Sources;
+        var sources = builder.Configuration.Sources;
 
         // assert
         sources.ShouldContain(source => TestHostNetworkIsolation.IsUserSecretsSource(source));
