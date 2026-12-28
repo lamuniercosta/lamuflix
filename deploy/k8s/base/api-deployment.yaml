@@ -67,6 +67,10 @@ spec:
             - name: library
               mountPath: /media/library
               readOnly: false
+            # Only this folder is kept; the path must match SubtitleTimingService with the default StreamConversion:ScratchDirectory.
+            - name: subtitle-timing
+              mountPath: /app/cache/stream-conversion/subtitle-timing
+              readOnly: false
           startupProbe:
             httpGet:
               path: /health/ready
@@ -99,3 +103,6 @@ spec:
           hostPath:
             path: /media/library
             type: Directory
+        - name: subtitle-timing
+          persistentVolumeClaim:
+            claimName: api-subtitle-timing

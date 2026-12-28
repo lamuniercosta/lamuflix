@@ -47,7 +47,7 @@ Promotion: run `promote-home.yml` from the Actions tab with a `main` commit sha.
 
 Releases: tag a `main` commit `vX.Y.Z` to deploy it. The tag run promotes the newest commit at or before the tag whose images are published, but only if the `stryker-core-gate` job passed in the newest eligible nightly (`schedule`) or manual (`workflow_dispatch`) `ci.yml` run judging that commit — the promoted sha itself or a later docs-only `main` commit — per `scripts/Resolve-ReleaseGate.ps1`; otherwise it fails before touching `env/home`. If no run qualifies yet, wait for the nightly run or dispatch `ci.yml` when the commit to release is at the tip of `main`. A passing run records the tag in `RELEASE.json` and creates a GitHub Release with generated notes. A tag run has no dry run, so the gate is the safety. To roll back, re-run the promote-home run of an earlier tag. For a hotfix that cannot wait for the gate, use `workflow_dispatch` with a sha (ADR 0044).
 
-Each stateful service keeps its data in a PersistentVolumeClaim, and those claims are never pruned. There are no automated dumps. If the catalog is lost, it is rebuilt by reimporting the movies. `Restore-HomeCatalog.ps1` can still load a dump made by hand.
+Each stateful service keeps its data in a PersistentVolumeClaim, and those claims are never pruned. The API has one small claim for the measured subtitle delays; losing it only means measuring again. There are no automated dumps. If the catalog is lost, it is rebuilt by reimporting the movies. `Restore-HomeCatalog.ps1` can still load a dump made by hand.
 
 To render the manifests locally:
 
