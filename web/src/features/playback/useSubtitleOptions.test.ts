@@ -336,3 +336,112 @@ describe('useSubtitleOptions storage failures', () => {
     expect(store.writes).toBe(1);
   });
 });
+
+describe('useSubtitleOptions automatic timing', () => {
+  function autoOptions(
+    storage: () => SubtitleStorage | null,
+    automaticDelayMs: number,
+  ): UseSubtitleOptionsOptions {
+    return { movieId: 1, trackId: 'token-en', storage, automaticDelayMs };
+  }
+
+  it('uses the automatic delay when nothing is saved', () => {
+    const store = memory();
+    const { result } = renderHook(() => useSubtitleOptions(autoOptions(() => store, -8200)));
+
+    expect(result.current.delayMs).toBe(-8200);
+    expect(result.current.delayIsAutomatic).toBe(true);
+  });
+
+  it('prefers a saved -8000 over the automatic -8200', () => {
+    const store = memory({ [pairKey(1, 'token-en')]: '-8000' });
+    const { result } = renderHook(() => useSubtitleOptions(autoOptions(() => store, -8200)));
+
+    expect(result.current.delayMs).toBe(-8000);
+    expect(result.current.delayIsAutomatic).toBe(false);
+  });
+
+  it('lets a saved zero win over the automatic value', () => {
+    const store = memory({ [pairKey(1, 'token-en')]: '0' });
+    const { result } = renderHook(() => useSubtitleOptions(autoOptions(() => store, -8200)));
+
+    expect(result.current.delayMs).toBe(0);
+    expect(result.current.delayIsAutomatic).toBe(false);
+  });
+
+  it('applies an automatic value that arrives later unless a saved value exists', () => {
+    const store = memory();
+    const { result, rerender } = renderHook(
+      (props: UseSubtitleOptionsOptions) => useSubtitleOptions(props),
+      { initialProps: autoOptions(() => store, 0) },
+    );
+    expect(result.current.delayMs).toBe(0);
+
+    rerender(autoOptions(() => store, -8200));
+    expect(result.current.delayMs).toBe(-8200);
+    expect(result.current.delayIsAutomatic).toBe(true);
+
+    act(() => result.current.adjustDelay('later', false));
+    expect(result.current.delayMs).toBe(-8100);
+    rerender(autoOptions(() => store, -5000));
+    expect(result.current.delayMs).toBe(-8100);
+    expect(result.current.delayIsAutomatic).toBe(false);
+  });
+
+  it('starts an adjustment from the automatic value and saves the result', () => {
+    const store = memory();
+    const { result } = renderHook(() => useSubtitleOptions(autoOptions(() => store, -8200)));
+
+    act(() => result.current.adjustDelay('later', false));
+
+    expect(result.current.delayMs).toBe(-8100);
+    expect(result.current.delayIsAutomatic).toBe(false);
+    expect(store.data.get(pairKey(1, 'token-en'))).toBe('-8100');
+  });
+
+  it('returns to the automatic value on reset', () => {
+    const store = memory({ [pairKey(1, 'token-en')]: '-8000' });
+    const { result } = renderHook(() => useSubtitleOptions(autoOptions(() => store, -8200)));
+
+    act(() => result.current.resetDelay());
+
+    expect(result.current.delayMs).toBe(-8200);
+    expect(result.current.delayIsAutomatic).toBe(true);
+    expect(store.data.has(pairKey(1, 'token-en'))).toBe(false);
+  });
+
+  it('keeps a manual change winning when storage is unavailable', () => {
+    const throwing = () => {
+      throw new Error('SecurityError');
+    };
+    const { result, rerender } = renderHook(
+      (props: UseSubtitleOptionsOptions) => useSubtitleOptions(props),
+      { initialProps: autoOptions(throwing, -8200) },
+    );
+
+    expect(result.current.delayMs).toBe(-8200);
+    act(() => result.current.adjustDelay('later', false));
+    expect(result.current.delayMs).toBe(-8100);
+    expect(result.current.delayIsAutomatic).toBe(false);
+
+    rerender(autoOptions(throwing, -5000));
+    expect(result.current.delayMs).toBe(-8100);
+  });
+
+  it('also marks a manual change as winning when the storage write fails', () => {
+    const store = memory();
+    store.setItem = () => {
+      throw new Error('QuotaExceededError');
+    };
+    const { result, rerender } = renderHook(
+      (props: UseSubtitleOptionsOptions) => useSubtitleOptions(props),
+      { initialProps: autoOptions(() => store, -8200) },
+    );
+
+    act(() => result.current.adjustDelay('earlier', false));
+    expect(result.current.delayMs).toBe(-8300);
+    expect(result.current.delayPersisted).toBe(false);
+    rerender(autoOptions(() => store, -5000));
+    expect(result.current.delayMs).toBe(-8300);
+  });
+});

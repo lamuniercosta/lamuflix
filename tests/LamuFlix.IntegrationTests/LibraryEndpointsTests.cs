@@ -1057,6 +1057,7 @@ public sealed class LibraryEndpointsTests(ApiHostFactory factory) : IClassFixtur
                 "SearchMovieSubtitles",
                 "ListMovieSubtitleTracks",
                 "GetMovieSubtitleContent",
+                "GetMovieSubtitleTiming",
                 "DownloadMovieSubtitle",
                 "GetMovieSubtitleSidecar",
                 "GetVersion",

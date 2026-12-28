@@ -10,5 +10,7 @@ public interface ILibraryFileReader
 
     Stream OpenRead(LibraryPath file);
 
+    string ResolveFilePath(LibraryPath file);
+
     IReadOnlyList<string> EnumerateFiles(LibraryPath folder);
 }

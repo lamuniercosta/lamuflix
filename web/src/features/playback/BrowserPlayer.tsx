@@ -45,6 +45,7 @@ import { useBrowserPlayer, type MediaDiagnostic } from './useBrowserPlayer';
 import { useSubtitleCues, type SubtitleCueList } from './useSubtitleCues';
 import { useSubtitleOptions } from './useSubtitleOptions';
 import { useSubtitlePlayback } from './useSubtitlePlayback';
+import { useSubtitleTiming } from './useSubtitleTiming';
 import { useSubtitleAcquisition } from './useSubtitleAcquisition';
 import type { SubtitleStorage } from './subtitlePreferences';
 import './BrowserPlayer.css';
@@ -264,10 +265,15 @@ export default function BrowserPlayer({
   const { selection, contentStatus, tracks } = subtitles;
   const showTrack = selection !== null && contentStatus === 'ready';
   const selectionTrackId = selection?.trackId ?? null;
+  const timing = useSubtitleTiming({
+    movieId,
+    trackId: showTrack ? selectionTrackId : null,
+  });
   const options = useSubtitleOptions({
     movieId,
     trackId: selectionTrackId,
     storage: readLocalStorage,
+    automaticDelayMs: timing.automaticDelayMs,
   });
   const timingEnabled = showTrack;
   const [mediaElement, setMediaElement] = useState<HTMLVideoElement | null>(null);
@@ -1031,6 +1037,9 @@ export default function BrowserPlayer({
                 options={{
                   delayMs: options.delayMs,
                   timingEnabled,
+                  timingStatus: timing.status,
+                  automaticDelayMs: timing.automaticDelayMs,
+                  delayIsAutomatic: options.delayIsAutomatic,
                   style: options.style,
                   onAdjustDelay: options.adjustDelay,
                   onResetDelay: options.resetDelay,

@@ -78,6 +78,15 @@ internal static class SubtitleEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status500InternalServerError);
 
+        api.MapGet("/movies/{id:int}/subtitles/{trackId}/timing", GetSubtitleTimingAsync)
+            .WithName("GetMovieSubtitleTiming")
+            .WithSummary("Report the measured subtitle delay for one eligible sidecar subtitle track.")
+            .Produces<SubtitleTimingDto>(StatusCodes.Status200OK, JsonContentType)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status500InternalServerError);
+
         api.MapPost("/movies/{id:int}/subtitles/download", DownloadSubtitleAsync)
             .WithName("DownloadMovieSubtitle")
             .WithSummary("Download one selected subtitle candidate into the movie Subs folder.")
@@ -345,6 +354,31 @@ internal static class SubtitleEndpoints
         var result = await handler.HandleAsync(new GetSubtitleContentQuery(movieId, trackId), cancellationToken);
         return TypedResults.Text(result.WebVtt, SubtitleContentType);
     }
+
+    private static async Task<Ok<SubtitleTimingDto>> GetSubtitleTimingAsync(
+        int id,
+        string trackId,
+        HttpContext httpContext,
+        IQueryHandler<GetSubtitleTimingQuery, SubtitleTimingResult> handler,
+        CancellationToken cancellationToken)
+    {
+        EnforceNoStore(httpContext);
+
+        if (!MovieId.TryCreate(id, out var movieId))
+        {
+            throw new BadHttpRequestException($"Movie id '{id}' is not a valid movie identifier.");
+        }
+
+        var result = await handler.HandleAsync(new GetSubtitleTimingQuery(movieId, trackId), cancellationToken);
+        return TypedResults.Ok(new SubtitleTimingDto(TimingStatusWire(result.State.Status), result.State.DelayMs));
+    }
+
+    private static string TimingStatusWire(SubtitleTimingStatus status) => status switch
+    {
+        SubtitleTimingStatus.Measuring => "measuring",
+        SubtitleTimingStatus.Measured => "measured",
+        _ => "unclear",
+    };
 
     private static async Task<Created<SubtitleDownloadResponse>> DownloadSubtitleAsync(
         int id,

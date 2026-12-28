@@ -122,6 +122,7 @@ internal static class HandlerRegistration
             serviceProvider => serviceProvider.GetRequiredService<DownloadSubtitleCommandValidator>());
         services.AddHandler<DownloadSubtitleCommandHandler, DownloadSubtitleCommand, DownloadSubtitleResult>();
         services.AddHandler<GetSubtitleContentQueryHandler, GetSubtitleContentQuery, SubtitleContentResult>();
+        services.AddHandler<GetSubtitleTimingQueryHandler, GetSubtitleTimingQuery, SubtitleTimingResult>();
         services.AddHandler<GetSubtitleSidecarQueryHandler, GetSubtitleSidecarQuery, SubtitleSidecarResult>();
         services.AddHandler<AddToWatchlistCommandHandler, AddToWatchlistCommand, Unit>();
         services.AddHandler<RemoveFromWatchlistCommandHandler, RemoveFromWatchlistCommand, Unit>();

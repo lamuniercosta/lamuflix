@@ -232,6 +232,83 @@ public sealed class LibraryFileReaderTests
     }
 
     [Fact]
+    public void ResolveFilePath_RelativeContainedFile_ReturnsFullPathInsideRoot()
+    {
+        // arrange
+        using var library = new TemporaryDirectory();
+        var expected = library.WriteFile(Path.Combine(MovieFolder, PrimaryFileName), Payload());
+        var reader = CreateReader(library.Root);
+
+        // act
+        var resolved = reader.ResolveFilePath(new LibraryPath(Path.Combine(MovieFolder, PrimaryFileName)));
+
+        // assert
+        resolved.ShouldBe(Path.GetFullPath(expected));
+        Path.IsPathFullyQualified(resolved).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void ResolveFilePath_AbsoluteContainedFile_ReturnsFullPathInsideRoot()
+    {
+        // arrange
+        using var library = new TemporaryDirectory();
+        var expected = library.WriteFile(Path.Combine(MovieFolder, PrimaryFileName), Payload());
+        var reader = CreateReader(library.Root);
+
+        // act
+        var resolved = reader.ResolveFilePath(new LibraryPath(expected));
+
+        // assert
+        resolved.ShouldBe(Path.GetFullPath(expected));
+    }
+
+    [Fact]
+    public void ResolveFilePath_OutsideRoot_ThrowsAccessDenied()
+    {
+        // arrange
+        using var library = new TemporaryDirectory();
+        using var outside = new TemporaryDirectory();
+        var outsideFile = outside.WriteFile(Path.Combine(MovieFolder, PrimaryFileName), Payload());
+        var reader = CreateReader(library.Root);
+
+        // act
+        var act = () => reader.ResolveFilePath(new LibraryPath(outsideFile));
+
+        // assert
+        Should.Throw<LibraryFileAccessDeniedException>(act);
+    }
+
+    [Fact]
+    public void ResolveFilePath_ContainedDirectory_ThrowsAccessDenied()
+    {
+        // arrange
+        using var library = new TemporaryDirectory();
+        Directory.CreateDirectory(Path.Combine(library.Root, MovieFolder));
+        var reader = CreateReader(library.Root);
+
+        // act
+        var act = () => reader.ResolveFilePath(new LibraryPath(MovieFolder));
+
+        // assert
+        Should.Throw<LibraryFileAccessDeniedException>(act);
+    }
+
+    [Fact]
+    public void ResolveFilePath_MissingFile_ThrowsNotFound()
+    {
+        // arrange
+        using var library = new TemporaryDirectory();
+        Directory.CreateDirectory(Path.Combine(library.Root, MovieFolder));
+        var reader = CreateReader(library.Root);
+
+        // act
+        var act = () => reader.ResolveFilePath(new LibraryPath(Path.Combine(MovieFolder, PrimaryFileName)));
+
+        // assert
+        Should.Throw<NotFoundException>(act);
+    }
+
+    [Fact]
     public void AuthorizeFolder_ContainedFilePath_ThrowsAccessDeniedForNonRegularPath()
     {
         // arrange

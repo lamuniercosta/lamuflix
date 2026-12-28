@@ -147,6 +147,7 @@ test.describe('DEV-593 in-player Find subtitles dialog', () => {
     const downloadRoute = new RegExp(`/api/movies/${String(movieId)}/subtitles/download$`);
     const trackListRoute = new RegExp(`/api/movies/${String(movieId)}/subtitles$`);
     const contentRoute = new RegExp(`/api/movies/${String(movieId)}/subtitles/[^/]+/content$`);
+    const timingRoute = new RegExp(`/api/movies/${String(movieId)}/subtitles/[^/]+/timing$`);
 
     const downloadIds: string[] = [];
     const settledProviders: string[] = [];
@@ -198,6 +199,14 @@ test.describe('DEV-593 in-player Find subtitles dialog', () => {
 
     await page.route(contentRoute, async (route) => {
       await route.fulfill({ status: 200, contentType: 'text/vtt', body: VTT });
+    });
+
+    await page.route(timingRoute, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ status: 'unclear', delayMs: 0 }),
+      });
     });
 
     await page.goto(`${context.baseURL}/movies/${String(movieId)}`);

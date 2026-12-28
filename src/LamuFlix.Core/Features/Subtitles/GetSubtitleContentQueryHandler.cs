@@ -32,9 +32,14 @@ public sealed class GetSubtitleContentQueryHandler(
             var options = libraryOptions.Value;
             var movie = await SubtitleMovieResolution.ResolveAsync(catalog, scanner, reader, query.Id, cancellationToken);
 
-            var fileName = ResolveEligibleFileName(query, movie.Folder, movie.PrimaryFileName);
+            var fileName = SubtitleTrackFileLookup.ResolveFileName(
+                reader,
+                query.Id,
+                movie.Folder,
+                movie.PrimaryFileName,
+                query.TrackId);
             var payload = await ReadBoundedAsync(
-                CombinePath(movie.Folder, fileName),
+                SubtitleMovieResolution.CombinePath(movie.Folder, fileName),
                 options.MaxSubtitleInputBytes,
                 cancellationToken);
 
@@ -60,40 +65,6 @@ public sealed class GetSubtitleContentQueryHandler(
                 options.MaxSubtitleCues,
                 options.MaxSubtitleLineCharacters,
                 options.MaxSubtitleOutputBytes));
-    }
-
-    private string ResolveEligibleFileName(
-        GetSubtitleContentQuery query,
-        LibraryPath folder,
-        string primaryFileName)
-    {
-        var sidecars = SubtitleSidecarDiscovery.Discover(
-            primaryFileName,
-            reader.EnumerateFiles(folder));
-
-        var matched = default(string);
-        foreach (var sidecar in sidecars)
-        {
-            if (!string.Equals(SubtitleTrackToken.For(query.Id, sidecar.FileName), query.TrackId, StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            if (matched is not null)
-            {
-                throw new NotFoundException();
-            }
-
-            matched = sidecar.FileName;
-        }
-
-        return matched ?? throw new NotFoundException();
-    }
-
-    private static LibraryPath CombinePath(LibraryPath folder, string fileName)
-    {
-        var combined = Path.Combine(folder.Value, fileName);
-        return LibraryPath.TryCreate(combined, out var path) ? path : throw new NotFoundException();
     }
 
     private async Task<byte[]> ReadBoundedAsync(
