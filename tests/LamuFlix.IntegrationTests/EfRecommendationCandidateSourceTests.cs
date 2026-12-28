@@ -241,6 +241,263 @@ public sealed class EfRecommendationCandidateSourceTests(PostgresFixture fixture
     }
 
     [Fact]
+    public async Task GetLibraryFeaturesAsync_ProjectionMatchesFullDomainLoad()
+    {
+        // arrange
+        var ct = TestContext.Current.CancellationToken;
+        var full = new MovieRecord
+        {
+            Id = new MovieId(1),
+            Title = "Full",
+            LibraryPath = new LibraryPath("C:/library/equiv-full.mkv"),
+            Format = new MediaFormat("mkv"),
+            IsInWatchlist = true,
+            IsWatched = true,
+            Review = Review.Liked,
+            Status = EnrichmentStatus.Enriched,
+            MetadataTitle = "Full metadata",
+            Plot = "Full plot",
+            ReleaseYear = new ReleaseYear(2024, Now),
+            RuntimeMinutes = new Runtime(121),
+            ImdbRating = new ImdbRating(8.1m),
+            PosterUrl = "https://example.test/full.jpg",
+            MetaScore = 82,
+            TmdbId = 500,
+            CollectionId = 900
+        };
+        full.Directors.Add(new DirectorRecord { Name = "Ridley Scott" });
+        full.Directors.Add(new DirectorRecord { Name = "  Odd Director " });
+        full.Actors.Add(new ActorRecord { Name = "Harrison Ford" });
+        full.Actors.Add(new ActorRecord { Name = "  Odd Actor " });
+        full.FullCast.Add(new ActorRecord { Name = "Harrison Ford" });
+        full.FullCast.Add(new ActorRecord { Name = "Guest Actor" });
+        full.Genres.Add(new GenreRecord { Name = "Drama" });
+        full.Genres.Add(new GenreRecord { Name = " drama " });
+        full.Writers.Add(new WriterRecord { Name = "Wanda Writer" });
+        full.Keywords.Add(new KeywordRecord { Id = 202, Name = "Noir" });
+        full.Keywords.Add(new KeywordRecord { Id = 101, Name = "Heist" });
+        var nullMetadata = new MovieRecord
+        {
+            Id = new MovieId(2),
+            Title = "Null metadata",
+            LibraryPath = new LibraryPath("C:/library/equiv-null.mkv"),
+            Format = new MediaFormat("mkv"),
+            IsWatched = true,
+            Status = EnrichmentStatus.Enriched,
+            Plot = "Ignored plot",
+            ReleaseYear = new ReleaseYear(1999, Now),
+            RuntimeMinutes = new Runtime(90),
+            ImdbRating = new ImdbRating(5.0m),
+            PosterUrl = "https://example.test/ignored.jpg",
+            MetaScore = 10,
+            TmdbId = 501
+        };
+        nullMetadata.Actors.Add(new ActorRecord { Name = "Ignored Actor" });
+        nullMetadata.Genres.Add(new GenreRecord { Name = "Ignored" });
+        var disliked = Record(3, "Disliked", EnrichmentStatus.Enriched, tmdbId: 502);
+        disliked.Review = Review.Disliked;
+        disliked.MetadataTitle = "Disliked";
+        var noVector = Record(4, "No vector", EnrichmentStatus.Enriched, tmdbId: 503);
+        noVector.MetadataTitle = "No vector";
+        var unusableVector = Record(5, "Unusable vector", EnrichmentStatus.Enriched, tmdbId: 504);
+        unusableVector.MetadataTitle = "Unusable vector";
+        var noSignals = Record(6, "No signals", EnrichmentStatus.Enriched, tmdbId: 505);
+        noSignals.MetadataTitle = "No signals";
+        noSignals.Actors.Add(new ActorRecord { Name = "Solo Actor" });
+        var unenriched = Record(7, "Unenriched", EnrichmentStatus.Pending, tmdbId: 506);
+        await SeedRecordsAsync(ct, full, nullMetadata, disliked, noVector, unusableVector, noSignals, unenriched);
+        await SeedVectorsAsync(
+            ct,
+            (1, UnitVector()),
+            (2, CosineVector(0.5)),
+            (3, CosineVector(0.5)),
+            (5, new float[EmbeddingDimensions.Value]));
+        await SeedRecommendationsAsync(ct, (1, 501), (1, 500), (1, 999), (2, 500));
+        await using var db = fixture.CreateMigratedContext();
+        var source = Source(db);
+
+        // act
+        var actual = await source.GetLibraryFeaturesAsync(ct);
+        var expected = await ExpectedLibraryOldWayAsync(db, ct);
+
+        // assert
+        actual.Entries.Select(entry => entry.Id.Value).ShouldBe([1, 2, 3, 4, 5, 6]);
+        actual.Entries.Count.ShouldBe(expected.Entries.Count);
+        for (var index = 0; index < expected.Entries.Count; index++)
+        {
+            var entry = actual.Entries[index];
+            var expectedEntry = expected.Entries[index];
+            entry.Id.ShouldBe(expectedEntry.Id);
+            entry.Features.ShouldBe(expectedEntry.Features);
+            entry.Summary.ShouldBe(expectedEntry.Summary);
+        }
+
+        var fullEntry = actual.Entries[0];
+        fullEntry.Features.FullPlot.ShouldBe("Full plot");
+        fullEntry.Features.MetaScore.ShouldBe(82);
+        fullEntry.Features.CollectionId.ShouldBe(900);
+        fullEntry.Features.CollectionName.ShouldBe("Franchise 900");
+        fullEntry.Features.Keywords.Order().ShouldBe([101, 202]);
+        fullEntry.Features.KeywordNames.Order(StringComparer.Ordinal).ShouldBe(["Heist", "Noir"]);
+        fullEntry.Features.Cast.ShouldContain("Harrison Ford");
+        fullEntry.Features.Cast.ShouldContain("Guest Actor");
+        actual.CrowdLinks.Count.ShouldBe(expected.CrowdLinks.Count);
+        actual.CrowdLinks.IsLinked(new MovieId(1), new MovieId(2)).ShouldBeTrue();
+        actual.CrowdLinks.IsLinked(new MovieId(1), new MovieId(1)).ShouldBeFalse();
+    }
+
+    private static async Task<(List<RecommendationLibraryEntry> Entries, CrowdLinks CrowdLinks)> ExpectedLibraryOldWayAsync(
+        LamuFlixDbContext db,
+        CancellationToken ct)
+    {
+        var rows = await db.Movies
+            .AsNoTracking()
+            .Where(movie => movie.Status == EnrichmentStatus.Enriched)
+            .Include(movie => movie.Actors)
+            .Include(movie => movie.Directors)
+            .Include(movie => movie.Genres)
+            .Include(movie => movie.Writers)
+            .Include(movie => movie.Keywords)
+            .Include(movie => movie.FullCast)
+            .Include(movie => movie.Collection)
+            .AsSplitQuery()
+            .OrderBy(movie => movie.Id)
+            .ToListAsync(ct);
+        var vectors = await db.MovieFeatures
+            .AsNoTracking()
+            .Select(feature => new { feature.MovieId, feature.Vector })
+            .ToDictionaryAsync(feature => feature.MovieId.Value, feature => feature.Vector, ct);
+        var pairs = await db.Set<MovieRecommendationRecord>().AsNoTracking().ToListAsync(ct);
+        var entries = new List<RecommendationLibraryEntry>(rows.Count);
+        foreach (var row in rows)
+        {
+            var movieId = row.Id.ShouldNotBeNull();
+            var vector = vectors.GetValueOrDefault(movieId.Value);
+            var embedding = vector is not null && ExpectedUsable(vector) ? vector.ToArray() : null;
+            var movie = ExpectedDomainMovie(row);
+            entries.Add(new RecommendationLibraryEntry(
+                MovieFeaturesMapper.From(movie, includeSignals: true, plotEmbedding: embedding),
+                MovieSummaryMapper.From(movie)));
+        }
+
+        return (entries, ExpectedCrowdLinks(rows, pairs));
+    }
+
+    private static bool ExpectedUsable(Vector vector)
+    {
+        var values = vector.ToArray();
+        if (values.Length != EmbeddingDimensions.Value)
+        {
+            return false;
+        }
+
+        var normSquared = 0.0;
+        foreach (var value in values)
+        {
+            if (!float.IsFinite(value))
+            {
+                return false;
+            }
+
+            normSquared += value * value;
+        }
+
+        return normSquared > 0.0;
+    }
+
+    private static Movie ExpectedDomainMovie(MovieRecord record)
+    {
+        var hasCollection = record.CollectionId is not null && record.Collection is not null;
+        MovieMetadata? metadata = record.MetadataTitle is null
+            ? null
+            : new MovieMetadata(
+                record.MetadataTitle,
+                record.Plot,
+                record.ReleaseYear,
+                record.RuntimeMinutes,
+                record.ImdbRating,
+                record.ImdbId,
+                record.PosterUrl,
+                record.RottenTomatoesRating,
+                record.MetaScore,
+                record.Directors.Select(director => director.Name),
+                record.Actors.Select(actor => actor.Name),
+                record.Genres.Select(genre => genre.Name),
+                record.Writers.Select(writer => writer.Name),
+                hasCollection ? record.CollectionId : null,
+                hasCollection ? record.Collection?.Name : null,
+                ExpectedSignals(record),
+                record.TrailerKey);
+        return Movie.Rehydrate(
+            id: record.Id.ShouldNotBeNull(),
+            title: record.Title,
+            path: record.LibraryPath,
+            format: record.Format,
+            isInWatchlist: record.IsInWatchlist,
+            metadata: metadata,
+            status: record.Status,
+            enrichedAt: record.EnrichedAt,
+            enrichmentAttempts: record.EnrichmentAttempts,
+            lastFailureCategory: record.EnrichmentFailureCategory,
+            lastAttemptAt: record.LastAttemptAt,
+            parsedReleaseYear: record.ParsedReleaseYear,
+            manualImdbId: record.ManualImdbId,
+            isWatched: record.IsWatched,
+            review: record.Review);
+    }
+
+    private static MovieSignalSnapshot? ExpectedSignals(MovieRecord record) =>
+        MovieSignalSnapshot.FromPersisted(
+            record.Keywords
+                .OrderBy(keyword => keyword.Id)
+                .Select(keyword => new MovieKeyword(keyword.Id, keyword.Name)),
+            record.FullCast.Select(actor => actor.Name),
+            record.CollectionId is not null);
+
+    private static CrowdLinks ExpectedCrowdLinks(
+        IReadOnlyList<MovieRecord> rows,
+        IReadOnlyList<MovieRecommendationRecord> pairs)
+    {
+        var tmdbIdByMovieId = new Dictionary<MovieId, int>();
+        var movieIdsByTmdbId = new Dictionary<int, List<MovieId>>();
+        foreach (var row in rows)
+        {
+            if (row.Id is not { } movieId || row.TmdbId is not { } tmdbId)
+            {
+                continue;
+            }
+
+            tmdbIdByMovieId[movieId] = tmdbId;
+            if (!movieIdsByTmdbId.TryGetValue(tmdbId, out var libraryIds))
+            {
+                libraryIds = [];
+                movieIdsByTmdbId[tmdbId] = libraryIds;
+            }
+
+            libraryIds.Add(movieId);
+        }
+
+        var links = new List<(MovieId First, MovieId Second)>();
+        foreach (var pair in pairs)
+        {
+            if (pair.SourceMovieId is not { } sourceId
+                || !tmdbIdByMovieId.TryGetValue(sourceId, out var sourceTmdbId)
+                || !movieIdsByTmdbId.TryGetValue(pair.RecommendedTmdbId, out var targets)
+                || sourceTmdbId == pair.RecommendedTmdbId)
+            {
+                continue;
+            }
+
+            foreach (var target in targets)
+            {
+                links.Add((sourceId, target));
+            }
+        }
+
+        return CrowdLinks.Create(links);
+    }
+
+    [Fact]
     public async Task GetCandidatesAsync_SeededMovies_MatchesRepositoryReadState()
     {
         // arrange
@@ -1511,9 +1768,8 @@ public sealed class EfRecommendationCandidateSourceTests(PostgresFixture fixture
         // assert
         small.Result.Count.ShouldBe(10);
         large.Result.Count.ShouldBe(10);
-        small.Profile.CandidateIdCalls.ShouldNotBeEmpty();
-        small.Profile.CandidateIdCalls.ShouldAllBe(ids => ids.Count == 0);
-        large.Profile.CandidateIdCalls.ShouldAllBe(ids => ids.Count == 0);
+        small.Profile.CandidateIdCalls.ShouldBeEmpty();
+        large.Profile.CandidateIdCalls.ShouldBeEmpty();
         large.ReaderCount.ShouldBe(small.ReaderCount);
         small.Result.ShouldContain(item => item.Summary.Id == new MovieId(100)
             && item.Evidence.Any(evidence => evidence.Text == "Similar story"));

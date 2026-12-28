@@ -43,12 +43,77 @@ public sealed class EfRecommendationCandidateSource(
     {
         ct.ThrowIfCancellationRequested();
 
-        var rows = await Traversable(db.Movies
-                .AsNoTracking()
-                .Where(movie => movie.Status == EnrichmentStatus.Enriched))
+        var rows = await db.Movies
+            .AsNoTracking()
+            .Where(movie => movie.Status == EnrichmentStatus.Enriched)
             .OrderBy(movie => movie.Id)
+            .Select(movie => new LibraryMovieRow(
+                movie.Id,
+                movie.Title,
+                movie.Status,
+                movie.IsInWatchlist,
+                movie.IsWatched,
+                movie.Review,
+                movie.TmdbId,
+                movie.MetadataTitle,
+                movie.Plot,
+                movie.ReleaseYear,
+                movie.RuntimeMinutes,
+                movie.ImdbRating,
+                movie.MetaScore,
+                movie.PosterUrl,
+                movie.CollectionId,
+                movie.Collection == null ? null : movie.Collection.Name))
             .ToListAsync(ct);
 
+        ct.ThrowIfCancellationRequested();
+
+        var directors = await ReadNamesByMovieAsync(
+            db.Movies
+                .AsNoTracking()
+                .Where(movie => movie.Status == EnrichmentStatus.Enriched)
+                .SelectMany(movie => movie.Directors.Select(
+                    director => new LibraryNameRow(movie.Id, director.Id, director.Name))),
+            ct);
+        ct.ThrowIfCancellationRequested();
+
+        var actors = await ReadNamesByMovieAsync(
+            db.Movies
+                .AsNoTracking()
+                .Where(movie => movie.Status == EnrichmentStatus.Enriched)
+                .SelectMany(movie => movie.Actors.Select(
+                    actor => new LibraryNameRow(movie.Id, actor.Id, actor.Name))),
+            ct);
+        ct.ThrowIfCancellationRequested();
+
+        var genres = await ReadNamesByMovieAsync(
+            db.Movies
+                .AsNoTracking()
+                .Where(movie => movie.Status == EnrichmentStatus.Enriched)
+                .SelectMany(movie => movie.Genres.Select(
+                    genre => new LibraryNameRow(movie.Id, genre.Id, genre.Name))),
+            ct);
+        ct.ThrowIfCancellationRequested();
+
+        var writers = await ReadNamesByMovieAsync(
+            db.Movies
+                .AsNoTracking()
+                .Where(movie => movie.Status == EnrichmentStatus.Enriched)
+                .SelectMany(movie => movie.Writers.Select(
+                    writer => new LibraryNameRow(movie.Id, writer.Id, writer.Name))),
+            ct);
+        ct.ThrowIfCancellationRequested();
+
+        var fullCast = await ReadNamesByMovieAsync(
+            db.Movies
+                .AsNoTracking()
+                .Where(movie => movie.Status == EnrichmentStatus.Enriched)
+                .SelectMany(movie => movie.FullCast.Select(
+                    actor => new LibraryNameRow(movie.Id, actor.Id, actor.Name))),
+            ct);
+        ct.ThrowIfCancellationRequested();
+
+        var keywords = await ReadKeywordsByMovieAsync(ct);
         ct.ThrowIfCancellationRequested();
 
         var vectors = await db.MovieFeatures
@@ -58,7 +123,10 @@ public sealed class EfRecommendationCandidateSource(
 
         ct.ThrowIfCancellationRequested();
 
-        var pairs = await db.Set<MovieRecommendationRecord>().AsNoTracking().ToListAsync(ct);
+        var pairs = await db.Set<MovieRecommendationRecord>()
+            .AsNoTracking()
+            .Select(pair => new LibraryPairRow(pair.SourceMovieId, pair.RecommendedTmdbId))
+            .ToListAsync(ct);
 
         ct.ThrowIfCancellationRequested();
 
@@ -68,11 +136,118 @@ public sealed class EfRecommendationCandidateSource(
             ct.ThrowIfCancellationRequested();
             var movieId = row.Id
                 ?? throw new InvalidOperationException("The database returned a movie row without an id.");
-            entries.Add(ToLibraryEntry(ToDomain(row), vectors.GetValueOrDefault(movieId.Value)));
+            entries.Add(ToLibraryEntry(
+                row,
+                CollectionsFor(movieId, directors, actors, genres, writers, fullCast, keywords),
+                vectors.GetValueOrDefault(movieId.Value)));
         }
 
         return new RecommendationLibrarySnapshot(entries, ResolveCrowdLinks(rows, pairs));
     }
+
+    private async Task<Dictionary<MovieId, List<LibraryKeywordRow>>> ReadKeywordsByMovieAsync(
+        CancellationToken ct)
+    {
+        var rows = await db.Movies
+            .AsNoTracking()
+            .Where(movie => movie.Status == EnrichmentStatus.Enriched)
+            .SelectMany(movie => movie.Keywords.Select(
+                keyword => new LibraryKeywordRow(movie.Id, keyword.Id, keyword.Name)))
+            .ToListAsync(ct);
+        var byMovie = new Dictionary<MovieId, List<LibraryKeywordRow>>();
+        foreach (var row in rows
+            .OrderBy(row => row.MovieId?.Value)
+            .ThenBy(row => row.KeywordId))
+        {
+            if (row.MovieId is { } movieId)
+            {
+                AddName(byMovie, movieId, row);
+            }
+        }
+
+        return byMovie;
+    }
+
+    private static async Task<Dictionary<MovieId, List<string>>> ReadNamesByMovieAsync(
+        IQueryable<LibraryNameRow> query,
+        CancellationToken ct)
+    {
+        var rows = await query.ToListAsync(ct);
+        var byMovie = new Dictionary<MovieId, List<string>>();
+        foreach (var row in rows
+            .OrderBy(row => row.MovieId?.Value)
+            .ThenBy(row => row.EntityId))
+        {
+            if (row.MovieId is { } movieId)
+            {
+                AddName(byMovie, movieId, row.Name);
+            }
+        }
+
+        return byMovie;
+    }
+
+    private static void AddName<T>(
+        Dictionary<MovieId, List<T>> byMovie,
+        MovieId movieId,
+        T value)
+    {
+        if (!byMovie.TryGetValue(movieId, out var names))
+        {
+            names = [];
+            byMovie[movieId] = names;
+        }
+
+        names.Add(value);
+    }
+
+    private static LibraryMovieCollections CollectionsFor(
+        MovieId movieId,
+        Dictionary<MovieId, List<string>> directors,
+        Dictionary<MovieId, List<string>> actors,
+        Dictionary<MovieId, List<string>> genres,
+        Dictionary<MovieId, List<string>> writers,
+        Dictionary<MovieId, List<string>> fullCast,
+        Dictionary<MovieId, List<LibraryKeywordRow>> keywords) =>
+        new(
+            directors.GetValueOrDefault(movieId, []),
+            actors.GetValueOrDefault(movieId, []),
+            genres.GetValueOrDefault(movieId, []),
+            writers.GetValueOrDefault(movieId, []),
+            fullCast.GetValueOrDefault(movieId, []),
+            keywords.GetValueOrDefault(movieId, []));
+
+    private sealed record LibraryMovieRow(
+        MovieId? Id,
+        string Title,
+        EnrichmentStatus Status,
+        bool IsInWatchlist,
+        bool IsWatched,
+        Review Review,
+        int? TmdbId,
+        string? MetadataTitle,
+        string? Plot,
+        ReleaseYear? ReleaseYear,
+        Runtime? RuntimeMinutes,
+        ImdbRating? ImdbRating,
+        short? MetaScore,
+        string? PosterUrl,
+        int? CollectionId,
+        string? CollectionName);
+
+    private sealed record LibraryNameRow(MovieId? MovieId, int EntityId, string Name);
+
+    private sealed record LibraryKeywordRow(MovieId? MovieId, int KeywordId, string Name);
+
+    private sealed record LibraryPairRow(MovieId? SourceMovieId, int RecommendedTmdbId);
+
+    private sealed record LibraryMovieCollections(
+        IReadOnlyList<string> Directors,
+        IReadOnlyList<string> Actors,
+        IReadOnlyList<string> Genres,
+        IReadOnlyList<string> Writers,
+        IReadOnlyList<string> FullCast,
+        IReadOnlyList<LibraryKeywordRow> Keywords);
 
     public async Task<IReadOnlyList<RecommendationLibraryEntryIdentities>> GetLibraryEntityIdentitiesAsync(CancellationToken ct)
     {
@@ -459,20 +634,9 @@ public sealed class EfRecommendationCandidateSource(
     private static OutsideLibraryMovieIdentity ToIdentity(OutsideLibraryIdentityRow row) =>
         new(row.TmdbId, row.Title, row.ReleaseYear?.Value ?? row.ParsedReleaseYear?.Value);
 
-    private static IQueryable<MovieRecord> Traversable(IQueryable<MovieRecord> query) =>
-        query
-            .Include(movie => movie.Actors)
-            .Include(movie => movie.Directors)
-            .Include(movie => movie.Genres)
-            .Include(movie => movie.Writers)
-            .Include(movie => movie.Keywords)
-            .Include(movie => movie.FullCast)
-            .Include(movie => movie.Collection)
-            .AsSplitQuery();
-
     private static CrowdLinks ResolveCrowdLinks(
-        IReadOnlyList<MovieRecord> rows,
-        IReadOnlyList<MovieRecommendationRecord> pairs)
+        IReadOnlyList<LibraryMovieRow> rows,
+        IReadOnlyList<LibraryPairRow> pairs)
     {
         var (tmdbIdByMovieId, movieIdsByTmdbId) = BuildCrowdIndexes(rows);
         var links = new List<(MovieId First, MovieId Second)>();
@@ -485,7 +649,7 @@ public sealed class EfRecommendationCandidateSource(
     }
 
     private static (Dictionary<MovieId, int> TmdbIdByMovieId, Dictionary<int, List<MovieId>> MovieIdsByTmdbId)
-        BuildCrowdIndexes(IReadOnlyList<MovieRecord> rows)
+        BuildCrowdIndexes(IReadOnlyList<LibraryMovieRow> rows)
     {
         var tmdbIdByMovieId = new Dictionary<MovieId, int>();
         var movieIdsByTmdbId = new Dictionary<int, List<MovieId>>();
@@ -498,7 +662,7 @@ public sealed class EfRecommendationCandidateSource(
     }
 
     private static void IndexCrowdRow(
-        MovieRecord row,
+        LibraryMovieRow row,
         Dictionary<MovieId, int> tmdbIdByMovieId,
         Dictionary<int, List<MovieId>> movieIdsByTmdbId)
     {
@@ -518,7 +682,7 @@ public sealed class EfRecommendationCandidateSource(
     }
 
     private static void AddCrowdLinks(
-        MovieRecommendationRecord pair,
+        LibraryPairRow pair,
         Dictionary<MovieId, int> tmdbIdByMovieId,
         Dictionary<int, List<MovieId>> movieIdsByTmdbId,
         List<(MovieId First, MovieId Second)> links)
@@ -536,7 +700,7 @@ public sealed class EfRecommendationCandidateSource(
     }
 
     private static bool TryGetCrowdTargets(
-        MovieRecommendationRecord pair,
+        LibraryPairRow pair,
         Dictionary<MovieId, int> tmdbIdByMovieId,
         Dictionary<int, List<MovieId>> movieIdsByTmdbId,
         out MovieId? sourceId,
@@ -561,13 +725,100 @@ public sealed class EfRecommendationCandidateSource(
         return true;
     }
 
-    private static RecommendationLibraryEntry ToLibraryEntry(Movie movie, Vector? vector)
+    private static RecommendationLibraryEntry ToLibraryEntry(
+        LibraryMovieRow row,
+        LibraryMovieCollections collections,
+        Vector? vector)
     {
         var embedding = vector is not null && IsUsable(vector) ? vector.ToArray() : null;
+        var movieId = row.Id
+            ?? throw new InvalidOperationException("The database returned a movie row without an id.");
+        if (row.MetadataTitle is not { } metadataTitle)
+        {
+            return new RecommendationLibraryEntry(
+                new MovieFeatures(plotEmbedding: embedding),
+                new MovieSummary(
+                    movieId,
+                    row.Title,
+                    null,
+                    null,
+                    null,
+                    null,
+                    row.Status,
+                    row.IsInWatchlist,
+                    row.IsWatched,
+                    row.Review));
+        }
+
+        var metadata = ToMetadata(row, collections, metadataTitle);
+        var signals = metadata.Signals;
+        var cast = signals is null
+            ? metadata.Actors
+            : [.. metadata.Actors, .. signals.FullCast];
+
         return new RecommendationLibraryEntry(
-            MovieFeaturesMapper.From(movie, includeSignals: true, plotEmbedding: embedding),
-            MovieSummaryMapper.From(movie));
+            new MovieFeatures(
+                metadata.Genres,
+                metadata.Directors,
+                metadata.Writers,
+                cast,
+                metadata.ReleaseYear,
+                metadata.Runtime,
+                metadata.ImdbRating,
+                metadata.MetaScore,
+                metadata.Synopsis,
+                signals?.Keywords.Select(keyword => keyword.Id),
+                metadata.CollectionId,
+                signals?.Keywords.Select(keyword => keyword.Name),
+                metadata.CollectionName,
+                embedding),
+            new MovieSummary(
+                movieId,
+                row.Title,
+                metadata.PosterUrl,
+                metadata.ReleaseYear?.Value,
+                metadata.Runtime?.Minutes,
+                metadata.ImdbRating?.Value,
+                row.Status,
+                row.IsInWatchlist,
+                row.IsWatched,
+                row.Review));
     }
+
+    private static MovieMetadata ToMetadata(
+        LibraryMovieRow row,
+        LibraryMovieCollections collections,
+        string metadataTitle)
+    {
+        var hasCollection = row.CollectionId is not null && row.CollectionName is not null;
+        return new MovieMetadata(
+            metadataTitle,
+            row.Plot,
+            row.ReleaseYear,
+            row.RuntimeMinutes,
+            row.ImdbRating,
+            null,
+            row.PosterUrl,
+            null,
+            row.MetaScore,
+            collections.Directors,
+            collections.Actors,
+            collections.Genres,
+            collections.Writers,
+            hasCollection ? row.CollectionId : null,
+            hasCollection ? row.CollectionName : null,
+            Signals(row, collections));
+    }
+
+    private static MovieSignalSnapshot? Signals(
+        LibraryMovieRow row,
+        LibraryMovieCollections collections) =>
+        MovieSignalSnapshot.FromPersisted(
+            collections.Keywords
+                .OrderBy(keyword => keyword.KeywordId)
+                .Select(keyword => new MovieKeyword(keyword.KeywordId, keyword.Name)),
+            collections.FullCast,
+            row.CollectionId is not null);
 
     private async Task<Vector?> ReadSelectedVectorAsync(MovieId movieId, CancellationToken ct)
     {
@@ -654,64 +905,5 @@ public sealed class EfRecommendationCandidateSource(
         return true;
     }
 
-    private static Movie ToDomain(MovieRecord record)
-    {
-        if (record.Id is null)
-        {
-            throw new InvalidOperationException("The database returned a movie row without an id.");
-        }
-
-        var collection = CollectionIdentity(record);
-        MovieMetadata? metadata = record.MetadataTitle is null
-            ? null
-            : new MovieMetadata(
-                record.MetadataTitle,
-                record.Plot,
-                record.ReleaseYear,
-                record.RuntimeMinutes,
-                record.ImdbRating,
-                record.ImdbId,
-                record.PosterUrl,
-                record.RottenTomatoesRating,
-                record.MetaScore,
-                record.Directors.Select(director => director.Name),
-                record.Actors.Select(actor => actor.Name),
-                record.Genres.Select(genre => genre.Name),
-                record.Writers.Select(writer => writer.Name),
-                collection?.Id,
-                collection?.Name,
-                Signals(record),
-                record.TrailerKey);
-
-        return Movie.Rehydrate(
-            id: record.Id,
-            title: record.Title,
-            path: record.LibraryPath,
-            format: record.Format,
-            isInWatchlist: record.IsInWatchlist,
-            metadata: metadata,
-            status: record.Status,
-            enrichedAt: record.EnrichedAt,
-            enrichmentAttempts: record.EnrichmentAttempts,
-            lastFailureCategory: record.EnrichmentFailureCategory,
-            lastAttemptAt: record.LastAttemptAt,
-            parsedReleaseYear: record.ParsedReleaseYear,
-            manualImdbId: record.ManualImdbId,
-            isWatched: record.IsWatched,
-            review: record.Review);
-    }
-
-    private static (int Id, string Name)? CollectionIdentity(MovieRecord record) =>
-        record.CollectionId is { } id && record.Collection is { } collection
-            ? (id, collection.Name)
-            : null;
-
-    private static MovieSignalSnapshot? Signals(MovieRecord record) =>
-        MovieSignalSnapshot.FromPersisted(
-            record.Keywords
-                .OrderBy(keyword => keyword.Id)
-                .Select(keyword => new MovieKeyword(keyword.Id, keyword.Name)),
-            record.FullCast.Select(actor => actor.Name),
-            record.CollectionId is not null);
 }
 

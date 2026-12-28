@@ -69,9 +69,13 @@ public sealed class PerSeedRecommendationScorer(
         var keywordCounts = await keywordWeightsCalculator.GetAsync(cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var profileInputs = await profileSource.GetProfileInputsAsync(
-            selectedInLoad ? [] : [selectedMovieId],
-            cancellationToken);
+        var profileInputs = selectedInLoad
+            ? new RecommendationProfileInputs(
+                [],
+                ImmutableDictionary<MovieId, ImmutableArray<float>>.Empty)
+            : await profileSource.GetProfileInputsAsync(
+                [selectedMovieId],
+                cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
 
         var crowdScoring = CrowdScoring.Resolve(options.Value, tmdbOptions.Value, crowdLinks);
