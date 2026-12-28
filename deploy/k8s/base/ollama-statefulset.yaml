@@ -18,7 +18,19 @@ spec:
       containers:
         - name: ollama
           image: ollama/ollama
-          command: ["/bin/sh", "-c", "ollama serve & /bin/sh /scripts/ollama-init.sh; wait"]
+          command:
+            - /bin/sh
+            - -c
+            - |
+              ollama serve &
+              server_pid=$!
+              rc=0
+              /bin/sh /scripts/ollama-init.sh || rc=$?
+              # The init pull needs the registry; a model already on the volume keeps serving offline.
+              if [ "$rc" -ne 0 ] && ! ollama show "$OLLAMA_EMBEDDING_MODEL" >/dev/null 2>&1; then
+                exit "$rc"
+              fi
+              wait "$server_pid"
           ports:
             - name: http
               containerPort: 11434

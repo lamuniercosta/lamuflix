@@ -762,23 +762,6 @@ function Get-ArtifactEffectivePath {
     while (-not [string]::IsNullOrEmpty($current)) {
         if (Test-Path -LiteralPath $current) {
             $resolved = $current
-            try {
-                $item = Get-Item -LiteralPath $current -Force
-                $target = $null
-                if ($null -ne $item.PSObject.Properties['LinkTarget']) { $target = $item.LinkTarget }
-                if ([string]::IsNullOrWhiteSpace($target) -and $null -ne $item.PSObject.Properties['Target']) {
-                    $rawTarget = $item.Target
-                    if ($rawTarget) { $target = @($rawTarget)[0] }
-                }
-                if (-not [string]::IsNullOrWhiteSpace($target)) {
-                    if (-not [System.IO.Path]::IsPathRooted($target)) {
-                        $target = Join-Path ([System.IO.Path]::GetDirectoryName($current)) $target
-                    }
-                    $resolved = [System.IO.Path]::GetFullPath($target)
-                }
-            } catch {
-                $resolved = $current
-            }
             break
         }
         $leaf = [System.IO.Path]::GetFileName($current)
@@ -788,6 +771,28 @@ function Get-ArtifactEffectivePath {
         $current = $parent
     }
     if ([string]::IsNullOrWhiteSpace($resolved)) { return $full }
+    $maxLinkHops = 40
+    for ($hop = 0; $hop -le $maxLinkHops; $hop++) {
+        $target = $null
+        try {
+            $item = Get-Item -LiteralPath $resolved -Force -ErrorAction Stop
+            if ($null -ne $item.PSObject.Properties['LinkTarget']) { $target = $item.LinkTarget }
+            if ([string]::IsNullOrWhiteSpace($target) -and $null -ne $item.PSObject.Properties['Target']) {
+                $rawTarget = $item.Target
+                if ($rawTarget) { $target = @($rawTarget)[0] }
+            }
+        } catch {
+            break
+        }
+        if ([string]::IsNullOrWhiteSpace($target)) { break }
+        if ($hop -eq $maxLinkHops) {
+            throw "Artifact path '$Path' did not resolve to a non-link path within $maxLinkHops link hops."
+        }
+        if (-not [System.IO.Path]::IsPathRooted($target)) {
+            $target = Join-Path ([System.IO.Path]::GetDirectoryName($resolved)) $target
+        }
+        $resolved = [System.IO.Path]::GetFullPath($target)
+    }
     foreach ($part in $remainder) { $resolved = Join-Path $resolved $part }
     return [System.IO.Path]::GetFullPath($resolved)
 }
@@ -1203,9 +1208,12 @@ function Acquire-ArtifactTicketOwnership {
     try {
         $stream.Write($bytes, 0, $bytes.Length)
         $stream.Flush()
-    } finally {
-        $stream.Dispose()
+    } catch {
+        try { $stream.Dispose() } catch { $stream = $null }
+        Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+        throw
     }
+    $stream.Dispose()
     return [pscustomobject]@{ TICKET_DIR = $TicketDir; PATH = $path; TOKEN = $token; OWNER = $Owner }
 }
 

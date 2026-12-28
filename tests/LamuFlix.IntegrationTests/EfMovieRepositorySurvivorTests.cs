@@ -1309,7 +1309,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
 
             var saveA = repositoryA.SaveChangesAsync(ct);
             var saveB = repositoryB.SaveChangesAsync(ct);
-            await Task.Delay(300, ct);
+            await fixture.WaitForAdvisoryLockWaitersAsync(2, ct);
             saveA.IsCompleted.ShouldBeFalse();
             saveB.IsCompleted.ShouldBeFalse();
 
@@ -1473,7 +1473,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
 
             var saveA = repositoryA.SaveChangesAsync(ct);
             var saveB = repositoryB.SaveChangesAsync(ct);
-            await Task.Delay(300, ct);
+            await fixture.WaitForAdvisoryLockWaitersAsync(2, ct);
             saveA.IsCompleted.ShouldBeFalse();
             saveB.IsCompleted.ShouldBeFalse();
 
@@ -1671,7 +1671,7 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
 
             var saveA = repositoryA.SaveChangesAsync(ct);
             var saveB = repositoryB.SaveChangesAsync(ct);
-            await Task.Delay(300, ct);
+            await fixture.WaitForAdvisoryLockWaitersAsync(2, ct);
             saveA.IsCompleted.ShouldBeFalse();
             saveB.IsCompleted.ShouldBeFalse();
 

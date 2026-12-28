@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -53,15 +54,21 @@ public sealed class FeaturesConsumerPersistenceTests(PostgresFixture postgres, R
         var ct = TestContext.Current.CancellationToken;
         var movie = await SeedMovieAsync("features-concurrent-redelivery", ct);
         var movies = new FakeEmbeddingGenerator();
-        await using var host = NewHost(movies);
+        var counting = new CountingEmbeddingGenerator(movies);
+        await using var host = NewHost(counting);
 
         await host.StartAsync(ct);
         await Task.WhenAll(
             host.Publisher.EnqueueAsync(new FeaturesRequested(movie, 1), ct),
             host.Publisher.EnqueueAsync(new FeaturesRequested(movie, 2), ct));
         var stored = await WaitForSnapshotAsync(host, movie, ct);
-        await WaitForRowCountAsync(1, ct);
+        await WaitForEmbeddingCallsAsync(counting, 2, ct);
         await host.StopAsync(CancellationToken.None);
+
+        await using (var afterStop = postgres.CreateMigratedContext())
+        {
+            (await afterStop.MovieFeatures.CountAsync(ct)).ShouldBe(1);
+        }
 
         stored.MovieId.ShouldBe(movie);
         stored.ComputedAt.ShouldBe(ComputedAt);
@@ -76,13 +83,14 @@ public sealed class FeaturesConsumerPersistenceTests(PostgresFixture postgres, R
         var ct = TestContext.Current.CancellationToken;
         var movie = await SeedMovieAsync("features-sequential-redelivery", ct);
         var embeddings = new FakeEmbeddingGenerator();
-        await using var host = NewHost(embeddings);
+        var counting = new CountingEmbeddingGenerator(embeddings);
+        await using var host = NewHost(counting);
 
         await host.StartAsync(ct);
         await host.Publisher.EnqueueAsync(new FeaturesRequested(movie, 1), ct);
         await WaitForSnapshotAsync(host, movie, ct);
         await host.Publisher.EnqueueAsync(new FeaturesRequested(movie, 2), ct);
-        await WaitForRowCountAsync(1, ct);
+        await WaitForEmbeddingCallsAsync(counting, 2, ct);
         await host.StopAsync(CancellationToken.None);
 
         await using var context = postgres.CreateMigratedContext();
@@ -129,15 +137,15 @@ public sealed class FeaturesConsumerPersistenceTests(PostgresFixture postgres, R
         throw new InvalidOperationException($"The features consumer did not persist movie {movie.Value} in time.");
     }
 
-    private async Task WaitForRowCountAsync(int expected, CancellationToken cancellationToken)
+    private static async Task WaitForEmbeddingCallsAsync(
+        CountingEmbeddingGenerator counting,
+        int expected,
+        CancellationToken cancellationToken)
     {
         var deadline = TimeProvider.System.GetUtcNow() + PollDeadline;
-        var count = 0;
         while (TimeProvider.System.GetUtcNow() < deadline)
         {
-            await using var context = postgres.CreateMigratedContext();
-            count = await context.MovieFeatures.CountAsync(cancellationToken);
-            if (count == expected)
+            if (counting.CallCount >= expected)
             {
                 return;
             }
@@ -145,7 +153,8 @@ public sealed class FeaturesConsumerPersistenceTests(PostgresFixture postgres, R
             await Task.Delay(PollInterval, cancellationToken);
         }
 
-        count.ShouldBe(expected);
+        throw new InvalidOperationException(
+            $"The embedding generator ran {counting.CallCount} time(s), expected {expected}.");
     }
 
     private async Task AssertMetadataStateUnchangedAsync(MovieId movie, CancellationToken cancellationToken)
@@ -199,6 +208,28 @@ public sealed class FeaturesConsumerPersistenceTests(PostgresFixture postgres, R
             built.GetRequiredService<TimeProvider>());
         var host = new PersistenceHost(owner, publisher, consumer, built, postgres);
         return host;
+    }
+
+    private sealed class CountingEmbeddingGenerator(IEmbeddingGenerator<string, Embedding<float>> inner)
+        : IEmbeddingGenerator<string, Embedding<float>>
+    {
+        private int callCount;
+
+        public int CallCount => Volatile.Read(ref callCount);
+
+        public async Task<GeneratedEmbeddings<Embedding<float>>> GenerateAsync(
+            IEnumerable<string> values,
+            EmbeddingGenerationOptions? options = null,
+            CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref callCount);
+            return await inner.GenerateAsync(values, options, cancellationToken);
+        }
+
+        public object? GetService(Type serviceType, object? serviceKey = null) =>
+            inner.GetService(serviceType, serviceKey);
+
+        public void Dispose() => inner.Dispose();
     }
 
     private sealed class PersistenceHost(

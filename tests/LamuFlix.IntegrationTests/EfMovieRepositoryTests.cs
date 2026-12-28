@@ -885,7 +885,7 @@ public sealed class EfMovieRepositoryTests(PostgresFixture fixture) : IAsyncLife
 
             var saveA = repositoryA.SaveChangesAsync(ct);
             var saveB = repositoryB.SaveChangesAsync(ct);
-            await Task.Delay(300, ct);
+            await fixture.WaitForAdvisoryLockWaitersAsync(2, ct);
             saveA.IsCompleted.ShouldBeFalse();
             saveB.IsCompleted.ShouldBeFalse();
 

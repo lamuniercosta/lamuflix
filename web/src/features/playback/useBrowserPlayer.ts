@@ -189,6 +189,33 @@ function releaseBinding(binding: BoostBinding | null): void {
   void closeGraph(binding);
 }
 
+function validSeekableRanges(ranges: TimeRanges): Array<{ start: number; end: number }> {
+  const valid: Array<{ start: number; end: number }> = [];
+  for (let index = 0; index < ranges.length; index += 1) {
+    const start = ranges.start(index);
+    const end = ranges.end(index);
+    if (Number.isFinite(start) && Number.isFinite(end) && end > start) {
+      valid.push({ start, end });
+    }
+  }
+  return valid;
+}
+
+function clampToSeekable(target: number, ranges: Array<{ start: number; end: number }>): number {
+  let nearest = ranges[0].start;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (const range of ranges) {
+    if (target >= range.start && target <= range.end) return target;
+    const edge = target < range.start ? range.start : range.end;
+    const distance = Math.abs(target - edge);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      nearest = edge;
+    }
+  }
+  return nearest;
+}
+
 function captureContinuity(element: HTMLVideoElement): PlaybackContinuity {
   let canSeek = false;
   try {
@@ -552,11 +579,36 @@ export function useBrowserPlayer({
       if (!element) return;
 
       if (bound) {
-        bound.generation = generationRef.current;
+        const generation = generationRef.current;
+        bound.generation = generation;
         ownedBindingRef.current = bound;
         applyBoost(bound, value);
         if (bound.context.state === 'suspended') {
-          void bound.context.resume().catch(() => {});
+          const isStale = () =>
+            epoch !== activationEpochRef.current ||
+            generation !== generationRef.current ||
+            videoRef.current !== element ||
+            !element.isConnected ||
+            readBinding(element) !== bound;
+          const recoverSuspended = () => {
+            if (isStale()) return;
+            if (ownedBindingRef.current === bound) ownedBindingRef.current = null;
+            releaseBinding(bound);
+            boostSelectionRef.current = minimumSelection(movieIdRef.current);
+            settle({ active: false, pending: false });
+            recoverElement(element);
+          };
+          void (async () => {
+            try {
+              const resumed = bound.context.resume();
+              if (resumed && typeof resumed.then === 'function') await resumed;
+              if ((bound.context.state as AudioContextState) !== 'running') {
+                recoverSuspended();
+              }
+            } catch {
+              recoverSuspended();
+            }
+          })();
         }
         return;
       }
@@ -700,11 +752,10 @@ export function useBrowserPlayer({
     try {
       const ranges = video.seekable;
       if (!ranges || ranges.length === 0) return;
-      const start = ranges.start(0);
-      const end = ranges.end(0);
-      if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return;
-      const current = Number.isFinite(video.currentTime) ? video.currentTime : start;
-      video.currentTime = Math.min(Math.max(current + delta, start), end);
+      const valid = validSeekableRanges(ranges);
+      if (valid.length === 0) return;
+      const current = Number.isFinite(video.currentTime) ? video.currentTime : valid[0].start;
+      video.currentTime = clampToSeekable(current + delta, valid);
     } catch {
       return;
     }

@@ -25,6 +25,7 @@ public sealed class MarkedTitleRecommendationRaceTests(PostgresFixture fixture)
     : IAsyncLifetime
 {
     private const int MarkedId = 1101;
+    private const string ReplacementInsertFailure = "controlled replacement insert failure";
     private static readonly DateTimeOffset RecordedAt = new(2026, 12, 7, 12, 0, 0, TimeSpan.Zero);
 
     public async ValueTask InitializeAsync() => await fixture.ResetAsync(TestContext.Current.CancellationToken);
@@ -180,16 +181,24 @@ public sealed class MarkedTitleRecommendationRaceTests(PostgresFixture fixture)
         var ct = TestContext.Current.CancellationToken;
         await SeedChoiceAndRowsAsync(ct);
         var options = new DbContextOptionsBuilder<LamuFlixDbContext>()
-            .UseNpgsql(fixture.ConnectionString)
+            .UseNpgsql(fixture.ConnectionString, postgres => postgres.UseVector())
             .AddInterceptors(new FailOnReplacementInsertInterceptor())
             .Options;
         await using var failing = new LamuFlixDbContext(options);
 
         // act
-        await Should.ThrowAsync<InvalidOperationException>(() => Processor(failing).ReplaceAsync(
+        var failure = await Should.ThrowAsync<Exception>(() => Processor(failing).ReplaceAsync(
             MarkedId,
             [new MarkedTitleRecommendation(1205, "Uncommitted page", 2005, null)],
             ct));
+        failure.GetBaseException().Message.ShouldBe(ReplacementInsertFailure);
+        (await RowCountAsync(ct)).ShouldBe(1);
+        await using (var afterFailure = fixture.CreateMigratedContext())
+        {
+            (await afterFailure.MarkedTitleRecommendations.AsNoTracking().SingleAsync(ct)).Title
+                .ShouldBe("Earlier page");
+        }
+
         await using var retry = fixture.CreateMigratedContext();
         var result = await Processor(retry).ReplaceAsync(
             MarkedId,
@@ -206,6 +215,16 @@ public sealed class MarkedTitleRecommendationRaceTests(PostgresFixture fixture)
 
     private sealed class FailOnReplacementInsertInterceptor : DbCommandInterceptor
     {
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            ThrowWhenInserting(command);
+            return ValueTask.FromResult(result);
+        }
+
         public override InterceptionResult<int> NonQueryExecuting(
             DbCommand command,
             CommandEventData eventData,
@@ -230,7 +249,7 @@ public sealed class MarkedTitleRecommendationRaceTests(PostgresFixture fixture)
             if (command.CommandText.Contains("marked_title_recommendations", StringComparison.OrdinalIgnoreCase)
                 && command.CommandText.Contains("INSERT", StringComparison.OrdinalIgnoreCase))
             {
-                throw new InvalidOperationException("controlled replacement insert failure");
+                throw new InvalidOperationException(ReplacementInsertFailure);
             }
         }
     }

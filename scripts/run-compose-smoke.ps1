@@ -1645,11 +1645,18 @@ function Invoke-Smoke {
         Write-Step ('FAIL: {0}' -f (Protect-Text $failure))
     }
 
-    $afterBaseline = $baseline
+    $afterBaseline = $null
+    $baselineReadFailed = $false
     try { $afterBaseline = Get-CheckoutBaseline }
-    catch { Write-StepWarning 'could not re-read the PR checkout baseline after the run' }
-    $checkoutUnchanged = ($afterBaseline -eq $baseline)
-    if (-not $checkoutUnchanged -and -not $failure) {
+    catch {
+        $baselineReadFailed = $true
+        Write-StepWarning 'could not re-read the PR checkout baseline after the run'
+    }
+    $checkoutUnchanged = (-not $baselineReadFailed) -and ($afterBaseline -eq $baseline)
+    if ($baselineReadFailed -and -not $failure) {
+        $failure = 'could not re-read the PR checkout baseline after the run'
+    }
+    elseif (-not $checkoutUnchanged -and -not $failure) {
         $failure = 'the PR checkout baseline changed during the run'
     }
 

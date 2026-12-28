@@ -16,7 +16,10 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $scanner = Join-Path $PSScriptRoot 'secret-scan.ps1'
-if (-not (Test-Path -LiteralPath $scanner)) { exit 0 }
+if (-not (Test-Path -LiteralPath $scanner)) {
+    [Console]::Error.WriteLine('pre-commit: secret-scan.ps1 is missing; commit blocked.')
+    exit 1
+}
 
 # Same skips as secret-scan.ps1.
 $maxBytes = 512KB

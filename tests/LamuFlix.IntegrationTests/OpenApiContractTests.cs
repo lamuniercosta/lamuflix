@@ -370,6 +370,15 @@ public sealed class OpenApiContractTests(ApiHostFactory factory) : IClassFixture
         quota.GetProperty("properties").EnumerateObject().Select(property => property.Name)
             .ShouldBe(["remainingDownloads", "resetAtUtc"], ignoreOrder: true);
 
+        var problemDetails = schemas.GetProperty("ProblemDetails");
+        var providerQuota = problemDetails.GetProperty("properties").GetProperty("providers")
+            .GetProperty("items").GetProperty("properties").GetProperty("quota")
+            .GetProperty("anyOf")[0].GetProperty("properties");
+        providerQuota.GetProperty("remainingDownloads").GetProperty("type")
+            .EnumerateArray().Select(type => type.GetString()).ShouldBe(["null", "integer"], ignoreOrder: true);
+        providerQuota.GetProperty("resetAtUtc").GetProperty("type")
+            .EnumerateArray().Select(type => type.GetString()).ShouldBe(["null", "string"], ignoreOrder: true);
+
         var availability = schemas.GetProperty("SubtitleDownloadAvailabilityDto");
         availability.GetProperty("required").EnumerateArray().Select(item => item.GetString())
             .ShouldBe(["enabled", "reason"], ignoreOrder: true);
