@@ -4,3 +4,5 @@ if command -v pwsh >/dev/null 2>&1; then
     pwsh -NoProfile -ExecutionPolicy Bypass -File "$(dirname "$0")/pre-commit.ps1"
     exit $?
 fi
+echo "pre-commit: pwsh is required to run secret-scan.ps1; commit blocked." >&2
+exit 1

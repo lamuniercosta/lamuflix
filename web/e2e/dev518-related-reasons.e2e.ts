@@ -66,26 +66,13 @@ test.describe('DEV-518 related evidence', () => {
     test.setTimeout(context.waitBudgetMs * 2);
     const browse = await browseTitles();
     const seed = browse.items.find((movie) => movie.title === seedTitle);
+    test.skip(
+      seed === undefined,
+      `${seedTitle} is absent from the seeded library; cannot verify the DEV-518 named pair or Related UI.`,
+    );
+    const seedMovie = seed!;
 
-    if (seed === undefined) {
-      const candidates = browse.items;
-      expect(candidates.length).toBeGreaterThan(0);
-      let contractChecked = false;
-      for (const candidate of candidates) {
-        const related = await readRelated(String(candidate.id));
-        for (const item of related) {
-          expectEvidenceContract(evidenceTexts(item), item.title);
-          contractChecked = true;
-        }
-        if (contractChecked) {
-          break;
-        }
-      }
-      expect(contractChecked, 'at least one Related rail carries evidence to check').toBe(true);
-      return;
-    }
-
-    const related = await readRelated(String(seed.id));
+    const related = await readRelated(String(seedMovie.id));
     const match = related.find((movie) => movie.title === relatedTitle);
     expect(match, `${relatedTitle} is related to ${seedTitle}`).toBeDefined();
     const texts = evidenceTexts(match as RecommendedMovie);
@@ -93,12 +80,31 @@ test.describe('DEV-518 related evidence', () => {
     expect(texts.some((text) => text.startsWith('Shared themes'))).toBe(true);
     expectEvidenceContract(texts, relatedTitle);
 
-    await page.goto(new URL(`/movies/${String(seed.id)}`, context.baseURL).href);
+    await page.goto(new URL(`/movies/${String(seedMovie.id)}`, context.baseURL).href);
     await expect(page.getByRole('heading', { name: 'Related movies' })).toBeVisible({
       timeout: context.waitBudgetMs,
     });
     await expect(page.getByRole('link', { name: relatedTitle, exact: true })).toBeVisible({
       timeout: context.waitBudgetMs,
     });
+  });
+
+  test('Related evidence omits removed criteria', async () => {
+    test.setTimeout(context.waitBudgetMs * 2);
+    const browse = await browseTitles();
+    const candidates = browse.items;
+    expect(candidates.length).toBeGreaterThan(0);
+    let contractChecked = false;
+    for (const candidate of candidates) {
+      const related = await readRelated(String(candidate.id));
+      for (const item of related) {
+        expectEvidenceContract(evidenceTexts(item), item.title);
+        contractChecked = true;
+      }
+      if (contractChecked) {
+        break;
+      }
+    }
+    expect(contractChecked, 'at least one Related rail carries evidence to check').toBe(true);
   });
 });

@@ -1248,6 +1248,30 @@ describe('BrowserPlayer seeking', () => {
     fireEvent.keyDown(region(), { key: 'ArrowRight' });
     expect(video().currentTime).toBe(12);
   });
+
+  it('seeks within the range containing the playhead or clamps to the nearest range edge', async () => {
+    renderPlayer();
+    media.setSeekable(video(), [
+      [0, 10],
+      [30, 120],
+    ]);
+
+    video().currentTime = 40;
+    fireEvent.keyDown(region(), { key: 'ArrowRight' });
+    expect(video().currentTime).toBe(50);
+
+    video().currentTime = 115;
+    fireEvent.keyDown(region(), { key: 'ArrowRight' });
+    expect(video().currentTime).toBe(120);
+
+    video().currentTime = 35;
+    fireEvent.keyDown(region(), { key: 'ArrowLeft' });
+    expect(video().currentTime).toBe(30);
+
+    video().currentTime = 5;
+    fireEvent.keyDown(region(), { key: 'ArrowRight' });
+    expect(video().currentTime).toBe(10);
+  });
 });
 
 describe('BrowserPlayer keyboard scope', () => {
@@ -3153,6 +3177,68 @@ describe('BrowserPlayer Phase 2 volume boost', () => {
 
     expect(audio.sources).toHaveLength(0);
     expect(audio.contexts[0].closed).toBe(true);
+    expect(oldElement.isConnected).toBe(false);
+  });
+
+  it('recovers the element and clears active boost when resuming a suspended bound context rejects', async () => {
+    audio = installAudioStubs();
+    renderPlayer();
+    await chooseBoost(200);
+    await waitFor(() => expect(audio.sources).toHaveLength(1));
+    const oldElement = video();
+    const context = audio.contexts[0];
+    context.state = 'suspended';
+    const pending = audio.deferResume();
+
+    await chooseBoost(250);
+    await act(async () => {
+      pending.reject(new Error('resume denied'));
+    });
+
+    await waitFor(() => expect(video()).not.toBe(oldElement));
+    expect(context.closed).toBe(true);
+    expect(video().isConnected).toBe(true);
+  });
+
+  it('recovers the element when resuming a suspended bound context stays suspended', async () => {
+    audio = installAudioStubs();
+    renderPlayer();
+    await chooseBoost(200);
+    await waitFor(() => expect(audio.sources).toHaveLength(1));
+    const oldElement = video();
+    const context = audio.contexts[0];
+    context.state = 'suspended';
+    const originalResume = context.resume.bind(context);
+    context.resume = () => {
+      context.resumeCalls += 1;
+      return Promise.resolve();
+    };
+
+    await chooseBoost(250);
+
+    await waitFor(() => expect(video()).not.toBe(oldElement));
+    expect(context.closed).toBe(true);
+    expect(video().isConnected).toBe(true);
+    context.resume = originalResume;
+  });
+
+  it('does not recover when a suspended bound context resume rejects after unmount', async () => {
+    audio = installAudioStubs();
+    const view = renderPlayer();
+    await chooseBoost(200);
+    await waitFor(() => expect(audio.sources).toHaveLength(1));
+    const oldElement = video();
+    const context = audio.contexts[0];
+    context.state = 'suspended';
+    const pending = audio.deferResume();
+
+    await chooseBoost(250);
+    view.unmount();
+    await act(async () => {
+      pending.reject(new Error('resume denied'));
+    });
+
+    expect(context.closeCalls).toBe(1);
     expect(oldElement.isConnected).toBe(false);
   });
 

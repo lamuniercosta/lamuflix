@@ -348,11 +348,11 @@ export interface components {
           providerId?: string;
           state?: string;
           reason?: string;
-          quota?: {
-            remainingDownloads?: number;
+          quota?: ({
+            remainingDownloads?: null | number;
             /** Format: date-time */
-            resetAtUtc?: string;
-          } | null;
+            resetAtUtc?: null | string;
+          }) | null;
         })[];
       reason?: string;
       traceId?: string;

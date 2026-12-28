@@ -268,8 +268,8 @@ internal sealed class SubtitleProviderProblemDetailsSchemaTransformer : IOpenApi
                         Type = JsonSchemaType.Object,
                         Properties = new Dictionary<string, IOpenApiSchema>(StringComparer.Ordinal)
                         {
-                            ["remainingDownloads"] = new OpenApiSchema { Type = JsonSchemaType.Integer },
-                            ["resetAtUtc"] = new OpenApiSchema { Type = JsonSchemaType.String, Format = "date-time" },
+                            ["remainingDownloads"] = new OpenApiSchema { Type = JsonSchemaType.Null | JsonSchemaType.Integer },
+                            ["resetAtUtc"] = new OpenApiSchema { Type = JsonSchemaType.Null | JsonSchemaType.String, Format = "date-time" },
                         },
                     },
                     new OpenApiSchema { Type = JsonSchemaType.Null },

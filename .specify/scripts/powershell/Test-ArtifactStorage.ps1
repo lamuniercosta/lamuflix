@@ -289,6 +289,57 @@ try {
         Write-Host 'SKIP  symlink escape case (link creation is not permitted on this host)'
     }
 
+    $chainCheckout = New-GitFixtureCheckout 'link-chain-checkout'
+    $chainSub = Join-Path $chainCheckout 'nested'
+    New-Item -ItemType Directory -Force -Path $chainSub | Out-Null
+    $chainInner = Join-Path $script:Root 'link-chain-inner'
+    $chainOuter = Join-Path $script:Root 'link-chain-outer'
+    New-Item -ItemType Junction -Path $chainInner -Target $chainSub -ErrorAction Stop | Out-Null
+    New-Item -ItemType Junction -Path $chainOuter -Target $chainInner -ErrorAction Stop | Out-Null
+    $chainRootProbe = Invoke-CommonProbe -Expression 'Get-ArtifactRoot' -Environment @{ LAMUFLIX_ARTIFACT_ROOT = $chainOuter }
+    Assert-Case 'a root behind a two-level link chain into a checkout is rejected' ((-not $chainRootProbe.ok) -and ($chainRootProbe.message -match 'resolves into a repository')) "message: $($chainRootProbe.message)"
+
+    $relativeCheckout = New-GitFixtureCheckout 'relative-link-chain-checkout'
+    $relativeTarget = Join-Path $relativeCheckout 'nested'
+    New-Item -ItemType Directory -Force -Path $relativeTarget | Out-Null
+    $relativeDirA = New-FixtureDir 'relative-link-dir-a'
+    $relativeDirB = New-FixtureDir 'relative-link-dir-b'
+    $relativeLinkA = Join-Path $relativeDirA 'link'
+    $relativeLinkB = Join-Path $relativeDirB 'link'
+    $relativeCreated = $false
+    try {
+        New-Item -ItemType SymbolicLink -Path $relativeLinkA -Target ([System.IO.Path]::GetRelativePath($relativeDirA, $relativeLinkB)) -ErrorAction Stop | Out-Null
+        New-Item -ItemType SymbolicLink -Path $relativeLinkB -Target ([System.IO.Path]::GetRelativePath($relativeDirB, $relativeTarget)) -ErrorAction Stop | Out-Null
+        $relativeCreated = $true
+    } catch {
+        $relativeCreated = $false
+    }
+    if ($relativeCreated) {
+        $relativeRootProbe = Invoke-CommonProbe -Expression 'Get-ArtifactRoot' -Environment @{ LAMUFLIX_ARTIFACT_ROOT = $relativeLinkA }
+        Assert-Case 'a root behind a relative link chain into a checkout is rejected' ((-not $relativeRootProbe.ok) -and ($relativeRootProbe.message -match 'resolves into a repository')) "message: $($relativeRootProbe.message)"
+    } else {
+        Write-Host 'SKIP  relative link chain case (link creation is not permitted on this host)'
+    }
+
+    $cycleDirA = New-FixtureDir 'link-cycle-dir-a'
+    $cycleDirB = New-FixtureDir 'link-cycle-dir-b'
+    $cycleLinkA = Join-Path $cycleDirA 'loop'
+    $cycleLinkB = Join-Path $cycleDirB 'loop'
+    $cycleCreated = $false
+    try {
+        New-Item -ItemType SymbolicLink -Path $cycleLinkA -Target ([System.IO.Path]::GetRelativePath($cycleDirA, $cycleLinkB)) -ErrorAction Stop | Out-Null
+        New-Item -ItemType SymbolicLink -Path $cycleLinkB -Target ([System.IO.Path]::GetRelativePath($cycleDirB, $cycleLinkA)) -ErrorAction Stop | Out-Null
+        $cycleCreated = $true
+    } catch {
+        $cycleCreated = $false
+    }
+    if ($cycleCreated) {
+        $cycleProbe = Invoke-CommonProbe -Expression "Get-ArtifactEffectivePath '$cycleLinkA'" -Environment @{}
+        Assert-Case 'a link cycle is refused' ((-not $cycleProbe.ok) -and ($cycleProbe.message -match 'link hops')) "message: $($cycleProbe.message)"
+    } else {
+        Write-Host 'SKIP  link cycle case (link creation is not permitted on this host)'
+    }
+
     Write-Host ''
     Write-Host 'Ordinary I/O fails closed with actionable guidance:'
 
@@ -374,6 +425,45 @@ Release-ArtifactTicketOwnership `$owner
 "@ -Environment @{}
     Assert-Case 'release by a non-holder is refused' ($staleReleaseProbe.ok -and $staleReleaseProbe.value.refused) "$($staleReleaseProbe.message)"
     Assert-Case 'a refused release leaves the lock intact' ($staleReleaseProbe.ok -and $staleReleaseProbe.value.stillHeld) "$($staleReleaseProbe.value)"
+
+    $ownershipFailureRoot = New-FixtureDir 'ownership-failure-root'
+    foreach ($failureTicketName in @('write-ticket', 'flush-ticket')) {
+        New-Item -ItemType Directory -Force -Path (Join-Path $ownershipFailureRoot $failureTicketName) | Out-Null
+    }
+    $ownershipFailureProgram = @'
+$ticketRoot = '__OWNERSHIP_FAILURE_ROOT__'
+$writeLine = (Get-Content -LiteralPath $CommonScript | Select-String -Pattern '\$stream\.Write\(' | Select-Object -First 1).LineNumber
+$flushLine = (Get-Content -LiteralPath $CommonScript | Select-String -Pattern '\$stream\.Flush\(' | Select-Object -First 1).LineNumber
+function Invoke-FailedAcquire {
+    param([string]$TicketDir, [int]$Line)
+    $bp = Set-PSBreakpoint -Script $CommonScript -Line $Line -Action { if ($stream) { $stream.Dispose() } }
+    $message = $null
+    try { Acquire-ArtifactTicketOwnership -TicketDir $TicketDir -Owner 'writer-a' -WorktreeId 'wt-a' | Out-Null } catch { $message = $_.Exception.Message }
+    Remove-PSBreakpoint -Breakpoint $bp | Out-Null
+    $lockPath = Get-ArtifactOwnershipPath $TicketDir
+    $lockExists = Test-Path -LiteralPath $lockPath -PathType Leaf
+    $reacquired = $false
+    try {
+        $handle = Acquire-ArtifactTicketOwnership -TicketDir $TicketDir -Owner 'writer-b' -WorktreeId 'wt-b'
+        Release-ArtifactTicketOwnership $handle | Out-Null
+        $reacquired = $true
+    } catch {
+        $reacquired = $false
+    }
+    [pscustomobject]@{ message = $message; lockExists = $lockExists; reacquired = $reacquired }
+}
+[pscustomobject]@{
+    write = Invoke-FailedAcquire -TicketDir (Join-Path $ticketRoot 'write-ticket') -Line $writeLine
+    flush = Invoke-FailedAcquire -TicketDir (Join-Path $ticketRoot 'flush-ticket') -Line $flushLine
+}
+'@.Replace('__OWNERSHIP_FAILURE_ROOT__', $ownershipFailureRoot)
+    $ownershipFailureProbe = Invoke-CommonProbe -Expression $ownershipFailureProgram -Environment @{}
+    Assert-Case 'a write failure after lock creation removes the new lock' ($ownershipFailureProbe.ok -and (-not $ownershipFailureProbe.value.write.lockExists)) "$($ownershipFailureProbe.message) $($ownershipFailureProbe.value)"
+    Assert-Case 'a later acquisition succeeds after a write failure' ($ownershipFailureProbe.ok -and $ownershipFailureProbe.value.write.reacquired) "$($ownershipFailureProbe.message) $($ownershipFailureProbe.value)"
+    Assert-Case 'the original write failure reaches the caller' ($ownershipFailureProbe.ok -and ($ownershipFailureProbe.value.write.message -match 'closed')) "$($ownershipFailureProbe.message) $($ownershipFailureProbe.value)"
+    Assert-Case 'a flush failure after lock creation removes the new lock' ($ownershipFailureProbe.ok -and (-not $ownershipFailureProbe.value.flush.lockExists)) "$($ownershipFailureProbe.message) $($ownershipFailureProbe.value)"
+    Assert-Case 'a later acquisition succeeds after a flush failure' ($ownershipFailureProbe.ok -and $ownershipFailureProbe.value.flush.reacquired) "$($ownershipFailureProbe.message) $($ownershipFailureProbe.value)"
+    Assert-Case 'the original flush failure reaches the caller' ($ownershipFailureProbe.ok -and ($ownershipFailureProbe.value.flush.message -match 'closed')) "$($ownershipFailureProbe.message) $($ownershipFailureProbe.value)"
 
     Write-Host ''
     Write-Host 'Run isolation and SHA provenance (P4/P5):'

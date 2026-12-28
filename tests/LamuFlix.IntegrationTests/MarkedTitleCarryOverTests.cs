@@ -139,6 +139,13 @@ public sealed class MarkedTitleCarryOverTests(PostgresFixture fixture) : IAsyncL
         await Should.ThrowAsync<InvalidOperationException>(() =>
             new ApplyEnrichmentResultCommandHandler(Repository(failing), TimeProvider.System)
                 .HandleAsync(command, ct));
+        var unchanged = await MovieAsync(id, ct);
+        unchanged.Review.ShouldBe(Review.None);
+        unchanged.IsWatched.ShouldBeFalse();
+        unchanged.TmdbId.ShouldBeNull();
+        unchanged.MetadataTitle.ShouldBeNull();
+        (await ChoiceCountAsync(ct)).ShouldBe(1);
+        (await RowCountAsync(ct)).ShouldBe(1);
         await using var retryContext = fixture.CreateMigratedContext();
         await ApplyAsync(retryContext, id, ct);
 

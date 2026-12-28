@@ -3548,10 +3548,16 @@
                       "type": "object",
                       "properties": {
                         "remainingDownloads": {
-                          "type": "integer"
+                          "type": [
+                            "null",
+                            "integer"
+                          ]
                         },
                         "resetAtUtc": {
-                          "type": "string",
+                          "type": [
+                            "null",
+                            "string"
+                          ],
                           "format": "date-time"
                         }
                       }

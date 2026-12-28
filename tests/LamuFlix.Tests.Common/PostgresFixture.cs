@@ -91,6 +91,31 @@ public sealed class PostgresFixture : IAsyncLifetime
     public async Task<LamuFlixDbContext> CreateEmptyDatabaseContextAsync(CancellationToken cancellationToken) =>
         await LamuFlixDbContextFactory.CreateEmptyDatabaseContextAsync(ConnectionString, cancellationToken);
 
+    public async Task WaitForAdvisoryLockWaitersAsync(int expectedWaiters, CancellationToken cancellationToken)
+    {
+        var deadline = TimeProvider.System.GetUtcNow() + TimeSpan.FromSeconds(30);
+        var waiters = 0;
+        while (TimeProvider.System.GetUtcNow() < deadline)
+        {
+            await using var context = CreateMigratedContext();
+            waiters = await context.Database.SqlQueryRaw<int>(
+                """
+                SELECT COUNT(*)::int AS "Value" FROM pg_locks
+                WHERE locktype = 'advisory' AND NOT granted
+                  AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                """).SingleAsync(cancellationToken);
+            if (waiters >= expectedWaiters)
+            {
+                return;
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(50), cancellationToken);
+        }
+
+        throw new InvalidOperationException(
+            $"Expected {expectedWaiters} session(s) waiting on an advisory lock in the current database, but only {waiters} were waiting after 30 seconds.");
+    }
+
     public async Task ResetAsync(CancellationToken cancellationToken)
     {
         await using var context = CreateMigratedContext();
