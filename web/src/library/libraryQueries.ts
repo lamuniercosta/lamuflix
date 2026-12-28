@@ -91,6 +91,7 @@ export class RetryRowError extends Error {
 
 export function invalidateBrowseMovies(queryClient: QueryClient): void {
   void queryClient.invalidateQueries({ queryKey: ['browseMovies'] }).catch(() => {});
+  void queryClient.invalidateQueries({ queryKey: ['people'] }).catch(() => {});
 }
 
 export function invalidateImportSources(queryClient: QueryClient): void {

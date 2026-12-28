@@ -194,7 +194,7 @@ export default function LibraryView({
     );
   }, []);
 
-  const selectedActorIds = (query.actorIds ?? []).map(String);
+  const selectedActorIds = [...new Set((query.actorIds ?? []).map(String))].sort();
   const actorsQuery = useQuery({
     queryKey: ['people', 'actorIds', selectedActorIds],
     enabled: selectedActorIds.length > 0,

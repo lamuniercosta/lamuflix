@@ -42,7 +42,7 @@ export function useMovieCastPeople(movieId: ActorId) {
 }
 
 export function usePeopleByIds(actorIds: readonly ActorId[]) {
-  const ids = actorIds.map(String);
+  const ids = [...new Set(actorIds.map(String))].sort();
   return useQuery({
     queryKey: ['detailsPeople', 'actorIds', ids],
     enabled: ids.length > 0,

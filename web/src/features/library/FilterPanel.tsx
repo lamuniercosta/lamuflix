@@ -68,7 +68,8 @@ const STATUS_OPTIONS = [
 
 const CAST_SUGGESTION_LIMIT = 8;
 const CAST_SEARCH_MAX_LIMIT = 50;
-const CAST_SEARCH_DEBOUNCE_MS = 200;
+const CAST_SEARCH_MAX_LENGTH = 200;
+const CAST_SEARCH_DEBOUNCE_MS = 100;
 const DIRECTOR_SUGGESTION_LIMIT = 8;
 const FOLDER_COLLECTION_FIND_THRESHOLD = 8;
 
@@ -168,7 +169,7 @@ export function FilterPanel(props: FilterPanelProps) {
   const typedCastText = castDraft.trim();
   const castSearch = useQuery({
     queryKey: ['people', 'actorSearch', debouncedCastDraft, castSearchLimit],
-    enabled: debouncedCastDraft !== '',
+    enabled: debouncedCastDraft !== '' && debouncedCastDraft.length <= CAST_SEARCH_MAX_LENGTH,
     retry: false,
     placeholderData: keepPreviousData,
     queryFn: async ({ signal }) => {
@@ -474,9 +475,22 @@ export function FilterPanel(props: FilterPanelProps) {
       <fieldset className="lamu-filter-group">
         <legend className="lamu-filter-legend">Cast</legend>
         {castFailed || castSearch.isError ? (
-          <p role="alert" className="lamu-filter-error">
-            Cast could not be loaded.
-          </p>
+          <div className="lamu-filter-note">
+            <p role="alert" className="lamu-filter-error">
+              Cast could not be loaded.
+            </p>
+            {castSearch.isError ? (
+              <button
+                type="button"
+                className="lamu-link"
+                onClick={() => {
+                  void castSearch.refetch();
+                }}
+              >
+                Retry
+              </button>
+            ) : null}
+          </div>
         ) : null}
         {selectedCast.length > 0 ? (
           <ul className="lamu-filter-selected" aria-label="Selected cast">
@@ -509,6 +523,7 @@ export function FilterPanel(props: FilterPanelProps) {
           onSelect={addActor}
           onDraftChange={setCastDraft}
           focusSignal={castFocusSignal}
+          maxLength={CAST_SEARCH_MAX_LENGTH}
           emptyMessage={castSearchSettled ? 'No matching cast members.' : undefined}
         />
       </fieldset>

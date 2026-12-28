@@ -726,4 +726,22 @@ describe('useEnrichmentStatus subscription seam', () => {
 
     unsubscribe();
   });
+
+  it('invalidates people queries alongside browseMovies when invalidating browse', async () => {
+    // arrange
+    const client = createClient();
+    const invalidateSpy = vi.spyOn(client, 'invalidateQueries');
+    const hub = createFakeHub();
+
+    // act
+    const { unmount } = renderHub(hub.factory, client);
+    await advance(0);
+
+    // assert
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['browseMovies'] });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['people'] });
+
+    unmount();
+    await advance(0);
+  });
 });

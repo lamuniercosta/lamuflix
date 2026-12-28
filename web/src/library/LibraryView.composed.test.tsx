@@ -7,6 +7,7 @@ import App from '../App';
 import { navigate } from '../features/app-navigation/appNavigation';
 import { browseMovies, people as successPeople } from '../mocks/fixtures';
 import { server } from '../test/server';
+import { parseFilterQuery } from '../features/library/filterQuery';
 import LibraryErrorBoundary from './LibraryErrorBoundary';
 import LibraryView from './LibraryView';
 
@@ -652,5 +653,46 @@ describe('LibraryView composition', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Invalid filters');
     expect(observed).toBe('minRating=7&sort=Title&direction=Ascending&page=1&pageSize=20');
     expect(window.location.search).toBe('?minRating=7');
+  });
+
+  it('sends one people request for reordered actor ids and shows every selected actor name in order', async () => {
+    // arrange
+    let peopleRequests = 0;
+    server.use(
+      http.get('*/api/people', () => {
+        peopleRequests += 1;
+        return HttpResponse.json([
+          { id: 1, name: 'Timothee Chalamet' },
+          { id: 2, name: 'Rebecca Ferguson' },
+        ]);
+      }),
+    );
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    const baseQuery = parseFilterQuery({});
+
+    // act
+    const { rerender } = render(
+      <LibraryView query={{ ...baseQuery, actorIds: [2, 1] }} onQueryChange={() => {}} />,
+      { wrapper },
+    );
+    const activeFilters = screen.getByRole('list', { name: 'Active filters' });
+    expect(await within(activeFilters).findByText('Rebecca Ferguson')).toBeInTheDocument();
+    expect(within(activeFilters).getByText('Timothee Chalamet')).toBeInTheDocument();
+    const initialOrder = within(activeFilters)
+      .getAllByRole('listitem')
+      .map((item) => item.textContent);
+
+    rerender(<LibraryView query={{ ...baseQuery, actorIds: [1, 2] }} onQueryChange={() => {}} />);
+    await waitFor(() => {
+      expect(within(activeFilters).getByText('Timothee Chalamet')).toBeInTheDocument();
+      expect(within(activeFilters).getByText('Rebecca Ferguson')).toBeInTheDocument();
+    });
+
+    // assert
+    expect(peopleRequests).toBe(1);
+    expect(initialOrder).toEqual(['CastRebecca Ferguson', 'CastTimothee Chalamet']);
   });
 });

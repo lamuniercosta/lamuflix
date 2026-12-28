@@ -77,6 +77,7 @@ function patchBrowseEnrichmentStatus(
 
 function invalidateBrowse(queryClient: QueryClient): void {
   void queryClient.invalidateQueries({ queryKey: BROWSE_MOVIES_QUERY_KEY }).catch(() => {});
+  void queryClient.invalidateQueries({ queryKey: ['people'] }).catch(() => {});
 }
 
 function enrichmentHubUrl(): string {
