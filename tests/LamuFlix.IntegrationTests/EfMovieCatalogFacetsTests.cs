@@ -13,6 +13,8 @@ using LamuFlix.Infrastructure.Persistence.Records;
 using LamuFlix.Tests.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -540,6 +542,146 @@ public sealed class EfMovieCatalogFacetsTests(PostgresFixture fixture) : IAsyncL
     }
 
     [Fact]
+    public async Task LookupPeopleAsync_MovieCast_CastOrderNameVariants_MatchAllStoredVariants()
+    {
+        // arrange
+        await using var context = fixture.CreateMigratedContext();
+        var composed = new ActorRecord { Name = "Timothée Chalamet" };
+        var upperPadded = new ActorRecord { Name = "  TIMOTHÉE CHALAMET  " };
+        var decomposed = new ActorRecord { Name = "Timothe\u0301e Chalamet" };
+        var unrelated = new ActorRecord { Name = "Zoe Saldaña" };
+        context.Actors.AddRange(composed, upperPadded, decomposed, unrelated);
+        var movie = MovieCatalogSeed.Create("Dune", "people-movie-cast-variants");
+        movie.TmdbCastOrder = ["  timothe\u0301e chalamet "];
+        context.Movies.Add(movie);
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        var catalog = new EfMovieCatalog(context);
+
+        // act
+        var facets = await catalog.LookupPeopleAsync(
+            new PersonLookup.MovieCast(movie.Id.ShouldNotBeNull().Value),
+            TestContext.Current.CancellationToken);
+
+        // assert
+        facets.Select(facet => facet.Id).ShouldBe(
+            [composed.Id, upperPadded.Id, decomposed.Id],
+            ignoreOrder: true);
+        facets.ShouldNotContain(facet => facet.Id == unrelated.Id);
+    }
+
+    [Fact]
+    public async Task LookupPeopleAsync_MovieCast_ExplainWithSeqScanOff_UsesNormalizedNameIndex()
+    {
+        // arrange
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var seed = fixture.CreateMigratedContext();
+        var lead = new ActorRecord { Name = "Plan Target" };
+        var movie = MovieCatalogSeed.Create("Plan", "people-cast-plan");
+        movie.Actors.Add(lead);
+        seed.Movies.Add(movie);
+        await seed.SaveChangesAsync(cancellationToken);
+        await seed.Database.ExecuteSqlRawAsync(
+            "INSERT INTO actors (name) SELECT 'Bulk actor ' || g FROM generate_series(1, 2000) AS g",
+            cancellationToken);
+        await seed.Database.ExecuteSqlRawAsync("ANALYZE actors", cancellationToken);
+        var connectionString = fixture.ConnectionString;
+        connectionString.ShouldNotBeNullOrWhiteSpace();
+        var definition = await seed.Database.SqlQueryRaw<string>(
+                "SELECT indexdef AS \"Value\" FROM pg_indexes WHERE schemaname = 'public' AND indexname = 'IX_actors_normalized_name'")
+            .SingleAsync(cancellationToken);
+        var immutableCount = await seed.Database.SqlQueryRaw<string>(
+                """
+                SELECT count(*)::text AS "Value" FROM pg_proc
+                WHERE provolatile = 'i'
+                AND ((proname = 'lower' AND oidvectortypes(proargtypes) = 'text')
+                    OR (proname = 'btrim' AND oidvectortypes(proargtypes) = 'text')
+                    OR (proname = 'normalize' AND oidvectortypes(proargtypes) = 'text, text'))
+                """)
+            .SingleAsync(cancellationToken);
+
+        // act
+        var (facets, plan) = await CaptureMovieCastPlanAsync(
+            connectionString,
+            movie.Id.ShouldNotBeNull().Value,
+            disableSeqScan: true,
+            cancellationToken);
+
+        // assert
+        facets.Select(facet => facet.Id).ShouldContain(lead.Id);
+        definition.ShouldContain("USING hash");
+        definition.ShouldContain("lower(btrim(normalize(name");
+        immutableCount.ShouldBe("3");
+        plan.ShouldContain("IX_actors_normalized_name");
+        plan.ShouldNotContain("Seq Scan on actors");
+    }
+
+    [Fact]
+    public async Task LookupPeopleAsync_MovieCast_AfterMigratingAFilledLibrary_UsesNormalizedNameIndex()
+    {
+        // arrange
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var context = await fixture.CreateEmptyDatabaseContextAsync(cancellationToken);
+        var migrator = context.Database.GetService<IMigrator>();
+        await migrator.MigrateAsync("20261211191335_AddTmdbCastOrder", cancellationToken);
+        await context.Database.ExecuteSqlRawAsync(
+            "INSERT INTO actors (name) SELECT 'Actor ' || g FROM generate_series(1, 24000) AS g",
+            cancellationToken);
+        await context.Database.ExecuteSqlRawAsync(
+            """
+            INSERT INTO movies (title, library_path, format, is_in_watchlist, status, enrichment_attempts, added_at, tmdb_cast_order)
+            VALUES ('Filled library', 'C:/library/filled-library.mkv', 'mkv', false, 0, 0, now(),
+                ARRAY(SELECT 'Actor ' || g FROM generate_series(1, 30) AS g))
+            """,
+            cancellationToken);
+        var movieId = await context.Database.SqlQueryRaw<int>(
+                "SELECT id AS \"Value\" FROM movies WHERE title = 'Filled library'")
+            .SingleAsync(cancellationToken);
+        await migrator.MigrateAsync(null, cancellationToken);
+
+        // act
+        var (facets, plan) = await CaptureMovieCastPlanAsync(
+            fixture.FullConnectionString(context),
+            movieId,
+            disableSeqScan: false,
+            cancellationToken);
+
+        // assert
+        facets.Count.ShouldBe(30);
+        plan.ShouldContain("IX_actors_normalized_name");
+    }
+
+    [Fact]
+    public async Task LookupPeopleAsync_MovieCast_LongRandomName_SavesAndMatches()
+    {
+        // arrange
+        var random = new Random(20261227);
+        var characters = new char[20000];
+        for (var i = 0; i < characters.Length; i++)
+        {
+            characters[i] = (char)('a' + random.Next(26));
+        }
+
+        var longName = new string(characters);
+        await using var context = fixture.CreateMigratedContext();
+        var actor = new ActorRecord { Name = longName };
+        context.Actors.Add(actor);
+        var movie = MovieCatalogSeed.Create("Long cast", "people-movie-cast-long-name");
+        movie.Actors.Add(actor);
+        context.Movies.Add(movie);
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        var catalog = new EfMovieCatalog(context);
+
+        // act
+        var facets = await catalog.LookupPeopleAsync(
+            new PersonLookup.MovieCast(movie.Id.ShouldNotBeNull().Value),
+            TestContext.Current.CancellationToken);
+
+        // assert
+        facets.Select(facet => facet.Id).ShouldBe([actor.Id]);
+        facets[0].Name.Length.ShouldBe(20000);
+    }
+
+    [Fact]
     public async Task LookupPeopleAsync_EachSelector_ExecutesOneSqlCommand()
     {
         // arrange
@@ -780,9 +922,60 @@ public sealed class EfMovieCatalogFacetsTests(PostgresFixture fixture) : IAsyncL
         facets.Single(facet => facet.Id == ann.Id).MovieCount.ShouldBe(2);
     }
 
+    private static async Task<(IReadOnlyList<PersonFacet> Facets, string Plan)> CaptureMovieCastPlanAsync(
+        string connectionString,
+        int movieId,
+        bool disableSeqScan,
+        CancellationToken cancellationToken)
+    {
+        var interceptor = new CommandCaptureInterceptor();
+        var options = new DbContextOptionsBuilder<LamuFlixDbContext>()
+            .UseNpgsql(connectionString, optionsBuilder => optionsBuilder.UseVector())
+            .AddInterceptors(interceptor)
+            .Options;
+        await using var context = new LamuFlixDbContext(options);
+        var catalog = new EfMovieCatalog(context);
+        var facets = await catalog.LookupPeopleAsync(
+            new PersonLookup.MovieCast(movieId),
+            cancellationToken);
+        var sentSql = interceptor.Commands.Single();
+        var sentParameters = interceptor.CapturedParameters.Single();
+        var connection = context.Database.GetDbConnection();
+        await connection.OpenAsync(cancellationToken);
+        if (disableSeqScan)
+        {
+            await using var setCommand = connection.CreateCommand();
+            setCommand.CommandText = "SET enable_seqscan = off";
+            await setCommand.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using var explainCommand = connection.CreateCommand();
+        explainCommand.CommandText = "EXPLAIN " + sentSql;
+        foreach (var (name, value) in sentParameters)
+        {
+            var parameter = explainCommand.CreateParameter();
+            parameter.ParameterName = name;
+            parameter.Value = value;
+            explainCommand.Parameters.Add(parameter);
+        }
+
+        var planLines = new List<string>();
+        await using (var reader = await explainCommand.ExecuteReaderAsync(cancellationToken))
+        {
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                planLines.Add(reader.GetString(0));
+            }
+        }
+
+        return (facets, string.Join(Environment.NewLine, planLines));
+    }
+
     private sealed class CommandCaptureInterceptor : DbCommandInterceptor
     {
         internal List<string> Commands { get; } = [];
+
+        internal List<List<(string Name, object? Value)>> CapturedParameters { get; } = [];
 
         public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
             DbCommand command,
@@ -791,6 +984,11 @@ public sealed class EfMovieCatalogFacetsTests(PostgresFixture fixture) : IAsyncL
             CancellationToken cancellationToken = default)
         {
             Commands.Add(command.CommandText);
+            CapturedParameters.Add(
+            [
+                .. command.Parameters.Cast<DbParameter>()
+                    .Select(parameter => (parameter.ParameterName, parameter.Value))
+            ]);
             return ValueTask.FromResult(result);
         }
     }

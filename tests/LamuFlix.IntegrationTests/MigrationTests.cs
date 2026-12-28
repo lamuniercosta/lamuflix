@@ -47,7 +47,7 @@ public sealed class MigrationTests(PostgresFixture fixture) : IClassFixture<Post
         "marked_title_recommendations"
     ];
 
-    private const string LatestMigrationSuffix = "_AddTmdbCastOrder";
+    private const string LatestMigrationSuffix = "_AddActorNormalizedNameIndex";
 
     private static readonly string[] NullableMoviesColumns =
     [
@@ -125,7 +125,7 @@ public sealed class MigrationTests(PostgresFixture fixture) : IClassFixture<Post
 
         var cancellationToken = TestContext.Current.CancellationToken;
         var migrations = context.Database.GetMigrations().ToArray();
-        migrations.Length.ShouldBe(25);
+        migrations.Length.ShouldBe(26);
         migrations[0].ShouldEndWith("_Initial");
         migrations[1].ShouldEndWith("_AddMovieWriters");
         migrations[2].ShouldEndWith("_EnableVector");
@@ -150,7 +150,8 @@ public sealed class MigrationTests(PostgresFixture fixture) : IClassFixture<Post
         migrations[21].ShouldEndWith("_AddSubtitleDownloads");
         migrations[22].ShouldEndWith("_AddOutsideLibraryChoices");
         migrations[23].ShouldEndWith("_AddMarkedTitleRecommendations");
-        migrations[24].ShouldEndWith(LatestMigrationSuffix);
+        migrations[24].ShouldEndWith("_AddTmdbCastOrder");
+        migrations[25].ShouldEndWith(LatestMigrationSuffix);
         var applied = await context.Database.GetAppliedMigrationsAsync(cancellationToken);
         applied.ShouldBe(migrations);
         context.Database.HasPendingModelChanges().ShouldBeFalse();
