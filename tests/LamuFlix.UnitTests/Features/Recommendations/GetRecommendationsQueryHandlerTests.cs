@@ -535,8 +535,8 @@ public sealed class GetRecommendationsQueryHandlerTests
 
         // assert
         result.Select(item => item.Summary.Id.Value).ToArray().ShouldBe(new[] { 3 });
-        await profileSource.Received(1).GetProfileInputsAsync(
-            Arg.Is<IReadOnlyCollection<MovieId>>(ids => ids.Count == 0),
+        await profileSource.DidNotReceive().GetProfileInputsAsync(
+            Arg.Any<IReadOnlyCollection<MovieId>>(),
             Arg.Any<CancellationToken>());
     }
 
@@ -602,7 +602,7 @@ public sealed class GetRecommendationsQueryHandlerTests
     }
 
     [Fact]
-    public async Task HandleAsync_ProfileInputs_AreAcquiredOncePerRequest()
+    public async Task HandleAsync_ProfileInputs_AreNotAcquiredWhenSelectedIsInLoad()
     {
         // arrange
         var handler = NewHandler();
@@ -614,8 +614,8 @@ public sealed class GetRecommendationsQueryHandlerTests
         await handler.HandleAsync(new GetRecommendationsQuery(selected.Id), CancellationToken.None);
 
         // assert
-        await profileSource.Received(1).GetProfileInputsAsync(
-            Arg.Is<IReadOnlyCollection<MovieId>>(ids => ids.Count == 0),
+        await profileSource.DidNotReceive().GetProfileInputsAsync(
+            Arg.Any<IReadOnlyCollection<MovieId>>(),
             Arg.Any<CancellationToken>());
     }
 
@@ -676,9 +676,9 @@ public sealed class GetRecommendationsQueryHandlerTests
 
         // assert
         await profileSource.DidNotReceive().GetTasteProfileAsync(Arg.Any<CancellationToken>());
-        await profileSource.Received(1).GetProfileInputsAsync(
-            Arg.Is<IReadOnlyCollection<MovieId>>(ids => ids.Count == 0),
-            cts.Token);
+        await profileSource.DidNotReceive().GetProfileInputsAsync(
+            Arg.Any<IReadOnlyCollection<MovieId>>(),
+            Arg.Any<CancellationToken>());
         await catalog.Received(1).GetGenreCountsAsync(cts.Token);
     }
 
@@ -958,8 +958,8 @@ public sealed class GetRecommendationsQueryHandlerTests
         result.ShouldHaveSingleItem();
         result[0].Score.ShouldBe(1.0, 1e-12);
         result[0].Evidence.ShouldContain(evidence => evidence.Text == "Similar story");
-        await profileSource.Received(1).GetProfileInputsAsync(
-            Arg.Is<IReadOnlyCollection<MovieId>>(ids => ids.Count == 0),
+        await profileSource.DidNotReceive().GetProfileInputsAsync(
+            Arg.Any<IReadOnlyCollection<MovieId>>(),
             Arg.Any<CancellationToken>());
     }
 

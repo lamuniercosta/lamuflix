@@ -445,7 +445,7 @@ public sealed class RecommendationRowsMutationSurvivorTests
     }
 
     [Fact]
-    public async Task RowsHandler_SelectedInLoad_ProfileIsLoadedWithEmptySelection()
+    public async Task RowsHandler_SelectedInLoad_ProfileIsNotLoaded()
     {
         // arrange
         var profile = Substitute.For<IRecommendationProfileSource>();
@@ -465,8 +465,8 @@ public sealed class RecommendationRowsMutationSurvivorTests
         await handler.HandleAsync(new GetRecommendationRowsQuery(), CancellationToken.None);
 
         // assert
-        await profile.Received(1).GetProfileInputsAsync(
-            Arg.Is<IReadOnlyCollection<MovieId>>(selection => selection.Count == 0),
+        await profile.DidNotReceive().GetProfileInputsAsync(
+            Arg.Any<IReadOnlyCollection<MovieId>>(),
             Arg.Any<CancellationToken>());
     }
 
