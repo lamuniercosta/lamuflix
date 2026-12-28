@@ -123,6 +123,207 @@ public sealed class TmdbCallPacerTests
         results.Any(imdbId => imdbId is null).ShouldBeTrue();
     }
 
+    [Fact]
+    public async Task ReportThrottled_WithoutRetryAfter_PausesForOneSecond()
+    {
+        // arrange
+        var time = new FakeTimeProvider(Start);
+        var pacer = new TmdbCallPacer(time, TmdbCallPacer.DefaultInterval);
+        var ct = TestContext.Current.CancellationToken;
+        pacer.ReportThrottled(Start, null);
+
+        // act
+        var waiting = pacer.WaitAsync(ct);
+
+        // assert
+        waiting.IsCompleted.ShouldBeFalse();
+        time.Advance(TimeSpan.FromMilliseconds(999));
+        waiting.IsCompleted.ShouldBeFalse();
+        time.Advance(TimeSpan.FromMilliseconds(1));
+        await waiting;
+    }
+
+    [Fact]
+    public async Task ReportThrottled_WithRetryAfter_PausesForThatLong()
+    {
+        // arrange
+        var time = new FakeTimeProvider(Start);
+        var pacer = new TmdbCallPacer(time, TmdbCallPacer.DefaultInterval);
+        var ct = TestContext.Current.CancellationToken;
+        pacer.ReportThrottled(Start, TimeSpan.FromSeconds(3));
+
+        // act
+        var waiting = pacer.WaitAsync(ct);
+
+        // assert
+        time.Advance(TimeSpan.FromSeconds(1));
+        waiting.IsCompleted.ShouldBeFalse();
+        time.Advance(TimeSpan.FromSeconds(2));
+        await waiting;
+    }
+
+    [Fact]
+    public async Task ReportThrottled_RetryAfterOverTenSeconds_PausesForTenSeconds()
+    {
+        // arrange
+        var time = new FakeTimeProvider(Start);
+        var pacer = new TmdbCallPacer(time, TmdbCallPacer.DefaultInterval);
+        var ct = TestContext.Current.CancellationToken;
+        pacer.ReportThrottled(Start, TimeSpan.FromSeconds(60));
+
+        // act
+        var waiting = pacer.WaitAsync(ct);
+
+        // assert
+        time.Advance(TimeSpan.FromSeconds(3));
+        waiting.IsCompleted.ShouldBeFalse();
+        time.Advance(TimeSpan.FromSeconds(7));
+        await waiting;
+    }
+
+    [Fact]
+    public async Task ReportThrottled_ShorterSecondPause_DoesNotShortenTheExistingPause()
+    {
+        // arrange
+        var time = new FakeTimeProvider(Start);
+        var pacer = new TmdbCallPacer(time, TmdbCallPacer.DefaultInterval);
+        var ct = TestContext.Current.CancellationToken;
+        pacer.ReportThrottled(Start, TimeSpan.FromSeconds(5));
+        pacer.ReportThrottled(Start, TimeSpan.FromSeconds(1));
+
+        // act
+        var waiting = pacer.WaitAsync(ct);
+
+        // assert
+        time.Advance(TimeSpan.FromSeconds(1));
+        waiting.IsCompleted.ShouldBeFalse();
+        time.Advance(TimeSpan.FromSeconds(4));
+        await waiting;
+    }
+
+    [Fact]
+    public async Task WaitAsync_CancelledWhilePaused_Throws()
+    {
+        // arrange
+        var time = new FakeTimeProvider(Start);
+        var pacer = new TmdbCallPacer(time, TmdbCallPacer.DefaultInterval);
+        pacer.ReportThrottled(Start, null);
+        using var cancellation = new CancellationTokenSource();
+
+        // act
+        var waiting = pacer.WaitAsync(cancellation.Token);
+        await cancellation.CancelAsync();
+
+        // assert
+        await Should.ThrowAsync<OperationCanceledException>(() => waiting);
+    }
+
+    [Fact]
+    public void ReportThrottled_SameBurst_DoublesTheSpacingOnce()
+    {
+        // arrange
+        var time = new FakeTimeProvider(Start);
+        var pacer = new TmdbCallPacer(time, TmdbCallPacer.DefaultInterval);
+
+        // act
+        pacer.ReportThrottled(Start, null);
+        pacer.ReportThrottled(Start, null);
+        pacer.ReportThrottled(Start, null);
+
+        // assert
+        pacer.CurrentInterval.ShouldBe(TimeSpan.FromMilliseconds(100));
+    }
+
+    [Fact]
+    public void ReportThrottled_CallStartedAfterTheSlowdown_DoublesTheSpacingAgain()
+    {
+        // arrange
+        var time = new FakeTimeProvider(Start);
+        var pacer = new TmdbCallPacer(time, TmdbCallPacer.DefaultInterval);
+        pacer.ReportThrottled(Start, null);
+        time.Advance(TimeSpan.FromSeconds(2));
+
+        // act
+        pacer.ReportThrottled(Start + TimeSpan.FromSeconds(2), null);
+
+        // assert
+        pacer.CurrentInterval.ShouldBe(TimeSpan.FromMilliseconds(200));
+    }
+
+    [Fact]
+    public void ReportThrottled_RepeatedBursts_SpacingStopsAt800Milliseconds()
+    {
+        // arrange
+        var time = new FakeTimeProvider(Start);
+        var pacer = new TmdbCallPacer(time, TmdbCallPacer.DefaultInterval);
+
+        // act
+        for (var burst = 1; burst <= 6; burst++)
+        {
+            pacer.ReportThrottled(Start + TimeSpan.FromSeconds(burst), null);
+        }
+
+        // assert
+        pacer.CurrentInterval.ShouldBe(TimeSpan.FromMilliseconds(800));
+    }
+
+    [Fact]
+    public async Task WaitAsync_AfterThirtyQuietSeconds_SpacingHalvesUntilTheDefault()
+    {
+        // arrange
+        var time = new FakeTimeProvider(Start);
+        var pacer = new TmdbCallPacer(time, TmdbCallPacer.DefaultInterval);
+        var ct = TestContext.Current.CancellationToken;
+        pacer.ReportThrottled(Start + TimeSpan.FromSeconds(1), null);
+        pacer.ReportThrottled(Start + TimeSpan.FromSeconds(2), null);
+        pacer.ReportThrottled(Start + TimeSpan.FromSeconds(3), null);
+        pacer.CurrentInterval.ShouldBe(TimeSpan.FromMilliseconds(400));
+
+        // act
+        time.Advance(TimeSpan.FromSeconds(30));
+        await pacer.WaitAsync(ct);
+
+        // assert
+        pacer.CurrentInterval.ShouldBe(TimeSpan.FromMilliseconds(200));
+
+        // act
+        time.Advance(TimeSpan.FromSeconds(30));
+        await pacer.WaitAsync(ct);
+
+        // assert
+        pacer.CurrentInterval.ShouldBe(TimeSpan.FromMilliseconds(100));
+
+        // act
+        time.Advance(TimeSpan.FromSeconds(30));
+        await pacer.WaitAsync(ct);
+
+        // assert
+        pacer.CurrentInterval.ShouldBe(TmdbCallPacer.DefaultInterval);
+
+        // act
+        time.Advance(TimeSpan.FromSeconds(90));
+        await pacer.WaitAsync(ct);
+
+        // assert
+        pacer.CurrentInterval.ShouldBe(TmdbCallPacer.DefaultInterval);
+    }
+
+    [Fact]
+    public async Task ReportThrottled_OnDisabledPacer_IsIgnored()
+    {
+        // arrange
+        var pacer = TmdbCallPacer.Disabled;
+
+        // act
+        pacer.ReportThrottled(Start, TimeSpan.FromSeconds(5));
+        var waiting = pacer.WaitAsync(TestContext.Current.CancellationToken);
+
+        // assert
+        waiting.IsCompleted.ShouldBeTrue();
+        await waiting;
+        pacer.CurrentInterval.ShouldBe(TimeSpan.Zero);
+    }
+
     private static TmdbMetadataProvider Provider(RateLimitedHandler handler, TmdbCallPacer pacer, TimeProvider time) =>
         new(
             new HttpClient(handler) { BaseAddress = new Uri("http://localhost:9999/3/") },

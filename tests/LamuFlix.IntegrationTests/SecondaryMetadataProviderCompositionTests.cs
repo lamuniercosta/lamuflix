@@ -13,6 +13,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 using Shouldly;
+using WireMock.RequestBuilders;
+using WireMock.ResponseBuilders;
 using Xunit;
 
 namespace LamuFlix.IntegrationTests;
@@ -120,6 +122,33 @@ public sealed class SecondaryMetadataProviderCompositionTests(SecondaryMetadataP
             .ShouldBeSameAs(firstScope.ServiceProvider.GetRequiredService<TmdbCallPacer>());
         results.All(imdbId => imdbId == new ImdbId("tt0133093")).ShouldBeTrue();
         watch.Elapsed.ShouldBeGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(120));
+    }
+
+    [Fact]
+    public async Task TmdbThrottling_WhenTheServerAnswers429Once_LookupReturnsFullDataAndTheSharedPacerSlowsDown()
+    {
+        // arrange
+        probe.Server.Given(Request.Create().WithPath("/3/search/movie").UsingGet())
+            .InScenario("tmdb-throttling-once")
+            .WillSetStateTo("retry")
+            .RespondWith(Response.Create().WithStatusCode(429).WithHeader("Retry-After", "1"));
+        probe.Server.Given(Request.Create().WithPath("/3/search/movie").UsingGet())
+            .InScenario("tmdb-throttling-once")
+            .WhenStateIs("retry")
+            .RespondWith(Response.Create().WithStatusCode(200).WithBody(SecondaryMetadataProviderProbe.Fixture("Search", "found.json")));
+        probe.StubDetails(603, SecondaryMetadataProviderProbe.Fixture("Details", "found.json"));
+        var services = probe.BuildServices();
+        var pacer = services.GetRequiredService<TmdbCallPacer>();
+
+        // act
+        var result = await services
+            .GetRequiredService<TmdbMetadataProvider>()
+            .FindAsync(new MetadataLookup("The Matrix", null), TestContext.Current.CancellationToken);
+
+        // assert
+        result.ShouldBeOfType<MetadataLookupResult.Found>().Metadata.Title.ShouldBe("The Matrix");
+        pacer.CurrentInterval.ShouldBe(TimeSpan.FromMilliseconds(100));
+        probe.RequestPaths.Count(path => path == "/3/search/movie").ShouldBeGreaterThanOrEqualTo(2);
     }
 
     private static Dictionary<string, string?> ValidConfiguration() =>

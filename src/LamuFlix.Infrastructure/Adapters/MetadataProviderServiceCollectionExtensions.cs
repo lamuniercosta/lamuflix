@@ -34,13 +34,17 @@ public static class MetadataProviderServiceCollectionExtensions
         services.AddTransient<MetadataQuotaHandler>();
         omdbClient.AddHttpMessageHandler<MetadataQuotaHandler>();
 
-        services
+        var tmdbClient = services
             .AddHttpClient<TmdbMetadataProvider>((provider, client) =>
-                client.BaseAddress = NormalizeBaseUrl(provider.GetRequiredService<IOptions<TmdbOptions>>().Value.BaseUrl))
+                client.BaseAddress = NormalizeBaseUrl(provider.GetRequiredService<IOptions<TmdbOptions>>().Value.BaseUrl));
+
+        tmdbClient
             .AddStandardResilienceHandler()
             .Configure((target, provider) => Configure(
                 target,
                 provider.GetRequiredService<IOptions<MetadataProviderResilienceOptions>>().Value));
+        services.AddTransient<TmdbThrottlingHandler>();
+        tmdbClient.AddHttpMessageHandler<TmdbThrottlingHandler>();
 
         services.AddKeyedTransient<IMetadataProvider>(
             TelemetryConstants.OmdbProviderName,
