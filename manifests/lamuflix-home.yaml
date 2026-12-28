@@ -174,6 +174,22 @@ spec:
     app.kubernetes.io/name: web
   type: NodePort
 ---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+  labels:
+    app.kubernetes.io/part-of: lamuflix-home
+  name: api-subtitle-timing
+  namespace: lamuflix-home
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 100Mi
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -204,7 +220,7 @@ spec:
           value: http://aspire-dashboard:18889
         - name: OTEL_SERVICE_NAME
           value: lamuflix-api
-        image: ghcr.io/lamuniercosta/lamuflix-api@sha256:a713b1e7b900c631be8ec87ad589e78e0893f7b31be08760a38a7de199371185
+        image: ghcr.io/lamuniercosta/lamuflix-api@sha256:f7663e1d07969d7f9bb12cd03e681ce7479808ae0725806d396129df0c3d6019
         livenessProbe:
           failureThreshold: 3
           httpGet:
@@ -241,6 +257,9 @@ spec:
         - mountPath: /media/library
           name: library
           readOnly: false
+        - mountPath: /app/cache/stream-conversion/subtitle-timing
+          name: subtitle-timing
+          readOnly: false
       initContainers:
       - command:
         - /bin/bash
@@ -249,7 +268,7 @@ spec:
           for h in postgres:5432 rabbitmq:5672; do
             until (exec 3<>/dev/tcp/${h%:*}/${h#*:}) 2>/dev/null; do sleep 2; done
           done
-        image: ghcr.io/lamuniercosta/lamuflix-api@sha256:a713b1e7b900c631be8ec87ad589e78e0893f7b31be08760a38a7de199371185
+        image: ghcr.io/lamuniercosta/lamuflix-api@sha256:f7663e1d07969d7f9bb12cd03e681ce7479808ae0725806d396129df0c3d6019
         name: wait-postgres-rabbitmq
         resources:
           limits:
@@ -261,7 +280,7 @@ spec:
         - -c
         - |
           until (exec 3<>/dev/tcp/ollama/11434 && printf 'GET /api/tags HTTP/1.1\r\nHost: ollama\r\nConnection: close\r\n\r\n' >&3 && timeout 5 cat <&3 | grep -q all-minilm); do sleep 3; done
-        image: ghcr.io/lamuniercosta/lamuflix-api@sha256:a713b1e7b900c631be8ec87ad589e78e0893f7b31be08760a38a7de199371185
+        image: ghcr.io/lamuniercosta/lamuflix-api@sha256:f7663e1d07969d7f9bb12cd03e681ce7479808ae0725806d396129df0c3d6019
         name: wait-ollama-model
         resources:
           limits:
@@ -279,6 +298,9 @@ spec:
           path: /media/library
           type: Directory
         name: library
+      - name: subtitle-timing
+        persistentVolumeClaim:
+          claimName: api-subtitle-timing
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -361,7 +383,7 @@ spec:
       - env:
         - name: LAMUFLIX_RELEASE
           value: ''
-        image: ghcr.io/lamuniercosta/lamuflix-web@sha256:e9061d69c458d158bf29dce4a7d62241cd792182bcf1b62edac79e0c680e0c8f
+        image: ghcr.io/lamuniercosta/lamuflix-web@sha256:b922e5908207d5333b8cfd10331414074cfec871f11b8eb3d685afc9d9a61f5d
         livenessProbe:
           httpGet:
             path: /
@@ -412,7 +434,16 @@ spec:
       - command:
         - /bin/sh
         - -c
-        - ollama serve & /bin/sh /scripts/ollama-init.sh; wait
+        - |
+          ollama serve &
+          server_pid=$!
+          rc=0
+          /bin/sh /scripts/ollama-init.sh || rc=$?
+          # The init pull needs the registry; a model already on the volume keeps serving offline.
+          if [ "$rc" -ne 0 ] && ! ollama show "$OLLAMA_EMBEDDING_MODEL" >/dev/null 2>&1; then
+            exit "$rc"
+          fi
+          wait "$server_pid"
         env:
         - name: OLLAMA_HOST
           value: 0.0.0.0:11434
