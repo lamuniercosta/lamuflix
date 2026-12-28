@@ -102,4 +102,10 @@ internal static partial class HlsStreamingLog
         Level = LogLevel.Warning,
         Message = "HLS cleanup pass failed reason={Reason}")]
     internal static partial void CleanupFailed(ILogger logger, string reason);
+
+    [LoggerMessage(
+        EventId = 575014,
+        Level = LogLevel.Debug,
+        Message = "HLS mp4 index read movieId={MovieId} version={SourceVersion} status={Status}")]
+    internal static partial void Mp4Read(ILogger logger, int movieId, string sourceVersion, string status);
 }

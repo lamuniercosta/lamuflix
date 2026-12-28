@@ -146,6 +146,15 @@ internal sealed class KeyframeSource(
             if (cues.Status == CuesReadStatus.Ok && cues.Index is { } index)
             {
                 cueCache[version] = index;
+                return cues;
+            }
+
+            var mp4 = Mp4KeyframeReader.TryRead(source);
+            HlsStreamingLog.Mp4Read(logger, movieId, version, mp4.Status.ToString());
+            if (mp4.Status == Mp4ReadStatus.Ok && mp4.Index is { } mp4Index)
+            {
+                cueCache[version] = mp4Index;
+                return new CuesReadResult(CuesReadStatus.Ok, mp4Index, string.Empty);
             }
 
             return cues;
