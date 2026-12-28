@@ -261,6 +261,243 @@ public sealed class OutboxRelayHostedServiceTests
     }
 
     [Fact]
+    public async Task RelayLoop_AfterAFullHandledBatch_StartsTheNextPassWithoutWaiting()
+    {
+        // arrange
+        await using var harness = OutboxRelayHarness.Create(new Dictionary<string, string?>
+        {
+            [$"{OutboxRelayOptions.SectionName}:BatchSize"] = "2",
+            [$"{OutboxRelayOptions.SectionName}:PollInterval"] = "00:00:10",
+        });
+        var worker = harness.CreateScriptedWorker();
+        var calls = 0;
+        worker.Read = _ => Task.FromResult<IReadOnlyList<OutboxMessageRecord>>(
+            Interlocked.Increment(ref calls) == 1
+                ? [Rows.Valid(1, movieId: 11), Rows.Valid(2, movieId: 12)]
+                : []);
+
+        // act
+        using var cancellation = new CancellationTokenSource();
+        await worker.StartAsync(cancellation.Token);
+        await WaitForReadCallsAsync(worker, 2);
+        await harness.WaitForScheduledDelayAsync();
+
+        // assert
+        worker.SavedRows.ShouldBe([1L, 2L]);
+        await worker.StopAsync(cancellation.Token);
+    }
+
+    [Fact]
+    public async Task RelayLoop_AfterAFullBatchOfPoisonedRows_MarkedProcessedCountsAsHandledAndDoesNotWait()
+    {
+        // arrange
+        await using var harness = OutboxRelayHarness.Create(new Dictionary<string, string?>
+        {
+            [$"{OutboxRelayOptions.SectionName}:BatchSize"] = "2",
+            [$"{OutboxRelayOptions.SectionName}:PollInterval"] = "00:00:10",
+        });
+        var worker = harness.CreateScriptedWorker();
+        var calls = 0;
+        worker.Read = _ => Task.FromResult<IReadOnlyList<OutboxMessageRecord>>(
+            Interlocked.Increment(ref calls) == 1
+                ? [Rows.WithPayload(1, "not-json"u8.ToArray()), Rows.WithPayload(2, "also-not-json"u8.ToArray())]
+                : []);
+
+        // act
+        using var cancellation = new CancellationTokenSource();
+        await worker.StartAsync(cancellation.Token);
+        await harness.WaitForScheduledDelayAsync();
+
+        // assert
+        worker.ReadCalls.ShouldBe(2);
+        worker.SavedRows.ShouldBe([1L, 2L]);
+        await harness.AdvanceAndWaitAsync(TimeSpan.FromSeconds(9), waitForNextDelay: false);
+        worker.ReadCalls.ShouldBe(2);
+        await worker.StopAsync(cancellation.Token);
+    }
+
+    [Fact]
+    public async Task RelayLoop_AfterAPartialBatch_StillWaitsThePollInterval()
+    {
+        // arrange
+        await using var harness = OutboxRelayHarness.Create(new Dictionary<string, string?>
+        {
+            [$"{OutboxRelayOptions.SectionName}:BatchSize"] = "3",
+            [$"{OutboxRelayOptions.SectionName}:PollInterval"] = "00:00:10",
+        });
+        var worker = harness.CreateScriptedWorker();
+        var calls = 0;
+        worker.Read = _ => Task.FromResult<IReadOnlyList<OutboxMessageRecord>>(
+            Interlocked.Increment(ref calls) == 1 ? [Rows.Valid(1, movieId: 11)] : []);
+
+        // act
+        using var cancellation = new CancellationTokenSource();
+        await worker.StartAsync(cancellation.Token);
+        await harness.WaitForScheduledDelayAsync();
+        await harness.AdvanceAndWaitAsync(TimeSpan.FromSeconds(10) - TimeSpan.FromMilliseconds(1), waitForNextDelay: false);
+
+        // assert
+        worker.ReadCalls.ShouldBe(1);
+
+        // act
+        await harness.AdvanceAndWaitAsync(TimeSpan.FromMilliseconds(1), waitForNextDelay: true);
+
+        // assert
+        worker.ReadCalls.ShouldBe(2);
+        await worker.StopAsync(cancellation.Token);
+    }
+
+    [Fact]
+    public async Task RelayLoop_WakeSignalDuringThePollWait_StartsTheNextPassWithoutAdvancingTime()
+    {
+        // arrange
+        await using var harness = OutboxRelayHarness.Create(new Dictionary<string, string?>
+        {
+            [$"{OutboxRelayOptions.SectionName}:PollInterval"] = "00:00:10",
+        });
+        var worker = harness.CreateScriptedWorker();
+        using var cancellation = new CancellationTokenSource();
+        await worker.StartAsync(cancellation.Token);
+        await harness.WaitForScheduledDelayAsync();
+        var wakeSignal = harness.Services.GetRequiredService<OutboxRelayWakeSignal>();
+
+        // act
+        wakeSignal.Notify();
+        wakeSignal.Notify();
+        wakeSignal.Notify();
+        await WaitForReadCallsAsync(worker, 2);
+        await harness.WaitForScheduledDelayAsync();
+
+        // assert
+        await harness.AdvanceAndWaitAsync(TimeSpan.FromSeconds(5), waitForNextDelay: false);
+        worker.ReadCalls.ShouldBe(2);
+        await worker.StopAsync(cancellation.Token);
+    }
+
+    [Fact]
+    public async Task RelayLoop_WakeSignalDuringAPass_CausesExactlyOneMorePass()
+    {
+        // arrange
+        await using var harness = OutboxRelayHarness.Create(new Dictionary<string, string?>
+        {
+            [$"{OutboxRelayOptions.SectionName}:PollInterval"] = "00:00:10",
+        });
+        var worker = harness.CreateScriptedWorker();
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reads = 0;
+        worker.Read = async cancellationToken =>
+        {
+            if (Interlocked.Increment(ref reads) == 1)
+            {
+                await gate.Task.WaitAsync(cancellationToken);
+            }
+
+            return [];
+        };
+        using var cancellation = new CancellationTokenSource();
+        await worker.StartAsync(cancellation.Token);
+        await worker.FirstRead.WaitAsync(TestContext.Current.CancellationToken);
+        var wakeSignal = harness.Services.GetRequiredService<OutboxRelayWakeSignal>();
+        wakeSignal.Notify();
+        wakeSignal.Notify();
+        wakeSignal.Notify();
+
+        // act
+        gate.SetResult();
+        await harness.WaitForScheduledDelayAsync();
+
+        // assert
+        worker.ReadCalls.ShouldBe(2);
+        await harness.AdvanceAndWaitAsync(TimeSpan.FromSeconds(5), waitForNextDelay: false);
+        worker.ReadCalls.ShouldBe(2);
+        await worker.StopAsync(cancellation.Token);
+    }
+
+    [Fact]
+    public async Task RelayLoop_WakeSignalDuringFailureBackoff_DoesNotShortenIt()
+    {
+        // arrange
+        await using var harness = OutboxRelayHarness.Create(new Dictionary<string, string?>
+        {
+            [$"{OutboxRelayOptions.SectionName}:FailureBackoffMin"] = "00:00:05",
+            [$"{OutboxRelayOptions.SectionName}:FailureBackoffMax"] = "00:00:05",
+        });
+        var worker = harness.CreateScriptedWorker();
+        worker.Read = static _ => FailReadAsync();
+        using var cancellation = new CancellationTokenSource();
+        await worker.StartAsync(cancellation.Token);
+        await harness.WaitForScheduledDelayAsync();
+        var wakeSignal = harness.Services.GetRequiredService<OutboxRelayWakeSignal>();
+
+        // act
+        wakeSignal.Notify();
+        wakeSignal.Notify();
+        await harness.AdvanceAndWaitAsync(TimeSpan.FromSeconds(5) - TimeSpan.FromMilliseconds(1), waitForNextDelay: false);
+
+        // assert
+        worker.ReadCalls.ShouldBe(1);
+
+        // act
+        await harness.AdvanceAndWaitAsync(TimeSpan.FromMilliseconds(1), waitForNextDelay: true);
+
+        // assert
+        worker.ReadCalls.ShouldBe(2);
+        await worker.StopAsync(cancellation.Token);
+    }
+
+    [Fact]
+    public async Task RelayLoop_ShutdownWhileWaitingAfterASuccessfulPass_ExitsCleanlyWithoutFailureLogs()
+    {
+        // arrange
+        await using var harness = OutboxRelayHarness.Create(new Dictionary<string, string?>
+        {
+            [$"{OutboxRelayOptions.SectionName}:PollInterval"] = "00:00:10",
+        });
+        var worker = harness.CreateScriptedWorker();
+        using var cancellation = new CancellationTokenSource();
+        await worker.StartAsync(cancellation.Token);
+        await harness.WaitForScheduledDelayAsync();
+
+        // act
+        await worker.StopAsync(cancellation.Token);
+
+        // assert
+        harness.Logs.Entries.ShouldBeEmpty();
+        harness.Services.GetRequiredService<OutboxRelayState>().Current.Lifecycle
+            .ShouldBe(OutboxRelayLifecycle.Stopped);
+    }
+
+    [Fact]
+    public void WakeSignal_ManyNotifiesCollapseIntoOneConsumableSignal()
+    {
+        // arrange
+        using var wakeSignal = new OutboxRelayWakeSignal();
+
+        // act
+        wakeSignal.Notify();
+        wakeSignal.Notify();
+        wakeSignal.Notify();
+
+        // assert
+        wakeSignal.TryConsume().ShouldBeTrue();
+        wakeSignal.TryConsume().ShouldBeFalse();
+    }
+
+    [Fact]
+    public void WakeSignal_NotifyAfterDispose_DoesNotThrow()
+    {
+        // arrange
+        var wakeSignal = new OutboxRelayWakeSignal();
+        wakeSignal.Dispose();
+
+        // act
+        var act = () => wakeSignal.Notify();
+
+        // assert
+        act.ShouldNotThrow();
+    }
+
+    [Fact]
     public async Task RelayPass_PublishTimeoutFailsTheRowButShutdownDoesNot()
     {
         // arrange
@@ -482,6 +719,17 @@ public sealed class OutboxRelayHostedServiceTests
         await worker.StopAsync(cancellation.Token);
     }
 
+    private static async Task WaitForReadCallsAsync(ScriptedOutboxRelayWorker worker, int expected)
+    {
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+        while (worker.ReadCalls < expected && elapsed.Elapsed < TimeSpan.FromSeconds(5))
+        {
+            await Task.Yield();
+        }
+
+        worker.ReadCalls.ShouldBe(expected);
+    }
+
     private static void assertAllowlisted(
         IEnumerable<RecordedLogEntry> entries,
         IReadOnlyCollection<string> forbiddenValues)
@@ -523,8 +771,9 @@ public sealed class OutboxRelayHostedServiceTests
         IEnrichmentQueue queue,
         OutboxRelayState state,
         OutboxRelayMetrics metrics,
+        OutboxRelayWakeSignal wakeSignal,
         ILogger<OutboxRelayHostedService> logger)
-        : OutboxRelayHostedService(scopeFactory, options, timeProvider, queue, state, metrics, logger)
+        : OutboxRelayHostedService(scopeFactory, options, timeProvider, queue, state, metrics, wakeSignal, logger)
     {
         private readonly ConcurrentQueue<long> savedRows = new();
         private readonly ConcurrentQueue<IServiceProvider> scopedProviders = new();

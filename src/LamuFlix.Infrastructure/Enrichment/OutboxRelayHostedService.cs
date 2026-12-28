@@ -41,6 +41,8 @@ internal readonly record struct OutboxRelayCleanupCompletion(OutboxRelayCleanupR
 
 internal readonly record struct OutboxRelayBacklogSample(long PendingCount, DateTimeOffset? OldestPendingCreatedAt);
 
+internal readonly record struct OutboxRelayPassDetail(OutboxRelayPassResult Outcome, int HandledCount);
+
 public partial class OutboxRelayHostedService(
     IServiceScopeFactory scopeFactory,
     IOptions<OutboxRelayOptions> options,
@@ -48,6 +50,7 @@ public partial class OutboxRelayHostedService(
     IEnrichmentQueue queue,
     OutboxRelayState state,
     OutboxRelayMetrics metrics,
+    OutboxRelayWakeSignal wakeSignal,
     ILogger<OutboxRelayHostedService> logger) : BackgroundService
 {
     private const string ReadCategory = "read";
@@ -70,8 +73,8 @@ public partial class OutboxRelayHostedService(
             var nextCleanupDueAt = timeProvider.GetUtcNow();
             while (!stoppingToken.IsCancellationRequested)
             {
-                var outcome = await RunPassAsync(stoppingToken);
-                if (outcome == OutboxRelayPassResult.Shutdown)
+                var pass = await RunPassDetailAsync(stoppingToken);
+                if (pass.Outcome == OutboxRelayPassResult.Shutdown)
                 {
                     break;
                 }
@@ -83,8 +86,8 @@ public partial class OutboxRelayHostedService(
                 }
 
                 nextCleanupDueAt = nextDue.Value;
-                var delay = NextDelay(outcome, ref consecutiveFailures);
-                if (!await DelayAsync(delay, stoppingToken))
+                var delay = NextDelay(pass, ref consecutiveFailures);
+                if (!await WaitAfterPassAsync(delay, pass.Outcome, stoppingToken))
                 {
                     break;
                 }
@@ -125,16 +128,64 @@ public partial class OutboxRelayHostedService(
         return timeProvider.GetUtcNow() + options.Value.CleanupInterval;
     }
 
-    private TimeSpan NextDelay(OutboxRelayPassResult outcome, ref int consecutiveFailures)
+    private TimeSpan NextDelay(OutboxRelayPassDetail pass, ref int consecutiveFailures)
     {
-        if (outcome == OutboxRelayPassResult.Succeeded)
+        if (pass.Outcome == OutboxRelayPassResult.Succeeded)
         {
             consecutiveFailures = 0;
-            return options.Value.PollInterval;
+            return pass.HandledCount >= options.Value.BatchSize ? TimeSpan.Zero : options.Value.PollInterval;
         }
 
         consecutiveFailures++;
         return FailureDelay(consecutiveFailures);
+    }
+
+    private async Task<bool> WaitAfterPassAsync(
+        TimeSpan delay,
+        OutboxRelayPassResult outcome,
+        CancellationToken stoppingToken)
+    {
+        if (delay == TimeSpan.Zero)
+        {
+            wakeSignal.TryConsume();
+            return true;
+        }
+
+        if (outcome != OutboxRelayPassResult.Succeeded)
+        {
+            wakeSignal.TryConsume();
+            return await DelayAsync(delay, stoppingToken);
+        }
+
+        if (wakeSignal.TryConsume())
+        {
+            return true;
+        }
+
+        return await DelayOrWakeAsync(delay, stoppingToken);
+    }
+
+    private async Task<bool> DelayOrWakeAsync(TimeSpan delay, CancellationToken stoppingToken)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        var delayTask = Task.Delay(delay, timeProvider, linked.Token);
+        var wakeTask = wakeSignal.WaitAsync(linked.Token);
+        await Task.WhenAny(delayTask, wakeTask);
+        await linked.CancelAsync();
+        await ObserveAsync(delayTask);
+        await ObserveAsync(wakeTask);
+        return !stoppingToken.IsCancellationRequested;
+    }
+
+    private static async Task ObserveAsync(Task task)
+    {
+        try
+        {
+            await task;
+        }
+        catch (OperationCanceledException)
+        {
+        }
     }
 
     private async Task<bool> DelayAsync(TimeSpan delay, CancellationToken stoppingToken)
@@ -150,10 +201,17 @@ public partial class OutboxRelayHostedService(
         }
     }
 
-    internal async Task<OutboxRelayPassResult> RunPassAsync(CancellationToken stoppingToken)
+    internal async Task<OutboxRelayPassResult> RunPassAsync(CancellationToken stoppingToken) =>
+        (await RunPassDetailAsync(stoppingToken)).Outcome;
+
+    private async Task<OutboxRelayPassDetail> RunPassDetailAsync(CancellationToken stoppingToken)
     {
         var publishedCount = 0;
-        var (outcome, backlog) = await ExecutePassAsync(stoppingToken, () => publishedCount++);
+        var handledCount = 0;
+        var (outcome, backlog) = await ExecutePassAsync(
+            stoppingToken,
+            () => publishedCount++,
+            () => handledCount++);
 
         if (publishedCount > 0)
         {
@@ -170,7 +228,7 @@ public partial class OutboxRelayHostedService(
             state.RecordPassSucceeded(sample.PendingCount, sample.OldestPendingCreatedAt, timeProvider.GetUtcNow());
         }
 
-        return outcome;
+        return new OutboxRelayPassDetail(outcome, handledCount);
     }
 
     internal virtual async Task<OutboxRelayBacklogSample> SampleBacklogAsync(CancellationToken cancellationToken)
@@ -190,7 +248,8 @@ public partial class OutboxRelayHostedService(
 
     private async Task<(OutboxRelayPassResult Outcome, OutboxRelayBacklogSample? Backlog)> ExecutePassAsync(
         CancellationToken stoppingToken,
-        Action onRowPublished)
+        Action onRowPublished,
+        Action onRowHandled)
     {
         try
         {
@@ -227,6 +286,11 @@ public partial class OutboxRelayHostedService(
                 if (outcome == OutboxRowRelayResult.Published)
                 {
                     onRowPublished();
+                    onRowHandled();
+                }
+                else if (outcome == OutboxRowRelayResult.Poisoned)
+                {
+                    onRowHandled();
                 }
             }
 

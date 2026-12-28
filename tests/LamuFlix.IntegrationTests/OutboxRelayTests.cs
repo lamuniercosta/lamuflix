@@ -488,6 +488,68 @@ public sealed class OutboxRelayTests(PostgresFixture postgres, RabbitMqFixture r
     }
 
     [Fact]
+    public async Task AddedFilm_IsPublishedBeforeTheNextPoll_WhenTheRelayIsWaitingWithTheDefaultPollInterval()
+    {
+        // arrange
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var folder = new LibraryPath("wake-import");
+        scanner.Scan(folder).Returns(new ScannedMovie(
+            new LibraryPath("wake-import/file"),
+            "Wake import",
+            new MediaFormat("mkv"),
+            null,
+            1024L));
+        await using var provider = CreateRelayProvider(new Dictionary<string, string?>
+        {
+            [$"{OutboxRelayOptions.SectionName}:PollInterval"] = "00:00:10",
+        });
+        var worker = CreateWorker(provider);
+        using var stopping = new CancellationTokenSource();
+        await worker.StartAsync(stopping.Token);
+        try
+        {
+            await worker.FirstPassSampled.WaitAsync(cancellationToken);
+            var publishLimit = TimeSpan.FromSeconds(5);
+            var wakeSignal = provider.GetRequiredService<OutboxRelayWakeSignal>();
+            var arrival = System.Diagnostics.Stopwatch.StartNew();
+
+            // act
+            MovieId movieId;
+            await using (var handlerContext = postgres.CreateMigratedContext())
+            {
+                var handler = new ImportMovieFolderCommandHandler(
+                    scanner,
+                    NewRepository(handlerContext, wakeSignal),
+                    new EfEnrichmentOutbox(handlerContext, TimeProvider.System),
+                    Options.Create(new LibraryOptions { RootPath = LibraryRoot }));
+                movieId = await handler.HandleAsync(new ImportMovieFolderCommand(folder), cancellationToken);
+            }
+
+            EnrichmentRequested? delivered = null;
+            while (arrival.Elapsed < publishLimit && delivered is null)
+            {
+                var result = await probe.PollGetAsync(RabbitMqTopology.RequestedQueue, cancellationToken);
+                if (result is not null)
+                {
+                    delivered = JsonSerializer.Deserialize<EnrichmentRequested>(result.Body.Span, SerializerOptions);
+                }
+                else
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(20), cancellationToken);
+                }
+            }
+
+            // assert
+            delivered.ShouldNotBeNull().MovieId.ShouldBe(movieId);
+            arrival.Elapsed.ShouldBeLessThan(publishLimit);
+        }
+        finally
+        {
+            await worker.StopAsync(stopping.Token);
+        }
+    }
+
+    [Fact]
     public void CutoverHostComposition_RetainsTheSweeper()
     {
         // arrange
@@ -532,13 +594,14 @@ public sealed class OutboxRelayTests(PostgresFixture postgres, RabbitMqFixture r
             new EfEnrichmentOutbox(context, TimeProvider.System),
             Options.Create(new LibraryOptions { RootPath = LibraryRoot }));
 
-    private static EfMovieRepository NewRepository(LamuFlixDbContext context) =>
+    private static EfMovieRepository NewRepository(LamuFlixDbContext context, OutboxRelayWakeSignal? wakeSignal = null) =>
         new(
             context,
             TimeProvider.System,
             Options.Create(new EnrichmentOptions { ClaimLease = TimeSpan.FromSeconds(5) }),
             new RecordingEnrichmentStatusNotifier(),
-            NullLogger<EfMovieRepository>.Instance);
+            NullLogger<EfMovieRepository>.Instance,
+            outboxWakeSignal: wakeSignal);
 
     private static ScriptedOutboxRelayWorker CreateWorker(ServiceProvider provider) =>
         ActivatorUtilities.CreateInstance<ScriptedOutboxRelayWorker>(provider);
@@ -700,15 +763,26 @@ public sealed class OutboxRelayTests(PostgresFixture postgres, RabbitMqFixture r
         IEnrichmentQueue queue,
         OutboxRelayState state,
         OutboxRelayMetrics metrics,
+        OutboxRelayWakeSignal wakeSignal,
         ILogger<OutboxRelayHostedService> logger)
-        : OutboxRelayHostedService(scopeFactory, options, timeProvider, queue, state, metrics, logger)
+        : OutboxRelayHostedService(scopeFactory, options, timeProvider, queue, state, metrics, wakeSignal, logger)
     {
         private readonly ConcurrentQueue<long> savedRowIds = new();
+        private readonly TaskCompletionSource firstPassSampled = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int saveCalls;
 
         public Func<OutboxMessageRecord, int, Task>? SaveFault { get; set; }
 
         public IReadOnlyCollection<long> SavedRowIds => [.. savedRowIds];
+
+        public Task FirstPassSampled => firstPassSampled.Task;
+
+        internal override async Task<OutboxRelayBacklogSample> SampleBacklogAsync(CancellationToken cancellationToken)
+        {
+            var sample = await base.SampleBacklogAsync(cancellationToken);
+            firstPassSampled.TrySetResult();
+            return sample;
+        }
 
         internal override async Task SaveMarkerAsync(
             IServiceProvider scopedProvider,
