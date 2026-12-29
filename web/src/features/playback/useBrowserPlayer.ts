@@ -15,6 +15,12 @@ import {
 } from './playerCopy';
 import { attachHlsPlaylist, type HlsAttachment } from './hlsAdapter';
 import { discoverHlsPlaylist, prepareDeadlineReached } from './hlsDiscovery';
+import {
+  playedStepSeconds,
+  reconnectDelayMs,
+  reconnectDownBudgetReached,
+  reconnectPlayedReached,
+} from './reconnectBackoff';
 
 export type PlayerStatus =
   | 'loading'
@@ -44,11 +50,45 @@ interface PlaybackContinuity {
   volume: number;
   muted: boolean;
   rate: number;
+  forceSeek?: boolean;
 }
 
 interface ContinuitySnapshot {
   continuity: PlaybackContinuity;
   movieId: number | string | undefined;
+}
+
+interface ReconnectState {
+  active: boolean;
+  waitedMs: number;
+  step: number;
+  timer: number | null;
+  downStartedAt: number | null;
+  downMs: number;
+  reconnected: boolean;
+  playedSeconds: number;
+  lastTime: number | null;
+  movieId: number | string | undefined;
+  streamUrl: string;
+}
+
+function inactiveReconnect(
+  movieId: number | string | undefined,
+  streamUrl: string | undefined,
+): ReconnectState {
+  return {
+    active: false,
+    waitedMs: 0,
+    step: 0,
+    timer: null,
+    downStartedAt: null,
+    downMs: 0,
+    reconnected: false,
+    playedSeconds: 0,
+    lastTime: null,
+    movieId,
+    streamUrl: streamUrl ?? '',
+  };
 }
 
 interface AudioGraph {
@@ -263,9 +303,16 @@ export function useBrowserPlayer({
   const startingRef = useRef<{ epoch: number; generation: number; percent: number } | null>(null);
   const continuityRef = useRef<ContinuitySnapshot | null>(null);
   const pendingContinuityRef = useRef<ContinuitySnapshot | null>(null);
-  const pendingSeekRef = useRef<{ time: number; generation: number } | null>(null);
+  const pendingSeekRef = useRef<{ time: number; generation: number; force?: boolean } | null>(null);
   const ownedBindingRef = useRef<BoostBinding | null>(null);
   const pendingRecoveryRef = useRef<HTMLVideoElement | null>(null);
+  const hadMetadataRef = useRef(false);
+  const playbackModeRef = useRef<'direct' | 'hls' | null>(null);
+  const statusRef = useRef<PlayerStatus>('loading');
+  const reconnectRef = useRef<ReconnectState>(inactiveReconnect(movieId, streamUrl));
+  const reconnectSavedRef = useRef<ContinuitySnapshot | null>(null);
+  const manualRetryPendingRef = useRef(false);
+  const wasPlayingRef = useRef(false);
 
   useEffect(() => {
     streamUrlRef.current = streamUrl;
@@ -301,11 +348,149 @@ export function useBrowserPlayer({
     diagnosticRef.current = onDiagnostic;
   }, [onDiagnostic]);
 
-  const fail = useCallback((video: HTMLVideoElement | null, generation: number) => {
-    if (generation !== generationRef.current) return;
-    diagnosticRef.current?.(readDiagnostic(video));
-    setStatus('error');
+  useEffect(() => {
+    statusRef.current = status;
+  }, [status]);
+
+  const cancelReconnectTimer = useCallback(() => {
+    const state = reconnectRef.current;
+    if (state.timer !== null) window.clearTimeout(state.timer);
+    state.timer = null;
   }, []);
+
+  const resetReconnect = useCallback(
+    (clearSaved: boolean) => {
+      cancelReconnectTimer();
+      reconnectRef.current = inactiveReconnect(movieIdRef.current, streamUrlRef.current);
+      if (clearSaved) {
+        reconnectSavedRef.current = null;
+        manualRetryPendingRef.current = false;
+      }
+    },
+    [cancelReconnectTimer],
+  );
+
+  const markReconnected = useCallback((video: HTMLVideoElement) => {
+    const state = reconnectRef.current;
+    if (!state.active || state.reconnected) return;
+    state.reconnected = true;
+    if (state.downStartedAt !== null) {
+      state.downMs += Math.max(0, Date.now() - state.downStartedAt);
+      state.downStartedAt = null;
+    }
+    state.playedSeconds = 0;
+    state.lastTime = Number.isFinite(video.currentTime) ? video.currentTime : null;
+  }, []);
+
+  const captureForcedContinuity = useCallback(
+    (
+      video: HTMLVideoElement,
+      options: {
+        paused?: boolean;
+        requireFiniteTime?: boolean;
+        storeReconnectSaved?: boolean;
+      } = {},
+    ): ContinuitySnapshot | null => {
+      const captured = captureContinuity(video);
+      if (options.requireFiniteTime && !Number.isFinite(captured.time)) return null;
+      const continuity: PlaybackContinuity = {
+        ...captured,
+        ...(options.paused !== undefined ? { paused: options.paused } : {}),
+        canSeek: Number.isFinite(captured.time) ? true : captured.canSeek,
+        forceSeek: true,
+      };
+      const snapshot: ContinuitySnapshot = { continuity, movieId: movieIdRef.current };
+      continuityRef.current = snapshot;
+      if (options.storeReconnectSaved) reconnectSavedRef.current = snapshot;
+      return snapshot;
+    },
+    [],
+  );
+
+  const accumulatePlayed = useCallback(
+    (video: HTMLVideoElement) => {
+      const state = reconnectRef.current;
+      if (!state.active) return;
+      if (!state.reconnected || video.paused) {
+        if (Number.isFinite(video.currentTime)) state.lastTime = video.currentTime;
+        return;
+      }
+      state.playedSeconds += playedStepSeconds(
+        state.lastTime,
+        video.currentTime,
+        video.playbackRate,
+      );
+      if (Number.isFinite(video.currentTime)) state.lastTime = video.currentTime;
+      if (reconnectPlayedReached(state.playedSeconds)) resetReconnect(true);
+    },
+    [resetReconnect],
+  );
+
+  useEffect(() => {
+    cancelReconnectTimer();
+    reconnectRef.current = inactiveReconnect(movieId, streamUrl);
+    reconnectSavedRef.current = null;
+    manualRetryPendingRef.current = false;
+    wasPlayingRef.current = false;
+    hadMetadataRef.current = false;
+    playbackModeRef.current = null;
+  }, [streamUrl, movieId, cancelReconnectTimer]);
+
+  useEffect(
+    () => () => {
+      cancelReconnectTimer();
+      reconnectRef.current.active = false;
+    },
+    [cancelReconnectTimer],
+  );
+
+  const scheduleReconnect = useCallback(
+    (video: HTMLVideoElement | null) => {
+      const state = reconnectRef.current;
+      if (!state.active) return false;
+      if (state.timer !== null) return true;
+      if (state.movieId !== movieIdRef.current || state.streamUrl !== streamUrlRef.current) {
+        resetReconnect(true);
+        return false;
+      }
+      const delay = reconnectDelayMs(state.step);
+      const waitedMs = state.waitedMs + delay;
+      state.waitedMs = waitedMs;
+      const downMs =
+        state.downMs +
+        (state.downStartedAt !== null ? Math.max(0, Date.now() - state.downStartedAt) : 0);
+      if (reconnectDownBudgetReached(downMs, waitedMs)) {
+        reconnectRef.current = inactiveReconnect(state.movieId, state.streamUrl);
+        diagnosticRef.current?.(readDiagnostic(video));
+        setStatus('error');
+        return true;
+      }
+      state.step += 1;
+      setStatus(
+        !state.reconnected && reconnectSavedRef.current?.continuity.paused ? 'paused' : 'buffering',
+      );
+      state.timer = window.setTimeout(() => {
+        state.timer = null;
+        if (reconnectRef.current !== state || !state.active) return;
+        if (state.movieId !== movieIdRef.current || state.streamUrl !== streamUrlRef.current)
+          return;
+        setAttempt((current) => current + 1);
+      }, delay);
+      return true;
+    },
+    [resetReconnect],
+  );
+
+  const fail = useCallback(
+    (video: HTMLVideoElement | null, generation: number) => {
+      if (generation !== generationRef.current) return;
+      if (reconnectRef.current.active && scheduleReconnect(video)) return;
+      if (reconnectRef.current.active) return;
+      diagnosticRef.current?.(readDiagnostic(video));
+      setStatus('error');
+    },
+    [scheduleReconnect],
+  );
 
   const requestPlay = useCallback(
     (video: HTMLVideoElement) => {
@@ -345,36 +530,139 @@ export function useBrowserPlayer({
     const video = videoRef.current;
     if (!video) return;
     const isDetaching = () => detachingRef.current;
-    const onPlaying = () => setStatus('playing');
+    wasPlayingRef.current = false;
+    const checkProgress = () => {
+      accumulatePlayed(video);
+    };
+    const onPlay = () => {
+      wasPlayingRef.current = true;
+    };
+    const onPlaying = () => {
+      wasPlayingRef.current = true;
+      const state = reconnectRef.current;
+      const wasReconnecting = state.active && !state.reconnected;
+      if (wasReconnecting) markReconnected(video);
+      else if (state.active && Number.isFinite(video.currentTime)) {
+        state.lastTime = video.currentTime;
+      }
+      if (manualRetryPendingRef.current) {
+        manualRetryPendingRef.current = false;
+        reconnectSavedRef.current = null;
+      }
+      if (wasReconnecting && reconnectSavedRef.current?.continuity.paused) {
+        video.pause();
+        return;
+      }
+      setStatus('playing');
+    };
+    const onLoadedMetadata = () => {
+      hadMetadataRef.current = true;
+      const state = reconnectRef.current;
+      const saved = reconnectSavedRef.current;
+      if (
+        state.active &&
+        !state.reconnected &&
+        saved?.continuity.paused &&
+        Number.isFinite(video.currentTime) &&
+        Math.abs(video.currentTime - saved.continuity.time) < 0.01
+      ) {
+        markReconnected(video);
+      }
+    };
+    const onSeeking = () => {
+      const state = reconnectRef.current;
+      if (!state.active || state.reconnected) return;
+      if (!Number.isFinite(video.currentTime)) return;
+      const saved = reconnectSavedRef.current;
+      if (!saved || saved.movieId !== movieIdRef.current) return;
+      const snapshot: ContinuitySnapshot = {
+        continuity: { ...saved.continuity, time: video.currentTime },
+        movieId: saved.movieId,
+      };
+      reconnectSavedRef.current = snapshot;
+      continuityRef.current = snapshot;
+    };
     const onBuffering = () =>
       setStatus((current) =>
         current === 'playing' || current === 'loading' ? 'buffering' : current,
       );
     const onPause = () => {
+      if (!video.error) wasPlayingRef.current = false;
       if (isDetaching()) return;
+      if (video.error) return;
+      const state = reconnectRef.current;
+      if (state.active && !state.reconnected) return;
       setStatus((current) => (current === 'ended' || current === 'error' ? current : 'paused'));
     };
     const onEnded = () => setStatus('ended');
     const onError = () => {
       if (isDetaching()) return;
-      diagnosticRef.current?.(readDiagnostic(video));
+      const diagnostic = readDiagnostic(video);
+      if (reconnectRef.current.active) {
+        const state = reconnectRef.current;
+        if (state.reconnected) {
+          captureForcedContinuity(video, {
+            paused: wasPlayingRef.current ? false : undefined,
+            storeReconnectSaved: true,
+          });
+          state.reconnected = false;
+          state.playedSeconds = 0;
+          state.lastTime = null;
+          state.downStartedAt = Date.now();
+        }
+        scheduleReconnect(video);
+        return;
+      }
+      const hadMetadata = hadMetadataRef.current || video.readyState >= 1;
+      if (diagnostic.mediaErrorCode === 2 && hadMetadata && playbackModeRef.current !== 'hls') {
+        captureForcedContinuity(video, {
+          paused: wasPlayingRef.current ? false : undefined,
+          storeReconnectSaved: true,
+        });
+        const downStartedAt = Date.now();
+        reconnectRef.current = {
+          active: true,
+          waitedMs: 0,
+          step: 0,
+          timer: null,
+          downStartedAt,
+          downMs: 0,
+          reconnected: false,
+          playedSeconds: 0,
+          lastTime: null,
+          movieId: movieIdRef.current,
+          streamUrl: streamUrlRef.current,
+        };
+        diagnosticRef.current?.(diagnostic);
+        scheduleReconnect(video);
+        return;
+      }
+      diagnosticRef.current?.(diagnostic);
       setStatus('error');
     };
+    video.addEventListener('play', onPlay);
     video.addEventListener('playing', onPlaying);
+    video.addEventListener('loadedmetadata', onLoadedMetadata);
+    video.addEventListener('timeupdate', checkProgress);
     video.addEventListener('waiting', onBuffering);
     video.addEventListener('stalled', onBuffering);
     video.addEventListener('pause', onPause);
     video.addEventListener('ended', onEnded);
     video.addEventListener('error', onError);
+    video.addEventListener('seeking', onSeeking);
     return () => {
+      video.removeEventListener('play', onPlay);
       video.removeEventListener('playing', onPlaying);
+      video.removeEventListener('loadedmetadata', onLoadedMetadata);
+      video.removeEventListener('timeupdate', checkProgress);
       video.removeEventListener('waiting', onBuffering);
       video.removeEventListener('stalled', onBuffering);
       video.removeEventListener('pause', onPause);
       video.removeEventListener('ended', onEnded);
       video.removeEventListener('error', onError);
+      video.removeEventListener('seeking', onSeeking);
     };
-  }, [elementKey]);
+  }, [elementKey, accumulatePlayed, captureForcedContinuity, markReconnected, scheduleReconnect]);
 
   useLayoutEffect(() => {
     const element = videoRef.current;
@@ -403,7 +691,18 @@ export function useBrowserPlayer({
     let retryTimer: number | null = null;
     let preparingSince = 0;
     detachingRef.current = false;
-    setStatus('loading');
+    hadMetadataRef.current = false;
+    playbackModeRef.current = null;
+    setStatus(
+      reconnectRef.current.active
+        ? !reconnectRef.current.reconnected && reconnectSavedRef.current?.continuity.paused
+          ? 'paused'
+          : 'buffering'
+        : 'loading',
+    );
+    if (reconnectRef.current.active && reconnectSavedRef.current) {
+      continuityRef.current = reconnectSavedRef.current;
+    }
     const snapshot = continuityRef.current;
     continuityRef.current = null;
     if (snapshot) {
@@ -425,7 +724,13 @@ export function useBrowserPlayer({
       pendingSeekRef.current = null;
       try {
         const ranges = video.seekable;
-        if (!ranges || ranges.length === 0) return;
+        if (!ranges || ranges.length === 0) {
+          if (pendingSeek.force) {
+            video.currentTime = pendingSeek.time;
+            if (continuity?.paused) markReconnected(video);
+          }
+          return;
+        }
         let inRange = false;
         for (let index = 0; index < ranges.length; index += 1) {
           const start = ranges.start(index);
@@ -438,6 +743,7 @@ export function useBrowserPlayer({
         }
         if (!inRange) return;
         video.currentTime = pendingSeek.time;
+        if (continuity?.paused) markReconnected(video);
       } catch {
         return;
       }
@@ -445,10 +751,11 @@ export function useBrowserPlayer({
 
     const startDirectPlayback = () => {
       if (!isCurrent()) return;
+      playbackModeRef.current = 'direct';
       video.setAttribute('src', streamUrl);
       video.load();
       if (continuity?.canSeek) {
-        pendingSeekRef.current = { time: continuity.time, generation };
+        pendingSeekRef.current = { time: continuity.time, generation, force: continuity.forceSeek };
       } else {
         pendingSeekRef.current = null;
         video.currentTime = 0;
@@ -468,6 +775,7 @@ export function useBrowserPlayer({
 
     const startHlsPlayback = async (playlistUrl: string) => {
       if (!isCurrent()) return;
+      playbackModeRef.current = 'hls';
       const attached = await attachHlsPlaylist({
         video,
         playlistUrl,
@@ -498,6 +806,10 @@ export function useBrowserPlayer({
             startDirectPlayback();
             return;
           case 'preparing': {
+            if (reconnectRef.current.active) {
+              fail(video, generation);
+              return;
+            }
             setStatus('preparing');
             if (preparingSince === 0) preparingSince = Date.now();
             if (prepareDeadlineReached(preparingSince, Date.now())) {
@@ -533,7 +845,7 @@ export function useBrowserPlayer({
       video.removeAttribute('src');
       video.load();
     };
-  }, [streamUrl, attempt, elementKey, requestPlay, movieId, fail]);
+  }, [streamUrl, attempt, elementKey, requestPlay, movieId, fail, markReconnected]);
 
   const applySelection = useCallback(
     (requested: number) => {
@@ -727,13 +1039,50 @@ export function useBrowserPlayer({
   );
 
   const retry = useCallback(() => {
+    resetReconnect(false);
+    if (reconnectSavedRef.current) manualRetryPendingRef.current = true;
+    if (!continuityRef.current && statusRef.current === 'error') {
+      const saved = reconnectSavedRef.current;
+      if (saved && saved.movieId === movieIdRef.current) {
+        continuityRef.current = {
+          continuity: { ...saved.continuity, paused: false },
+          movieId: saved.movieId,
+        };
+      } else {
+        const video = videoRef.current;
+        const hadMetadata = hadMetadataRef.current || (video?.readyState ?? 0) >= 1;
+        if (video && hadMetadata) {
+          captureForcedContinuity(video, { paused: false, requireFiniteTime: true });
+        }
+      }
+    } else if (continuityRef.current) {
+      continuityRef.current = {
+        continuity: { ...continuityRef.current.continuity, paused: false },
+        movieId: continuityRef.current.movieId,
+      };
+    }
     setStatus('loading');
     setAttempt((current) => current + 1);
-  }, []);
+  }, [captureForcedContinuity, resetReconnect]);
 
   const togglePlay = useCallback(() => {
     const video = videoRef.current;
     if (!video) return;
+    const reconnectState = reconnectRef.current;
+    if (reconnectState.active && !reconnectState.reconnected) {
+      const saved = reconnectSavedRef.current;
+      if (saved && saved.movieId === movieIdRef.current) {
+        const paused = !saved.continuity.paused;
+        const updated: ContinuitySnapshot = {
+          continuity: { ...saved.continuity, paused },
+          movieId: saved.movieId,
+        };
+        reconnectSavedRef.current = updated;
+        continuityRef.current = updated;
+        setStatus(paused ? 'paused' : 'buffering');
+        return;
+      }
+    }
     if (status === 'error') return;
     if (status === 'ended') {
       retry();
@@ -749,6 +1098,30 @@ export function useBrowserPlayer({
   const seekBy = useCallback((delta: number) => {
     const video = videoRef.current;
     if (!video) return;
+    const reconnectState = reconnectRef.current;
+    if (reconnectState.active && !reconnectState.reconnected) {
+      const saved = reconnectSavedRef.current;
+      if (!saved || saved.movieId !== movieIdRef.current) return;
+      if (!Number.isFinite(saved.continuity.time) || !Number.isFinite(delta)) return;
+      let target = saved.continuity.time + delta;
+      try {
+        const ranges = video.seekable;
+        if (ranges && ranges.length > 0) {
+          const valid = validSeekableRanges(ranges);
+          if (valid.length > 0) target = clampToSeekable(target, valid);
+        }
+      } catch {
+        return;
+      }
+      target = Math.max(0, target);
+      const updated: ContinuitySnapshot = {
+        continuity: { ...saved.continuity, time: target },
+        movieId: saved.movieId,
+      };
+      reconnectSavedRef.current = updated;
+      continuityRef.current = updated;
+      return;
+    }
     try {
       const ranges = video.seekable;
       if (!ranges || ranges.length === 0) return;

@@ -30,10 +30,13 @@ Assert-Case 'a missing asset is a plain 404, not the SPA shell' ($conf -match '(
 Assert-Case 'the one-year asset header is not sent on errors such as 404' ((-not ($conf -match 'add_header Cache-Control "public, max-age=31536000, immutable" always')) -and (-not ($conf -match 'immutable" always')))
 Assert-Case 'index.html is not cached' ($conf -match '(?s)location = /index\.html \{[^}]*add_header Cache-Control "no-cache"')
 Assert-Case 'SPA routes still fall back to index.html' ($conf -match 'try_files \$uri \$uri/ /index\.html;')
-Assert-Case 'the local-play deny is preserved' ($conf -match '(?s)location ~\* \^/api/movies/')
+Assert-Case 'the local-play deny is preserved' ($conf -match '(?s)location ~\* \^/api/movies/\[\^/\]\+/play/\?\$ \{\s*return 403;')
 Assert-Case 'the API upstream is unchanged' ($conf -match 'proxy_pass http://api:8080;')
-Assert-Case 'the /api/ timeouts are preserved' (($conf -match 'proxy_connect_timeout 10s;') -and ($conf -match 'proxy_send_timeout 360s;') -and ($conf -match 'proxy_read_timeout 360s;'))
+Assert-Case 'the /api/ timeouts are preserved' ($conf -match '(?s)location /api/ \{[^}]*proxy_connect_timeout 10s;[^}]*proxy_send_timeout 360s;[^}]*proxy_read_timeout 360s;')
 Assert-Case 'the /hubs/ timeout is preserved' ($conf -match 'proxy_read_timeout 3600s;')
+Assert-Case 'stream paths disable proxy buffering' ($conf -match '(?s)location ~\* \^/api/movies/\[\^/\]\+/stream/\?\$ \{[^}]*proxy_buffering off;')
+Assert-Case 'stream paths have a 30s read timeout' ($conf -match '(?s)location ~\* \^/api/movies/\[\^/\]\+/stream/\?\$ \{[^}]*proxy_pass http://api:8080;[^}]*proxy_connect_timeout 10s;[^}]*proxy_send_timeout 360s;[^}]*proxy_read_timeout 30s;')
+Assert-Case 'HLS paths are not covered by the unbuffered stream block' (-not ($conf -match 'location ~\* \^/api/movies/\[\^/\]\+/stream\(/'))
 
 $failures = Get-CaseFailureCount
 Write-Host ''
