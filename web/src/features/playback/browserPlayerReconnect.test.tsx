@@ -14,6 +14,7 @@ import {
   retryLabel,
 } from './playerCopy';
 
+const realSetTimeout = globalThis.setTimeout;
 const STREAM = '/api/movies/1/stream';
 const STREAM2 = '/api/movies/2/stream';
 let media: MediaStubHandle;
@@ -122,10 +123,20 @@ async function advance(ms: number): Promise<void> {
   });
 }
 
+async function realDelay(ms: number): Promise<void> {
+  await new Promise((resolve) => realSetTimeout(resolve, ms));
+}
+
 async function advanceToNextSource(ms: number, expected: number, source = STREAM): Promise<void> {
+  const deadline = performance.now() + 4000;
   await advance(ms);
-  for (let step = 0; step < 20 && srcCount(source) !== expected; step += 1) {
+  for (
+    let step = 0;
+    step < 60 && srcCount(source) !== expected && performance.now() < deadline;
+    step += 1
+  ) {
     await advance(1000);
+    await realDelay(10);
   }
   vi.useRealTimers();
   await waitFor(() => expect(srcCount(source)).toBe(expected));
@@ -241,24 +252,32 @@ describe('BrowserPlayer network reconnect', () => {
       element.dispatchEvent(new Event('error'));
     });
 
+    let answers = 0;
     server.use(
-      http.get('*/api/movies/:id/stream/hls/index.m3u8', () =>
-        HttpResponse.json(
+      http.get('*/api/movies/:id/stream/hls/index.m3u8', () => {
+        answers += 1;
+        return HttpResponse.json(
           { type: '/problems/stream-generation-failed', status: 500 },
           { status: 500 },
-        ),
-      ),
+        );
+      }),
     );
     await advance(1000);
-    vi.useRealTimers();
-    await flush();
+    const answerDeadline = performance.now() + 4000;
+    while (answers === 0 && performance.now() < answerDeadline) {
+      await realDelay(10);
+      await advance(100);
+    }
+    expect(answers).toBe(1);
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByText(LOADING_COPY)).toBeInTheDocument();
     expect(srcCount()).toBe(1);
 
+    await advance(1000);
+    expect(srcCount()).toBe(1);
+
     server.resetHandlers();
-    fakeTimers();
-    await advanceToNextSource(2000, 2);
+    await advanceToNextSource(1000, 2);
     element.dispatchEvent(new Event('loadedmetadata'));
     expect(element.currentTime).toBe(20);
   });
