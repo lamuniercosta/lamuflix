@@ -322,7 +322,7 @@ public sealed partial class TmdbMetadataProvider(
             return Failure(EnrichmentFailureCategory.InvalidResponse);
         }
 
-        var fetch = await FetchAsync(BuildDetailsUri(movieId), RequestKind.Details, ct);
+        var fetch = await FetchAsync(BuildEnrichedDetailsUri(movieId), RequestKind.Details, ct);
         if (fetch is Fetch.Rejected rejected)
         {
             return rejected.Failure;
@@ -342,7 +342,7 @@ public sealed partial class TmdbMetadataProvider(
             return Failure(EnrichmentFailureCategory.InvalidResponse);
         }
 
-        var signals = await FetchSignalsAsync(movieId, metadata.CollectionId is not null, ct);
+        var signals = await FetchSignalsAsync(body, movieId, metadata.CollectionId is not null, ct);
         var trailerKey = await FetchTrailerKeyAsync(movieId, body.OriginalLanguage, ct);
         return new MetadataLookupResult.Found(
             metadata
@@ -355,11 +355,14 @@ public sealed partial class TmdbMetadataProvider(
 
     private async Task<string?> FetchTrailerKeyAsync(int movieId, string? originalLanguage, CancellationToken ct)
     {
+        var tasks = RequestedVideoLanguages(originalLanguage)
+            .Select(language => ReadVideosAsync(movieId, language, ct))
+            .ToArray();
+        var results = await Task.WhenAll(tasks);
         var candidates = new List<TrailerCandidate>();
-        foreach (var language in RequestedVideoLanguages(originalLanguage))
+        foreach (var videos in results)
         {
-            ct.ThrowIfCancellationRequested();
-            if (await ReadVideosAsync(movieId, language, ct) is { } videos)
+            if (videos is not null)
             {
                 candidates.AddRange(videos);
             }
@@ -597,6 +600,14 @@ public sealed partial class TmdbMetadataProvider(
 
     private Uri BuildDetailsUri(int movieId) =>
         ComposeUri(string.Concat("movie/", movieId.ToString(CultureInfo.InvariantCulture), QueryKey()));
+
+    private Uri BuildEnrichedDetailsUri(int movieId) =>
+        ComposeUri(
+            string.Concat(
+                "movie/",
+                movieId.ToString(CultureInfo.InvariantCulture),
+                QueryKey(),
+                "&append_to_response=keywords,credits,recommendations"));
 
     private Uri BuildFindUri(ImdbId imdbId) =>
         ComposeUri(

@@ -49,6 +49,27 @@ public sealed class SharedProviderFixtureTests
     }
 
     [Fact]
+    public async Task TmdbSharedMapping_ServesCombinedDetailsBody()
+    {
+        // arrange
+        using var server = LoopbackWireMock.Start();
+        LoopbackWireMock.ApplyMappings(server, "tmdb");
+        // ReSharper disable once ShortLivedHttpClient - the loopback server and this client live for one test.
+        using var client = new HttpClient();
+        client.BaseAddress = new Uri(server.Urls[0]);
+
+        // act
+        var response = await client.GetAsync(
+            "/movie/603?api_key=alternate-synthetic-key&append_to_response=keywords%2Ccredits%2Crecommendations",
+            TestContext.Current.CancellationToken);
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+
+        // assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        body.ShouldBe(LoopbackWireMock.Body("tmdb", "movie-603-combined"));
+    }
+
+    [Fact]
     public void ReadMappings_ExcludesTmdbCredentialOnlyQueryParameter()
     {
         // arrange

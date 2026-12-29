@@ -379,15 +379,16 @@ public sealed class MetadataProviderTmdbSignalTests(SecondaryMetadataProviderPro
     public async Task FindAsync_EverySignalRequest_ResolvesUnderTheApiVersionWithTheQueryKey()
     {
         // arrange
-        StubFoundMovie();
+        probe.StubFoundLookup(detailsBody: SecondaryMetadataProviderProbe.Fixture("Details", "combined-found.json"));
         var services = probe.BuildServices();
 
         // act
         await FindAsync(services, "The Matrix");
 
         // assert
-        probe.RequestPaths.ShouldBe(["/3/search/movie", "/3/movie/603", KeywordsPath, CreditsPath, RecommendationsPath, VideosPath, VideosPath]);
+        probe.RequestPaths.ShouldBe(["/3/search/movie", "/3/movie/603", VideosPath, VideosPath]);
         probe.QueryValues("api_key").ShouldBe([SecondaryMetadataProviderProbe.SentinelApiKey]);
+        probe.QueryValues("append_to_response").ShouldBe(["keywords", "credits", "recommendations"]);
     }
 
     [Fact]
@@ -424,7 +425,7 @@ public sealed class MetadataProviderTmdbSignalTests(SecondaryMetadataProviderPro
         var services = probe.BuildServices();
         probe.StubPath("/", 200, OmdbFoundBody);
         probe.StubFind("tt0069293", SecondaryMetadataProviderProbe.Fixture("Find", "found.json"));
-        probe.StubDetails(603, SecondaryMetadataProviderProbe.Fixture("Details", "found.json"));
+        probe.StubDetails(603, SecondaryMetadataProviderProbe.Fixture("Details", "combined-found.json"));
         StubSignals();
 
         // act
@@ -437,7 +438,7 @@ public sealed class MetadataProviderTmdbSignalTests(SecondaryMetadataProviderPro
         metadata.CollectionId.ShouldBe(2344);
         metadata.CollectionName.ShouldBe("The Matrix Collection");
         metadata.Signals.ShouldNotBeNull().KeywordAvailability.ShouldBe(SignalAvailability.Available);
-        SecondaryPaths().ShouldBe(["/3/find/tt0069293", "/3/movie/603", KeywordsPath, CreditsPath, RecommendationsPath, VideosPath, VideosPath]);
+        SecondaryPaths().ShouldBe(["/3/find/tt0069293", "/3/movie/603", VideosPath, VideosPath]);
     }
 
     [Theory]
@@ -469,14 +470,14 @@ public sealed class MetadataProviderTmdbSignalTests(SecondaryMetadataProviderPro
         // arrange
         var services = probe.BuildServices();
         probe.StubPath("/", 200, OmdbNotFoundBody);
-        StubFoundMovie();
+        probe.StubFoundLookup(detailsBody: SecondaryMetadataProviderProbe.Fixture("Details", "combined-found.json"));
 
         // act
         var result = await ChainedAsync(services, "The Matrix");
 
         // assert
         Metadata(result).Signals.ShouldNotBeNull().KeywordAvailability.ShouldBe(SignalAvailability.Available);
-        SecondaryPaths().ShouldBe(["/3/search/movie", "/3/movie/603", KeywordsPath, CreditsPath, RecommendationsPath, VideosPath, VideosPath]);
+        SecondaryPaths().ShouldBe(["/3/search/movie", "/3/movie/603", VideosPath, VideosPath]);
     }
 
     [Fact]

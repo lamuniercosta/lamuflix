@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Linq;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using LamuFlix.Core.Domain;
 
@@ -249,7 +250,18 @@ public sealed partial class TmdbMetadataProvider
 
         // ReSharper disable once UnusedAutoPropertyAccessor.Local - populated only by System.Text.Json deserialization.
         [JsonPropertyName("keywords")]
-        public List<KeywordPayload>? Keywords { get; init; }
+        [JsonConverter(typeof(KeywordListJsonConverter))]
+        public KeywordList? Keywords { get; init; }
+
+        // ReSharper disable once UnusedAutoPropertyAccessor.Local - populated only by System.Text.Json deserialization.
+        [JsonPropertyName("credits")]
+        [JsonConverter(typeof(TolerantJsonConverter<AppendedCreditsPayload>))]
+        public AppendedCreditsPayload? Credits { get; init; }
+
+        // ReSharper disable once UnusedAutoPropertyAccessor.Local - populated only by System.Text.Json deserialization.
+        [JsonPropertyName("recommendations")]
+        [JsonConverter(typeof(TolerantJsonConverter<AppendedRecommendationsPayload>))]
+        public AppendedRecommendationsPayload? Recommendations { get; init; }
 
         // ReSharper disable once UnusedAutoPropertyAccessor.Local - populated only by System.Text.Json deserialization.
         [JsonPropertyName("cast")]
@@ -306,6 +318,136 @@ public sealed partial class TmdbMetadataProvider
         // ReSharper disable once UnusedAutoPropertyAccessor.Local - populated only by System.Text.Json deserialization.
         [JsonPropertyName("status_code")]
         public int? StatusCode { get; init; }
+    }
+
+    private sealed class KeywordList
+    {
+        public int? SourceId { get; init; }
+
+        public bool? Success { get; init; }
+
+        public bool HasSourceId { get; init; }
+
+        public List<KeywordPayload>? Keywords { get; init; }
+    }
+
+    private sealed class KeywordListJsonConverter : JsonConverter<KeywordList>
+    {
+        public override KeywordList? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            if (reader.TokenType == JsonTokenType.Null)
+            {
+                return null;
+            }
+
+            using var document = JsonDocument.ParseValue(ref reader);
+            var element = document.RootElement;
+            try
+            {
+                return element.ValueKind switch
+                {
+                    JsonValueKind.Array => new KeywordList
+                    {
+                        Keywords = element.Deserialize<List<KeywordPayload>>(options),
+                    },
+                    JsonValueKind.Object => FromAppended(element.Deserialize<AppendedKeywordsPayload>(options)),
+                    _ => null,
+                };
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+        }
+
+        public override void Write(Utf8JsonWriter writer, KeywordList value, JsonSerializerOptions options) =>
+            JsonSerializer.Serialize(writer, value.Keywords, typeof(List<KeywordPayload>), options);
+
+        private static KeywordList? FromAppended(AppendedKeywordsPayload? payload) =>
+            payload is null
+                ? null
+                : new KeywordList
+                {
+                    SourceId = payload.Id,
+                    Success = payload.Success,
+                    HasSourceId = true,
+                    Keywords = payload.Keywords,
+                };
+    }
+
+    private sealed class TolerantJsonConverter<TPayload> : JsonConverter<TPayload>
+        where TPayload : class
+    {
+        public override TPayload? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            if (reader.TokenType == JsonTokenType.Null)
+            {
+                return null;
+            }
+
+            using var document = JsonDocument.ParseValue(ref reader);
+            var element = document.RootElement;
+            try
+            {
+                return element.Deserialize<TPayload>(options);
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+        }
+
+        public override void Write(Utf8JsonWriter writer, TPayload value, JsonSerializerOptions options) =>
+            JsonSerializer.Serialize(writer, value, typeof(TPayload), options);
+    }
+
+    private sealed class AppendedKeywordsPayload
+    {
+        // ReSharper disable once UnusedAutoPropertyAccessor.Local - populated only by System.Text.Json deserialization.
+        [JsonPropertyName("id")]
+        public int? Id { get; init; }
+
+        // ReSharper disable once UnusedAutoPropertyAccessor.Local - populated only by System.Text.Json deserialization.
+        [JsonPropertyName("success")]
+        public bool? Success { get; init; }
+
+        // ReSharper disable once UnusedAutoPropertyAccessor.Local - populated only by System.Text.Json deserialization.
+        [JsonPropertyName("keywords")]
+        public List<KeywordPayload>? Keywords { get; init; }
+    }
+
+    private sealed class AppendedCreditsPayload
+    {
+        // ReSharper disable once UnusedAutoPropertyAccessor.Local - populated only by System.Text.Json deserialization.
+        [JsonPropertyName("id")]
+        public int? Id { get; init; }
+
+        // ReSharper disable once UnusedAutoPropertyAccessor.Local - populated only by System.Text.Json deserialization.
+        [JsonPropertyName("success")]
+        public bool? Success { get; init; }
+
+        // ReSharper disable once UnusedAutoPropertyAccessor.Local - populated only by System.Text.Json deserialization.
+        [JsonPropertyName("cast")]
+        public List<CastPayload>? Cast { get; init; }
+    }
+
+    private sealed class AppendedRecommendationsPayload
+    {
+        // ReSharper disable once UnusedAutoPropertyAccessor.Local - populated only by System.Text.Json deserialization.
+        [JsonPropertyName("id")]
+        public int? Id { get; init; }
+
+        // ReSharper disable once UnusedAutoPropertyAccessor.Local - populated only by System.Text.Json deserialization.
+        [JsonPropertyName("success")]
+        public bool? Success { get; init; }
+
+        // ReSharper disable once UnusedAutoPropertyAccessor.Local - populated only by System.Text.Json deserialization.
+        [JsonPropertyName("page")]
+        public int? Page { get; init; }
+
+        // ReSharper disable once UnusedAutoPropertyAccessor.Local - populated only by System.Text.Json deserialization.
+        [JsonPropertyName("results")]
+        public List<SearchHit>? Results { get; init; }
     }
 
     private sealed class ExternalIdsResponse

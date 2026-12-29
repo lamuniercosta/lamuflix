@@ -44,7 +44,7 @@ public sealed class SecondaryMetadataProviderResilienceTests(SecondaryMetadataPr
             .WhenStateIs("recovered")
             .RespondWith(Response.Create().WithStatusCode(200)
                 .WithBody(SecondaryMetadataProviderProbe.Fixture("Search", "found.json")));
-        probe.StubDetails(603, SecondaryMetadataProviderProbe.Fixture("Details", "found.json"));
+        probe.StubDetails(603, SecondaryMetadataProviderProbe.Fixture("Details", "combined-found.json"));
         var services = probe.BuildServices();
 
         // act
@@ -52,7 +52,7 @@ public sealed class SecondaryMetadataProviderResilienceTests(SecondaryMetadataPr
 
         // assert
         probe.RequestPaths.ShouldBe(
-            ["/3/search/movie", "/3/search/movie", "/3/movie/603", "/3/movie/603/keywords", "/3/movie/603/credits", "/3/movie/603/recommendations", "/3/movie/603/videos", "/3/movie/603/videos"]);
+            ["/3/search/movie", "/3/search/movie", "/3/movie/603", "/3/movie/603/videos", "/3/movie/603/videos"]);
     }
 
     [Fact]
