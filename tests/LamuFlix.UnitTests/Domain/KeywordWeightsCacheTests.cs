@@ -68,6 +68,23 @@ public sealed class KeywordWeightsCacheTests
     }
 
     [Fact]
+    public void Invalidate_Generation_IncreasesOnEveryInvalidation()
+    {
+        // arrange
+        var cache = new KeywordWeightsCache();
+        var initial = cache.Generation;
+
+        // act
+        cache.Invalidate();
+        var afterFirst = cache.Generation;
+        cache.Invalidate();
+
+        // assert
+        afterFirst.ShouldBe(initial + 1);
+        cache.Generation.ShouldBe(initial + 2);
+    }
+
+    [Fact]
     public async Task GetOrLoadAsync_CancellationDuringStaleRetry_DoesNotPublish()
     {
         var cache = new KeywordWeightsCache();

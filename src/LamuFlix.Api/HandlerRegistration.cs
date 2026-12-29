@@ -78,7 +78,9 @@ internal static class HandlerRegistration
         services.AddScoped<GetRecommendationRowsQueryValidator>();
         services.AddScoped<IValidator<GetRecommendationRowsQuery>>(
             serviceProvider => serviceProvider.GetRequiredService<GetRecommendationRowsQueryValidator>());
-        services.AddHandler<GetRecommendationRowsQueryHandler, GetRecommendationRowsQuery, GetRecommendationRowsResult>();
+        services.AddScoped<GetRecommendationRowsQueryHandler>();
+        services.TryAddSingleton<RecommendationRowsCache>();
+        services.AddHandler<CachingGetRecommendationRowsQueryHandler, GetRecommendationRowsQuery, GetRecommendationRowsResult>();
         services.AddSingleton<OutsideLibraryVisitSnapshotStore>(serviceProvider =>
             new OutsideLibraryVisitSnapshotStore(
                 serviceProvider.GetService<TimeProvider>() ?? TimeProvider.System,

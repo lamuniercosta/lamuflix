@@ -11,6 +11,18 @@ public sealed class KeywordWeightsCache
     private readonly object _stateLock = new();
     private KeywordCounts? _counts;
     private object _stateVersion = new();
+    private long _generation;
+
+    public long Generation
+    {
+        get
+        {
+            lock (_stateLock)
+            {
+                return _generation;
+            }
+        }
+    }
 
     public async Task<KeywordCounts> GetOrLoadAsync(
         Func<CancellationToken, Task<KeywordCounts>> load,
@@ -60,6 +72,7 @@ public sealed class KeywordWeightsCache
         {
             _counts = null;
             _stateVersion = new object();
+            _generation++;
         }
     }
 }

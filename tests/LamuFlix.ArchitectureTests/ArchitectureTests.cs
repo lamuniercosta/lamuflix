@@ -30,7 +30,7 @@ public sealed class ArchitectureTests
     private static readonly Assembly Fixtures = typeof(SealedCommandFixture).Assembly;
 
     private const string PortWhitelistPattern =
-        "^(IMovieRepository|IMovieCatalog|IMetadataProvider|IEnrichmentQueue|IMediaLibraryScanner|ILibraryFolderDiscovery|IMovieFolderImporter|IMediaPlayerLauncher|IRecommendationCandidateSource|IRecommendationProfileSource|IPlaybackHistory|IMovieFeaturesRepository|IEnrichmentOutbox|IEnrichmentStatusNotifier|IOmdbRequestGate|IThumbnailGenerator|ILibraryFileReader|ISubtitleProvider|ISubtitleSidecarStore|IStreamConversionService|ISubtitleDownloadRecordStore|ISubtitleTimingService)$";
+        "^(IMovieRepository|IMovieCatalog|IMetadataProvider|IEnrichmentQueue|IMediaLibraryScanner|ILibraryFolderDiscovery|IMovieFolderImporter|IMediaPlayerLauncher|IRecommendationCandidateSource|IRecommendationProfileSource|IRecommendationRowsVersionSource|IPlaybackHistory|IMovieFeaturesRepository|IEnrichmentOutbox|IEnrichmentStatusNotifier|IOmdbRequestGate|IThumbnailGenerator|ILibraryFileReader|ISubtitleProvider|ISubtitleSidecarStore|IStreamConversionService|ISubtitleDownloadRecordStore|ISubtitleTimingService)$";
 
     private const string HelperNamespacePattern =
         @"(^|[.])(Util|Utils|Utility|Common|Helper|Helpers|Misc)([.]|$)";
