@@ -85,6 +85,53 @@ public sealed class KeywordWeightsCacheTests
     }
 
     [Fact]
+    public async Task GetOrLoadAsync_NullLoad_ThrowsArgumentNullExceptionWithParamName()
+    {
+        // arrange
+        var cache = new KeywordWeightsCache();
+
+        // act / assert
+        // ReSharper disable once NullableWarningSuppressionIsUsed // deliberate null exercises the guard
+        var exception = await Should.ThrowAsync<ArgumentNullException>(
+            () => cache.GetOrLoadAsync(null!, TestContext.Current.CancellationToken));
+        exception.ParamName.ShouldBe("load");
+    }
+
+    [Fact]
+    public async Task GetOrLoadAsync_CancellationDuringStaleLoad_LoopPassThrowsAndDoesNotReload()
+    {
+        // arrange
+        var cache = new KeywordWeightsCache();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var cancellation = new CancellationTokenSource();
+        var calls = 0;
+
+        async Task<KeywordCounts> Load(CancellationToken _)
+        {
+            if (Interlocked.Increment(ref calls) == 1)
+            {
+                entered.SetResult();
+                await release.Task;
+            }
+
+            return new KeywordCounts(0, new Dictionary<string, long>());
+        }
+
+        var read = cache.GetOrLoadAsync(Load, cancellation.Token);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        // act
+        cache.Invalidate();
+        await cancellation.CancelAsync();
+        release.SetResult();
+
+        // assert
+        await Should.ThrowAsync<OperationCanceledException>(() => read);
+        calls.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task GetOrLoadAsync_CancellationDuringStaleRetry_DoesNotPublish()
     {
         var cache = new KeywordWeightsCache();

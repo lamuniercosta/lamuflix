@@ -20,7 +20,8 @@ public sealed class GenreWeightsCacheTests
 
         // act / assert
         // ReSharper disable once NullableWarningSuppressionIsUsed // deliberate null exercises the guard
-        await Should.ThrowAsync<ArgumentNullException>(() => cache.GetOrLoadAsync(null!, ct));
+        var exception = await Should.ThrowAsync<ArgumentNullException>(() => cache.GetOrLoadAsync(null!, ct));
+        exception.ParamName.ShouldBe("load");
     }
 
     [Fact]

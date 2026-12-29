@@ -145,6 +145,90 @@ public sealed class CachingGetRecommendationRowsQueryHandlerTests
         second.Rows.ShouldAllBe(row => row.Key != "bogus");
     }
 
+    [Fact]
+    public async Task Handle_NullQuery_ThrowsArgumentNullExceptionAndDoesNotCallVersionSource()
+    {
+        // arrange
+        var versions = new FakeVersionSource("v1");
+        var handler = NewCachingHandler(CountingCandidates(), versions, new FakeTimeProvider());
+
+        // act / assert
+        // ReSharper disable once NullableWarningSuppressionIsUsed // deliberate null exercises the guard
+        var exception = await Should.ThrowAsync<ArgumentNullException>(
+            () => handler.HandleAsync(null!, CancellationToken.None));
+        exception.ParamName.ShouldBe("query");
+        versions.Calls.ShouldBe(0);
+    }
+
+    [Theory]
+    [InlineData(0, "inner")]
+    [InlineData(1, "versionSource")]
+    [InlineData(2, "cache")]
+    [InlineData(3, "timeProvider")]
+    [InlineData(4, "genreWeightsCache")]
+    [InlineData(5, "keywordWeightsCache")]
+    public async Task Handle_NullDependency_ThrowsArgumentNullExceptionWithMatchingParamName(
+        int nullIndex, string expectedParamName)
+    {
+        // arrange
+        var versions = new FakeVersionSource("v1");
+        var time = new FakeTimeProvider();
+        var genreCache = new GenreWeightsCache();
+        var keywordCache = new KeywordWeightsCache();
+        var handler = new CachingGetRecommendationRowsQueryHandler(
+            nullIndex == 0 ? NullDependency<GetRecommendationRowsQueryHandler>() : NewInner(CountingCandidates(), genreCache, keywordCache),
+            nullIndex == 1 ? NullDependency<IRecommendationRowsVersionSource>() : versions,
+            nullIndex == 2 ? NullDependency<RecommendationRowsCache>() : new RecommendationRowsCache(),
+            nullIndex == 3 ? NullDependency<FakeTimeProvider>() : time,
+            nullIndex == 4 ? NullDependency<GenreWeightsCache>() : genreCache,
+            nullIndex == 5 ? NullDependency<KeywordWeightsCache>() : keywordCache);
+
+        // act / assert
+        var exception = await Should.ThrowAsync<ArgumentNullException>(
+            () => handler.HandleAsync(new GetRecommendationRowsQuery(), CancellationToken.None));
+        exception.ParamName.ShouldBe(expectedParamName);
+        versions.Calls.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Handle_TokenAlreadyCancelled_ThrowsAndDoesNotCallVersionSource()
+    {
+        // arrange
+        var versions = new FakeVersionSource("v1");
+        var handler = NewCachingHandler(CountingCandidates(), versions, new FakeTimeProvider());
+        using var cancellation = new CancellationTokenSource();
+        await cancellation.CancelAsync();
+
+        // act / assert
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => handler.HandleAsync(new GetRecommendationRowsQuery(), cancellation.Token));
+        versions.Calls.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Handle_TokenCancelledWhileVersionIsRead_ThrowsInsteadOfReturningCachedAnswer()
+    {
+        // arrange
+        var candidates = CountingCandidates();
+        var versions = new FakeVersionSource("v1");
+        var handler = NewCachingHandler(candidates, versions, new FakeTimeProvider());
+        _ = await handler.HandleAsync(new GetRecommendationRowsQuery(), CancellationToken.None);
+        var cancellation = new CancellationTokenSource();
+        versions.CancelOnCall = cancellation;
+
+        // act / assert
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => handler.HandleAsync(new GetRecommendationRowsQuery(), cancellation.Token));
+        await candidates.Received(1).GetLibraryFeaturesAsync(Arg.Any<CancellationToken>());
+        versions.CancelOnCall = null;
+        cancellation.Dispose();
+    }
+
+    private static T NullDependency<T>()
+        where T : class =>
+        // ReSharper disable once NullableWarningSuppressionIsUsed // deliberate null exercises the guard
+        null!;
+
     private static IRecommendationCandidateSource CountingCandidates()
     {
         var candidates = Substitute.For<IRecommendationCandidateSource>();
@@ -207,6 +291,28 @@ public sealed class CachingGetRecommendationRowsQueryHandlerTests
             inner, versions, new RecommendationRowsCache(), time, sharedGenreCache, sharedKeywordCache);
     }
 
+    private static GetRecommendationRowsQueryHandler NewInner(
+        IRecommendationCandidateSource candidates,
+        GenreWeightsCache genreCache,
+        KeywordWeightsCache keywordCache)
+    {
+        var catalog = Substitute.For<IMovieCatalog>();
+        catalog.GetGenreCountsAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new GenreCounts(0, new Dictionary<string, long>())));
+        catalog.GetKeywordCountsAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new KeywordCounts(0, new Dictionary<string, long>())));
+        catalog.BrowseAsync(Arg.Any<MovieQuery>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new PagedResult<MovieSummary>([], 0)));
+        return new GetRecommendationRowsQueryHandler(
+            candidates,
+            catalog,
+            Substitute.For<IRecommendationProfileSource>(),
+            new GenreWeightsCalculator(catalog, genreCache),
+            new KeywordWeightsCalculator(catalog, keywordCache),
+            Microsoft.Extensions.Options.Options.Create(new RecommendationOptions()),
+            Microsoft.Extensions.Options.Options.Create(new TmdbOptions()));
+    }
+
     private sealed class StubCandidates : IRecommendationCandidateSource
     {
         public bool IncludeFreshEntry { get; set; }
@@ -265,8 +371,14 @@ public sealed class CachingGetRecommendationRowsQueryHandlerTests
 
         public Exception? Failure { get; set; }
 
+        public int Calls { get; private set; }
+
+        public CancellationTokenSource? CancelOnCall { get; set; }
+
         public Task<string> GetVersionAsync(CancellationToken ct)
         {
+            Calls++;
+            CancelOnCall?.Cancel();
             if (Failure is not null)
             {
                 throw Failure;
