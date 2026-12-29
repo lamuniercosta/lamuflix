@@ -79,7 +79,6 @@ public sealed partial class TmdbMetadataProvider(
 
         try
         {
-            await callPacer.WaitAsync(ct);
             using var response = await httpClient.GetAsync(BuildExternalIdsUri(tmdbId), ct);
             if (!response.IsSuccessStatusCode)
             {
@@ -117,7 +116,6 @@ public sealed partial class TmdbMetadataProvider(
 
         try
         {
-            await callPacer.WaitAsync(ct);
             using var response = await httpClient.GetAsync(BuildExternalIdsUri(tmdbId), ct);
             if (!response.IsSuccessStatusCode)
             {
@@ -153,7 +151,6 @@ public sealed partial class TmdbMetadataProvider(
 
         try
         {
-            await callPacer.WaitAsync(ct);
             using var response = await httpClient.GetAsync(BuildDetailsUri(tmdbId), ct);
             if (!response.IsSuccessStatusCode)
             {

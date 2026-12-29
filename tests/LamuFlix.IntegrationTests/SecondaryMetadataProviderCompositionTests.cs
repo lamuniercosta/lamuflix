@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
-using LamuFlix.Core.Domain;
 using LamuFlix.Core.Options;
 using LamuFlix.Core.Ports;
 using LamuFlix.Infrastructure.Adapters;
@@ -99,28 +98,29 @@ public sealed class SecondaryMetadataProviderCompositionTests(SecondaryMetadataP
     public async Task TmdbCallPacer_ResolvedThroughComposition_IsSharedBetweenScopes()
     {
         // arrange
-        probe.StubPath("/3/movie/603/external_ids", 200, """{ "id": 603, "imdb_id": "tt0133093" }""");
+        probe.StubFoundLookup();
         var services = probe.BuildServices();
         await using var firstScope = services.CreateAsyncScope();
         await using var secondScope = services.CreateAsyncScope();
         var first = firstScope.ServiceProvider.GetRequiredService<TmdbMetadataProvider>();
         var second = secondScope.ServiceProvider.GetRequiredService<TmdbMetadataProvider>();
+        var lookup = new MetadataLookup("The Matrix", null);
         var ct = TestContext.Current.CancellationToken;
 
         // act
         var watch = Stopwatch.StartNew();
         var results = await Task.WhenAll(
-            first.GetExternalIdsAsync(603, ct),
-            first.GetExternalIdsAsync(603, ct),
-            second.GetExternalIdsAsync(603, ct),
-            second.GetExternalIdsAsync(603, ct));
+            first.FindAsync(lookup, ct),
+            first.FindAsync(lookup, ct),
+            second.FindAsync(lookup, ct),
+            second.FindAsync(lookup, ct));
         watch.Stop();
 
         // assert
         second.ShouldNotBeSameAs(first);
         secondScope.ServiceProvider.GetRequiredService<TmdbCallPacer>()
             .ShouldBeSameAs(firstScope.ServiceProvider.GetRequiredService<TmdbCallPacer>());
-        results.All(imdbId => imdbId == new ImdbId("tt0133093")).ShouldBeTrue();
+        results.All(result => result is MetadataLookupResult.Found).ShouldBeTrue();
         watch.Elapsed.ShouldBeGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(120));
     }
 

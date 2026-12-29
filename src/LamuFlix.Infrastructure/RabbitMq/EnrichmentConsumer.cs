@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Data.Common;
 using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
@@ -232,6 +233,12 @@ public sealed class EnrichmentConsumer(
         }
         catch (Exception exception)
         {
+            if (IsTransientDatabaseFailure(exception))
+            {
+                await RetryAfterTransientDatabaseFailureAsync(activity, consumerChannel, delivery, request, exception);
+                return;
+            }
+
             MarkError(activity, exception);
             logger.LogError(
                 exception,
@@ -240,6 +247,59 @@ public sealed class EnrichmentConsumer(
                 request.Attempt);
             await SettleDeliveryAsync(consumerChannel, delivery, static (channel, tag) => channel.BasicNackAsync(tag, multiple: false, requeue: false, CancellationToken.None));
         }
+    }
+
+    private static bool IsTransientDatabaseFailure(Exception exception) =>
+        exception switch
+        {
+            DbException { IsTransient: true } => true,
+            AggregateException aggregate => HasTransientDatabaseFailure(aggregate.InnerExceptions),
+            { InnerException: { } inner } => IsTransientDatabaseFailure(inner),
+            _ => false,
+        };
+
+    private static bool HasTransientDatabaseFailure(IReadOnlyList<Exception> exceptions)
+    {
+        foreach (var inner in exceptions)
+        {
+            if (IsTransientDatabaseFailure(inner))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private async Task RetryAfterTransientDatabaseFailureAsync(
+        Activity? activity,
+        IChannel consumerChannel,
+        BasicDeliverEventArgs delivery,
+        EnrichmentRequested request,
+        Exception exception)
+    {
+        MarkError(activity, exception);
+        try
+        {
+            await publisher.PublishAsync(request, RabbitMqTopology.RetryRoutingKey, NoHeaders, CancellationToken.None);
+        }
+        catch (Exception publishFailure)
+        {
+            logger.LogError(
+                new AggregateException(exception, publishFailure),
+                "Enrichment for {MovieId} attempt {Attempt} failed unexpectedly and is dead-lettered",
+                request.MovieId.Value,
+                request.Attempt);
+            await SettleDeliveryAsync(consumerChannel, delivery, static (channel, tag) => channel.BasicNackAsync(tag, multiple: false, requeue: false, CancellationToken.None));
+            return;
+        }
+
+        logger.LogWarning(
+            exception,
+            "Enrichment for {MovieId} attempt {Attempt} hit a transient database failure and is retried",
+            request.MovieId.Value,
+            request.Attempt);
+        await SettleDeliveryAsync(consumerChannel, delivery, static (channel, tag) => channel.BasicAckAsync(tag, multiple: false, CancellationToken.None));
     }
 
     private async Task<ProcessEnrichmentOutcome> DispatchAsync(
