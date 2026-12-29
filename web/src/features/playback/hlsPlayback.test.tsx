@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComponentProps } from 'react';
@@ -6,7 +6,13 @@ import type { components } from '../../api/types';
 import { installMediaStubs, type MediaStubHandle } from '../../test/mediaElement';
 import { server } from '../../test/server';
 import BrowserPlayer from './BrowserPlayer';
-import { ERROR_COPY, LOADING_COPY, PREPARING_COPY, playerRegionLabel } from './playerCopy';
+import {
+  ERROR_COPY,
+  LOADING_COPY,
+  PREPARING_COPY,
+  playerRegionLabel,
+  retryLabel,
+} from './playerCopy';
 import { STREAM_PROBLEM_TYPES } from './hlsDiscovery';
 import type { AttachHlsOptions, HlsAttachment } from './hlsAdapter';
 
@@ -174,6 +180,26 @@ describe('BrowserPlayer HLS discovery', () => {
     expect(await screen.findByText(ERROR_COPY)).toBeInTheDocument();
     expect(retry).not.toHaveBeenCalled();
     deferred.resolve();
+  });
+
+  it('resumes from the saved position on the manual retry button', async () => {
+    servePlaylist(PLAYLIST);
+    renderPlayer();
+    await waitFor(() => expect(hlsHarness.attach).toHaveBeenCalledTimes(1));
+    const element = videoElement();
+    media.setSeekable(element, [[0, 3600]]);
+    element.dispatchEvent(new Event('loadedmetadata'));
+    element.currentTime = 33;
+    element.dispatchEvent(new Event('playing'));
+
+    act(() => {
+      element.dispatchEvent(new Event('error'));
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent(ERROR_COPY);
+
+    fireEvent.click(screen.getByRole('button', { name: retryLabel('Dune') }));
+    await waitFor(() => expect(hlsHarness.attach).toHaveBeenCalledTimes(2));
+    expect(lastOptions().startPosition).toBe(33);
   });
 
   it('destroys hls.js on movie change and unmount', async () => {
