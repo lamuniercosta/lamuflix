@@ -66,6 +66,13 @@ export default function MovieCard({
 }: MovieCardProps) {
   const [posterFailed, setPosterFailed] = useState(false);
   const [thumbnailFailed, setThumbnailFailed] = useState(false);
+  const imageKey = `${String(movie.id)}|${movie.posterUrl ?? ''}`;
+  const [failedImageKey, setFailedImageKey] = useState(imageKey);
+  if (failedImageKey !== imageKey) {
+    setFailedImageKey(imageKey);
+    setPosterFailed(false);
+    setThumbnailFailed(false);
+  }
 
   const { id, title, enrichmentStatus: status } = movie;
   const showPoster = Boolean(movie.posterUrl) && !posterFailed;

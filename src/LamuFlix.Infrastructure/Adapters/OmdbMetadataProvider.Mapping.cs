@@ -98,17 +98,17 @@ public sealed partial class OmdbMetadataProvider
 
         public static string? MapCandidateVotes(string? votes)
         {
-            if (votes is null)
+            var trimmed = votes?.Trim();
+            if (trimmed is null || IsMissing(trimmed))
             {
                 return null;
             }
-
-            var trimmed = votes.Trim();
             return int.TryParse(trimmed, NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var parsed)
-                && string.Equals(
-                    trimmed,
-                    parsed.ToString("N0", CultureInfo.InvariantCulture),
-                    StringComparison.Ordinal)
+                && (string.Equals(
+                        trimmed,
+                        parsed.ToString("N0", CultureInfo.InvariantCulture),
+                        StringComparison.Ordinal)
+                    || !trimmed.Contains(','))
                     ? parsed.ToString(CultureInfo.InvariantCulture)
                     : votes;
         }

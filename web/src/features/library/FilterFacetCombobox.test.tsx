@@ -106,6 +106,19 @@ describe('FilterFacetCombobox', () => {
     expect(collection).toHaveValue('z');
   });
 
+  it('clears the draft on Escape when no option matches', () => {
+    renderFacets();
+
+    const cast = screen.getByRole('combobox', { name: 'Cast' });
+    fireEvent.change(cast, { target: { value: 'zzz' } });
+    expect(screen.getByText('No matching cast members.')).toBeInTheDocument();
+
+    fireEvent.keyDown(cast, { key: 'Escape' });
+
+    expect(cast).toHaveValue('');
+    expect(screen.queryByText('No matching cast members.')).not.toBeInTheDocument();
+  });
+
   it('reports an empty result message through the instance that owns the draft', () => {
     render(
       <FilterFacetCombobox

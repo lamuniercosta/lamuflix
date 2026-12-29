@@ -179,9 +179,9 @@ public sealed class FfmpegThumbnailGenerator : IThumbnailGenerator
             return false;
         }
 
-        durationText = string.IsNullOrWhiteSpace(streamDuration)
-            ? TryGetFormatDuration(root)
-            : streamDuration;
+        durationText = TryParsePositiveFinite(streamDuration, out _)
+            ? streamDuration
+            : TryGetFormatDuration(root);
         return true;
     }
 

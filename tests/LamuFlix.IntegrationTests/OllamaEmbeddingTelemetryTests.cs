@@ -25,6 +25,9 @@ public sealed class OllamaEmbeddingTelemetryTests(OllamaEmbeddingProbe probe)
     : IClassFixture<OllamaEmbeddingProbe>, IAsyncLifetime
 {
     private const string PlotText = "A private plot line that must not appear in telemetry.";
+    private readonly string marker = $"{PlotText} {Guid.NewGuid():N}";
+
+    private int RequestCount => probe.RequestCountFor(marker);
 
     public ValueTask InitializeAsync()
     {
@@ -81,7 +84,7 @@ public sealed class OllamaEmbeddingTelemetryTests(OllamaEmbeddingProbe probe)
         await GenerateAsync(provider, TestContext.Current.CancellationToken);
 
         // assert
-        probe.RequestCount.ShouldBe(2);
+        RequestCount.ShouldBe(2);
         activities.Activities.Count(IsEmbeddingSpan).ShouldBe(1);
         metrics.MeasurementsOf(TelemetryConstants.EmbeddingDurationMetricName).ShouldHaveSingleItem();
         metrics.MeasurementsOf(TelemetryConstants.EmbeddingOutcomeMetricName).ShouldHaveSingleItem();
@@ -99,12 +102,12 @@ public sealed class OllamaEmbeddingTelemetryTests(OllamaEmbeddingProbe probe)
         // act
         await generator.GenerateAsync([], cancellationToken: TestContext.Current.CancellationToken);
         await Should.ThrowAsync<ArgumentException>(
-            () => generator.GenerateAsync([PlotText], new EmbeddingGenerationOptions { Dimensions = 768 }, TestContext.Current.CancellationToken));
+            () => generator.GenerateAsync([marker], new EmbeddingGenerationOptions { Dimensions = 768 }, TestContext.Current.CancellationToken));
 
         // assert
         activities.Activities.ShouldBeEmpty();
         metrics.Measurements.ShouldBeEmpty();
-        probe.RequestCount.ShouldBe(0);
+        RequestCount.ShouldBe(0);
     }
 
     [Fact]
@@ -189,11 +192,11 @@ public sealed class OllamaEmbeddingTelemetryTests(OllamaEmbeddingProbe probe)
         // arrange
         probe.StubVectors(OllamaEmbeddingProbe.Vector());
         await using var provider = probe.BuildServices();
-        var requestsBefore = probe.RequestCount;
+        var requestsBefore = RequestCount;
 
         // act
         var before = await CheckAsync(provider);
-        var requestsAfterBefore = probe.RequestCount;
+        var requestsAfterBefore = RequestCount;
 
         // assert
         before.Status.ShouldBe(HealthStatus.Unhealthy);
@@ -204,30 +207,30 @@ public sealed class OllamaEmbeddingTelemetryTests(OllamaEmbeddingProbe probe)
             .OfType<OllamaEmbeddingStartupValidator>()
             .Single()
             .StartAsync(TestContext.Current.CancellationToken);
-        var requestsAfterStartup = probe.RequestCount;
+        var requestsAfterStartup = RequestCount;
         var healthy = await CheckAsync(provider);
 
         // assert
         healthy.Status.ShouldBe(HealthStatus.Healthy);
-        probe.RequestCount.ShouldBe(requestsAfterStartup);
+        RequestCount.ShouldBe(requestsAfterStartup);
 
         // act
         probe.StubBody(500);
         await Should.ThrowAsync<EmbeddingGenerationException>(() => GenerateAsync(provider, TestContext.Current.CancellationToken));
-        var requestsAfterFailure = probe.RequestCount;
+        var requestsAfterFailure = RequestCount;
         var degraded = await CheckAsync(provider);
 
         // assert
         degraded.Status.ShouldBe(HealthStatus.Degraded);
-        probe.RequestCount.ShouldBe(requestsAfterFailure);
+        RequestCount.ShouldBe(requestsAfterFailure);
     }
 
-    private static async Task GenerateAsync(
+    private async Task GenerateAsync(
         IServiceProvider provider,
         CancellationToken cancellationToken = default) =>
         await provider
             .GetRequiredService<IEmbeddingGenerator<string, Embedding<float>>>()
-            .GenerateAsync([PlotText], cancellationToken: cancellationToken);
+            .GenerateAsync([marker], cancellationToken: cancellationToken);
 
     private static bool IsEmbeddingSpan(Activity activity) =>
         string.Equals(activity.DisplayName, TelemetryConstants.EmbeddingGenerate, StringComparison.Ordinal);

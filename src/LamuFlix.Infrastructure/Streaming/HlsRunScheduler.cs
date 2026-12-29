@@ -58,10 +58,6 @@ internal sealed class HlsRun(
     public TaskCompletionSource Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public HashSet<int> Finalized { get; } = [];
-
-    public CancellationToken LinkedToken => CancellationTokenSource.CreateLinkedTokenSource(
-        GracefulCancellation.Token,
-        ForcefulCancellation.Token).Token;
 }
 
 internal sealed class HlsRunScheduler(
@@ -485,18 +481,26 @@ internal sealed class HlsRunScheduler(
         return run;
     }
 
+    private async Task<ProcessResult> RunFfmpegAsync(HlsRun run, string sourcePath, string staging)
+    {
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(
+            run.GracefulCancellation.Token,
+            run.ForcefulCancellation.Token);
+        return await runner.RunAsync(
+            ffmpegPath,
+            BuildArguments(run, sourcePath, staging),
+            Timeout.InfiniteTimeSpan,
+            cancellation.Token,
+            staging).ConfigureAwait(false);
+    }
+
     private async Task RunProcessAsync(HlsRun run, string sourcePath)
     {
         var staging = Path.Combine(store.Directory(run.Key), ".stage-" + run.Id.ToString("N"));
         try
         {
             Directory.CreateDirectory(staging);
-            var pending = runner.RunAsync(
-                ffmpegPath,
-                BuildArguments(run, sourcePath, staging),
-                Timeout.InfiniteTimeSpan,
-                run.LinkedToken,
-                staging);
+            var pending = RunFfmpegAsync(run, sourcePath, staging);
             while (!pending.IsCompleted)
             {
                 PublishProgress(run, staging);

@@ -234,6 +234,10 @@ if ([string]::IsNullOrWhiteSpace($DownloadLinkHost) -or $DownloadAllowedHosts.Co
 
 # The key comes only from the user secret; it is never read from the settings file.
 $projectPath = if ([IO.Path]::IsPathRooted($Project)) { $Project } else { Join-Path $script:RepoRoot $Project }
+if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
+    Write-Host 'LIVE CHECK: Could not run - dotnet is not on PATH (needed to read the OpenSubtitles API key from user-secrets)'
+    exit 2
+}
 $apiKey = Read-UserSecretApiKey -ProjectPath $projectPath
 if ([string]::IsNullOrWhiteSpace($apiKey)) {
     Write-Host 'LIVE CHECK: Could not run - no OpenSubtitles API key (set user-secret Subtitles:OpenSubtitles:ApiKey on src/LamuFlix.Api)'

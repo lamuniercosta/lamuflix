@@ -543,14 +543,14 @@ public sealed class SearchSubtitlesQueryHandlerTests
         var searches = RecordSearches(new SubtitleSearchResult([], SubtitleQuota.Unknown));
         var handler = CreateHandler();
         using var ambient = StartActivity();
-        var stopped = CaptureStoppedActivities(TelemetryConstants.SubtitleProviderLookup, 424242);
+        using var capture = CaptureStoppedActivities(TelemetryConstants.SubtitleProviderLookup, 424242);
 
         // act
         await handler.HandleAsync(new SearchSubtitlesQuery(new MovieId(424242), "en"), CancellationToken.None);
 
         // assert
         searches.ShouldNotBeEmpty();
-        var activity = stopped.ShouldHaveSingleItem();
+        var activity = capture.Stopped.ShouldHaveSingleItem();
         activity.GetTagItem(TelemetryConstants.MovieId).ShouldBe(424242);
         activity.GetTagItem(TelemetryConstants.OutcomeTagName).ShouldBe(TelemetryConstants.SucceededOutcome);
         ambient.GetTagItem(TelemetryConstants.MovieId).ShouldBe(424242);
@@ -565,14 +565,14 @@ public sealed class SearchSubtitlesQueryHandlerTests
             .ThrowsAsync(new SubtitleProviderFailureException("unusable search response"));
         var handler = CreateHandler();
         using var ambient = StartActivity();
-        var stopped = CaptureStoppedActivities(TelemetryConstants.SubtitleProviderLookup, 424242);
+        using var capture = CaptureStoppedActivities(TelemetryConstants.SubtitleProviderLookup, 424242);
 
         // act
         var act = () => handler.HandleAsync(new SearchSubtitlesQuery(new MovieId(424242), "en"), CancellationToken.None);
 
         // assert
         await Should.ThrowAsync<SubtitleProviderFailureException>(act);
-        var activity = stopped.ShouldHaveSingleItem();
+        var activity = capture.Stopped.ShouldHaveSingleItem();
         activity.GetTagItem(TelemetryConstants.MovieId).ShouldBe(424242);
         activity.Status.ShouldBe(ActivityStatusCode.Error);
         activity.GetTagItem(TelemetryConstants.FailureCategoryTagName).ShouldBe(TelemetryConstants.FailedOutcome);
@@ -1473,7 +1473,7 @@ public sealed class SearchSubtitlesQueryHandlerTests
 
     private static Activity StartActivity() => new Activity("test").Start();
 
-    private static List<Activity> CaptureStoppedActivities(string operationName, int movieId)
+    private static ActivityCapture CaptureStoppedActivities(string operationName, int movieId)
     {
         var stopped = new List<Activity>();
         var listener = new ActivityListener
@@ -1493,7 +1493,14 @@ public sealed class SearchSubtitlesQueryHandlerTests
             },
         };
         ActivitySource.AddActivityListener(listener);
-        return stopped;
+        return new ActivityCapture(listener, stopped);
+    }
+
+    private sealed class ActivityCapture(ActivityListener listener, List<Activity> stopped) : IDisposable
+    {
+        public List<Activity> Stopped { get; } = stopped;
+
+        public void Dispose() => listener.Dispose();
     }
 
     private List<SubtitleSearch> RecordSearches(SubtitleSearchResult result)

@@ -477,14 +477,14 @@ public sealed class EnrichmentOutboxPersistenceTests(PostgresFixture fixture) : 
     }
 
     [Fact]
-    public async Task ImportMovieFolderHandler_WhenTheBrokerIsUnavailable_StillCommitsMovieAndUnprocessedOutbox()
+    public async Task ImportMovieFolderHandler_OnPathA_StillCommitsMovieAndUnprocessedOutbox()
     {
         // arrange
         var cancellationToken = TestContext.Current.CancellationToken;
-        var folder = new LibraryPath("broker-failure");
+        var folder = new LibraryPath("outbox-pending");
         var scanned = new ScannedMovie(
-            new LibraryPath("broker-failure/film.mkv"),
-            "Broker Failure",
+            new LibraryPath("outbox-pending/film.mkv"),
+            "Outbox Pending",
             new MediaFormat("mkv"),
             null,
             4096L);

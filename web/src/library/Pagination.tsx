@@ -14,8 +14,8 @@ export default function Pagination({ page, pageSize, totalCount, setPage }: Pagi
   const isFirst = currentPage <= 1;
   const isLast = currentPage >= totalPages;
 
-  const start = safeTotal === 0 ? 0 : (currentPage - 1) * safePageSize + 1;
-  const end = Math.min(currentPage * safePageSize, safeTotal);
+  const start = safeTotal === 0 || isPastEnd ? 0 : (currentPage - 1) * safePageSize + 1;
+  const end = isPastEnd ? 0 : Math.min(currentPage * safePageSize, safeTotal);
 
   return (
     <nav className="pagination" aria-label="Pagination">

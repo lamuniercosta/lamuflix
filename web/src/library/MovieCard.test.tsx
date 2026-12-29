@@ -119,6 +119,21 @@ describe('MovieCard', () => {
     expect(screen.queryByAltText('Heat')).not.toBeInTheDocument();
   });
 
+  it('retries the poster when the movie changes without unmounting', () => {
+    const { rerender } = renderCard(<MovieCard movie={movie} />);
+    fireEvent.error(screen.getByAltText('Heat'));
+    fireEvent.error(screen.getByAltText('Heat'));
+    expect(screen.queryByAltText('Heat')).not.toBeInTheDocument();
+
+    rerender(
+      <QueryClientProvider client={new QueryClient()}>
+        <MovieCard movie={{ ...movie, id: 2, title: 'Dune', posterUrl: '/posters/dune.jpg' }} />
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getByAltText('Dune')).toHaveAttribute('src', '/posters/dune.jpg');
+  });
+
   it('exposes the IMDb rating as an accessible label', () => {
     const { container } = renderCard(<MovieCard movie={movie} />);
     expect(container.querySelector('[aria-label="IMDb rating 8.3"]')).toBeInTheDocument();

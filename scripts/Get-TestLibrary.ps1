@@ -83,12 +83,12 @@ function Save-ReferenceSubtitles($film) {
     foreach ($reference in @($film.referenceSubtitles)) {
         if (-not $reference) { continue }
         $directory = Join-Path $ReferencePath $film.referenceFolder
-        New-Item -ItemType Directory -Force -Path $directory | Out-Null
         $target = Join-Path $directory ([IO.Path]::GetFileName(([uri]$reference).LocalPath))
-        if (-not (Test-Path -LiteralPath $target)) {
-            & curl.exe -L --fail --retry 3 -o $target $reference
-            if ($LASTEXITCODE -ne 0) { throw "Reference subtitle download failed: $reference" }
-        }
+        if (Test-Path -LiteralPath $target) { continue }
+        if (-not $PSCmdlet.ShouldProcess($target, 'Download reference subtitle')) { continue }
+        New-Item -ItemType Directory -Force -Path $directory | Out-Null
+        & curl.exe -L --fail --retry 3 -o $target $reference
+        if ($LASTEXITCODE -ne 0) { throw "Reference subtitle download failed: $reference" }
     }
 }
 
@@ -113,7 +113,6 @@ if ($ResetSubtitles) { Clear-Subtitles; return }
 foreach ($tool in 'ffmpeg', 'ffprobe', 'curl.exe') {
     if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { throw "$tool is required on PATH." }
 }
-New-Item -ItemType Directory -Force -Path $LibraryPath, $StagingPath | Out-Null
 
 $failures = 0
 foreach ($film in $films) {
@@ -121,6 +120,7 @@ foreach ($film in $films) {
     try {
         if (Test-Encoded $destination $film) { Write-Host "ok      $($film.folder)"; Save-ReferenceSubtitles $film; continue }
         if (-not $PSCmdlet.ShouldProcess($film.folder, 'Fetch and transcode')) { continue }
+        New-Item -ItemType Directory -Force -Path $LibraryPath, $StagingPath | Out-Null
         Write-Host "fetch   $($film.folder)"
         Convert-Film $film (Save-Source $film) $destination
         if (-not (Test-Encoded $destination $film)) { throw "Duration check failed for $($film.folder)" }

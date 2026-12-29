@@ -699,7 +699,6 @@ describe('subtitle stale content', () => {
 
 describe('subtitle track keyboard operation inside the player surface', () => {
   it('selects a track then Off with the keyboard alone and never seeks', async () => {
-    media = installMediaStubs();
     render(<BrowserPlayer title="Dune" movieId={1} streamUrl="/api/movies/1/stream" />);
     media.setSeekable(video(), [[0, 100]]);
     const panel = await openPanel();
@@ -731,7 +730,6 @@ describe('subtitle track keyboard operation inside the player surface', () => {
   });
 
   it('moves and selects with the arrow keys while the video keeps its position', async () => {
-    media = installMediaStubs();
     render(<BrowserPlayer title="Dune" movieId={1} streamUrl="/api/movies/1/stream" />);
     media.setSeekable(video(), [[0, 100]]);
     const panel = await openPanel();

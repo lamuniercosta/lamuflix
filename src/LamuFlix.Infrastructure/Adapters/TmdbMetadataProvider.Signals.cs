@@ -61,6 +61,11 @@ public sealed partial class TmdbMetadataProvider
             return MarkedTitleRecommendationFetchResult.Failed(failed.Category);
         }
 
+        if (fetch is Fetch.Rejected { Failure: MetadataLookupResult.NotFound })
+        {
+            return MarkedTitleRecommendationFetchResult.Succeeded([]);
+        }
+
         if (fetch is not Fetch.Succeeded succeeded
             || !TryMapRecommendations(succeeded.Body, movieId, out var movies))
         {

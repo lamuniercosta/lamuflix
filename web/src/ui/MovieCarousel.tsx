@@ -72,28 +72,36 @@ function itemRange(
   return { start, end: start + width };
 }
 
-function fullyVisibleItems(
+function itemRanges(
   items: HTMLElement[],
   viewport: HTMLElement,
   track: HTMLElement | null,
   scrollPosition: number,
+): ItemRange[] {
+  return items.map((item, index) =>
+    itemRange(item, viewport, track, index, items.length, scrollPosition),
+  );
+}
+
+function fullyVisibleItems(
+  ranges: readonly ItemRange[],
+  viewport: HTMLElement,
+  scrollPosition: number,
 ): boolean[] {
   const viewportEnd = scrollPosition + viewport.clientWidth;
-  return items.map((item, index) => {
-    const range = itemRange(item, viewport, track, index, items.length, scrollPosition);
-    return (
+  return ranges.map(
+    (range) =>
       range.end > range.start &&
       range.start >= scrollPosition - EDGE_TOLERANCE &&
-      range.end <= viewportEnd + EDGE_TOLERANCE
-    );
-  });
+      range.end <= viewportEnd + EDGE_TOLERANCE,
+  );
 }
 
 function focusFirstFocusable(item: HTMLElement): void {
   const focusable = item.querySelector<HTMLElement>(
     'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
   );
-  focusable?.focus();
+  focusable?.focus({ preventScroll: true });
 }
 
 function maxScrollOf(viewport: HTMLElement): number {
@@ -213,10 +221,11 @@ export function MovieCarousel({ label, variant = 'default', children }: MovieCar
     const target = pageTarget(direction, viewport);
     if (target === null) return;
     const itemElements = Array.from(trackRef.current?.children ?? []) as HTMLElement[];
-    const before = fullyVisibleItems(itemElements, viewport, trackRef.current, viewport.scrollLeft);
+    const ranges = itemRanges(itemElements, viewport, trackRef.current, viewport.scrollLeft);
+    const before = fullyVisibleItems(ranges, viewport, viewport.scrollLeft);
     scrollToTarget(viewport, target);
     measure();
-    const after = fullyVisibleItems(itemElements, viewport, trackRef.current, target);
+    const after = fullyVisibleItems(ranges, viewport, target);
     focusNewlyVisible(itemElements, before, after);
   };
 

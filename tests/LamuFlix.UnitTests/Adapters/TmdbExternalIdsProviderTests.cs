@@ -35,7 +35,10 @@ public sealed class TmdbExternalIdsProviderTests
     public async Task GetExternalIdsAsync_EmptyOrMalformedResponses_ReturnNullAfterEachCall()
     {
         // arrange
-        var handler = new RecordingHandler((HttpStatusCode.OK, """{ "id": 123, "imdb_id": "" }"""));
+        var handler = new RecordingHandler(
+            (HttpStatusCode.OK, """{ "id": 201, "imdb_id": "" }"""),
+            (HttpStatusCode.OK, "not json"),
+            (HttpStatusCode.OK, """{ "id": 203 }"""));
         var provider = Provider(handler, enabled: true);
 
         // act

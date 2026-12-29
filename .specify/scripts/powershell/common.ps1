@@ -715,7 +715,9 @@ function Get-ArtifactDefaultRoot {
 
 function ConvertTo-ArtifactComparisonPath {
     param([string]$Path)
-    return (([System.IO.Path]::GetFullPath($Path)) -replace '\\', '/').TrimEnd('/')
+    $normalized = (([System.IO.Path]::GetFullPath($Path)) -replace '\\', '/').TrimEnd('/')
+    if ([string]::IsNullOrEmpty($normalized) -and [System.IO.Path]::IsPathRooted($Path)) { return '/' }
+    return $normalized
 }
 
 function Test-ArtifactPathInside {
@@ -726,7 +728,8 @@ function Test-ArtifactPathInside {
     $parent = ConvertTo-ArtifactComparisonPath $Container
     if ([string]::IsNullOrWhiteSpace($parent)) { return $false }
     if ([string]::Equals($candidate, $parent, $comparison)) { return $true }
-    return $candidate.StartsWith("$parent/", $comparison)
+    $prefix = if ($parent.EndsWith('/')) { $parent } else { "$parent/" }
+    return $candidate.StartsWith($prefix, $comparison)
 }
 
 function Get-ArtifactPathAncestors {

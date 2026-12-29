@@ -329,10 +329,18 @@ public sealed class OutboxRelayHostedServiceTests
         var calls = 0;
         worker.Read = _ => Task.FromResult<IReadOnlyList<OutboxMessageRecord>>(
             Interlocked.Increment(ref calls) == 1 ? [Rows.Valid(1, movieId: 11)] : []);
+        // Publishing arms its own timeout timer. Once the row is saved that timer is gone, so the next one is the poll wait.
+        var saved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        worker.Save = (_, _, _) =>
+        {
+            saved.TrySetResult();
+            return Task.CompletedTask;
+        };
 
         // act
         using var cancellation = new CancellationTokenSource();
         await worker.StartAsync(cancellation.Token);
+        await saved.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
         await harness.WaitForScheduledDelayAsync();
         await harness.AdvanceAndWaitAsync(TimeSpan.FromSeconds(10) - TimeSpan.FromMilliseconds(1), waitForNextDelay: false);
 

@@ -141,7 +141,12 @@ function writeHistory(target: string, state: unknown, replace: boolean): boolean
 }
 
 export function navigate(to: string, options?: NavigateOptions): boolean {
-  const url = new URL(to, window.location.origin);
+  let url: URL;
+  try {
+    url = new URL(to, window.location.origin);
+  } catch {
+    return false;
+  }
   const target = `${url.pathname}${url.search}`;
   const sameUrl = target === currentLocation();
   const written = writeHistory(target, options?.state, Boolean(options?.replace) || sameUrl);

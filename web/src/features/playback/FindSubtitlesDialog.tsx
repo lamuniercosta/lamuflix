@@ -547,7 +547,10 @@ export default function FindSubtitlesDialog({
   const groups = acquisition.searchGroups;
   const readOnlyGroup = groups.find((group) => group.availability?.enabled === false);
   const readOnlyLine = readOnlyGroup ? readOnlyCopy(readOnlyGroup.availability) : null;
-  const answeredProviders = acquisition.providerSummaries.length;
+  const answeredProviders = acquisition.providerSummaries.filter(
+    (summary) =>
+      summary.outcomes.length > 0 && summary.outcomes.every((outcome) => outcome.state === 'ok'),
+  ).length;
   const notAnswering = acquisition.providerSummaries
     .filter((summary) => summary.outcomes.some((outcome) => outcome.state !== 'ok'))
     .map((summary) => summary.providerId);

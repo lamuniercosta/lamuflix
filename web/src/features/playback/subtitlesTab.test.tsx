@@ -1732,7 +1732,7 @@ describe('provider summaries and quota from search', () => {
     await waitFor(() =>
       expect(
         dialog.getByText(
-          '2 providers answered · Provider-A not answering · Provider-B not answering',
+          '0 providers answered · Provider-A not answering · Provider-B not answering',
         ),
       ).toBeInTheDocument(),
     );
@@ -3032,7 +3032,7 @@ describe('DEV-593 US3 find subtitles search, groups and provider line', () => {
 
     await waitFor(() =>
       expect(
-        dialog.getByText('2 providers answered · Provider-B not answering'),
+        dialog.getByText('1 provider answered · Provider-B not answering'),
       ).toBeInTheDocument(),
     );
     expect(dialog.queryByRole('list', { name: SUBTITLE_PROVIDER_SUMMARY_LABEL })).toBeNull();

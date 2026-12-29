@@ -39,9 +39,16 @@ public sealed record SubtitleAcquisitionSettings(IReadOnlyList<string> Preferred
                 "The subtitle provider acquisition settings are missing or invalid.", exception);
         }
 
-        return new SubtitleAcquisitionSettings(
-            [.. subtitles.PreferredLanguages
-                .Where(language => !string.IsNullOrWhiteSpace(language))
-                .Select(language => language.Trim())]);
+        var preferredLanguages = subtitles.PreferredLanguages
+            .Where(language => !string.IsNullOrWhiteSpace(language))
+            .Select(language => language.Trim())
+            .ToArray();
+        if (preferredLanguages.Length == 0)
+        {
+            throw new SubtitleAcquisitionUnavailableException(
+                "Subtitles:PreferredLanguages must list at least one language code in priority order.");
+        }
+
+        return new SubtitleAcquisitionSettings(preferredLanguages);
     }
 }

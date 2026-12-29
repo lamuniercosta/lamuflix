@@ -109,6 +109,38 @@ public sealed class OutsideLibraryEvidenceResolutionTests
     }
 
     [Fact]
+    public async Task GetCandidateEvidenceAsync_WhitespacePaddedVotes_ReturnsParsedVotes()
+    {
+        // arrange
+        var body = FoundBody.Replace("\"25000\"", "\" 1234 \"", StringComparison.Ordinal);
+        var handler = new OmdbHandler((HttpStatusCode.OK, body));
+        var provider = CreateOmdbProvider(handler);
+
+        // act
+        var result = await provider.GetCandidateEvidenceAsync("tt0111161", TestContext.Current.CancellationToken);
+
+        // assert
+        result.Evidence.ShouldNotBeNull().Votes.ShouldBe("1234");
+    }
+
+    [Theory]
+    [InlineData("N/A")]
+    [InlineData(" ")]
+    public async Task GetCandidateEvidenceAsync_MissingVotes_ReturnsNullVotes(string votes)
+    {
+        // arrange
+        var body = FoundBody.Replace("\"25000\"", "\"" + votes + "\"", StringComparison.Ordinal);
+        var handler = new OmdbHandler((HttpStatusCode.OK, body));
+        var provider = CreateOmdbProvider(handler);
+
+        // act
+        var result = await provider.GetCandidateEvidenceAsync("tt0111161", TestContext.Current.CancellationToken);
+
+        // assert
+        result.Evidence.ShouldNotBeNull().Votes.ShouldBeNull();
+    }
+
+    [Fact]
     public async Task GetCandidateEvidenceAsync_ExplicitNotFound_IsConfirmedAbsence()
     {
         // arrange

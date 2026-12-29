@@ -316,7 +316,7 @@ export function FilterFacetCombobox({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (kind !== 'combobox' || visible.length === 0) {
+    if (kind !== 'combobox' || (visible.length === 0 && event.key !== 'Escape')) {
       return;
     }
     const handler = keyHandlers[event.key];

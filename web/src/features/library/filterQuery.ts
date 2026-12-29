@@ -196,7 +196,7 @@ function mapDirection(value: unknown): string {
   if (text.startsWith('asc')) {
     return 'Ascending';
   }
-  return value == null || text === '' ? DEFAULT_DIRECTION : String(value);
+  return DEFAULT_DIRECTION;
 }
 
 function fromParams(params: URLSearchParams): FilterQuery {

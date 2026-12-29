@@ -73,6 +73,7 @@ describe('BulkImportDialog scan states', () => {
 
     const dialog = screen.getByRole('dialog', { name: 'Bulk import' });
     expect(await within(dialog).findByText(/looking for movies to import/i)).toBeInTheDocument();
+    expect(within(dialog).getByRole('status')).toHaveTextContent(/looking for movies to import/i);
     expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
     resolveScan();
     await waitFor(() =>

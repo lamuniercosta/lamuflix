@@ -41,7 +41,6 @@ public sealed class ThumbnailConsumerTests(RabbitMqFixture fixture) : IClassFixt
         // arrange
         var ct = TestContext.Current.CancellationToken;
         await fixture.ResetTopologyAsync(ct);
-        await RabbitMqThumbnailQueues.PurgeThumbnailQueuesAsync(fixture, ct);
     }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;

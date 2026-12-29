@@ -456,6 +456,47 @@ describe('MovieCarousel', () => {
     expect(screen.getByRole('link', { name: 'Movie 3' })).toHaveFocus();
   });
 
+  it('focuses the first newly visible card when smooth scrolling has not moved yet', () => {
+    // arrange
+    layout = { scrollWidth: 1000, clientWidth: 400, scrollLeft: 0 };
+    Object.defineProperty(Element.prototype, 'scrollBy', {
+      configurable: true,
+      value(this: Element, options: ScrollToOptions = {}) {
+        scrollDeltas.push(options.left ?? 0);
+      },
+    });
+    renderRowCarousel();
+    const viewport = screen.getByRole('group', { name: 'Recently added' });
+    const rect = (left: number, width: number) =>
+      ({
+        x: left,
+        y: 0,
+        left,
+        top: 0,
+        right: left + width,
+        bottom: 0,
+        width,
+        height: 0,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    viewport.getBoundingClientRect = () => rect(0, 400);
+    const trackItems = Array.from(
+      viewport.querySelector('.movie-carousel-track')?.children ?? [],
+    ) as HTMLElement[];
+    trackItems.forEach((item, index) => {
+      item.getBoundingClientRect = () => rect(index * 200, 200);
+    });
+    viewport.focus();
+
+    // act
+    fireEvent.keyDown(viewport, { key: 'ArrowRight' });
+
+    // assert
+    expect(scrollDeltas).toEqual([360]);
+    expect(layout.scrollLeft).toBe(0);
+    expect(screen.getByRole('link', { name: 'Movie 3' })).toHaveFocus();
+  });
+
   it('leaves focus in place in row mode when no new card becomes fully visible', () => {
     // arrange
     layout = { scrollWidth: 800, clientWidth: 400, scrollLeft: 0 };

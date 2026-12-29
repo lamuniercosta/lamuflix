@@ -39,4 +39,4 @@ ffmpeg -y -hide_banner -loglevel error \
   -c:a ac3 -b:a 96k -ac 2 \
   -f matroska "${output_dir}/ac3-bframes-uneven-40s.mkv"
 
-echo "generated ${output_dir}/ac3-cues-30s.mkv and ${output_dir}/aac-cues-30s.mkv"
+echo "generated ${output_dir}/ac3-cues-30s.mkv, ${output_dir}/aac-cues-30s.mkv and ${output_dir}/ac3-bframes-uneven-40s.mkv"

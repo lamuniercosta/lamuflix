@@ -207,15 +207,17 @@ public sealed class ZipSubtitleArchiveReaderTests
     {
         // arrange
         using var source = Archive(
-            new ArchiveEntry("z.srt", Srt("same")),
-            new ArchiveEntry("a.srt", Srt("same")));
+            new ArchiveEntry("z.srt", Srt("zzzz")),
+            new ArchiveEntry("a.srt", Srt("aaaa")));
 
         // act
         var result = await ZipSubtitleArchiveReader.ReadAsync(source, StandardLimits, ReleaseName, CancellationToken.None);
 
         // assert
         result.IsSuccess.ShouldBeTrue();
-        Payload(result).Length.ShouldBe(Encoding.UTF8.GetByteCount(Srt("same")));
+        var content = Encoding.UTF8.GetString(Payload(result));
+        content.ShouldContain("aaaa");
+        content.ShouldNotContain("zzzz");
     }
 
     [Fact]
@@ -347,7 +349,7 @@ public sealed class ZipSubtitleArchiveReaderTests
     [Trait("Category", "Property")]
     public bool Read_CompressedLimitBoundary_AcceptsExactlyAtCapAndRejectsOneByteBelow(int seed)
     {
-        using var source = Archive(new ArchiveEntry("subtitle.srt", Srt($"cue {Math.Abs(seed)}")));
+        using var source = Archive(new ArchiveEntry("subtitle.srt", Srt($"cue {Math.Abs((long)seed)}")));
         var atCap = ZipSubtitleArchiveReader.ReadAsync(source, new ZipSubtitleArchiveLimits(source.Length, 4_194_304, 32), ReleaseName, CancellationToken.None).Result;
         source.Position = 0;
         var belowCap = ZipSubtitleArchiveReader.ReadAsync(source, new ZipSubtitleArchiveLimits(source.Length - 1, 4_194_304, 32), ReleaseName, CancellationToken.None).Result;
@@ -360,7 +362,7 @@ public sealed class ZipSubtitleArchiveReaderTests
     [Trait("Category", "Property")]
     public bool Read_ExpandedLimitBoundary_AcceptsExactlyAtCapAndRejectsOneByteBelow(int seed)
     {
-        var payload = Srt($"cue {Math.Abs(seed)}");
+        var payload = Srt($"cue {Math.Abs((long)seed)}");
         using var source = Archive(new ArchiveEntry("subtitle.srt", payload));
         var size = Encoding.UTF8.GetByteCount(payload);
         var atCap = ZipSubtitleArchiveReader.ReadAsync(source, new ZipSubtitleArchiveLimits(1_048_576, size, 32), ReleaseName, CancellationToken.None).Result;

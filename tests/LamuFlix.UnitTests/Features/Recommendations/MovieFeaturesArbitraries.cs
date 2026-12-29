@@ -146,7 +146,7 @@ public static class MovieFeaturesArbitraries
             collectionId: (mask & 8) != 0 ? source.CollectionId : null,
             keywordNames: Keep(source.KeywordNames, (mask & 16) != 0),
             collectionName: (mask & 32) != 0 ? source.CollectionName : null,
-            plotEmbedding: (mask & 64) != 0 ? [.. source.PlotEmbedding] : null);
+            plotEmbedding: (mask & 64) != 0 && !source.PlotEmbedding.IsDefault ? [.. source.PlotEmbedding] : null);
 
     private static Gen<MovieFeatures> Overlapping(MovieFeatures source) =>
         from genres in SharedAndAdded(source.Genres)

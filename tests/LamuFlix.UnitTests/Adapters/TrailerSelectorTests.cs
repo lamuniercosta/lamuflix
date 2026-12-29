@@ -132,6 +132,7 @@ public sealed class TrailerSelectorTests
         TrailerCandidate[] candidates =
         [
             new(OrdinalFirst, YouTube, Trailer, false, English, UnitedStates),
+            new(EnOfficial, YouTube, Trailer, true, English, UnitedStates),
             new(OrdinalFirst, YouTube, Trailer, false, Portuguese, Brazil),
         ];
 

@@ -181,12 +181,12 @@ if ($Json) {
     Write-Output "AVAILABLE_DOCS:"
     
     # Show status of each potential document
-    Test-FileExists -Path $paths.RESEARCH -Description 'research.md' | Out-Null
-    Test-FileExists -Path $paths.DATA_MODEL -Description 'data-model.md' | Out-Null
-    Test-DirHasFiles -Path $paths.CONTRACTS_DIR -Description 'contracts/' | Out-Null
-    Test-FileExists -Path $paths.QUICKSTART -Description 'quickstart.md' | Out-Null
+    Test-FileExists -Path $paths.RESEARCH -Description 'research.md' | Where-Object { $_ -is [string] }
+    Test-FileExists -Path $paths.DATA_MODEL -Description 'data-model.md' | Where-Object { $_ -is [string] }
+    Test-DirHasFiles -Path $paths.CONTRACTS_DIR -Description 'contracts/' | Where-Object { $_ -is [string] }
+    Test-FileExists -Path $paths.QUICKSTART -Description 'quickstart.md' | Where-Object { $_ -is [string] }
     
     if ($IncludeTasks) {
-        Test-FileExists -Path $tasksPath -Description 'tasks.md' | Out-Null
+        Test-FileExists -Path $tasksPath -Description 'tasks.md' | Where-Object { $_ -is [string] }
     }
 }

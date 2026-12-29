@@ -95,6 +95,27 @@ public sealed class CheapStatusCheckTests
         Serialize(readResult, writeResult).ShouldNotContain(Sentinel);
     }
 
+    [Fact]
+    public async Task LibraryFolder_ProbeDeleteFails_ProbeResultStillWins()
+    {
+        // arrange
+        var fileSystem = ReadableFileSystem();
+        fileSystem.File.Exists(Arg.Any<string>()).Returns(true);
+        fileSystem.File.When(file => file.Delete(Arg.Any<string>()))
+            .Do(_ => throw new IOException(Sentinel));
+        var check = Check(
+            new LibraryOptions { RootPath = Root },
+            new SubtitlesOptions { SaveEnabled = true },
+            fileSystem);
+
+        // act
+        var result = await check.RunAsync(CancellationToken.None);
+
+        // assert
+        result.State.ShouldBe(StatusState.Ok);
+        Serialize(result).ShouldNotContain(Sentinel);
+    }
+
     [Theory]
     [InlineData(HealthStatus.Healthy, "ok", "Postgres is healthy.")]
     [InlineData(HealthStatus.Degraded, "warning", "Postgres is degraded.")]

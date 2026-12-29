@@ -52,5 +52,5 @@ public sealed class ClaimEnrichmentCommandHandlerTests
         await movies.Received(1).TryClaimForEnrichmentAsync(id, ct);
     }
 
-    private MovieId NewId() => new(System.Math.Abs(fixture.Create<int>()) + 1);
+    private MovieId NewId() => new((int)(System.Math.Abs((long)fixture.Create<int>()) % int.MaxValue) + 1);
 }

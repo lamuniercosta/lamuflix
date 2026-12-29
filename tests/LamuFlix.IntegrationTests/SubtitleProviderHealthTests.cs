@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using LamuFlix.Core.Domain;
@@ -120,7 +121,7 @@ public sealed class SubtitleProviderHealthTests(ApiHostFactory factory) : IDispo
         (IReadOnlyList<IReadOnlyDictionary<string, object>>)result.Data[SubtitleProviderHealthCheck.ProvidersDataKey];
 
     private static string Serialized(HealthCheckResult result) =>
-        string.Join('|', result.Data.Select(entry => $"{entry.Key}={entry.Value}"));
+        JsonSerializer.Serialize(result.Data);
 
     private static SubtitleProviderHealthCheck HealthCheck(WebApplicationFactory<Program> host) =>
         ActivatorUtilities.CreateInstance<SubtitleProviderHealthCheck>(host.Services);

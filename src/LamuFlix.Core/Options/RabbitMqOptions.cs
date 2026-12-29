@@ -48,7 +48,7 @@ public sealed record RabbitMqOptions : IValidatableObject
         builder.Append(", Port = ").Append(Port);
         builder.Append(", UserName = ").Append(UserName);
         builder.Append(", Password = ").Append(RedactedSecret);
-        builder.Append(", RetryDelay = ").Append(RetryDelay);
+        builder.Append(", RetryDelay = ").Append(RetryDelay.ToString("c", CultureInfo.InvariantCulture));
         builder.Append(", Prefetch = ").Append(Prefetch);
         return true;
     }
@@ -56,7 +56,9 @@ public sealed record RabbitMqOptions : IValidatableObject
     private static bool IsIntegerMilliseconds(TimeSpan retryDelay)
     {
         var milliseconds = retryDelay.TotalMilliseconds;
-        return milliseconds >= 1 && milliseconds <= int.MaxValue;
+        return milliseconds >= 1
+            && milliseconds <= int.MaxValue
+            && retryDelay.Ticks % TimeSpan.TicksPerMillisecond == 0;
     }
 
     private static ValidationResult RetryDelayResult() =>

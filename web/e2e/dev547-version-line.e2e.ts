@@ -136,9 +136,14 @@ test.describe('DEV-547 version line compose smoke', () => {
       );
       console.log('SMOKE-002(b) absence during hold: .lamu-version-line count 0');
 
+      const failedResponse = failurePage.waitForResponse(
+        (response) => new URL(response.url()).pathname === '/api/version',
+        { timeout: context.waitBudgetMs },
+      );
       failureHold.release();
+      const response = await failedResponse;
+      expect(response.status()).toBe(500);
       await expect(versionLine(failurePage)).toHaveCount(0);
-      await expect(versionLine(failurePage)).toHaveCount(0, { timeout: 1000 });
       console.log(
         'SMOKE-002(b) settled result after release: HTTP 500 leaves no line or placeholder',
       );

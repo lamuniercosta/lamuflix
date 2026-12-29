@@ -293,7 +293,7 @@ test.describe('DEV-455 browser playback through web nginx', () => {
     expect(launchPosts, 'no local launch is attempted from browser Play').toEqual([]);
   });
 
-  test('SMOKE-001 (DEV-455) terminal stream failure offers Retry with no local fallback', async ({
+  test('SMOKE-004 (DEV-455) terminal stream failure offers Retry with no local fallback', async ({
     page,
     request,
     browser,
@@ -338,7 +338,7 @@ test.describe('DEV-455 browser playback through web nginx', () => {
     await assertPlaybackAdvances(page);
 
     record({
-      smoke: 'SMOKE-001',
+      smoke: 'SMOKE-004',
       browser: `chromium ${browser.version()}`,
       movieId,
       title,
@@ -352,7 +352,7 @@ test.describe('DEV-455 browser playback through web nginx', () => {
     expect(launchPosts, 'a browser failure never auto-launches the local player').toEqual([]);
   });
 
-  test('SMOKE-001 (DEV-455) mobile width keeps the desktop chrome with no mobile fallback', async ({
+  test('SMOKE-005 (DEV-455) mobile width keeps the desktop chrome with no mobile fallback', async ({
     page,
     request,
     browser,
@@ -378,7 +378,7 @@ test.describe('DEV-455 browser playback through web nginx', () => {
     await assertPlaybackAdvances(page);
 
     record({
-      smoke: 'SMOKE-001',
+      smoke: 'SMOKE-005',
       browser: `chromium ${browser.version()}`,
       viewport: '390x844',
       movieId,

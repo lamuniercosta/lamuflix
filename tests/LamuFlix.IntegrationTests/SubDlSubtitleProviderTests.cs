@@ -836,6 +836,25 @@ public sealed class SubDlSubtitleProviderTests : IDisposable
     }
 
     [Fact]
+    public async Task Search_null_json_body_throws_unusable_response_failure()
+    {
+        // arrange
+        const string nullBodyId = "ttNullBody";
+        api.Given(Request.Create().WithPath("/api/v2/subtitles/search").WithParam("imdb_id", nullBodyId).UsingGet())
+            .RespondWith(Response.Create().WithStatusCode(200).WithBody("null"));
+        var provider = CreateProvider(api);
+
+        // act
+        var act = () => provider.SearchAsync(
+            new SubtitleSearch(null, 900, null, ["en"]) { ImdbId = nullBodyId },
+            TestContext.Current.CancellationToken);
+        var error = await Should.ThrowAsync<SubtitleProviderFailureException>(act);
+
+        // assert
+        error.Message.ShouldBe("The subtitle provider returned an unusable response.");
+    }
+
+    [Fact]
     public async Task Download_sends_the_sentinel_only_on_the_initial_redirect_hop()
     {
         // arrange
