@@ -63,7 +63,7 @@ public sealed class SecondaryMetadataProviderLookupTests(SecondaryMetadataProvid
     {
         // arrange
         probe.StubFind("tt0133093", SecondaryMetadataProviderProbe.Fixture("Find", "found.json"));
-        probe.StubDetails(603, SecondaryMetadataProviderProbe.Fixture("Details", "found.json"));
+        probe.StubDetails(603, SecondaryMetadataProviderProbe.Fixture("Details", "combined-found.json"));
         probe.StubSearch(SecondaryMetadataProviderProbe.Fixture("Search", "no-qualifying-hit.json"));
         var services = probe.BuildServices();
 
@@ -73,7 +73,7 @@ public sealed class SecondaryMetadataProviderLookupTests(SecondaryMetadataProvid
         // assert
         Metadata(result).Title.ShouldBe("The Matrix");
         probe.RequestPaths.ShouldBe(
-            ["/3/find/tt0133093", "/3/movie/603", "/3/movie/603/keywords", "/3/movie/603/credits", "/3/movie/603/recommendations", "/3/movie/603/videos", "/3/movie/603/videos"]);
+            ["/3/find/tt0133093", "/3/movie/603", "/3/movie/603/videos", "/3/movie/603/videos"]);
         probe.QueryValues("external_source").ShouldBe(["imdb_id"]);
     }
 
@@ -112,7 +112,7 @@ public sealed class SecondaryMetadataProviderLookupTests(SecondaryMetadataProvid
     {
         // arrange
         probe.StubSearch(SecondaryMetadataProviderProbe.Fixture("Search", "duplicates.json"));
-        probe.StubDetails(603, SecondaryMetadataProviderProbe.Fixture("Details", "found.json"));
+        probe.StubDetails(603, SecondaryMetadataProviderProbe.Fixture("Details", "combined-found.json"));
         var services = probe.BuildServices();
 
         // act
@@ -121,7 +121,7 @@ public sealed class SecondaryMetadataProviderLookupTests(SecondaryMetadataProvid
         // assert
         Metadata(result).Title.ShouldBe("The Matrix");
         probe.RequestPaths.ShouldBe(
-            ["/3/search/movie", "/3/movie/603", "/3/movie/603/keywords", "/3/movie/603/credits", "/3/movie/603/recommendations", "/3/movie/603/videos", "/3/movie/603/videos"]);
+            ["/3/search/movie", "/3/movie/603", "/3/movie/603/videos", "/3/movie/603/videos"]);
     }
 
     [Fact]
@@ -152,7 +152,7 @@ public sealed class SecondaryMetadataProviderLookupTests(SecondaryMetadataProvid
     public async Task FindAsync_SlashlessLoopbackBaseUrl_ResolvesEveryPathUnderTheApiVersion()
     {
         // arrange
-        probe.StubFoundLookup();
+        probe.StubFoundLookup(detailsBody: SecondaryMetadataProviderProbe.Fixture("Details", "combined-found.json"));
         var services = probe.BuildServices();
 
         // act
@@ -160,7 +160,7 @@ public sealed class SecondaryMetadataProviderLookupTests(SecondaryMetadataProvid
 
         // assert
         probe.RequestPaths.ShouldBe(
-            ["/3/search/movie", "/3/movie/603", "/3/movie/603/keywords", "/3/movie/603/credits", "/3/movie/603/recommendations", "/3/movie/603/videos", "/3/movie/603/videos"]);
+            ["/3/search/movie", "/3/movie/603", "/3/movie/603/videos", "/3/movie/603/videos"]);
     }
 
     [Fact]
@@ -434,7 +434,7 @@ public sealed class SecondaryMetadataProviderLookupTests(SecondaryMetadataProvid
     {
         // arrange
         probe.StubFind("tt0133093", SecondaryMetadataProviderProbe.Fixture("Find", "found.json"));
-        probe.StubDetails(603, SecondaryMetadataProviderProbe.Fixture("Details", "found.json"));
+        probe.StubDetails(603, SecondaryMetadataProviderProbe.Fixture("Details", "combined-found.json"));
         var services = probe.BuildServices();
 
         // act
@@ -448,7 +448,7 @@ public sealed class SecondaryMetadataProviderLookupTests(SecondaryMetadataProvid
         Metadata(result).CollectionId.ShouldBe(2344);
         Metadata(result).CollectionName.ShouldBe("The Matrix Collection");
         probe.RequestPaths.ShouldBe(
-            ["/3/find/tt0133093", "/3/movie/603", "/3/movie/603/keywords", "/3/movie/603/credits", "/3/movie/603/recommendations", "/3/movie/603/videos", "/3/movie/603/videos"]);
+            ["/3/find/tt0133093", "/3/movie/603", "/3/movie/603/videos", "/3/movie/603/videos"]);
         probe.QueryValues("external_source").ShouldBe(["imdb_id"]);
         probe.HasQuery("query").ShouldBeFalse();
         probe.HasQuery("primary_release_year").ShouldBeFalse();

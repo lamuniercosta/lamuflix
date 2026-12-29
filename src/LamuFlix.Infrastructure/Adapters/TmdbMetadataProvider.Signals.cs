@@ -18,11 +18,12 @@ public sealed partial class TmdbMetadataProvider
     private const string MalformedRecommendations = "malformed recommendations page";
     private const string RecommendationsRequestFailed = "recommendations request failed";
 
-    private async Task<SignalBundle> FetchSignalsAsync(int movieId, bool hasCollection, CancellationToken ct)
+    private async Task<SignalBundle> FetchSignalsAsync(Response detailsBody, int movieId, bool hasCollection, CancellationToken ct)
     {
-        var keywords = await ReadKeywordsAsync(movieId, ct);
-        var credits = await ReadCreditsAsync(movieId, ct);
-        var recommendations = await ReadRecommendationsAsync(movieId, ct);
+        var useCombined = detailsBody.Id == movieId;
+        var keywords = (useCombined ? CombinedKeywords(detailsBody, movieId) : null) ?? await ReadKeywordsAsync(movieId, ct);
+        var credits = (useCombined ? CombinedCredits(detailsBody, movieId) : null) ?? await ReadCreditsAsync(movieId, ct);
+        var recommendations = (useCombined ? CombinedRecommendations(detailsBody, movieId) : null) ?? await ReadRecommendationsAsync(movieId, ct);
         if (!keywords.Failed && !credits.Failed)
         {
             healthState.Record(category: null, wasUnauthorized: false);
@@ -146,11 +147,48 @@ public sealed partial class TmdbMetadataProvider
             : UnavailableCredits();
     }
 
-    private KeywordSignal MapKeywords(Response? body, int movieId)
+    private static KeywordSignal? CombinedKeywords(Response detailsBody, int movieId) =>
+        TryMapKeywords(detailsBody, movieId, allowMissingSourceId: true, out var signal) ? signal : null;
+
+    private static CastSignal? CombinedCredits(Response detailsBody, int movieId)
     {
-        if (SignalKeywords(body, movieId) is not { } keywords)
+        if (detailsBody.Credits is not { } credits)
         {
-            return MalformedKeywordsSignal();
+            return null;
+        }
+
+        var appended = new Response { Id = credits.Id, Success = credits.Success, Cast = credits.Cast };
+        return TryMapCredits(appended, movieId, allowMissingSourceId: true, out var signal) ? signal : null;
+    }
+
+    private static RecommendationSignal? CombinedRecommendations(Response detailsBody, int movieId)
+    {
+        if (detailsBody.Recommendations is not { } recommendations)
+        {
+            return null;
+        }
+
+        var appended = new Response
+        {
+            Id = recommendations.Id,
+            Success = recommendations.Success,
+            Page = recommendations.Page,
+            Results = recommendations.Results,
+        };
+        return TryMapRecommendations(appended, movieId, out var movies)
+            ? new RecommendationSignal(movies)
+            : null;
+    }
+
+    private KeywordSignal MapKeywords(Response? body, int movieId) =>
+        TryMapKeywords(body, movieId, allowMissingSourceId: false, out var signal) ? signal : MalformedKeywordsSignal();
+
+    private static bool TryMapKeywords(Response? body, int movieId, bool allowMissingSourceId, out KeywordSignal signal)
+    {
+        signal = UnavailableKeywords();
+        if (SignalKeywords(body, movieId, allowMissingSourceId) is not { } keywords)
+        {
+            return false;
         }
 
         var names = new Dictionary<int, string>();
@@ -158,23 +196,28 @@ public sealed partial class TmdbMetadataProvider
         {
             if (!TryAddKeyword(names, keyword))
             {
-                return MalformedKeywordsSignal();
+                return false;
             }
         }
 
-        return names.Count == 0
+        signal = names.Count == 0
             ? new KeywordSignal(SignalAvailability.KnownEmpty, ImmutableArray<MovieKeyword>.Empty, Failed: false)
             : new KeywordSignal(
                 SignalAvailability.Available,
                 [.. names.OrderBy(pair => pair.Key).Select(pair => new MovieKeyword(pair.Key, pair.Value))],
                 Failed: false);
+        return true;
     }
 
-    private CastSignal MapCredits(Response? body, int movieId)
+    private CastSignal MapCredits(Response? body, int movieId) =>
+        TryMapCredits(body, movieId, allowMissingSourceId: false, out var signal) ? signal : MalformedCreditsSignal();
+
+    private static bool TryMapCredits(Response? body, int movieId, bool allowMissingSourceId, out CastSignal signal)
     {
-        if (SignalCast(body, movieId) is not { } cast)
+        signal = UnavailableCredits();
+        if (SignalCast(body, movieId, allowMissingSourceId) is not { } cast)
         {
-            return MalformedCreditsSignal();
+            return false;
         }
 
         var names = ImmutableHashSet.CreateBuilder<string>(StringComparer.OrdinalIgnoreCase);
@@ -182,13 +225,14 @@ public sealed partial class TmdbMetadataProvider
         {
             if (!TryAddCredit(names, credit))
             {
-                return MalformedCreditsSignal();
+                return false;
             }
         }
 
-        return names.Count == 0
+        signal = names.Count == 0
             ? new CastSignal(SignalAvailability.KnownEmpty, EmptyCast(), [], Failed: false)
             : new CastSignal(SignalAvailability.Available, names.ToImmutable(), BillingOrder(cast), Failed: false);
+        return true;
     }
 
     private static ImmutableArray<string>? BillingOrder(List<CastPayload> cast) =>
@@ -199,13 +243,19 @@ public sealed partial class TmdbMetadataProvider
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .Take(10)];
 
-    private static List<KeywordPayload>? SignalKeywords(Response? body, int movieId) =>
-        body is not null && body.Success != false && body.Id == movieId
-            ? body.Keywords
+    private static List<KeywordPayload>? SignalKeywords(Response? body, int movieId, bool allowMissingSourceId) =>
+        body is { Keywords: { Keywords: { } keywords } source }
+        && KeywordSourceMatches(source, body, movieId, allowMissingSourceId)
+            ? keywords
             : null;
 
-    private static List<CastPayload>? SignalCast(Response? body, int movieId) =>
-        body is not null && body.Success != false && body.Id == movieId
+    private static bool KeywordSourceMatches(KeywordList source, Response body, int movieId, bool allowMissingSourceId) =>
+        source.HasSourceId
+            ? source.Success != false && (source.SourceId == movieId || (allowMissingSourceId && source.SourceId is null))
+            : body.Success != false && body.Id == movieId;
+
+    private static List<CastPayload>? SignalCast(Response? body, int movieId, bool allowMissingSourceId) =>
+        body is not null && body.Success != false && (body.Id == movieId || (allowMissingSourceId && body.Id is null))
             ? body.Cast
             : null;
 

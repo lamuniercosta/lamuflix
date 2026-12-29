@@ -1,0 +1,12 @@
+{
+  "method": "GET",
+  "path": "/movie/603",
+  "query": {
+    "append_to_response": "keywords,credits,recommendations"
+  },
+  "status": 200,
+  "headers": {
+    "Content-Type": "application/json"
+  },
+  "bodyFileName": "bodies/movie-603-combined.json"
+}

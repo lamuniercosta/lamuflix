@@ -10,6 +10,8 @@ using LamuFlix.Core.Ports;
 using LamuFlix.Infrastructure.Adapters;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
+using WireMock.RequestBuilders;
+using WireMock.ResponseBuilders;
 using Xunit;
 
 namespace LamuFlix.IntegrationTests;
@@ -79,7 +81,7 @@ public sealed class SecondaryMetadataProviderTrailerTests(SecondaryMetadataProvi
 
         // assert
         metadata.TrailerKey.ShouldBe(PtBrKey);
-        VideoLanguages().Distinct().ShouldBe([BrazilianPortuguese, English]);
+        VideoLanguages().Distinct().ShouldBe([BrazilianPortuguese, English], ignoreOrder: true);
         probe.HasQuery("language").ShouldBeTrue();
         probe.HasQuery("include_video_language").ShouldBeFalse();
     }
@@ -98,7 +100,7 @@ public sealed class SecondaryMetadataProviderTrailerTests(SecondaryMetadataProvi
 
         // assert
         metadata.TrailerKey.ShouldBe(OriginalKey);
-        VideoLanguages().Distinct().ShouldBe([BrazilianPortuguese, English]);
+        VideoLanguages().Distinct().ShouldBe([BrazilianPortuguese, English], ignoreOrder: true);
     }
 
     [Theory]
@@ -169,7 +171,7 @@ public sealed class SecondaryMetadataProviderTrailerTests(SecondaryMetadataProvi
         // assert
         Metadata(result).Title.ShouldBe("The Matrix");
         Metadata(result).TrailerKey.ShouldBeNull();
-        VideoLanguages().Distinct().ShouldBe([BrazilianPortuguese, English]);
+        VideoLanguages().Distinct().ShouldBe([BrazilianPortuguese, English], ignoreOrder: true);
     }
 
     [Fact]
@@ -354,7 +356,7 @@ public sealed class SecondaryMetadataProviderTrailerTests(SecondaryMetadataProvi
 
         // assert
         metadata.TrailerKey.ShouldBe(OriginalKey);
-        VideoLanguages().Distinct().ShouldBe([BrazilianPortuguese, English]);
+        VideoLanguages().Distinct().ShouldBe([BrazilianPortuguese, English], ignoreOrder: true);
     }
 
     [Fact]
@@ -374,15 +376,13 @@ public sealed class SecondaryMetadataProviderTrailerTests(SecondaryMetadataProvi
     }
 
     [Fact]
-    public async Task FindAsync_CancelledDuringTheFirstVideosRequest_PropagatesWithoutASecondVideosRequest()
+    public async Task FindAsync_CancelledDuringTheVideosRequests_PropagatesAfterStartingBoth()
     {
         // arrange
         StubFoundMovie();
-        probe.StubPath(
-            VideosPath,
-            statusCode: 200,
-            body: EmptyVideosBody,
-            delay: TimeSpan.FromSeconds(2));
+        probe.Server
+            .Given(Request.Create().WithPath(VideosPath).WithParam("language", BrazilianPortuguese).UsingGet())
+            .RespondWith(Response.Create().WithStatusCode(200).WithBody(EmptyVideosBody).WithDelay(TimeSpan.FromSeconds(2)));
         probe.StubVideos(MovieId, EnglishVideosBody, language: English);
         var services = probe.BuildServices();
         var provider = services.GetRequiredService<TmdbMetadataProvider>();
@@ -396,7 +396,7 @@ public sealed class SecondaryMetadataProviderTrailerTests(SecondaryMetadataProvi
 
         // assert
         await Should.ThrowAsync<OperationCanceledException>(act);
-        VideoLanguages().Count.ShouldBeLessThan(2);
+        VideoLanguages().ShouldContain(English);
     }
 
     [Fact]
