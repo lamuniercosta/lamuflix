@@ -404,7 +404,13 @@ public sealed class QuotaDeferredBrokerTests(RabbitMqFixture rabbit, PostgresFix
         services.AddSingleton(enrichment);
         services.AddSingleton(clock);
         services.AddSingleton<IMetadataProvider>(provider);
-        services.AddSingleton<IMovieRepository>(repository);
+        services.AddScoped(_ => fixture.CreateMigratedContext());
+        services.AddScoped<IMovieRepository>(scope => new EfMovieRepository(
+            scope.GetRequiredService<LamuFlixDbContext>(),
+            clock,
+            enrichment,
+            new RecordingEnrichmentStatusNotifier(),
+            NullLogger<EfMovieRepository>.Instance));
         services.AddSingleton<IEnrichmentQueue>(publisher);
         services.AddLogging();
         services.AddSingleton(owner);
