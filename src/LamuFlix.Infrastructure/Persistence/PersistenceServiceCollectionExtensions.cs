@@ -87,6 +87,7 @@ public static class PersistenceServiceCollectionExtensions
             provider.GetService<IEnrichmentOutbox>(),
             provider.GetService<OutboxRelayWakeSignal>()));
         services.AddScoped<EfRecommendationProfileSource>();
+        services.TryAddScoped<IRecommendationRowsVersionSource, EfRecommendationRowsVersionSource>();
         services.AddSingleton(provider => new HybridCachedRecommendationProfileSource(
             provider.GetRequiredService<HybridCache>(),
             provider.GetRequiredService<IServiceScopeFactory>(),

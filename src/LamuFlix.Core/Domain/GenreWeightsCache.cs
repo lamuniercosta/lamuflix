@@ -10,6 +10,18 @@ public sealed class GenreWeightsCache
     private readonly object _stateLock = new();
     private GenreWeights? _weights;
     private object _stateVersion = new();
+    private long _generation;
+
+    public long Generation
+    {
+        get
+        {
+            lock (_stateLock)
+            {
+                return _generation;
+            }
+        }
+    }
 
     public async Task<GenreWeights> GetOrLoadAsync(
         Func<CancellationToken, Task<GenreWeights>> load,
@@ -59,6 +71,7 @@ public sealed class GenreWeightsCache
         {
             _weights = null;
             _stateVersion = new object();
+            _generation++;
         }
     }
 }

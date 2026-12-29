@@ -386,6 +386,23 @@ public sealed class GenreWeightsCacheTests
         ReferenceEquals(returned, rebuilt).ShouldBeFalse();
     }
 
+    [Fact]
+    public void Invalidate_Generation_IncreasesOnEveryInvalidation()
+    {
+        // arrange
+        var cache = new GenreWeightsCache();
+        var initial = cache.Generation;
+
+        // act
+        cache.Invalidate();
+        var afterFirst = cache.Generation;
+        cache.Invalidate();
+
+        // assert
+        afterFirst.ShouldBe(initial + 1);
+        cache.Generation.ShouldBe(initial + 2);
+    }
+
     private static GenreWeights Weights(string genre) =>
         GenreWeights.Calculate(
             new GenreCounts(10, new Dictionary<string, long> { [genre] = 1 }));
