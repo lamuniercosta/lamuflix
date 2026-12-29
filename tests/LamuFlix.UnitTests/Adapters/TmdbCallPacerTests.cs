@@ -4,8 +4,8 @@ using System.Net;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
-using LamuFlix.Core.Domain;
 using LamuFlix.Core.Options;
+using LamuFlix.Core.Ports;
 using LamuFlix.Infrastructure.Adapters;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -88,8 +88,9 @@ public sealed class TmdbCallPacerTests
             new TmdbCallPacer(time, TimeSpan.FromMilliseconds(100)),
             time);
         var ct = TestContext.Current.CancellationToken;
+        var lookup = new MetadataLookup("The Shawshank Redemption", null);
         var calls = Task.WhenAll(
-            Enumerable.Range(0, 4).Select(id => provider.GetExternalIdsAsync(100 + id, ct)));
+            Enumerable.Range(0, 4).Select(_ => provider.FindAsync(lookup, ct)));
 
         // act
         for (var step = 0; step < 100 && !calls.IsCompleted; step++)
@@ -98,10 +99,9 @@ public sealed class TmdbCallPacerTests
             await Task.Delay(TimeSpan.FromMilliseconds(10), ct);
         }
 
-        var results = await calls.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        await calls.WaitAsync(TimeSpan.FromSeconds(10), ct);
 
         // assert
-        results.All(imdbId => imdbId == new ImdbId("tt0111161")).ShouldBeTrue();
         handler.RateLimitedCount.ShouldBe(0);
         handler.RequestCount.ShouldBe(4);
     }
@@ -113,14 +113,94 @@ public sealed class TmdbCallPacerTests
         var time = new FakeTimeProvider(Start);
         var handler = new RateLimitedHandler(time);
         var provider = Provider(handler, TmdbCallPacer.Disabled, time);
+        var lookup = new MetadataLookup("The Shawshank Redemption", null);
 
         // act
-        var results = await Task.WhenAll(
-            Enumerable.Range(0, 4).Select(id => provider.GetExternalIdsAsync(200 + id, TestContext.Current.CancellationToken)));
+        await Task.WhenAll(
+            Enumerable.Range(0, 4).Select(_ => provider.FindAsync(lookup, TestContext.Current.CancellationToken)));
 
         // assert
         handler.RateLimitedCount.ShouldBeGreaterThan(0);
-        results.Any(imdbId => imdbId is null).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData("external")]
+    [InlineData("discovery")]
+    [InlineData("collection")]
+    public async Task PageCall_WhilePacerIsPaused_CompletesAtOnce(string method)
+    {
+        // arrange
+        var time = new FakeTimeProvider(Start);
+        var pacer = new TmdbCallPacer(time, TmdbCallPacer.DefaultInterval);
+        pacer.ReportThrottled(time.GetUtcNow(), TimeSpan.FromSeconds(10));
+        var response = method == "collection"
+            ? """{ "id": 123 }"""
+            : """{ "id": 123, "imdb_id": "tt0111161" }""";
+        var provider = Provider(
+            new StubHandler(HttpStatusCode.OK, response),
+            pacer,
+            time);
+        var ct = TestContext.Current.CancellationToken;
+
+        // act
+        var call = CallPageMethod(method, provider, ct);
+
+        // assert
+        call.IsCompleted.ShouldBeTrue();
+        await call;
+    }
+
+    [Fact]
+    public async Task FindAsync_WhilePacerIsPaused_WaitsForThePause()
+    {
+        // arrange
+        var time = new FakeTimeProvider(Start);
+        var pacer = new TmdbCallPacer(time, TmdbCallPacer.DefaultInterval);
+        pacer.ReportThrottled(time.GetUtcNow(), TimeSpan.FromSeconds(10));
+        var provider = Provider(new StubHandler(HttpStatusCode.OK, """{ "results": [] }"""), pacer, time);
+        var ct = TestContext.Current.CancellationToken;
+
+        // act
+        var call = provider.FindAsync(new MetadataLookup("X", null), ct);
+
+        // assert
+        call.IsCompleted.ShouldBeFalse();
+        time.Advance(TimeSpan.FromSeconds(10));
+        await call.WaitAsync(TimeSpan.FromSeconds(10), ct);
+    }
+
+    [Fact]
+    public async Task PageCall_WhileImportHoldsASlot_CompletesAtOnceAndItsThrottlePausesTheImport()
+    {
+        // arrange
+        var time = new FakeTimeProvider(Start);
+        var pacer = new TmdbCallPacer(time, TmdbCallPacer.DefaultInterval);
+        var inner = new DelegateHandler(request =>
+            request.RequestUri.ShouldNotBeNull().AbsolutePath.Contains("external_ids", StringComparison.Ordinal)
+                ? new HttpResponseMessage(HttpStatusCode.TooManyRequests) { Content = new StringContent(string.Empty) }
+                : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{ "results": [] }""") });
+        using var throttling = new TmdbThrottlingHandler(pacer, time);
+        throttling.InnerHandler = inner;
+        var provider = Provider(throttling, pacer, time);
+        var ct = TestContext.Current.CancellationToken;
+        var lookup = new MetadataLookup("X", null);
+        await provider.FindAsync(lookup, ct);
+
+        // act
+        var pageCall = provider.GetDiscoveryExternalIdAsync(123, ct);
+
+        // assert
+        pageCall.IsCompleted.ShouldBeTrue();
+        var pageResult = await pageCall;
+        pageResult.Status.ShouldBe(DiscoveryExternalIdStatus.Unresolved);
+
+        // act
+        var findCall = provider.FindAsync(lookup, ct);
+
+        // assert
+        findCall.IsCompleted.ShouldBeFalse();
+        time.Advance(TimeSpan.FromSeconds(1));
+        await findCall.WaitAsync(TimeSpan.FromSeconds(10), ct);
     }
 
     [Fact]
@@ -324,7 +404,23 @@ public sealed class TmdbCallPacerTests
         pacer.CurrentInterval.ShouldBe(TimeSpan.Zero);
     }
 
-    private static TmdbMetadataProvider Provider(RateLimitedHandler handler, TmdbCallPacer pacer, TimeProvider time) =>
+    private static async Task CallPageMethod(string method, TmdbMetadataProvider provider, CancellationToken ct)
+    {
+        switch (method)
+        {
+            case "external":
+                await provider.GetExternalIdsAsync(123, ct);
+                break;
+            case "discovery":
+                await provider.GetDiscoveryExternalIdAsync(123, ct);
+                break;
+            default:
+                await provider.GetCollectionIdAsync(123, ct);
+                break;
+        }
+    }
+
+    private static TmdbMetadataProvider Provider(HttpMessageHandler handler, TmdbCallPacer pacer, TimeProvider time) =>
         new(
             new HttpClient(handler) { BaseAddress = new Uri("http://localhost:9999/3/") },
             Microsoft.Extensions.Options.Options.Create(new TmdbOptions { Enabled = true, ApiKey = "key" }),
@@ -333,6 +429,18 @@ public sealed class TmdbCallPacerTests
             NullLogger<TmdbMetadataProvider>.Instance,
             new SecondaryMetadataProviderHealthState(),
             pacer);
+
+    private sealed class StubHandler(HttpStatusCode status, string body) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+            Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body) });
+    }
+
+    private sealed class DelegateHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+            Task.FromResult(respond(request));
+    }
 
     private sealed class RateLimitedHandler(TimeProvider time) : HttpMessageHandler
     {
