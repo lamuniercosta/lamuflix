@@ -45,16 +45,17 @@ eligible_test_projects() {
   done < <(find "$repo_root/tests" -name '*.csproj' -not -path '*/bin/*' -not -path '*/obj/*' | LC_ALL=C sort)
 }
 
-# Longest-processing-time assignment on line counts so shards carry similar mutant counts.
-# Every shard computes the same assignment, so no shared state is needed.
+# Longest-processing-time assignment on code-line counts (non-blank, non-comment, non-using,
+# non-brace) so shards carry similar mutant counts. Every shard computes the same assignment, so
+# no shared state is needed.
 #
-# A file longer than half a shard's share is cut into pieces at member boundaries (a blank line
-# followed by a line at the file's member indent), because one large file would otherwise pin
-# its whole mutant count on one shard (MovieQueryString.cs alone is about 190 mutants). A piece
-# is a Stryker mutate span, path{start..end}, in UTF-16 offsets of the file as Roslyn reads it
-# (BOM dropped, line endings kept). Stryker tests a mutant only when a span fully contains it and
-# marks the rest Ignored "Removed by mutate filter"; cmd_merge fails if a mutant is tested by
-# no shard or by two, so a bad cut cannot silently shrink the gate.
+# A file heavier than a quarter of a shard's share is cut into pieces at member boundaries (a
+# blank line followed by a line at the file's member indent), because one large file would
+# otherwise pin its whole mutant count on one shard (MovieQueryString.cs alone is about 190
+# mutants). A piece is a Stryker mutate span, path{start..end}, in UTF-16 offsets of the file as
+# Roslyn reads it (BOM dropped, line endings kept). Stryker tests a mutant only when a span fully
+# contains it and marks the rest Ignored "Removed by mutate filter"; cmd_merge fails if a mutant
+# is tested by no shard or by two, so a bad cut cannot silently shrink the gate.
 shard_files() { # shard_files <project-dir> <shard> <count>
   python3 - "$1" "$2" "$3" <<'PY'
 import math, os, re, sys
@@ -70,6 +71,12 @@ def sources():
         for n in names:
             if n.endswith(".cs"):
                 yield (n if rel == "." else f"{rel}/{n}")
+
+def code_weight(lines):
+    """Non-blank lines that are not comments, using directives or bare braces."""
+    return sum(1 for l in lines
+               if l.strip() and not l.lstrip().startswith("//")
+               and not l.lstrip().startswith("using ") and l.strip() not in ("{", "}"))
 
 def cut_lines(lines, pieces):
     """Line indexes where a member starts after a blank line, nearest to even split points."""
@@ -90,22 +97,22 @@ files = []
 for path in sorted(sources()):
     with open(os.path.join(root, path), encoding="utf-8-sig", newline="") as f:
         lines = f.read().splitlines(keepends=True)
-    files.append((path, lines))
+    files.append((path, lines, code_weight(lines)))
 
-total = sum(len(lines) for _, lines in files)
-piece_limit = max(1, total // count // 2)
-items = []  # (line count, path, span start, span end or None for the whole file)
-for path, lines in files:
-    cuts = cut_lines(lines, math.ceil(len(lines) / piece_limit)) if len(lines) > piece_limit else []
+total = sum(w for _, _, w in files)
+piece_limit = max(1, total // count // 4)
+items = []  # (code-line weight, path, span start, span end or None for the whole file)
+for path, lines, weight in files:
+    cuts = cut_lines(lines, math.ceil(weight / piece_limit)) if weight > piece_limit else []
     if not cuts:
-        items.append((len(lines), path, 0, None))
+        items.append((weight, path, 0, None))
         continue
     offsets = [0]
     for l in lines:
         offsets.append(offsets[-1] + len(l.encode("utf-16-le")) // 2)
     bounds = [0] + cuts + [len(lines)]
     for a, b in zip(bounds, bounds[1:]):
-        items.append((b - a, path, offsets[a], offsets[b]))
+        items.append((code_weight(lines[a:b]), path, offsets[a], offsets[b]))
 
 items.sort(key=lambda t: (-t[0], t[1], t[2]))
 load = [0] * count
@@ -143,8 +150,10 @@ cmd_run() {
   (( ${#files[@]} > 0 )) || { echo "shard $shard/$count has no files" >&2; exit 1; }
 
   local concurrency
-  concurrency="$(harness_value concurrency)"
-  : "${concurrency:=$(( $(nproc) / 2 ))}"
+  # Explicit env var first, then harness.yml, then one worker per vCPU minus one (4-vCPU
+  # ubuntu-latest gives 3), so one core stays free for the OS, GC and the Stryker host.
+  concurrency="${STRYKER_CONCURRENCY:-$(harness_value concurrency)}"
+  : "${concurrency:=$(( $(nproc) - 1 ))}"
   (( concurrency >= 1 )) || concurrency=1
 
   mkdir -p "$out"

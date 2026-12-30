@@ -47,7 +47,7 @@ jobs:
 
       - name: Resolve whether this tree passed on a merged PR
         id: resolve
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || github.event_name == 'schedule'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -527,7 +527,7 @@ jobs:
           exit $LASTEXITCODE
 
   stryker-core:
-    name: stryker-core (shard ${{ matrix.shard }}/16)
+    name: stryker-core (shard ${{ matrix.shard }}/20)
     needs: mutation-reuse
     if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.mutation-reuse.outputs.run-id == '' }}
     runs-on: ubuntu-latest
@@ -535,7 +535,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -544,13 +544,15 @@ jobs:
         with:
           global-json-file: global.json
           cache: true
-          cache-dependency-path: Directory.Packages.props
+          cache-dependency-path: |
+            Directory.Packages.props
+            .config/dotnet-tools.json
 
       - name: Restore tools
         run: dotnet tool restore
 
       - name: Run Stryker on Core shard
-        run: bash ./scripts/ci-stryker-shard.sh run ${{ matrix.shard }} 16 "${{ runner.temp }}/stryker-core"
+        run: bash ./scripts/ci-stryker-shard.sh run ${{ matrix.shard }} 20 "${{ runner.temp }}/stryker-core"
 
       - name: Upload shard report
         if: always()
