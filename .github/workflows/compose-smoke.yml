@@ -102,13 +102,22 @@ jobs:
         working-directory: web
         run: npm ci
 
-      - name: Install Chromium
-        working-directory: web
-        run: npx playwright install --with-deps chromium
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('web/package-lock.json') }}
 
-      # The stubbed full-flow phase runs web/e2e, whose DEV-575 fixtures call ffmpeg on the runner.
-      - name: Install ffmpeg
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Install Chromium and ffmpeg
+        working-directory: web
+        run: |
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" = "true" ]; then
+            npx playwright install-deps chromium
+          else
+            npx playwright install --with-deps chromium
+          fi
+          sudo apt-get install -y --no-install-recommends ffmpeg
 
       - name: Run required Compose smoke
         id: smoke

@@ -168,6 +168,68 @@ function Invoke-Native {
     }
 }
 
+function Start-Native {
+    param(
+        [Parameter(Mandatory)][string]$FilePath,
+        [string[]]$Arguments = @(),
+        [string]$WorkingDirectory = $RepoRoot
+    )
+
+    $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
+    $startInfo.FileName = $FilePath
+    $startInfo.WorkingDirectory = $WorkingDirectory
+    $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $true
+    $startInfo.UseShellExecute = $false
+    foreach ($argument in $Arguments) { $startInfo.ArgumentList.Add($argument) }
+
+    $process = [System.Diagnostics.Process]::Start($startInfo)
+    return [pscustomobject]@{
+        Process   = $process
+        StdOutTask = $process.StandardOutput.ReadToEndAsync()
+        StdErrTask = $process.StandardError.ReadToEndAsync()
+    }
+}
+
+function Wait-Native {
+    param(
+        [Parameter(Mandatory)][object]$Native,
+        [int]$TimeoutSeconds = 0
+    )
+
+    $process = $Native.Process
+    $timedOut = $false
+    if ($TimeoutSeconds -gt 0) {
+        if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {
+            $timedOut = $true
+            try { $process.Kill($true) } catch { }
+            $process.WaitForExit()
+        }
+    }
+    else {
+        $process.WaitForExit()
+    }
+
+    return [pscustomobject]@{
+        ExitCode = if ($timedOut) { 124 } else { $process.ExitCode }
+        TimedOut = $timedOut
+        StdOut   = $Native.StdOutTask.GetAwaiter().GetResult()
+        StdErr   = $Native.StdErrTask.GetAwaiter().GetResult()
+    }
+}
+
+function Stop-Native {
+    param([object]$Native)
+    if ($null -eq $Native) { return }
+    try {
+        if (-not $Native.Process.HasExited) {
+            $Native.Process.Kill($true)
+            $Native.Process.WaitForExit()
+        }
+    }
+    catch { }
+}
+
 function Invoke-Checked {
     param(
         [Parameter(Mandatory)][string]$FilePath,
@@ -539,53 +601,70 @@ function Remove-Dev440Binding {
 function Invoke-PlainStartup {
     param([object]$Context, [string]$Project, [string]$EvidencePath, [object]$Budgets, [string]$PhaseName)
 
-    Invoke-Checked -FilePath $Docker -Arguments (Get-ComposeArguments $Context $Project @('build', 'api')) -TimeoutSeconds (Get-StepTimeout $Budgets.StackStartupSeconds $Budgets) -What ('[{0}] docker compose build api' -f $PhaseName) | Out-Null
-    Write-Step ('[{0}] api image built from the disposable copy' -f $PhaseName)
+    $buildTimeout = Get-StepTimeout $Budgets.StackStartupSeconds $Budgets
+    $buildDeadline = (Get-Date).AddSeconds($buildTimeout)
+    $build = Start-Native -FilePath $Docker -Arguments (Get-ComposeArguments $Context $Project @('build', 'api'))
+    try {
+        Invoke-Checked -FilePath $Docker -Arguments (Get-ComposeArguments $Context $Project @('up', '-d', '--no-build', 'postgres', 'rabbitmq', 'ollama')) -TimeoutSeconds (Get-StepTimeout $Budgets.StackStartupSeconds $Budgets) -What ('[{0}] docker compose up dependencies' -f $PhaseName) | Out-Null
 
-    Invoke-Checked -FilePath $Docker -Arguments (Get-ComposeArguments $Context $Project @('up', '-d', '--no-build', 'postgres', 'rabbitmq', 'ollama')) -TimeoutSeconds (Get-StepTimeout $Budgets.StackStartupSeconds $Budgets) -What ('[{0}] docker compose up dependencies' -f $PhaseName) | Out-Null
-
-    foreach ($service in @('postgres', 'rabbitmq')) {
-        if (-not (Wait-ServiceHealthy -Context $Context -Project $Project -Service $service -TimeoutSeconds (Get-StepTimeout $Budgets.StackStartupSeconds $Budgets))) {
-            Save-Diagnostics -Context $Context -Project $Project -EvidencePath $EvidencePath -Budgets $Budgets | Out-Null
-            throw ('{0} never became healthy within the startup budget' -f $service)
-        }
-        Write-Step ('[{0}] {1} healthy' -f $PhaseName, $service)
-    }
-
-    Write-Step ('[{0}] provisioning real Ollama model readiness' -f $PhaseName)
-    Invoke-Checked -FilePath $Docker -Arguments (Get-ComposeArguments $Context $Project @('up', '-d', '--no-build', 'ollama-model-init')) -TimeoutSeconds (Get-StepTimeout $Budgets.StackStartupSeconds $Budgets) -What ('[{0}] docker compose up ollama-model-init' -f $PhaseName) | Out-Null
-
-    $modelDeadline = (Get-Date).AddSeconds((Get-StepTimeout $Budgets.StackStartupSeconds $Budgets))
-    $modelReady = $false
-    while ((Get-Date) -lt $modelDeadline) {
-        $state = Get-ServiceState -Context $Context -Project $Project -Service 'ollama-model-init' -TimeoutSeconds 30
-        if ($state.Status -eq 'exited') {
-            if ($state.ExitCode -ne '0') {
+        foreach ($service in @('postgres', 'rabbitmq')) {
+            if (-not (Wait-ServiceHealthy -Context $Context -Project $Project -Service $service -TimeoutSeconds (Get-StepTimeout $Budgets.StackStartupSeconds $Budgets))) {
                 Save-Diagnostics -Context $Context -Project $Project -EvidencePath $EvidencePath -Budgets $Budgets | Out-Null
-                throw ('ollama model provisioning exited {0}; model readiness was not established' -f $state.ExitCode)
+                throw ('{0} never became healthy within the startup budget' -f $service)
             }
-            $modelReady = $true
-            break
+            Write-Step ('[{0}] {1} healthy' -f $PhaseName, $service)
         }
-        Start-Sleep -Seconds 2
+
+        Write-Step ('[{0}] provisioning real Ollama model readiness' -f $PhaseName)
+        Invoke-Checked -FilePath $Docker -Arguments (Get-ComposeArguments $Context $Project @('up', '-d', '--no-build', 'ollama-model-init')) -TimeoutSeconds (Get-StepTimeout $Budgets.StackStartupSeconds $Budgets) -What ('[{0}] docker compose up ollama-model-init' -f $PhaseName) | Out-Null
+
+        $modelDeadline = (Get-Date).AddSeconds((Get-StepTimeout $Budgets.StackStartupSeconds $Budgets))
+        $modelReady = $false
+        while ((Get-Date) -lt $modelDeadline) {
+            $state = Get-ServiceState -Context $Context -Project $Project -Service 'ollama-model-init' -TimeoutSeconds 30
+            if ($state.Status -eq 'exited') {
+                if ($state.ExitCode -ne '0') {
+                    Save-Diagnostics -Context $Context -Project $Project -EvidencePath $EvidencePath -Budgets $Budgets | Out-Null
+                    throw ('ollama model provisioning exited {0}; model readiness was not established' -f $state.ExitCode)
+                }
+                $modelReady = $true
+                break
+            }
+            Start-Sleep -Seconds 2
+        }
+        if (-not $modelReady) {
+            Save-Diagnostics -Context $Context -Project $Project -EvidencePath $EvidencePath -Budgets $Budgets | Out-Null
+            throw 'ollama model readiness was not established within the startup budget'
+        }
+        Write-Step ('[{0}] real Ollama model readiness established' -f $PhaseName)
+
+        $buildRemaining = [int][Math]::Max(0, [Math]::Ceiling(($buildDeadline - (Get-Date)).TotalSeconds))
+        $buildResult = Wait-Native -Native $build -TimeoutSeconds $buildRemaining
+        if ($buildResult.TimedOut) {
+            Save-Diagnostics -Context $Context -Project $Project -EvidencePath $EvidencePath -Budgets $Budgets | Out-Null
+            throw ('[{0}] docker compose build api timed out after {1}s' -f $PhaseName, $buildTimeout)
+        }
+        if ($buildResult.ExitCode -ne 0) {
+            Save-Diagnostics -Context $Context -Project $Project -EvidencePath $EvidencePath -Budgets $Budgets | Out-Null
+            throw ('[{0}] docker compose build api exited {1}: {2}' -f $PhaseName, $buildResult.ExitCode, (Protect-Text (Join-Output $buildResult.StdOut $buildResult.StdErr)))
+        }
+        Write-Step ('[{0}] api image built from the disposable copy' -f $PhaseName)
+
+        Write-Step ('[{0}] starting api on the plain shipped stack' -f $PhaseName)
+        Invoke-Checked -FilePath $Docker -Arguments (Get-ComposeArguments $Context $Project @('up', '-d', '--no-build', 'api')) -TimeoutSeconds (Get-StepTimeout $Budgets.StackStartupSeconds $Budgets) -What ('[{0}] docker compose up api' -f $PhaseName) | Out-Null
+
+        $outcome = Wait-ServiceOutcome -Context $Context -Project $Project -Service 'api' -TimeoutSeconds (Get-StepTimeout $Budgets.StackStartupSeconds $Budgets)
+        $diagnostics = Save-Diagnostics -Context $Context -Project $Project -EvidencePath $EvidencePath -Budgets $Budgets
+
+        return [pscustomobject]@{
+            Outcome  = $outcome.Outcome
+            ApiState = $outcome.State
+            Logs     = $diagnostics.Logs
+            PsJson   = $diagnostics.PsJson
+        }
     }
-    if (-not $modelReady) {
-        Save-Diagnostics -Context $Context -Project $Project -EvidencePath $EvidencePath -Budgets $Budgets | Out-Null
-        throw 'ollama model readiness was not established within the startup budget'
-    }
-    Write-Step ('[{0}] real Ollama model readiness established' -f $PhaseName)
-
-    Write-Step ('[{0}] starting api on the plain shipped stack' -f $PhaseName)
-    Invoke-Checked -FilePath $Docker -Arguments (Get-ComposeArguments $Context $Project @('up', '-d', '--no-build', 'api')) -TimeoutSeconds (Get-StepTimeout $Budgets.StackStartupSeconds $Budgets) -What ('[{0}] docker compose up api' -f $PhaseName) | Out-Null
-
-    $outcome = Wait-ServiceOutcome -Context $Context -Project $Project -Service 'api' -TimeoutSeconds (Get-StepTimeout $Budgets.StackStartupSeconds $Budgets)
-    $diagnostics = Save-Diagnostics -Context $Context -Project $Project -EvidencePath $EvidencePath -Budgets $Budgets
-
-    return [pscustomobject]@{
-        Outcome  = $outcome.Outcome
-        ApiState = $outcome.State
-        Logs     = $diagnostics.Logs
-        PsJson   = $diagnostics.PsJson
+    finally {
+        Stop-Native -Native $build
     }
 }
 
