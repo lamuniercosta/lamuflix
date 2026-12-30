@@ -54,8 +54,8 @@ jobs:
         run: |
           pwsh -NoProfile -File ./scripts/Resolve-TreeReuse.ps1 -Sha "${{ github.sha }}" -Repo "${{ github.repository }}"
 
-  build:
-    name: build-test-format
+  dotnet-unit-eval:
+    name: dotnet-unit-eval
     needs: tree-reuse
     if: ${{ !cancelled() && needs.tree-reuse.outputs.run-id == '' }}
     runs-on: ubuntu-latest
@@ -73,28 +73,34 @@ jobs:
         run: dotnet restore
 
       - name: Build
-        run: dotnet build --configuration Release --no-restore
+        run: |
+          dotnet build tests/LamuFlix.UnitTests/LamuFlix.UnitTests.csproj --configuration Release --no-restore
+          dotnet build tests/LamuFlix.ArchitectureTests/LamuFlix.ArchitectureTests.csproj --configuration Release --no-restore
+          dotnet build tests/LamuFlix.Evaluation.IntegrationTests/LamuFlix.Evaluation.IntegrationTests.csproj --configuration Release --no-restore
 
-      - name: Install ffmpeg
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-
-      # The opt-in real-model proof (Category=OllamaIntegration) needs Docker plus a
-      # model download, so default CI excludes the category and never sets
-      # LAMUFLIX_RUN_OLLAMA_TESTS. See docs/adr/ADR-0025-isolated-ollama-test.md.
       - name: Test
-        run: dotnet test --configuration Release --no-build --verbosity normal --filter "Category!=OllamaIntegration"
+        run: |
+          set -euo pipefail
+          dotnet test tests/LamuFlix.Evaluation.IntegrationTests/LamuFlix.Evaluation.IntegrationTests.csproj --configuration Release --no-build --verbosity normal --filter "Category!=OllamaIntegration" > eval-int.log 2>&1 &
+          eval_pid=$!
+          fast_rc=0
+          for proj in \
+            tests/LamuFlix.Evaluation/LamuFlix.Evaluation.csproj \
+            tests/LamuFlix.ArchitectureTests/LamuFlix.ArchitectureTests.csproj \
+            tests/LamuFlix.UnitTests/LamuFlix.UnitTests.csproj; do
+            dotnet test "$proj" --configuration Release --no-build --verbosity normal --filter "Category!=OllamaIntegration" || fast_rc=$?
+          done
+          eval_rc=0
+          wait "$eval_pid" || eval_rc=$?
+          cat eval-int.log
+          [ "$fast_rc" -eq 0 ] && [ "$eval_rc" -eq 0 ]
 
-      # The Test step above already runs every Category=Property test. This only lists
-      # them, and fails when a project has none, because an empty filter match is a
-      # success for VSTest and a lost trait would otherwise go unnoticed.
       - name: Property tests are present
         run: |
-          for project in LamuFlix.UnitTests LamuFlix.IntegrationTests; do
-            listed=$(dotnet test "tests/$project/$project.csproj" --configuration Release --no-build --list-tests --filter "Category=Property")
-            count=$(grep -c "^    $project\." <<< "$listed" || true)
-            echo "$project: $count property tests"
-            [ "$count" -gt 0 ] || { echo "::error::$project has no Category=Property tests"; exit 1; }
-          done
+          listed=$(dotnet test tests/LamuFlix.UnitTests/LamuFlix.UnitTests.csproj --configuration Release --no-build --list-tests --filter "Category=Property")
+          count=$(grep -c "^    LamuFlix\.UnitTests\." <<< "$listed" || true)
+          echo "LamuFlix.UnitTests: $count property tests"
+          [ "$count" -gt 0 ] || { echo "::error::LamuFlix.UnitTests has no Category=Property tests"; exit 1; }
 
       # DEV-469: the blame hang dump and Sequence.xml land under TestResults on a
       # hung run; keep them for diagnosis. ignore finds nothing on a clean run.
@@ -102,7 +108,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: hang-dumps
+          name: hang-dumps-unit-eval
           path: '**/TestResults/**/*'
           if-no-files-found: ignore
           retention-days: 7
@@ -139,6 +145,57 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+  dotnet-integration:
+    name: dotnet-integration (shard ${{ matrix.shard }}/3)
+    needs: tree-reuse
+    if: ${{ !cancelled() && needs.tree-reuse.outputs.run-id == '' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: Directory.Packages.props
+
+      - name: Restore
+        run: dotnet restore tests/LamuFlix.IntegrationTests/LamuFlix.IntegrationTests.csproj
+
+      - name: Build
+        run: dotnet build tests/LamuFlix.IntegrationTests/LamuFlix.IntegrationTests.csproj --configuration Release --no-restore
+
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
+      # The opt-in real-model proof (Category=OllamaIntegration) needs Docker plus a
+      # model download, so default CI excludes the category and never sets
+      # LAMUFLIX_RUN_OLLAMA_TESTS. See docs/adr/ADR-0025-isolated-ollama-test.md.
+      - name: Test shard
+        run: bash ./scripts/ci-integration-shard.sh tests/LamuFlix.IntegrationTests/LamuFlix.IntegrationTests.csproj ${{ matrix.shard }} 3
+
+      - name: Property tests are present
+        if: matrix.shard == 1
+        run: |
+          listed=$(dotnet test tests/LamuFlix.IntegrationTests/LamuFlix.IntegrationTests.csproj --configuration Release --no-build --list-tests --filter "Category=Property")
+          count=$(grep -c "^    LamuFlix\.IntegrationTests\." <<< "$listed" || true)
+          echo "LamuFlix.IntegrationTests: $count property tests"
+          [ "$count" -gt 0 ] || { echo "::error::LamuFlix.IntegrationTests has no Category=Property tests"; exit 1; }
+
+      - name: Upload hang dumps
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: hang-dumps-integration-${{ matrix.shard }}
+          path: '**/TestResults/**/*'
+          if-no-files-found: ignore
+          retention-days: 7
+
   format:
     name: dotnet-format
     needs: tree-reuse
@@ -159,6 +216,15 @@ jobs:
 
       - name: Format
         run: dotnet format --verify-no-changes --no-restore
+
+  build:
+    name: build-test-format
+    needs: [tree-reuse, dotnet-unit-eval, dotnet-integration, format]
+    if: ${{ needs.tree-reuse.outputs.run-id == '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify .NET gates passed
+        run: echo "All .NET format, unit, evaluation, and integration shards passed."
 
   web:
     name: web-lint-typecheck-test-build
@@ -222,14 +288,55 @@ jobs:
       - name: Install
         run: npm ci
 
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('web/package-lock.json') }}
+
       - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+        run: |
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" = "true" ]; then
+            npx playwright install-deps chromium
+          else
+            npx playwright install --with-deps chromium
+          fi
 
       # e2e/fixtures.mjs generates DEV-575 HLS fixtures with ffmpeg; ubuntu-latest does not ship it.
       - name: Install ffmpeg
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
 
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      - name: Build e2e api image (cached)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: docker/Dockerfile.api
+          load: true
+          tags: lamuflix-e2e-ci-api:latest
+          cache-from: |
+            type=gha,scope=ci-api
+            type=gha,scope=publish-api
+          cache-to: type=gha,mode=max,scope=ci-api
+
+      - name: Build e2e web image (cached)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: docker/Dockerfile.web
+          load: true
+          tags: lamuflix-e2e-ci-web:latest
+          cache-from: |
+            type=gha,scope=ci-web
+            type=gha,scope=publish-web
+          cache-to: type=gha,mode=max,scope=ci-web
+
       - name: Run e2e smoke
+        env:
+          E2E_PROJECT_NAME: lamuflix-e2e-ci
         run: npm run e2e
 
       - name: Prepare sanitized e2e evidence
@@ -281,11 +388,36 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
       - name: Build docker/Dockerfile.api
-        run: docker build --build-arg "LAMUFLIX_COMMIT=${{ github.sha }}" -t lamuflix-api:ci -f docker/Dockerfile.api .
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: docker/Dockerfile.api
+          build-args: |
+            LAMUFLIX_COMMIT=${{ github.sha }}
+          load: true
+          tags: lamuflix-api:ci
+          cache-from: |
+            type=gha,scope=ci-api
+            type=gha,scope=publish-api
+          cache-to: type=gha,mode=max,scope=ci-api
 
       - name: Build docker/Dockerfile.web
-        run: docker build --build-arg "LAMUFLIX_COMMIT=${{ github.sha }}" -t lamuflix-web:ci -f docker/Dockerfile.web .
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: docker/Dockerfile.web
+          build-args: |
+            LAMUFLIX_COMMIT=${{ github.sha }}
+          load: true
+          tags: lamuflix-web:ci
+          cache-from: |
+            type=gha,scope=ci-web
+            type=gha,scope=publish-web
+          cache-to: type=gha,mode=max,scope=ci-web
 
       # SARIF ignores `severity` in trivy-action unless limit-severities-for-sarif is set,
       # so the SARIF scans report every severity for code scanning and never fail the job.
@@ -494,8 +626,8 @@ jobs:
 
   publish-images:
     name: publish-images
-    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && ((needs.tree-reuse.outputs.run-id != '' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')) || (needs.build.result == 'success' && needs.format.result == 'success' && needs.web.result == 'success' && needs.e2e.result == 'success' && needs['container-build'].result == 'success')) }}
-    needs: [tree-reuse, build, format, web, e2e, container-build]
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && ((needs.tree-reuse.outputs.run-id != '' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')) || (needs.build.result == 'success' && needs.web.result == 'success' && needs.e2e.result == 'success' && needs['container-build'].result == 'success')) }}
+    needs: [tree-reuse, build, web, e2e, container-build]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:

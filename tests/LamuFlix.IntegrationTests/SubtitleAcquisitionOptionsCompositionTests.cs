@@ -419,7 +419,8 @@ public sealed class SubtitleAcquisitionOptionsCompositionTests(ApiHostFactory fa
 
                 if (logs is not null)
                 {
-                    services.AddSingleton<ILoggerProvider>(new CaptureLoggerProvider(logs));
+                    services.RemoveAll<ILoggerFactory>();
+                    services.AddSingleton<ILoggerFactory>(_ => new LoggerFactory([new CaptureLoggerProvider(logs)]));
                 }
             });
         });
