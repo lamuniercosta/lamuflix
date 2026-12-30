@@ -65,7 +65,14 @@ internal static class EvaluationCommand
             }
         }
 
-        return RunScript(ScriptPath, "scripts/run-evaluation.ps1", workingDirectory, [.. arguments, "-NoBuild"]);
+        var noBuildRequested = Array.Exists(
+            arguments,
+            argument => string.Equals(argument, "-NoBuild", StringComparison.OrdinalIgnoreCase));
+        return RunScript(
+            ScriptPath,
+            "scripts/run-evaluation.ps1",
+            workingDirectory,
+            noBuildRequested ? arguments : [.. arguments, "-NoBuild"]);
     }
 
     public static CommandResult RunSnapshot(string workingDirectory, params string[] arguments) =>

@@ -25,6 +25,7 @@ param(
     [int]$Seed = 356,
     [ValidateSet('Disabled', 'Enabled')]
     [string]$TmdbSignals = 'Disabled',
+    [string]$ExecutablePath = '',
     [switch]$NoBuild,
     [switch]$Help
 )
@@ -61,6 +62,8 @@ OPTIONS:
   -Seed <int>           Evaluation seed. Default: $defaultSeed
   -TmdbSignals <mode>   TMDb signal mode for the replay: Disabled or Enabled.
                         Default: Disabled
+  -ExecutablePath <path> Prebuilt evaluation executable to use with -NoBuild.
+  -NoBuild              Do not build; fail if the selected executable is missing.
   -Help                 Show this help.
 
 Relative paths are resolved against the caller's current location. Exit code 0
@@ -82,6 +85,14 @@ if ($PSBoundParameters.ContainsKey('FixturePath') -and [string]::IsNullOrWhiteSp
 
 if ($PSBoundParameters.ContainsKey('OutputPath') -and [string]::IsNullOrWhiteSpace($OutputPath)) {
     throw 'OutputPath must not be blank.'
+}
+
+if ($PSBoundParameters.ContainsKey('ExecutablePath') -and [string]::IsNullOrWhiteSpace($ExecutablePath)) {
+    throw 'ExecutablePath must not be blank.'
+}
+
+if ($PSBoundParameters.ContainsKey('ExecutablePath') -and -not $NoBuild) {
+    throw 'ExecutablePath can only be used with -NoBuild.'
 }
 
 if ($Seed -lt 0) {
@@ -115,8 +126,14 @@ $projectFullPath = Join-Path $repoRoot $evaluationProjectRelative
 $buildOutputFullPath = Join-Path $repoRoot $buildOutputRelative
 $buildIntermediateFullPath = Join-Path $repoRoot $buildIntermediateRelative
 
-$evaluationExecutable = Join-Path $buildOutputFullPath 'LamuFlix.Evaluation.dll'
-if (-not ($NoBuild -and (Test-Path -LiteralPath $evaluationExecutable -PathType Leaf))) {
+$evaluationExecutable = if ($PSBoundParameters.ContainsKey('ExecutablePath')) {
+    Resolve-CommandPath -Value $ExecutablePath -DefaultRelative (Join-Path $buildOutputRelative 'LamuFlix.Evaluation.dll')
+}
+else {
+    Join-Path $buildOutputFullPath 'LamuFlix.Evaluation.dll'
+}
+
+if (-not $NoBuild) {
     Write-Output 'Building the evaluation executable...'
     & dotnet build $projectFullPath --nologo --verbosity minimal --configuration Debug --output $buildOutputFullPath --artifacts-path $buildIntermediateFullPath
     if ($LASTEXITCODE -ne 0) {
@@ -125,7 +142,7 @@ if (-not ($NoBuild -and (Test-Path -LiteralPath $evaluationExecutable -PathType 
 }
 
 if (-not (Test-Path -LiteralPath $evaluationExecutable -PathType Leaf)) {
-    throw "The built evaluation executable was not found: $evaluationExecutable"
+    throw "Evaluation executable was not found: $evaluationExecutable"
 }
 
 $selected = & dotnet $evaluationExecutable -class $entryClass -list tests -noLogo
