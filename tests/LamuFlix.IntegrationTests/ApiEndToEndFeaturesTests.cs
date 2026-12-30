@@ -200,30 +200,24 @@ public sealed class ApiEndToEndFeaturesTests(ApiEndToEndFixture fixture) : ApiEn
 
     private static FeatureTrace? FindFeatureTrace(IReadOnlyList<Activity> stopped)
     {
-        var consumer = SingleFeatureConsumer(stopped);
-        if (consumer is null)
+        FeatureTrace? match = null;
+        foreach (var group in stopped.GroupBy(activity => activity.TraceId))
         {
-            return null;
-        }
-
-        return FeatureTrace.From([.. stopped.Where(activity => activity.TraceId == consumer.TraceId)]);
-    }
-
-    private static Activity? SingleFeatureConsumer(IReadOnlyList<Activity> stopped)
-    {
-        Activity? match = null;
-        var count = 0;
-        foreach (var activity in stopped)
-        {
-            if (activity.Source.Name == TelemetryConstants.ActivitySourceName
-                && activity.OperationName == TelemetryConstants.FeaturesProcess)
+            var candidate = FeatureTrace.From([.. group]);
+            if (candidate is null)
             {
-                count++;
-                match = activity;
+                continue;
             }
+
+            if (match is not null)
+            {
+                return null;
+            }
+
+            match = candidate;
         }
 
-        return count == 1 ? match : null;
+        return match;
     }
 
     private static void ShouldProveFeatureTrace(FeatureTrace trace)

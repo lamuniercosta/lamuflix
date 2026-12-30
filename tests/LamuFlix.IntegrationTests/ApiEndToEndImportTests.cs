@@ -436,17 +436,13 @@ public sealed class ApiEndToEndImportTests(ApiEndToEndFixture fixture) : ApiEndT
             return null;
         }
 
-        var consumer = SingleOutsideTrace(stopped, IsConsumerSpan, requestTraceId);
-        if (consumer is null)
+        var matched = FindUniqueRelayChain(stopped, requestTraceId);
+        if (matched is null)
         {
             return null;
         }
 
-        var relay = MatchRelayChain(stopped, consumer);
-        if (relay is null)
-        {
-            return null;
-        }
+        var (consumer, relay) = matched.Value;
 
         return new TraceAncestry(
             servers[0],
@@ -461,23 +457,33 @@ public sealed class ApiEndToEndImportTests(ApiEndToEndFixture fixture) : ApiEndT
             request.Concat(relay.Spans).ToDictionary(activity => activity.SpanId.ToHexString()));
     }
 
-    private static Activity? SingleOutsideTrace(
+    private static (Activity Consumer, RelayChain Relay)? FindUniqueRelayChain(
         IReadOnlyList<Activity> stopped,
-        Func<Activity, bool> predicate,
         ActivityTraceId excludedTraceId)
     {
-        Activity? match = null;
-        var count = 0;
+        (Activity Consumer, RelayChain Relay)? match = null;
         foreach (var activity in stopped)
         {
-            if (activity.TraceId != excludedTraceId && predicate(activity))
+            if (activity.TraceId == excludedTraceId || !IsConsumerSpan(activity))
             {
-                count++;
-                match = activity;
+                continue;
             }
+
+            var relay = MatchRelayChain(stopped, activity);
+            if (relay is null)
+            {
+                continue;
+            }
+
+            if (match is not null)
+            {
+                return null;
+            }
+
+            match = (activity, relay);
         }
 
-        return count == 1 ? match : null;
+        return match;
     }
 
     private static RelayChain? MatchRelayChain(IReadOnlyList<Activity> stopped, Activity consumer)
