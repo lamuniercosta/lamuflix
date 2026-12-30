@@ -280,22 +280,38 @@ jobs:
       - name: Install
         run: npm ci
 
-      - name: Lint
-        run: npm run lint
-
-      # Together the Typecheck and Build steps equal `npm run build` (its script runs the
-      # same type checks, then vite build). Each check runs once here, not twice.
-      - name: Typecheck
+      - name: Verify (lint, typecheck, test, build)
+        shell: bash
         run: |
-          npx tsc --noEmit
-          npx tsc --noEmit -p tsconfig.node.json
-          npm run typecheck:e2e
-
-      - name: Test
-        run: npm test
-
-      - name: Build
-        run: npx vite build
+          set -uo pipefail
+          logdir="${RUNNER_TEMP:-/tmp}/web-verify"
+          mkdir -p "$logdir"
+          pids=()
+          names=()
+          start() {
+            local name="$1"
+            shift
+            "$@" > "$logdir/$name.log" 2>&1 &
+            pids+=("$!")
+            names+=("$name")
+          }
+          start lint bash -c 'npm run lint'
+          start typecheck bash -c 'npx tsc --noEmit && npx tsc --noEmit -p tsconfig.node.json && npm run typecheck:e2e'
+          start test bash -c 'npx vitest run --maxWorkers=3'
+          start build bash -c 'npx vite build'
+          failed=0
+          for i in "${!pids[@]}"; do
+            status=0
+            wait "${pids[$i]}" || status=$?
+            echo "::group::${names[$i]}"
+            cat "$logdir/${names[$i]}.log"
+            echo "::endgroup::"
+            if [ "$status" -ne 0 ]; then
+              failed=1
+              echo "::error::${names[$i]} failed with exit code $status"
+            fi
+          done
+          exit "$failed"
 
   e2e-shard:
     name: e2e-smoke (shard ${{ matrix.shard }}/3)
@@ -422,99 +438,83 @@ jobs:
       - name: Verify e2e-smoke shards passed
         run: echo "All e2e-smoke shards passed."
 
-  container-build:
-    name: container-build
+  container-build-image:
+    name: container-build (${{ matrix.image }})
     needs: tree-reuse
     if: ${{ !cancelled() && needs.tree-reuse.outputs.run-id == '' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
       security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: api
+            dockerfile: docker/Dockerfile.api
+          - image: web
+            dockerfile: docker/Dockerfile.web
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
-      - name: Build docker/Dockerfile.api
+      - name: Build ${{ matrix.dockerfile }}
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
-          file: docker/Dockerfile.api
+          file: ${{ matrix.dockerfile }}
           build-args: |
             LAMUFLIX_COMMIT=${{ github.sha }}
           load: true
-          tags: lamuflix-api:ci
+          tags: lamuflix-${{ matrix.image }}:ci
           cache-from: |
-            type=gha,scope=ci-api
-            type=gha,scope=publish-api
-          cache-to: type=gha,mode=max,scope=ci-api
+            type=gha,scope=ci-${{ matrix.image }}
+            type=gha,scope=publish-${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=ci-${{ matrix.image }}
 
-      - name: Build docker/Dockerfile.web
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
-        with:
-          context: .
-          file: docker/Dockerfile.web
-          build-args: |
-            LAMUFLIX_COMMIT=${{ github.sha }}
-          load: true
-          tags: lamuflix-web:ci
-          cache-from: |
-            type=gha,scope=ci-web
-            type=gha,scope=publish-web
-          cache-to: type=gha,mode=max,scope=ci-web
-
-      # SARIF ignores `severity` in trivy-action unless limit-severities-for-sarif is set,
-      # so the SARIF scans report every severity for code scanning and never fail the job.
-      # The gates below use table output, where `severity` is honoured.
-      - name: Trivy scan api image (SARIF, all severities)
+      # One scan per image produces one JSON report: converted to SARIF for code scanning
+      # and evaluated here for the fixable-CRITICAL gate.
+      - name: Trivy scan ${{ matrix.image }} image (JSON, all severities)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # 0.36.0
         with:
-          image-ref: lamuflix-api:ci
-          format: sarif
-          output: trivy-api.sarif
+          image-ref: lamuflix-${{ matrix.image }}:ci
+          format: json
+          output: trivy-${{ matrix.image }}.json
           exit-code: '0'
 
-      - name: Trivy scan web image (SARIF, all severities)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # 0.36.0
-        with:
-          image-ref: lamuflix-web:ci
-          format: sarif
-          output: trivy-web.sarif
-          exit-code: '0'
+      - name: Convert Trivy ${{ matrix.image }} report to SARIF
+        run: trivy convert --format sarif --output trivy-${{ matrix.image }}.sarif trivy-${{ matrix.image }}.json
 
-      - name: Upload Trivy api SARIF
-        if: always() && hashFiles('trivy-api.sarif') != ''
+      - name: Upload Trivy ${{ matrix.image }} SARIF
+        if: always() && hashFiles('trivy-${{ matrix.image }}.sarif') != ''
         uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
-          sarif_file: trivy-api.sarif
-          category: trivy-api
+          sarif_file: trivy-${{ matrix.image }}.sarif
+          category: trivy-${{ matrix.image }}
 
-      - name: Upload Trivy web SARIF
-        if: always() && hashFiles('trivy-web.sarif') != ''
-        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
-        with:
-          sarif_file: trivy-web.sarif
-          category: trivy-web
+      - name: Trivy gate ${{ matrix.image }} image (fail on fixable CRITICAL)
+        run: |
+          set -euo pipefail
+          report="trivy-${{ matrix.image }}.json"
+          fixable=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity == "CRITICAL" and ((.FixedVersion // "") != ""))]' "$report")
+          count=$(jq 'length' <<< "$fixable")
+          if [ "$count" -gt 0 ]; then
+            jq -r '.[] | "\(.Severity)\t\(.VulnerabilityID)\t\(.PkgName)\t\(.InstalledVersion)\t\(.FixedVersion)\t\(.Title)"' <<< "$fixable"
+            echo "::error::trivy-${{ matrix.image }} has $count fixable CRITICAL vulnerabilities"
+            exit 1
+          fi
+          echo "trivy-${{ matrix.image }}: no fixable CRITICAL vulnerabilities"
 
-      - name: Trivy gate api image (fail on fixable CRITICAL)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # 0.36.0
-        with:
-          image-ref: lamuflix-api:ci
-          format: table
-          severity: CRITICAL
-          ignore-unfixed: true
-          exit-code: '1'
-
-      - name: Trivy gate web image (fail on fixable CRITICAL)
-        if: ${{ !cancelled() }}
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # 0.36.0
-        with:
-          image-ref: lamuflix-web:ci
-          format: table
-          severity: CRITICAL
-          ignore-unfixed: true
-          exit-code: '1'
+  container-build:
+    name: container-build
+    needs: [tree-reuse, container-build-image]
+    if: ${{ needs.tree-reuse.outputs.run-id == '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify container images passed
+        run: echo "Both container images built and passed the Trivy gates."
 
   deploy-parity:
     name: deploy-parity
@@ -684,8 +684,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  publish-images:
-    name: publish-images
+  publish-image:
+    name: publish-image (${{ matrix.image }})
     if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && ((needs.tree-reuse.outputs.run-id != '' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')) || (needs.build.result == 'success' && needs.web.result == 'success' && needs.e2e.result == 'success' && needs['container-build'].result == 'success')) }}
     needs: [tree-reuse, build, web, e2e, container-build]
     runs-on: ubuntu-latest
@@ -693,6 +693,16 @@ jobs:
     permissions:
       contents: read
       packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: api
+            dockerfile: docker/Dockerfile.api
+            repository: ghcr.io/lamuniercosta/lamuflix-api
+          - image: web
+            dockerfile: docker/Dockerfile.web
+            repository: ghcr.io/lamuniercosta/lamuflix-web
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -706,62 +716,43 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: API image metadata
-        id: meta-api
+      - name: Image metadata
+        id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
         with:
-          images: ghcr.io/lamuniercosta/lamuflix-api
+          images: ${{ matrix.repository }}
           tags: |
             type=raw,value=sha-${{ github.sha }}
             type=raw,value=main
 
-      - name: Build and push API image
-        id: push-api
+      - name: Build and push ${{ matrix.image }} image
+        id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
-          file: docker/Dockerfile.api
+          file: ${{ matrix.dockerfile }}
           build-args: |
             LAMUFLIX_COMMIT=${{ github.sha }}
           platforms: linux/amd64
           push: true
-          tags: ${{ steps.meta-api.outputs.tags }}
-          labels: ${{ steps.meta-api.outputs.labels }}
-          cache-from: type=gha,scope=publish-api
-          cache-to: type=gha,mode=max,scope=publish-api
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: |
+            type=gha,scope=publish-${{ matrix.image }}
+            type=gha,scope=ci-${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=publish-${{ matrix.image }}
 
-      - name: Web image metadata
-        id: meta-web
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
-        with:
-          images: ghcr.io/lamuniercosta/lamuflix-web
-          tags: |
-            type=raw,value=sha-${{ github.sha }}
-            type=raw,value=main
-
-      - name: Build and push Web image
-        id: push-web
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
-        with:
-          context: .
-          file: docker/Dockerfile.web
-          build-args: |
-            LAMUFLIX_COMMIT=${{ github.sha }}
-          platforms: linux/amd64
-          push: true
-          tags: ${{ steps.meta-web.outputs.tags }}
-          labels: ${{ steps.meta-web.outputs.labels }}
-          cache-from: type=gha,scope=publish-web
-          cache-to: type=gha,mode=max,scope=publish-web
-
-      - name: Record image digests
+      - name: Record image digest
         env:
-          API_DIGEST: ${{ steps.push-api.outputs.digest }}
-          WEB_DIGEST: ${{ steps.push-web.outputs.digest }}
+          DIGEST: ${{ steps.push.outputs.digest }}
         run: |
-          {
-            echo "## Published images"
-            echo ""
-            echo "- ghcr.io/lamuniercosta/lamuflix-api@${API_DIGEST}"
-            echo "- ghcr.io/lamuniercosta/lamuflix-web@${WEB_DIGEST}"
-          } >> "$GITHUB_STEP_SUMMARY"
+          echo "- ${{ matrix.repository }}@${DIGEST}" >> "$GITHUB_STEP_SUMMARY"
+
+  publish-images:
+    name: publish-images
+    needs: publish-image
+    if: ${{ !cancelled() && needs.publish-image.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify images published
+        run: echo "Both API and web images published to GHCR."
