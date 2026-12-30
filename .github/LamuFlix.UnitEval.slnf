@@ -1,0 +1,11 @@
+{
+  "solution": {
+    "path": "../LamuFlix.sln",
+    "projects": [
+      "tests/LamuFlix.UnitTests/LamuFlix.UnitTests.csproj",
+      "tests/LamuFlix.ArchitectureTests/LamuFlix.ArchitectureTests.csproj",
+      "tests/LamuFlix.Evaluation/LamuFlix.Evaluation.csproj",
+      "tests/LamuFlix.Evaluation.IntegrationTests/LamuFlix.Evaluation.IntegrationTests.csproj"
+    ]
+  }
+}

@@ -33,9 +33,30 @@ public sealed class EvaluationCommandTests
         result.StandardOutput.ShouldContain("-OutputPath");
         result.StandardOutput.ShouldContain("-Seed");
         result.StandardOutput.ShouldContain("-TmdbSignals");
+        result.StandardOutput.ShouldContain("-ExecutablePath");
         result.StandardOutput.ShouldContain("Disabled");
         result.StandardOutput.ShouldContain("Enabled");
         File.Exists(output).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void NoBuild_WithMissingExecutable_FailsWithoutBuilding()
+    {
+        // arrange
+        using var directory = new TemporaryDirectory();
+        var executable = directory.Combine("missing.dll");
+
+        // act
+        var result = EvaluationCommand.Run(
+            directory.FullPath,
+            "-NoBuild",
+            "-ExecutablePath",
+            executable);
+
+        // assert
+        result.ExitCode.ShouldNotBe(0, result.Describe());
+        result.Output.ShouldContain("missing.dll");
+        result.Output.ShouldNotContain("Building the evaluation executable...");
     }
 
     [Fact]

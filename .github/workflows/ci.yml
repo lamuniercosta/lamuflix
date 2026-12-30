@@ -73,10 +73,7 @@ jobs:
         run: dotnet restore
 
       - name: Build
-        run: |
-          dotnet build tests/LamuFlix.UnitTests/LamuFlix.UnitTests.csproj --configuration Release --no-restore
-          dotnet build tests/LamuFlix.ArchitectureTests/LamuFlix.ArchitectureTests.csproj --configuration Release --no-restore
-          dotnet build tests/LamuFlix.Evaluation.IntegrationTests/LamuFlix.Evaluation.IntegrationTests.csproj --configuration Release --no-restore
+        run: dotnet build .github/LamuFlix.UnitEval.slnf --configuration Release --no-restore
 
       - name: Test
         run: |
@@ -118,7 +115,7 @@ jobs:
         continue-on-error: true
         shell: pwsh
         run: |
-          pwsh -NoProfile -File ./scripts/run-evaluation.ps1 -NoBuild
+          pwsh -NoProfile -File ./scripts/run-evaluation.ps1 -NoBuild -ExecutablePath tests/LamuFlix.Evaluation/bin/Release/net10.0/LamuFlix.Evaluation.dll
           exit $LASTEXITCODE
 
       - name: Publish evaluation metrics to job summary
@@ -145,15 +142,11 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-  dotnet-integration:
-    name: dotnet-integration (shard ${{ matrix.shard }}/3)
+  dotnet-integration-build:
+    name: dotnet-integration-build
     needs: tree-reuse
     if: ${{ !cancelled() && needs.tree-reuse.outputs.run-id == '' }}
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -170,6 +163,46 @@ jobs:
       - name: Build
         run: dotnet build tests/LamuFlix.IntegrationTests/LamuFlix.IntegrationTests.csproj --configuration Release --no-restore
 
+      - name: Package integration test binaries
+        run: tar --zstd -cf "$RUNNER_TEMP/integration-bin.tar.zst" -C tests/LamuFlix.IntegrationTests/bin/Release .
+
+      - name: Upload integration test binaries
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: integration-test-bin
+          path: ${{ runner.temp }}/integration-bin.tar.zst
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  dotnet-integration:
+    name: dotnet-integration (shard ${{ matrix.shard }}/6)
+    needs: [tree-reuse, dotnet-integration-build]
+    if: ${{ !cancelled() && needs.tree-reuse.outputs.run-id == '' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          global-json-file: global.json
+
+      - name: Download integration test binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: integration-test-bin
+          path: ${{ runner.temp }}/integration-bin
+
+      - name: Extract integration test binaries
+        run: |
+          mkdir -p tests/LamuFlix.IntegrationTests/bin/Release
+          tar --zstd -xf "$RUNNER_TEMP/integration-bin/integration-bin.tar.zst" -C tests/LamuFlix.IntegrationTests/bin/Release
+
       - name: Install ffmpeg
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
 
@@ -177,12 +210,12 @@ jobs:
       # model download, so default CI excludes the category and never sets
       # LAMUFLIX_RUN_OLLAMA_TESTS. See docs/adr/ADR-0025-isolated-ollama-test.md.
       - name: Test shard
-        run: bash ./scripts/ci-integration-shard.sh tests/LamuFlix.IntegrationTests/LamuFlix.IntegrationTests.csproj ${{ matrix.shard }} 3
+        run: bash ./scripts/ci-integration-shard.sh tests/LamuFlix.IntegrationTests/bin/Release/net10.0/LamuFlix.IntegrationTests.dll ${{ matrix.shard }} 6
 
       - name: Property tests are present
         if: matrix.shard == 1
         run: |
-          listed=$(dotnet test tests/LamuFlix.IntegrationTests/LamuFlix.IntegrationTests.csproj --configuration Release --no-build --list-tests --filter "Category=Property")
+          listed=$(dotnet test tests/LamuFlix.IntegrationTests/bin/Release/net10.0/LamuFlix.IntegrationTests.dll --list-tests --filter "Category=Property")
           count=$(grep -c "^    LamuFlix\.IntegrationTests\." <<< "$listed" || true)
           echo "LamuFlix.IntegrationTests: $count property tests"
           [ "$count" -gt 0 ] || { echo "::error::LamuFlix.IntegrationTests has no Category=Property tests"; exit 1; }
@@ -490,29 +523,42 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - name: Check Compose and home manifests agree
-        shell: pwsh
+      - name: Run deploy parity checks in parallel
+        shell: bash
         run: |
-          pwsh -NoProfile -File ./scripts/Test-DeployParity.ps1
-          exit $LASTEXITCODE
+          set -uo pipefail
+          scripts=(
+            Test-DeployParity
+            Test-ReleaseGateFixtures
+            Test-TreeReuseFixtures
+            Test-MutationReuseFixtures
+          )
+          logs=()
+          pids=()
+          for script in "${scripts[@]}"; do
+            log="$RUNNER_TEMP/$script.log"
+            logs+=("$log")
+            pwsh -NoProfile -File "./scripts/$script.ps1" > "$log" 2>&1 &
+            pids+=("$!")
+          done
 
-      - name: Check release-gate fixtures and docs-only parity
-        shell: pwsh
-        run: |
-          pwsh -NoProfile -File ./scripts/Test-ReleaseGateFixtures.ps1
-          exit $LASTEXITCODE
+          result=0
+          for i in "${!pids[@]}"; do
+            if wait "${pids[$i]}"; then
+              echo "PASS ${scripts[$i]}"
+            else
+              exit_code=$?
+              echo "FAIL ${scripts[$i]} (exit $exit_code)"
+              result=1
+            fi
+          done
 
-      - name: Check tree-reuse fixtures
-        shell: pwsh
-        run: |
-          pwsh -NoProfile -File ./scripts/Test-TreeReuseFixtures.ps1
-          exit $LASTEXITCODE
+          for i in "${!scripts[@]}"; do
+            printf '\n=== %s ===\n' "${scripts[$i]}"
+            cat "${logs[$i]}"
+          done
 
-      - name: Check mutation-reuse fixtures
-        shell: pwsh
-        run: |
-          pwsh -NoProfile -File ./scripts/Test-MutationReuseFixtures.ps1
-          exit $LASTEXITCODE
+          exit "$result"
 
   mutation-reuse:
     name: mutation-reuse
