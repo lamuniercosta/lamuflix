@@ -14,30 +14,33 @@ project="$1"
 shard="$2"
 count="$3"
 
-listed="$(dotnet test "$project" --configuration Release --no-build --list-tests --filter "Category!=OllamaIntegration")"
+list_file="$(mktemp)"
+trap 'rm -f "$list_file"' EXIT
 
-filter="$(python3 - "$shard" "$count" <<'PY' <<<"$listed"
+dotnet test "$project" --configuration Release --no-build --list-tests --filter "Category!=OllamaIntegration" > "$list_file"
+
+filter="$(python3 - "$list_file" "$shard" "$count" <<'PY'
 import sys
 from collections import Counter
 
-shard = int(sys.argv[1])
-count = int(sys.argv[2])
+list_path, shard, count = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
 if shard < 1 or shard > count:
     sys.exit(f"Invalid shard {shard}/{count}")
 
 classes = Counter()
-for raw in sys.stdin:
-    if not raw.startswith("    "):
-        continue
-    name = raw.strip()
-    if not name.startswith("LamuFlix."):
-        continue
-    paren = name.find("(")
-    base = name[:paren] if paren != -1 else name
-    dot = base.rfind(".")
-    if dot <= 0:
-        continue
-    classes[base[:dot]] += 1
+with open(list_path, encoding="utf-8", errors="replace") as handle:
+    for raw in handle:
+        if not raw.startswith("    "):
+            continue
+        name = raw.strip()
+        if not name.startswith("LamuFlix."):
+            continue
+        paren = name.find("(")
+        base = name[:paren] if paren != -1 else name
+        dot = base.rfind(".")
+        if dot <= 0:
+            continue
+        classes[base[:dot]] += 1
 
 if not classes:
     sys.exit("No integration test classes discovered.")
