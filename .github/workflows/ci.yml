@@ -34,7 +34,7 @@ permissions:
 jobs:
   tree-reuse:
     name: tree-reuse
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER_LIGHT || 'ubuntu-latest' }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -58,7 +58,7 @@ jobs:
     name: dotnet-unit-eval
     needs: tree-reuse
     if: ${{ !cancelled() && needs.tree-reuse.outputs.run-id == '' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER_HEAVY || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -146,7 +146,7 @@ jobs:
     name: dotnet-integration-build
     needs: tree-reuse
     if: ${{ !cancelled() && needs.tree-reuse.outputs.run-id == '' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER_HEAVY || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -179,7 +179,7 @@ jobs:
     name: dotnet-integration (shard ${{ matrix.shard }}/6)
     needs: [tree-reuse, dotnet-integration-build]
     if: ${{ !cancelled() && needs.tree-reuse.outputs.run-id == '' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER_HEAVY || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -233,7 +233,7 @@ jobs:
     name: dotnet-format
     needs: tree-reuse
     if: ${{ !cancelled() && needs.tree-reuse.outputs.run-id == '' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER_STANDARD || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -254,7 +254,7 @@ jobs:
     name: build-test-format
     needs: [tree-reuse, dotnet-unit-eval, dotnet-integration, format]
     if: ${{ needs.tree-reuse.outputs.run-id == '' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER_LIGHT || 'ubuntu-latest' }}
     steps:
       - name: Verify .NET gates passed
         run: echo "All .NET format, unit, evaluation, and integration shards passed."
@@ -263,7 +263,7 @@ jobs:
     name: web-lint-typecheck-test-build
     needs: tree-reuse
     if: ${{ !cancelled() && needs.tree-reuse.outputs.run-id == '' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER_STANDARD || 'ubuntu-latest' }}
     defaults:
       run:
         working-directory: web
@@ -301,7 +301,7 @@ jobs:
     name: e2e-smoke (shard ${{ matrix.shard }}/3)
     needs: tree-reuse
     if: ${{ !cancelled() && needs.tree-reuse.outputs.run-id == '' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER_HEAVY || 'ubuntu-latest' }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -417,7 +417,7 @@ jobs:
     name: e2e-smoke
     needs: [tree-reuse, e2e-shard]
     if: ${{ needs.tree-reuse.outputs.run-id == '' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER_LIGHT || 'ubuntu-latest' }}
     steps:
       - name: Verify e2e-smoke shards passed
         run: echo "All e2e-smoke shards passed."
@@ -426,7 +426,7 @@ jobs:
     name: container-build
     needs: tree-reuse
     if: ${{ !cancelled() && needs.tree-reuse.outputs.run-id == '' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER_STANDARD || 'ubuntu-latest' }}
     permissions:
       contents: read
       security-events: write
@@ -518,7 +518,7 @@ jobs:
 
   deploy-parity:
     name: deploy-parity
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER_LIGHT || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -563,7 +563,7 @@ jobs:
   mutation-reuse:
     name: mutation-reuse
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER_LIGHT || 'ubuntu-latest' }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -588,7 +588,7 @@ jobs:
     name: stryker-core (shard ${{ matrix.shard }}/20)
     needs: mutation-reuse
     if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.mutation-reuse.outputs.run-id == '' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER_STRYKER || 'ubuntu-latest' }}
     timeout-minutes: 150
     strategy:
       fail-fast: false
@@ -625,7 +625,7 @@ jobs:
     name: stryker-core-gate
     needs: [mutation-reuse, stryker-core]
     if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.mutation-reuse.result == 'success' && (needs.stryker-core.result == 'success' || needs.mutation-reuse.outputs.run-id != '') }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER_LIGHT || 'ubuntu-latest' }}
     timeout-minutes: 15
     permissions:
       contents: read
@@ -688,7 +688,7 @@ jobs:
     name: publish-images
     if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && ((needs.tree-reuse.outputs.run-id != '' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')) || (needs.build.result == 'success' && needs.web.result == 'success' && needs.e2e.result == 'success' && needs['container-build'].result == 'success')) }}
     needs: [tree-reuse, build, web, e2e, container-build]
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER_STANDARD || 'ubuntu-latest' }}
     timeout-minutes: 45
     permissions:
       contents: read
