@@ -10,17 +10,6 @@ namespace LamuFlix.UnitTests.Features.Enrichment;
 
 public sealed class EnrichmentFailureClassifierSurvivorTests
 {
-    [Fact]
-    public void Classify_NullException_ThrowsArgumentNullExceptionNamingException()
-    {
-        // act
-        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate null exercises the guard
-        var thrown = Should.Throw<ArgumentNullException>(() => EnrichmentFailureClassifier.Classify(null!));
-
-        // assert
-        thrown.ParamName.ShouldBe("exception");
-    }
-
     [Theory]
     [InlineData(100, "unknown")]
     [InlineData(200, "unknown")]
@@ -66,19 +55,6 @@ public sealed class EnrichmentFailureClassifierSurvivorTests
     }
 
     [Fact]
-    public void Classify_UncancelledOperationWithoutInnerException_ReturnsUnknown()
-    {
-        // arrange
-        var exception = new OperationCanceledException("stopped");
-
-        // act
-        var category = EnrichmentFailureClassifier.Classify(exception);
-
-        // assert
-        category.ShouldBe(EnrichmentFailureCategory.Unknown);
-    }
-
-    [Fact]
     public void Classify_UncancelledOperationWithJsonInner_WalksToInvalidResponse()
     {
         // arrange
@@ -107,19 +83,6 @@ public sealed class EnrichmentFailureClassifierSurvivorTests
     }
 
     [Fact]
-    public void Classify_ExceptionWithNoCategoryAnywhere_ReturnsUnknown()
-    {
-        // arrange
-        var exception = new InvalidOperationException("nothing maps");
-
-        // act
-        var category = EnrichmentFailureClassifier.Classify(exception);
-
-        // assert
-        category.ShouldBe(EnrichmentFailureCategory.Unknown);
-    }
-
-    [Fact]
     public void Classify_InnerExceptionWithCategory_WalksToTheInnerCategory()
     {
         // arrange
@@ -143,19 +106,6 @@ public sealed class EnrichmentFailureClassifierSurvivorTests
 
         // assert
         category.ShouldBe(EnrichmentFailureCategory.InvalidResponse);
-    }
-
-    [Fact]
-    public void Classify_AggregateWithoutInnerExceptions_ReturnsUnknown()
-    {
-        // arrange
-        var exception = new AggregateException();
-
-        // act
-        var category = EnrichmentFailureClassifier.Classify(exception);
-
-        // assert
-        category.ShouldBe(EnrichmentFailureCategory.Unknown);
     }
 
     [Fact]

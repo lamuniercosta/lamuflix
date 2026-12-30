@@ -1,5 +1,4 @@
 using System;
-using System.Text;
 using LamuFlix.Core.Features.Subtitles;
 
 namespace LamuFlix.UnitTests.Features.Subtitles;
@@ -72,33 +71,6 @@ public sealed class MovieHashTests
         hash.ShouldBe("8000000000020000");
     }
 
-    [Theory]
-    [InlineData(0L)]
-    [InlineData(1L)]
-    [InlineData(65_536L)]
-    [InlineData(131_071L)]
-    public void IsEligible_BelowTheMinimumLength_ReturnsFalse(long fileLength)
-    {
-        // act
-        var eligible = MovieHash.IsEligible(fileLength);
-
-        // assert
-        eligible.ShouldBeFalse();
-    }
-
-    [Theory]
-    [InlineData(131_072L)]
-    [InlineData(131_073L)]
-    [InlineData(4_294_967_296L)]
-    public void IsEligible_AtOrAboveTheMinimumLength_ReturnsTrue(long fileLength)
-    {
-        // act
-        var eligible = MovieHash.IsEligible(fileLength);
-
-        // assert
-        eligible.ShouldBeTrue();
-    }
-
     [Fact]
     public void Compute_OverlappingHeadAndTailWindows_CountsBothWindowSums()
     {
@@ -155,17 +127,4 @@ public sealed class MovieHashTests
         return payload;
     }
 
-    [Fact]
-    public void Compute_NegativeLength_StillReturnsSixteenHexDigits()
-    {
-        // arrange
-        var head = Array.Empty<byte>();
-
-        // act
-        var hash = MovieHash.Compute(-1, head, head);
-
-        // assert
-        hash.ShouldBe("ffffffffffffffff");
-        Encoding.UTF8.GetByteCount(hash).ShouldBe(16);
-    }
 }

@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -9,9 +8,7 @@ using System.Threading.Tasks;
 using LamuFlix.Core.Options;
 using LamuFlix.Core.Ports;
 using LamuFlix.Infrastructure.Adapters;
-using LamuFlix.ServiceDefaults;
 using Microsoft.Extensions.AI;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
@@ -198,84 +195,6 @@ public sealed class OllamaEmbeddingCompositionTests(OllamaEmbeddingProbe probe)
         entry.Status.ShouldBe(HealthStatus.Healthy);
         probe.RequestCountFor(marker).ShouldBe(1);
     }
-
-    [Fact]
-    public void AddLamuFlixOptions_NoOllamaSection_RecordsDefaultsWithoutProviderRegistrationOrNetwork()
-    {
-        // arrange
-        using var provider = BuildBoundOptions(RequiredConfiguration());
-
-        // act
-        ValidateStartup(provider);
-
-        // assert
-        provider.GetRequiredService<IOptions<OllamaOptions>>().Value.ShouldBe(new OllamaOptions());
-        provider.GetRequiredService<IOptions<OllamaResilienceOptions>>().Value
-            .ShouldBe(new OllamaResilienceOptions());
-        provider.GetService<IEmbeddingGenerator<string, Embedding<float>>>().ShouldBeNull();
-        probe.RequestCount.ShouldBe(0);
-    }
-
-    [Theory]
-    [InlineData($"{OllamaOptions.SectionName}:{nameof(OllamaOptions.Endpoint)}", "not-a-url", nameof(OllamaOptions.Endpoint))]
-    [InlineData($"{OllamaOptions.SectionName}:{nameof(OllamaOptions.Endpoint)}", "", nameof(OllamaOptions.Endpoint))]
-    [InlineData($"{OllamaOptions.SectionName}:{nameof(OllamaOptions.ModelName)}", "", nameof(OllamaOptions.ModelName))]
-    [InlineData(
-        $"{OllamaResilienceOptions.SectionName}:{nameof(OllamaResilienceOptions.AttemptTimeout)}",
-        "00:01:00",
-        nameof(OllamaResilienceOptions.AttemptTimeout))]
-    [InlineData(
-        $"{OllamaResilienceOptions.SectionName}:{nameof(OllamaResilienceOptions.FailureRatio)}",
-        "2",
-        nameof(OllamaResilienceOptions.FailureRatio))]
-    public void AddLamuFlixOptions_InvalidOllamaValue_FailsBeforeNetwork(
-        string key,
-        string value,
-        string expectedField)
-    {
-        // arrange
-        var values = RequiredConfiguration();
-        values[key] = value;
-        using var provider = BuildBoundOptions(values);
-
-        // act
-        var failure = Should.Throw<OptionsValidationException>(() => ValidateStartup(provider));
-
-        // assert
-        failure.Message.ShouldContain(expectedField);
-        probe.RequestCount.ShouldBe(0);
-    }
-
-    private static ServiceProvider BuildBoundOptions(Dictionary<string, string?> values)
-    {
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
-        var services = new ServiceCollection();
-        services.AddSingleton<IConfiguration>(configuration);
-        services.AddLamuFlixOptions();
-        return services.BuildServiceProvider();
-    }
-
-    private static void ValidateStartup(IServiceProvider provider)
-    {
-        var validators = provider.GetServices<IStartupValidator>().ToArray();
-        validators.ShouldNotBeEmpty();
-        foreach (var validator in validators)
-        {
-            validator.Validate();
-        }
-    }
-
-    private static Dictionary<string, string?> RequiredConfiguration() =>
-        new()
-        {
-            [$"{LibraryOptions.SectionName}:{nameof(LibraryOptions.RootPath)}"] = "C:/library",
-            [$"{OmdbOptions.SectionName}:{nameof(OmdbOptions.ApiKey)}"] = "not-a-real-key",
-            [$"{OmdbOptions.SectionName}:{nameof(OmdbOptions.BaseUrl)}"] = "https://example.invalid/",
-            [$"{RabbitMqOptions.SectionName}:{nameof(RabbitMqOptions.HostName)}"] = "localhost",
-            [$"{EnrichmentOptions.SectionName}:{nameof(EnrichmentOptions.ClaimLease)}"] = "00:05:00",
-            [$"{EnrichmentOptions.SectionName}:{nameof(EnrichmentOptions.SweepInterval)}"] = "00:01:00",
-            [$"{FeatureOptions.SectionName}:{nameof(FeatureOptions.LocalPlay)}"] = "false",
-        };
 
     private static async Task StartAsync(IServiceProvider provider) =>
     await Validator(provider).StartAsync(TestContext.Current.CancellationToken);

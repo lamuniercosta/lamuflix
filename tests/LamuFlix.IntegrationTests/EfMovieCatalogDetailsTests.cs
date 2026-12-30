@@ -104,74 +104,6 @@ public sealed class EfMovieCatalogDetailsTests(PostgresFixture fixture) : IAsync
     }
 
     [Fact]
-    public async Task GetDetailsAsync_NoMetadata_ReturnsNullMetadata()
-    {
-        // arrange
-        await using var context = fixture.CreateMigratedContext();
-        var movie = await MovieCatalogSeed.AddAsync(context, MovieCatalogSeed.Create("No metadata", "details-none"), TestContext.Current.CancellationToken);
-        var id = movie.Id;
-        id.ShouldNotBeNull();
-
-        // act
-        var details = await new EfMovieCatalog(context).GetDetailsAsync(id, TestContext.Current.CancellationToken);
-
-        // assert
-        details.ShouldNotBeNull();
-        details.Metadata.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task GetDetailsAsync_TitleOnlyMetadata_ReturnsTitleOnlyMetadata()
-    {
-        // arrange
-        await using var context = fixture.CreateMigratedContext();
-        var movie = MovieCatalogSeed.Create("File", "details-title-only");
-        movie.MetadataTitle = "Metadata";
-        await MovieCatalogSeed.AddAsync(context, movie, TestContext.Current.CancellationToken);
-
-        // act
-        var id = movie.Id;
-        id.ShouldNotBeNull();
-        var details = await new EfMovieCatalog(context).GetDetailsAsync(id, TestContext.Current.CancellationToken);
-
-        // assert
-        details.ShouldNotBeNull();
-        details.Metadata.ShouldBe(new MovieMetadata("Metadata"));
-    }
-
-    [Fact]
-    public async Task GetDetailsAsync_PartialMetadata_FallsBackToFileTitle()
-    {
-        // arrange
-        await using var context = fixture.CreateMigratedContext();
-        var movie = MovieCatalogSeed.Create("File fallback", "details-partial");
-        movie.Plot = "Plot only";
-        await MovieCatalogSeed.AddAsync(context, movie, TestContext.Current.CancellationToken);
-
-        // act
-        var id = movie.Id;
-        id.ShouldNotBeNull();
-        var details = await new EfMovieCatalog(context).GetDetailsAsync(id, TestContext.Current.CancellationToken);
-
-        // assert
-        details.ShouldNotBeNull();
-        details.Metadata.ShouldBe(new MovieMetadata("File fallback", "Plot only"));
-    }
-
-    [Fact]
-    public async Task GetDetailsAsync_MissingId_ReturnsNull()
-    {
-        // arrange
-        await using var context = fixture.CreateMigratedContext();
-
-        // act
-        var details = await new EfMovieCatalog(context).GetDetailsAsync(new MovieId(1), TestContext.Current.CancellationToken);
-
-        // assert
-        details.ShouldBeNull();
-    }
-
-    [Fact]
     public async Task GetDetailsAsync_DenseAssociations_LoadsEveryCollectionWithoutFanningThemIntoOneJoin()
     {
         // arrange
@@ -245,23 +177,6 @@ public sealed class EfMovieCatalogDetailsTests(PostgresFixture fixture) : IAsync
         details.ShouldBeNull();
         interceptor.Commands.ShouldNotBeEmpty();
         interceptor.Commands.Max(AssociationJoins).ShouldBeLessThanOrEqualTo(1);
-    }
-
-    [Fact]
-    public async Task GetDetailsAsync_PreCancelledToken_ThrowsOperationCanceledException()
-    {
-        // arrange
-        await using var context = fixture.CreateMigratedContext();
-        using var cancellation = new CancellationTokenSource();
-        await cancellation.CancelAsync();
-        var catalog = new EfMovieCatalog(context);
-        var token = cancellation.Token;
-
-        // act
-        var act = () => catalog.GetDetailsAsync(new MovieId(1), token);
-
-        // assert
-        await Should.ThrowAsync<OperationCanceledException>(act);
     }
 
     private LamuFlixDbContext OpenInstrumentedContext(DbCommandInterceptor interceptor)

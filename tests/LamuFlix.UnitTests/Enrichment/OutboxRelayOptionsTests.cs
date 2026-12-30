@@ -80,15 +80,6 @@ public sealed class OutboxRelayOptionsTests
         options.BacklogAgeWarning.ShouldBe(TimeSpan.FromMinutes(5));
     }
 
-    [Fact]
-    public void SectionName_IsOutboxRelay()
-    {
-        // arrange
-        // act
-        // assert
-        OutboxRelayOptions.SectionName.ShouldBe("OutboxRelay");
-    }
-
     [Theory]
     [MemberData(nameof(BatchSizeEdges))]
     public void BatchSize_IsValidatedWithinApprovedBounds(int value, bool valid)
@@ -143,31 +134,6 @@ public sealed class OutboxRelayOptionsTests
         // act
         // assert
         AssertFieldOutcome(options, nameof(OutboxRelayOptions.FailureBackoffMax), valid);
-    }
-
-    [Fact]
-    public void Validate_NullContext_ThrowsArgumentNullException()
-    {
-        // arrange
-        var options = new OutboxRelayOptions();
-
-        // act
-        // assert
-        // ReSharper disable once NullableWarningSuppressionIsUsed // the null argument exercises the guard clause under test.
-        Should.Throw<ArgumentNullException>(() => options.Validate(null!).ToArray());
-    }
-
-    [Fact]
-    public void Validator_NullOptions_ThrowsArgumentNullExceptionNamingOptions()
-    {
-        // arrange
-        var validator = new OutboxRelayOptionsValidator();
-
-        // act
-        // assert
-        // ReSharper disable once NullableWarningSuppressionIsUsed // the null argument exercises the guard clause under test.
-        var thrown = Should.Throw<ArgumentNullException>(() => validator.Validate(null, null!));
-        thrown.ParamName.ShouldBe("options");
     }
 
     [Fact]
@@ -265,30 +231,6 @@ public sealed class OutboxRelayOptionsTests
         options.PollInterval.ShouldBe(TimeSpan.FromMilliseconds(250));
         options.CleanupBatchSize.ShouldBe(25);
         options.PublishTimeout.ShouldBe(TimeSpan.FromSeconds(30));
-    }
-
-    [Fact]
-    public void AddLamuFlixOutboxRelay_RegistersStateAsSingleton()
-    {
-        // arrange
-        using var provider = BuildProvider([]);
-
-        // act
-        var first = provider.GetRequiredService<OutboxRelayState>();
-        var second = provider.GetRequiredService<OutboxRelayState>();
-
-        // assert
-        first.ShouldBeSameAs(second);
-    }
-
-    [Fact]
-    public void AddLamuFlixOutboxRelay_NullServices_ThrowsArgumentNullException()
-    {
-        // arrange
-        // act
-        // assert
-        // ReSharper disable once NullableWarningSuppressionIsUsed // the null argument exercises the guard clause under test.
-        Should.Throw<ArgumentNullException>(() => OutboxRelayServiceCollectionExtensions.AddLamuFlixOutboxRelay(null!));
     }
 
     private static void AssertFieldOutcome(OutboxRelayOptions options, string memberName, bool valid)

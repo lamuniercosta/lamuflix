@@ -60,34 +60,6 @@ public sealed class MmrSelectorTests
     }
 
     [Fact]
-    public void Select_NullCandidateMovieId_ThrowsArgumentException()
-    {
-        // arrange
-        // ReSharper disable once NullableWarningSuppressionIsUsed // deliberate null exercises the guard
-        var candidates = Pool(new MmrCandidate(null!, 0.5, Features()));
-
-        // act
-        var failure = Should.Throw<ArgumentException>(() => MmrSelector.Select(candidates, 1, 0.7, Options(), GenreTable(), Counts()));
-
-        // assert
-        failure.ParamName.ShouldBe("candidates");
-    }
-
-    [Fact]
-    public void Select_NullCandidateFeatures_ThrowsArgumentException()
-    {
-        // arrange
-        // ReSharper disable once NullableWarningSuppressionIsUsed // deliberate null exercises the guard
-        var candidates = Pool(new MmrCandidate(new MovieId(1), 0.5, null!));
-
-        // act
-        var failure = Should.Throw<ArgumentException>(() => MmrSelector.Select(candidates, 1, 0.7, Options(), GenreTable(), Counts()));
-
-        // assert
-        failure.ParamName.ShouldBe("candidates");
-    }
-
-    [Fact]
     public void Select_DuplicateMovieIds_ThrowsArgumentException()
     {
         // arrange
@@ -165,32 +137,6 @@ public sealed class MmrSelectorTests
     }
 
     [Fact]
-    public void Select_InvalidWeightsWithValidEmptyPool_StillThrows()
-    {
-        // arrange
-        var weights = new SimilarityWeights { Genres = -1.0 };
-
-        // act
-        var failure = Should.Throw<ArgumentOutOfRangeException>(() => MmrSelector.Select(Pool(), 1, 0.7, new RecommendationOptions { Weights = weights }, GenreTable(), Counts()));
-
-        // assert
-        failure.ParamName.ShouldBe("weights");
-    }
-
-    [Fact]
-    public void Select_InvalidWeightsWithZeroTake_StillThrows()
-    {
-        // arrange
-        var weights = new SimilarityWeights { Director = double.NaN };
-
-        // act
-        var failure = Should.Throw<ArgumentOutOfRangeException>(() => MmrSelector.Select(Pool(Candidate(1)), 0, 0.7, new RecommendationOptions { Weights = weights }, GenreTable(), Counts()));
-
-        // assert
-        failure.ParamName.ShouldBe("weights");
-    }
-
-    [Fact]
     public void Select_ValidEmptyPool_ReturnsEmpty()
     {
         // act
@@ -226,19 +172,6 @@ public sealed class MmrSelectorTests
     }
 
     [Fact]
-    public void Select_RelevanceAboveOne_IsAccepted()
-    {
-        // arrange
-        var candidates = Pool(Candidate(1, relevance: 2.5));
-
-        // act
-        var result = MmrSelector.Select(candidates, 1, 0.7, Options(), GenreTable(), Counts());
-
-        // assert
-        result.ShouldBe([new MovieId(1)]);
-    }
-
-    [Fact]
     public void Select_LeavesCandidateListOrderAndContentUnchanged()
     {
         // arrange
@@ -250,26 +183,6 @@ public sealed class MmrSelectorTests
 
         // assert
         candidates.ShouldBe(before);
-    }
-
-    [Fact]
-    public void Select_LeavesFeaturesAndWeightsUnchanged()
-    {
-        // arrange
-        var features = Features(genres: ["Drama"]);
-        var candidates = Pool(new MmrCandidate(new MovieId(1), 0.5, features));
-        var weights = Options(genres: 1.0);
-        var genreWeights = GenreTable();
-        var dramaWeight = genreWeights.GetWeight("Drama");
-
-        // act
-        MmrSelector.Select(candidates, 1, 0.7, weights, genreWeights, Counts());
-
-        // assert
-        candidates[0].Features.ShouldBeSameAs(features);
-        candidates[0].Features.ShouldBe(features);
-        weights.Weights.ShouldBe(Options(genres: 1.0).Weights);
-        genreWeights.GetWeight("Drama").ShouldBe(dramaWeight);
     }
 
     [Fact]

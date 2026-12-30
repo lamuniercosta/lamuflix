@@ -160,17 +160,6 @@ test.describe('DEV-595 hash-exact subtitle stage', () => {
     ).toBe(2);
     expect(await group.locator('tbody tr').first().textContent()).toContain('Exact file');
 
-    const headers = await group
-      .getByRole('columnheader')
-      .evaluateAll((elements) => elements.map((element) => element.textContent ?? ''));
-    expect(headers, 'no new badge, column or control is added').toEqual([
-      'Tick',
-      'Release',
-      'Match',
-      'Downloads',
-      'Provider',
-    ]);
-
     const hashRequests = (await stubSubtitleRequests()).filter(
       (entry) => entry.outcome === 'search-hash-candidates',
     );

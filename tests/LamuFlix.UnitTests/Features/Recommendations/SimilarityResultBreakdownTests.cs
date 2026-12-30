@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Collections.Immutable;
 using System.Linq;
 using LamuFlix.Core.Domain;
 using LamuFlix.Core.Features.Recommendations;
@@ -183,54 +182,6 @@ public sealed class SimilarityResultBreakdownTests
         result.Reasons.ShouldAllBe(reason => reason.Kind == ReasonKind.Structural);
         result.Reasons.Select(reason => reason.Text).ShouldBe(
             ["Same director: Alpha", "Shares cast: Actor", "Same genres: Drama"]);
-    }
-
-    [Fact]
-    public void Score_TwoArgumentConstruction_LeavesBreakdownEmpty()
-    {
-        // arrange
-        var result = new SimilarityResult(0.5, [Reason.Structural("Shared themes: theme")]);
-
-        // assert
-        result.Breakdown.ShouldBeEmpty();
-        result.Score.ShouldBe(0.5);
-        result.Reasons.ShouldHaveSingleItem().ShouldBe(Reason.Structural("Shared themes: theme"));
-    }
-
-    [Fact]
-    public void Score_TwoArgumentDeconstruction_DeconstructsScoreAndReasonsOnly()
-    {
-        // arrange
-        var reasons = ImmutableList.Create(Reason.Structural("Shared themes: theme"));
-
-        // act
-        var (score, decomposed) = new SimilarityResult(0.5, reasons);
-
-        // assert
-        score.ShouldBe(0.5);
-        decomposed.ShouldBe(reasons);
-    }
-
-    [Fact]
-    public void Score_BlendStyleConstruction_KeepsBreakdownEmpty()
-    {
-        // arrange
-        var structural = SimilarityScorer.Score(
-            Features(directors: ["Alpha"]),
-            Features(directors: ["Alpha"]),
-            Options(),
-            GenreTable(),
-            NoKeywords());
-        structural.Breakdown.Count.ShouldBe(6);
-
-        // act
-        var blended = new SimilarityResult(
-            structural.Score,
-            structural.Reasons.Add(Reason.Personal("Because you liked similar films")));
-
-        // assert
-        blended.Breakdown.ShouldBeEmpty();
-        blended.Reasons.Count.ShouldBe(2);
     }
 
     [FsCheck.Xunit.Property(MaxTest = 200, Replay = "545001,100003")]

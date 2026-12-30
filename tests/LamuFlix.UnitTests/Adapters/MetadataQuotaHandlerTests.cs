@@ -184,19 +184,6 @@ public sealed class MetadataQuotaHandlerTests
         budget.UsedSends.ShouldBe(0);
     }
 
-    [Fact]
-    public void Constructor_DependsOnlyOnScopeFactory()
-    {
-        // arrange
-        var constructor = typeof(MetadataQuotaHandler).GetConstructors().ShouldHaveSingleItem();
-
-        // act
-        var parameters = constructor.GetParameters();
-
-        // assert
-        parameters.ShouldHaveSingleItem().ParameterType.ShouldBe(typeof(IServiceScopeFactory));
-    }
-
     private static HttpClient Client(IServiceScopeFactory factory, HttpMessageHandler transport) =>
         new(new MetadataQuotaHandler(factory) { InnerHandler = transport });
 

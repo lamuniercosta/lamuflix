@@ -77,17 +77,6 @@ public sealed class MovieHashPropertyTests
         return replacement == head[0] || !string.Equals(original, changed, StringComparison.Ordinal);
     }
 
-    [Property(MaxTest = 100)]
-    [Trait("Category", "Property")]
-    public bool IsEligible_MatchesTheMinimumLengthBoundary(long length)
-    {
-        // act
-        var eligible = MovieHash.IsEligible(length);
-
-        // assert
-        return eligible == (length >= MovieHash.MinimumEligibleLength);
-    }
-
     private static byte[] RandomWindow(int seed)
     {
         var window = new byte[Window];

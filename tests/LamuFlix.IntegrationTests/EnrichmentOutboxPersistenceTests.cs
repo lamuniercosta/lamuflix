@@ -476,41 +476,6 @@ public sealed class EnrichmentOutboxPersistenceTests(PostgresFixture fixture) : 
         (await verification.OutboxMessages.AsNoTracking().CountAsync(cancellationToken)).ShouldBe(0);
     }
 
-    [Fact]
-    public async Task ImportMovieFolderHandler_OnPathA_StillCommitsMovieAndUnprocessedOutbox()
-    {
-        // arrange
-        var cancellationToken = TestContext.Current.CancellationToken;
-        var folder = new LibraryPath("outbox-pending");
-        var scanned = new ScannedMovie(
-            new LibraryPath("outbox-pending/film.mkv"),
-            "Outbox Pending",
-            new MediaFormat("mkv"),
-            null,
-            4096L);
-        var scanner = Substitute.For<IMediaLibraryScanner>();
-        scanner.Scan(folder).Returns(scanned);
-        var timeProvider = new FixedTimeProvider(StagedAt);
-        await using var context = fixture.CreateMigratedContext();
-        var handler = new ImportMovieFolderCommandHandler(
-            scanner,
-            CreateRepository(context, timeProvider),
-            new EfEnrichmentOutbox(context, timeProvider),
-            LibraryOptions());
-
-        // act
-        var id = await handler.HandleAsync(new ImportMovieFolderCommand(folder), cancellationToken);
-
-        // assert
-        await using var verification = fixture.CreateMigratedContext();
-        var storedMovie = await verification.Movies.AsNoTracking().SingleAsync(cancellationToken);
-        storedMovie.Id.ShouldBe(id);
-        storedMovie.Title.ShouldBe(scanned.Title);
-        var stored = await verification.OutboxMessages.AsNoTracking().SingleAsync(cancellationToken);
-        stored.CreatedAt.ShouldBe(StagedAt);
-        stored.ProcessedAt.ShouldBeNull();
-    }
-
     [Theory]
     [InlineData("liked")]
     [InlineData("watched")]

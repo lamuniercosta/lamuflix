@@ -19,8 +19,7 @@ using Xunit;
 
 namespace LamuFlix.IntegrationTests;
 
-[Collection(nameof(PostgresCollection))]
-public sealed class EfMetadataRequestGateTests(PostgresFixture fixture) : IAsyncLifetime
+public sealed class EfMetadataRequestGateTests(PostgresFixture fixture) : IAsyncLifetime, IClassFixture<PostgresFixture>
 {
     private static readonly DateTimeOffset BeforeMidnight = new(2026, 10, 30, 23, 59, 30, TimeSpan.Zero);
     private static readonly DateTimeOffset AfterMidnight = new(2026, 10, 31, 0, 0, 30, TimeSpan.Zero);

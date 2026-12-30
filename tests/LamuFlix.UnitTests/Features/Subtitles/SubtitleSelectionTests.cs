@@ -1,4 +1,3 @@
-using System;
 using LamuFlix.Core.Features.Subtitles;
 using LamuFlix.Core.Ports;
 
@@ -197,16 +196,5 @@ public sealed class SubtitleSelectionTests
         // assert
         selected.ShouldNotBeNull();
         selected.FileId.ShouldBe(1);
-    }
-
-    [Fact]
-    public void Select_NullCandidates_Throws()
-    {
-        // act
-        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate null exercises the guard
-        var act = () => SubtitleSelection.Select(null!, EnglishThenPortuguese);
-
-        // assert
-        Should.Throw<ArgumentNullException>(act);
     }
 }

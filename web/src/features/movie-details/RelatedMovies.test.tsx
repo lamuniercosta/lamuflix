@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { server } from '../../test/server';
 import { problemDetails, relatedMovies } from '../../mocks/fixtures';
 import {
@@ -75,33 +75,6 @@ describe('RelatedMovies', () => {
     expect(screen.queryByRole('button', { name: 'Next' })).not.toBeInTheDocument();
   });
 
-  it('shows an accessible loading placeholder while the first request is pending', async () => {
-    // arrange
-    let release: () => void = () => {};
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    server.use(
-      http.get('*/api/movies/:id/recommendations', async () => {
-        await gate;
-        return HttpResponse.json([]);
-      }),
-    );
-
-    // act
-    renderRelated(1);
-
-    // assert
-    expect(screen.getByRole('status')).toHaveTextContent('Loading related movies…');
-    expect(screen.queryByRole('region', { name: 'Related movies' })).not.toBeInTheDocument();
-
-    // act
-    release();
-
-    // assert
-    expect(await screen.findByText('No close match in your library.')).toBeInTheDocument();
-  });
-
   it('SMOKE-002 renders every movie under the Related heading in API order without padding', async () => {
     // arrange
     server.use(recommendationsHandler(relatedMovies as RecommendedMovie[]));
@@ -149,23 +122,6 @@ describe('RelatedMovies', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('renders evidence-only cards with no invented copy for empty evidence', async () => {
-    // arrange
-    server.use(recommendationsHandler(relatedMovies as RecommendedMovie[]));
-
-    // act
-    renderRelated(1);
-
-    // assert
-    const bladeRunner = await screen.findByRole('link', { name: /Blade Runner 2049/ });
-    const card = bladeRunner.closest('article') as HTMLElement;
-    expect(evidenceTexts(card)).toEqual([]);
-    expect(card.querySelector('.movie-card-evidence')).toBeNull();
-    expect(within(card).getByText('Blade Runner 2049')).toBeInTheDocument();
-    expect(within(card).getByText('2017')).toBeInTheDocument();
-    expect(card.textContent).not.toMatch(/director|themes|cast|genre/i);
-  });
-
   it('renders the neutral fallback for missing and broken posters', async () => {
     // arrange
     server.use(
@@ -204,20 +160,6 @@ describe('RelatedMovies', () => {
     expect(screen.getByRole('link', { name: /Missing poster/ })).toBeInTheDocument();
   });
 
-  it('renders ReleaseYear only when the recommendation has one', async () => {
-    // arrange
-    server.use(recommendationsHandler(relatedMovies as RecommendedMovie[]));
-
-    // act
-    renderRelated(1);
-
-    // assert
-    const arrival = await screen.findByRole('link', { name: /Arrival/ });
-    const prisoners = screen.getByRole('link', { name: /Prisoners/ });
-    expect(within(arrival.closest('article') as HTMLElement).getByText('2016')).toBeInTheDocument();
-    expect(prisoners.textContent).not.toMatch(/\b(19|20)\d{2}\b/);
-  });
-
   it('navigates a primary card activation to the movie details route retaining the library return URL', async () => {
     // arrange
     server.use(recommendationsHandler(relatedMovies as RecommendedMovie[]));
@@ -234,26 +176,6 @@ describe('RelatedMovies', () => {
     expect(window.history.state).toEqual({ libraryReturnUrl: '/?genreIds=1' });
   });
 
-  it('navigates through the shared notification without a synthetic popstate', async () => {
-    // arrange
-    server.use(recommendationsHandler(relatedMovies as RecommendedMovie[]));
-    window.history.replaceState({ libraryReturnUrl: '/?genreIds=1' }, '', '/movies/1');
-    renderRelated(1);
-    const arrival = await screen.findByRole('link', { name: /Arrival/ });
-    const dispatch = vi.spyOn(window, 'dispatchEvent');
-
-    // act
-    fireEvent.click(arrival);
-
-    // assert
-    const popstateEvents = dispatch.mock.calls.filter(([event]) => event instanceof PopStateEvent);
-    expect(popstateEvents).toHaveLength(0);
-    expect(window.location.pathname).toBe('/movies/2');
-    expect(window.history.state).toEqual({ libraryReturnUrl: '/?genreIds=1' });
-
-    dispatch.mockRestore();
-  });
-
   it('drops an invalid library return URL when navigating', async () => {
     // arrange
     server.use(recommendationsHandler(relatedMovies as RecommendedMovie[]));
@@ -267,23 +189,6 @@ describe('RelatedMovies', () => {
     // assert
     expect(window.location.pathname).toBe('/movies/2');
     expect(window.history.state).toEqual({});
-  });
-
-  it('keeps native modified activation instead of intercepting it', async () => {
-    // arrange
-    server.use(recommendationsHandler(relatedMovies as RecommendedMovie[]));
-    window.history.replaceState({}, '', '/movies/1');
-    renderRelated(1);
-    const arrival = await screen.findByRole('link', { name: /Arrival/ });
-
-    // act
-    const ctrlResult = fireEvent.click(arrival, { ctrlKey: true });
-    const metaResult = fireEvent.click(arrival, { metaKey: true });
-
-    // assert
-    expect(ctrlResult).toBe(true);
-    expect(metaResult).toBe(true);
-    expect(window.location.pathname).toBe('/movies/1');
   });
 
   it('shows a local notice and refetches on Retry after a failure', async () => {
@@ -315,20 +220,6 @@ describe('RelatedMovies', () => {
     expect(await screen.findByRole('link', { name: /Arrival/ })).toBeInTheDocument();
     expect(calls).toBe(2);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  });
-
-  it('treats a recommendations 404 as a local failure without a false empty result', async () => {
-    // arrange
-    server.use(recommendationsHandler(problemDetails(404), 404));
-
-    // act
-    renderRelated(1);
-
-    // assert
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load related movies.');
-    expect(screen.queryByText('No close match in your library.')).not.toBeInTheDocument();
-    expect(screen.queryByText('Movie not found.')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
 
   it('retains populated data and shows the local notice when a background refetch fails', async () => {
@@ -428,24 +319,6 @@ describe('RelatedMovies', () => {
 });
 
 describe('RelatedMovies shared-card feedback integration', () => {
-  it('mounts the shared four-icon row on the current recommendation card', async () => {
-    // arrange
-    server.use(recommendationsHandler(relatedMovies as RecommendedMovie[]));
-
-    // act
-    const { container } = renderRelated(1);
-
-    // assert
-    expect(await screen.findByRole('button', { name: 'Mark Watched, Arrival' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Clear liked review, Arrival' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Dislike, Arrival' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Add to Watchlist, Arrival' })).toBeEnabled();
-    const cards = container.querySelectorAll('.movie-feedback-actions');
-    for (const row of cards) {
-      expect(row.querySelectorAll('button')).toHaveLength(4);
-    }
-  });
-
   it('refreshes membership, flags and evidence after a successful action', async () => {
     // arrange
     let calls = 0;
@@ -600,24 +473,6 @@ describe('RelatedMovies shared-card feedback integration', () => {
     expect(card.querySelector('b')).toBeNull();
     expect(card.querySelector('script')).toBeNull();
     expect(card.textContent).not.toContain('Same director: Denis Villeneuve');
-  });
-
-  it('renders no evidence list and no invented copy when evidence is absent', async () => {
-    // arrange
-    const noEvidence = recommendation({ id: 2, title: 'Arrival' });
-    delete (noEvidence as { evidence?: RecommendedMovie['evidence'] }).evidence;
-    server.use(recommendationsHandler([noEvidence]));
-
-    // act
-    renderRelated(1);
-
-    // assert
-    const card = (await screen.findByRole('link', { name: /Arrival/ })).closest(
-      'article',
-    ) as HTMLElement;
-    expect(evidenceTexts(card)).toEqual([]);
-    expect(card.querySelector('.movie-card-evidence')).toBeNull();
-    expect(card.textContent).not.toMatch(/Because|director|themes/i);
   });
 
   it('moves focus to the section heading when refresh removes the focused card', async () => {

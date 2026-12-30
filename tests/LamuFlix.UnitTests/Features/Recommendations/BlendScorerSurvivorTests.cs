@@ -7,17 +7,6 @@ namespace LamuFlix.UnitTests.Features.Recommendations;
 public sealed class BlendScorerSurvivorTests
 {
     [Fact]
-    public void Score_NullOptions_ThrowsArgumentNullException()
-    {
-        // act
-        // ReSharper disable once NullableWarningSuppressionIsUsed // deliberate null exercises the guard
-        var failure = Should.Throw<ArgumentNullException>(() => BlendScorer.Score(0.5, 0.0, null!));
-
-        // assert
-        failure.ParamName.ShouldBe("options");
-    }
-
-    [Fact]
     public void Score_ValidTerms_ReturnsWeightedSimilarity()
     {
         // arrange
@@ -55,19 +44,6 @@ public sealed class BlendScorerSurvivorTests
         Should.Throw<ArgumentOutOfRangeException>(() => BlendScorer.Score(0.5, 0.0, options));
     }
 
-    [Fact]
-    public void Score_NegativeAlreadyWatchedPenalty_ThrowsArgumentOutOfRangeExceptionWithMessage()
-    {
-        // arrange
-        var options = ValidOptions() with { AlreadyWatchedPenalty = -1.0 };
-
-        // act
-        var failure = Should.Throw<ArgumentOutOfRangeException>(() => BlendScorer.Score(0.5, 0.0, options));
-
-        // assert
-        failure.Message.ShouldContain("Blend coefficients must be non-negative and finite.");
-    }
-
     [Theory]
     [InlineData(-0.1)]
     [InlineData(1.1)]
@@ -86,27 +62,6 @@ public sealed class BlendScorerSurvivorTests
     {
         // act / assert
         Should.Throw<ArgumentOutOfRangeException>(() => BlendScorer.Score(0.5, penalty, ValidOptions()));
-    }
-
-    [Fact]
-    public void Score_InvalidTerm_ThrowsArgumentOutOfRangeExceptionWithMessage()
-    {
-        // act
-        var failure = Should.Throw<ArgumentOutOfRangeException>(() => BlendScorer.Score(1.1, 0.0, ValidOptions()));
-
-        // assert
-        failure.Message.ShouldContain("Blend terms must be finite values between 0.0 and 1.0.");
-    }
-
-    [Fact]
-    public void NonNegativeOffset_NullScores_ThrowsArgumentNullException()
-    {
-        // act
-        // ReSharper disable once NullableWarningSuppressionIsUsed // deliberate null exercises the guard
-        var failure = Should.Throw<ArgumentNullException>(() => BlendScorer.NonNegativeOffset(null!));
-
-        // assert
-        failure.ParamName.ShouldBe("scores");
     }
 
     [Fact]

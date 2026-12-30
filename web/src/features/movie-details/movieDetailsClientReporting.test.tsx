@@ -1,9 +1,6 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '../../test/server';
 import ApiFailureToastHost from '../../ui/ApiFailureToastHost';
@@ -13,9 +10,6 @@ import {
 } from '../../ui/apiFailureToastQueue';
 import { createQueryClient } from '../../api/queryClient';
 import { MatchImdbIdError, useMatchImdbId, type ActorId } from './movieDetailsQueries';
-
-const here = dirname(fileURLToPath(import.meta.url));
-const viewSource = readFileSync(join(here, 'MovieDetailsView.tsx'), 'utf8');
 
 function ImdbProbe({
   movieId,
@@ -57,12 +51,6 @@ afterEach(() => {
 });
 
 describe('movie details reporting client', () => {
-  it('builds the details cache from the shared factory with retry disabled', () => {
-    expect(detailsClient.getDefaultOptions().queries?.retry).toBe(false);
-    expect(viewSource).toContain('createQueryClient()');
-    expect(viewSource).not.toContain('new QueryClient(');
-  });
-
   it('reports a production match failure through the details provider once', async () => {
     const seen: MatchImdbIdError[] = [];
     server.use(

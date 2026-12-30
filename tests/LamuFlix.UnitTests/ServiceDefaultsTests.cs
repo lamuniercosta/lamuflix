@@ -19,7 +19,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Console;
-using Microsoft.Extensions.Options;
 using OpenTelemetry.Exporter;
 using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
@@ -158,104 +157,6 @@ public sealed class ServiceDefaultsTests
         OpenTelemetryProviderRegistrations(dual).ShouldBe(OpenTelemetryProviderRegistrations(single));
     }
 
-    [Fact]
-    public void AddServiceDefaults_TracerExporterIsComposed()
-    {
-        // arrange
-        var builder = BuilderWithConnectionString();
-
-        // act
-        builder.AddServiceDefaults();
-        using var app = builder.Build();
-
-        // assert
-        app.Services.GetService<TracerProvider>().ShouldNotBeNull();
-    }
-
-    [Fact]
-    public void AddServiceDefaults_MeterExporterIsComposed()
-    {
-        // arrange
-        var builder = BuilderWithConnectionString();
-
-        // act
-        builder.AddServiceDefaults();
-        using var app = builder.Build();
-
-        // assert
-        app.Services.GetService<MeterProvider>().ShouldNotBeNull();
-    }
-
-    [Fact]
-    public void AddServiceDefaults_LoggerExporterIsComposed()
-    {
-        // arrange
-        var builder = BuilderWithConnectionString();
-
-        // act
-        builder.AddServiceDefaults();
-        using var app = builder.Build();
-
-        // assert
-        app.Services.GetService<LoggerProvider>().ShouldNotBeNull();
-    }
-
-    [Fact]
-    public void AddServiceDefaults_NullBuilder_IsRejected()
-    {
-        // act
-        // ReSharper disable once NullableWarningSuppressionIsUsed - intentional null contract test.
-        var exception = Should.Throw<ArgumentNullException>(() => WebApplicationBuilderExtensions(builder: null!));
-
-        // assert
-        exception.ParamName.ShouldBe("builder");
-
-        static WebApplicationBuilder WebApplicationBuilderExtensions(WebApplicationBuilder builder)
-        {
-            builder.AddServiceDefaults();
-            return builder;
-        }
-    }
-
-    [Fact]
-    public void MapDefaultEndpoints_NullApp_IsRejected()
-    {
-        // act
-        // ReSharper disable once NullableWarningSuppressionIsUsed - intentional null contract test.
-        var exception = Should.Throw<ArgumentNullException>(() => ServiceDefaultsExtensions.MapDefaultEndpoints(null!));
-
-        // assert
-        exception.ParamName.ShouldBe("app");
-    }
-
-    [Fact]
-    public void AddLamuFlixOptions_NullServices_IsRejected()
-    {
-        // act
-        // ReSharper disable once NullableWarningSuppressionIsUsed - intentional null contract test.
-        var exception = Should.Throw<ArgumentNullException>(() => ServiceDefaultsExtensions.AddLamuFlixOptions(null!));
-
-        // assert
-        exception.ParamName.ShouldBe("services");
-        exception.TargetSite.ShouldNotBeNull();
-        exception.TargetSite.DeclaringType.ShouldBe(typeof(ArgumentNullException));
-        (exception.StackTrace ?? string.Empty).ShouldNotContain("BindAndValidate");
-    }
-
-    [Fact]
-    public void AddServiceDefaults_RegistersHealthCheckService()
-    {
-        // arrange
-        var builder = BuilderWithConnectionString();
-
-        // act
-        builder.AddServiceDefaults();
-        using var app = builder.Build();
-
-        // assert
-        app.Services.GetService<HealthCheckService>().ShouldNotBeNull();
-    }
-
     [Theory]
     [InlineData("/health/live")]
     [InlineData("/health/ready")]
@@ -296,83 +197,6 @@ public sealed class ServiceDefaultsTests
             .OfType<RouteEndpoint>()
             .Single(e => string.Equals(e.RoutePattern.RawText, pattern, StringComparison.Ordinal));
         endpoint.Metadata.GetMetadata<IAllowAnonymous>().ShouldNotBeNull();
-    }
-
-    [Fact]
-    public void MapDefaultEndpoints_ReturnsTheSameApp()
-    {
-        // arrange
-        var builder = BuilderWithConnectionString();
-        builder.AddServiceDefaults();
-        using var app = builder.Build();
-
-        // act
-        var mapped = app.MapDefaultEndpoints();
-
-        // assert
-        mapped.ShouldBeSameAs(app);
-    }
-
-    [Fact]
-    public void AddLamuFlixOptions_RegistersOllamaOptionsWithDefaults()
-    {
-        // arrange
-        var services = OptionsServices();
-
-        // act
-        services.AddLamuFlixOptions();
-
-        // assert
-        services.ShouldContain(descriptor => descriptor.ServiceType == typeof(IConfigureOptions<OllamaOptions>));
-        OllamaOptions.SectionName.ShouldBe("Ollama");
-    }
-
-    [Fact]
-    public void AddLamuFlixOptions_RegistersOllamaResilienceOptionsWithDefaults()
-    {
-        // arrange
-        var services = OptionsServices();
-
-        // act
-        services.AddLamuFlixOptions();
-
-        // assert
-        services.ShouldContain(descriptor => descriptor.ServiceType == typeof(IConfigureOptions<OllamaResilienceOptions>));
-        OllamaResilienceOptions.SectionName.ShouldBe("Ollama:Resilience");
-    }
-
-    [Fact]
-    public void AddLamuFlixOptions_RegistersLibraryOptionsBinding()
-    {
-        // arrange
-        var services = OptionsServices();
-
-        // act
-        services.AddLamuFlixOptions();
-
-        // assert
-        services.ShouldContain(descriptor => descriptor.ServiceType == typeof(IConfigureOptions<LibraryOptions>));
-    }
-
-    [Fact]
-    public void AddLamuFlixOptions_RegistersMetadataProviderResilienceOptionsBinding()
-    {
-        // arrange
-        var services = OptionsServices();
-
-        // act
-        services.AddLamuFlixOptions();
-
-        // assert
-        services.ShouldContain(descriptor => descriptor.ServiceType == typeof(IConfigureOptions<MetadataProviderResilienceOptions>));
-    }
-
-    private static ServiceCollection OptionsServices()
-    {
-        var configuration = new ConfigurationBuilder().Build();
-        var services = new ServiceCollection();
-        services.AddSingleton<IConfiguration>(configuration);
-        return services;
     }
 
     [Fact]

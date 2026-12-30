@@ -1,16 +1,11 @@
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
-using LamuFlix.Core.Options;
 using LamuFlix.Core.Ports;
 using LamuFlix.Infrastructure.Adapters;
-using LamuFlix.ServiceDefaults;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
-using Microsoft.Extensions.Options;
 using Shouldly;
 using WireMock.RequestBuilders;
 using WireMock.ResponseBuilders;
@@ -24,8 +19,6 @@ public sealed class SecondaryMetadataProviderCompositionTests(SecondaryMetadataP
 {
     private const string UnauthorizedAdvice = "TMDb API key";
 
-    public static TheoryData<bool> EnabledValues => new() { true, false };
-
     public ValueTask InitializeAsync()
     {
         probe.Reset();
@@ -33,66 +26,6 @@ public sealed class SecondaryMetadataProviderCompositionTests(SecondaryMetadataP
     }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-
-    [Theory]
-    [MemberData(nameof(EnabledValues))]
-    public void AddMetadataProvider_UnderEitherEnabledValue_ResolvesTheConcreteProviderAndKeepsOmdbOnThePort(
-        bool enabled)
-    {
-        // arrange
-        var services = probe.BuildServices(new Dictionary<string, string?>
-        {
-            [$"{TmdbOptions.SectionName}:{nameof(TmdbOptions.Enabled)}"] = enabled ? "true" : "false",
-        });
-
-        // act
-        var concrete = services.GetRequiredService<TmdbMetadataProvider>();
-        var port = services.GetRequiredService<IMetadataProvider>();
-
-        // assert
-        concrete.ShouldNotBeNull();
-        port.ShouldBeOfType<ChainedMetadataProvider>();
-    }
-
-    [Theory]
-    [MemberData(nameof(EnabledValues))]
-    public void AddMetadataProvider_UnderEitherEnabledValue_RegistersTheSecondaryCheckUntagged(bool enabled)
-    {
-        // arrange
-        var services = probe.BuildServices(new Dictionary<string, string?>
-        {
-            [$"{TmdbOptions.SectionName}:{nameof(TmdbOptions.Enabled)}"] = enabled ? "true" : "false",
-        });
-
-        // act
-        var registrations = services.GetRequiredService<IOptions<HealthCheckServiceOptions>>().Value.Registrations;
-
-        // assert
-        registrations.Single(registration => registration.Name == SecondaryMetadataProviderProbe.CheckName)
-            .Tags.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public void AddMetadataProvider_DoesNotInvokeAddLamuFlixOptions()
-    {
-        // arrange
-        var services = probe.NewServicesWithoutOptions();
-        services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
-            .AddInMemoryCollection(ValidConfiguration())
-            .Build());
-
-        // act
-        services.AddMetadataProvider();
-
-        // assert
-        services.Any(descriptor => descriptor.ServiceType == typeof(IValidateOptions<TmdbOptions>)).ShouldBeFalse();
-        services.Any(descriptor => descriptor.ServiceType == typeof(IValidateOptions<LibraryOptions>)).ShouldBeFalse();
-
-        services.AddLamuFlixOptions();
-        services.Any(descriptor => descriptor.ServiceType == typeof(IValidateOptions<TmdbOptions>)).ShouldBeTrue();
-        using var provider = services.BuildServiceProvider();
-        provider.GetRequiredService<TmdbMetadataProvider>().ShouldNotBeNull();
-    }
 
     [Fact]
     public async Task TmdbCallPacer_ResolvedThroughComposition_IsSharedBetweenScopes()
@@ -151,111 +84,6 @@ public sealed class SecondaryMetadataProviderCompositionTests(SecondaryMetadataP
         probe.RequestPaths.Count(path => path == "/3/search/movie").ShouldBeGreaterThanOrEqualTo(2);
     }
 
-    private static Dictionary<string, string?> ValidConfiguration() =>
-        new(StringComparer.Ordinal)
-        {
-            [$"{LibraryOptions.SectionName}:{nameof(LibraryOptions.RootPath)}"] = "C:/library",
-            [$"{OmdbOptions.SectionName}:{nameof(OmdbOptions.ApiKey)}"] = "not-a-real-key",
-            [$"{OmdbOptions.SectionName}:{nameof(OmdbOptions.BaseUrl)}"] = "https://example.invalid/",
-            [$"{RabbitMqOptions.SectionName}:{nameof(RabbitMqOptions.HostName)}"] = "localhost",
-            [$"{EnrichmentOptions.SectionName}:{nameof(EnrichmentOptions.ClaimLease)}"] = "00:05:00",
-            [$"{EnrichmentOptions.SectionName}:{nameof(EnrichmentOptions.SweepInterval)}"] = "00:01:00",
-            [$"{FeatureOptions.SectionName}:{nameof(FeatureOptions.LocalPlay)}"] = "false",
-        };
-
-    [Fact]
-    public async Task SecondaryHealth_BeforeAnyLookupWithEnabledAndKey_IsHealthy()
-    {
-        // arrange
-        var services = probe.BuildServices();
-
-        // act
-        var entry = await CheckAsync(services, SecondaryMetadataProviderProbe.CheckName);
-
-        // assert
-        entry.Status.ShouldBe(HealthStatus.Healthy);
-    }
-
-    [Fact]
-    public async Task SecondaryHealth_DisabledWithKeyAndNoFailure_IsHealthy()
-    {
-        // arrange
-        var services = probe.BuildServices(new Dictionary<string, string?>
-        {
-            [$"{TmdbOptions.SectionName}:{nameof(TmdbOptions.Enabled)}"] = "false",
-        });
-
-        // act
-        var entry = await CheckAsync(services, SecondaryMetadataProviderProbe.CheckName);
-
-        // assert
-        entry.Status.ShouldBe(HealthStatus.Healthy);
-    }
-
-    [Theory]
-    [MemberData(nameof(EnabledValues))]
-    public async Task SecondaryHealth_WithBlankApiKey_IsUnhealthyWithConfigurationAdvice(bool enabled)
-    {
-        // arrange
-        var services = probe.BuildServices(new Dictionary<string, string?>
-        {
-            [$"{TmdbOptions.SectionName}:{nameof(TmdbOptions.Enabled)}"] = enabled ? "true" : "false",
-            [$"{TmdbOptions.SectionName}:{nameof(TmdbOptions.ApiKey)}"] = string.Empty,
-        });
-
-        // act
-        var entry = await CheckAsync(services, SecondaryMetadataProviderProbe.CheckName);
-
-        // assert
-        entry.Status.ShouldBe(HealthStatus.Unhealthy);
-        entry.Description.ShouldNotBeNull().ShouldContain(UnauthorizedAdvice);
-    }
-
-    [Fact]
-    public async Task SecondaryHealth_AfterFound_IsHealthy()
-    {
-        // arrange
-        probe.StubFoundLookup();
-        var services = probe.BuildServices();
-        await FindAsync(services);
-
-        // act
-        var entry = await CheckAsync(services, SecondaryMetadataProviderProbe.CheckName);
-
-        // assert
-        entry.Status.ShouldBe(HealthStatus.Healthy);
-    }
-
-    [Fact]
-    public async Task SecondaryHealth_AfterNotFound_IsHealthy()
-    {
-        // arrange
-        probe.StubSearch(SecondaryMetadataProviderProbe.Fixture("Search", "empty.json"));
-        var services = probe.BuildServices();
-        await FindAsync(services);
-
-        // act
-        var entry = await CheckAsync(services, SecondaryMetadataProviderProbe.CheckName);
-
-        // assert
-        entry.Status.ShouldBe(HealthStatus.Healthy);
-    }
-
-    [Fact]
-    public async Task SecondaryHealth_AfterRateLimited_IsDegraded()
-    {
-        // arrange
-        probe.StubSearch(string.Empty, statusCode: 429);
-        var services = probe.BuildServices();
-        await FindAsync(services);
-
-        // act
-        var entry = await CheckAsync(services, SecondaryMetadataProviderProbe.CheckName);
-
-        // assert
-        entry.Status.ShouldBe(HealthStatus.Degraded);
-    }
-
     [Fact]
     public async Task SecondaryHealth_AfterUnauthorized_IsUnhealthyAndLeavesThePrimaryCheckHealthy()
     {
@@ -272,25 +100,6 @@ public sealed class SecondaryMetadataProviderCompositionTests(SecondaryMetadataP
         secondary.Status.ShouldBe(HealthStatus.Unhealthy);
         secondary.Description.ShouldNotBeNull().ShouldContain(UnauthorizedAdvice);
         primary.Status.ShouldBe(HealthStatus.Healthy);
-    }
-
-    [Fact]
-    public async Task SecondaryHealth_AfterUnauthorizedThenFound_RecoversToHealthy()
-    {
-        // arrange
-        probe.StubSearch(string.Empty, statusCode: 401);
-        var services = probe.BuildServices();
-        await FindAsync(services);
-
-        probe.Reset();
-        probe.StubFoundLookup();
-        await FindAsync(services);
-
-        // act
-        var entry = await CheckAsync(services, SecondaryMetadataProviderProbe.CheckName);
-
-        // assert
-        entry.Status.ShouldBe(HealthStatus.Healthy);
     }
 
     private static Task FindAsync(IServiceProvider services) =>

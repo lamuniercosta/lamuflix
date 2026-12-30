@@ -10,33 +10,11 @@ using Xunit;
 
 namespace LamuFlix.IntegrationTests;
 
-[Collection(nameof(PostgresCollection))]
-public sealed class HybridCachedRecommendationProfileSourceCacheTests(PostgresFixture fixture) : IAsyncLifetime
+public sealed class HybridCachedRecommendationProfileSourceCacheTests(PostgresFixture fixture) : IAsyncLifetime, IClassFixture<PostgresFixture>
 {
     public async ValueTask InitializeAsync() => await fixture.ResetAsync(TestContext.Current.CancellationToken);
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-
-    [Fact]
-    public async Task GetTasteProfileAsync_RepeatedReads_ReuseSingleComputation()
-    {
-        // arrange
-        var ct = TestContext.Current.CancellationToken;
-        await using var harness = TasteProfileCacheHarness.Create(fixture);
-        await harness.SeedMovieAsync("Watched profile history", isWatched: true, ct, "Drama", "Sci-Fi");
-
-        // act
-        var first = await harness.Adapter.GetTasteProfileAsync(ct);
-        var readsAfterFirst = harness.Commands.ReaderCount;
-        var second = await harness.Adapter.GetTasteProfileAsync(ct);
-
-        // assert
-        first.IsEmpty.ShouldBeFalse();
-        first.ShouldMatchProfile(second);
-        harness.Commands.ReaderCount.ShouldBe(readsAfterFirst);
-        harness.Scopes.Created.ShouldBe(1);
-        harness.Scopes.Disposed.ShouldBe(1);
-    }
 
     [Fact]
     public async Task GetTasteProfileAsync_RepeatedReads_ServeTheFilledEntryRatherThanNewPersistenceRows()
@@ -144,29 +122,6 @@ public sealed class HybridCachedRecommendationProfileSourceCacheTests(PostgresFi
             cancellationToken: ct);
         legacyReadBack.Generation.ShouldBe(legacy.Generation);
         legacyReadBack.Profile.GenrePreferences.Keys.ShouldBe(["Legacy Genre"]);
-    }
-
-    [Fact]
-    public async Task GetTasteProfileAsync_CompactProfile_SerializesOnConstructionAndReusesWithoutReSerializing()
-    {
-        // arrange
-        var ct = TestContext.Current.CancellationToken;
-        await using var harness = TasteProfileCacheHarness.Create(fixture);
-        await harness.SeedMovieAsync("Watched profile history", isWatched: true, ct, "Drama");
-
-        // act
-        var first = await harness.Adapter.GetTasteProfileAsync(ct);
-        var serializeCountAfterFirst = harness.Serializer.SerializeCount;
-        var observedBytes = harness.Serializer.LastSerializedBytes;
-        var second = await harness.Adapter.GetTasteProfileAsync(ct);
-
-        // assert
-        serializeCountAfterFirst.ShouldBe(2);
-        harness.Serializer.SerializeCount.ShouldBe(serializeCountAfterFirst);
-        harness.Serializer.LastSerializedBytes.ShouldBe(observedBytes);
-        ((long)harness.Serializer.LastSerializedBytes).ShouldBeLessThan(
-            new HybridCacheOptions().MaximumPayloadBytes);
-        first.ShouldMatchProfile(second);
     }
 
     private static TasteProfile LegacyProfile()

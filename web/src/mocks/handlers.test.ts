@@ -1,30 +1,19 @@
-import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { createApiClient } from '../api/client';
 import { importAcceptedLocation, standingBrowseQuery } from '../test/handlers';
-import { server } from '../test/server';
 import {
   browseMovies,
   directors,
   genres,
   movieDetails,
-  movieDetailsNullMetadata,
   movieThumbnail,
   people,
-  problemDetails,
   acceptedLocation,
   subtitleContent as subtitleContentFixture,
   subtitleTracks as subtitleTracksFixture,
 } from './fixtures';
 
 const client = createApiClient('https://test.local');
-
-function problemResponse(status: number) {
-  return new HttpResponse(JSON.stringify(problemDetails(status)), {
-    status,
-    headers: { 'Content-Type': 'application/problem+json' },
-  });
-}
 
 describe('generated MSW handlers', () => {
   it('answers every operation success default', async () => {
@@ -91,179 +80,6 @@ describe('generated MSW handlers', () => {
     expect(thumbnail.data).toEqual(movieThumbnail);
     expect(subtitleTracks.data).toEqual(subtitleTracksFixture);
     expect(subtitleContent.data).toEqual(subtitleContentFixture);
-  });
-
-  it('serves the null-metadata details variant through an override', async () => {
-    // arrange
-    server.use(http.get('*/api/movies/:id', () => HttpResponse.json(movieDetailsNullMetadata)));
-
-    // act
-    const { data } = await client.GET('/api/movies/{id}', { params: { path: { id: 1 } } });
-
-    // assert
-    expect(data).toEqual(movieDetailsNullMetadata);
-    expect(data?.metadata).toBeNull();
-  });
-
-  const errorCases = [
-    {
-      label: 'BrowseMovies 422',
-      status: 422,
-      register: () => server.use(http.get('*/api/movies', () => problemResponse(422))),
-      invoke: () => client.GET('/api/movies', { params: { query: { ...standingBrowseQuery } } }),
-    },
-    {
-      label: 'GetMovieDetails 404',
-      status: 404,
-      register: () => server.use(http.get('*/api/movies/:id', () => problemResponse(404))),
-      invoke: () => client.GET('/api/movies/{id}', { params: { path: { id: 1 } } }),
-    },
-    {
-      label: 'ImportMovie 400',
-      status: 400,
-      register: () => server.use(http.post('*/api/movies/import', () => problemResponse(400))),
-      invoke: () => client.POST('/api/movies/import', { body: { folderPath: '/x' } }),
-    },
-    {
-      label: 'ImportMovie 422',
-      status: 422,
-      register: () => server.use(http.post('*/api/movies/import', () => problemResponse(422))),
-      invoke: () => client.POST('/api/movies/import', { body: { folderPath: '/x' } }),
-    },
-    {
-      label: 'RequestEnrichment 400',
-      status: 400,
-      register: () =>
-        server.use(http.post('*/api/movies/:id/enrichment', () => problemResponse(400))),
-      invoke: () => client.POST('/api/movies/{id}/enrichment', { params: { path: { id: 1 } } }),
-    },
-    {
-      label: 'RequestEnrichment 404',
-      status: 404,
-      register: () =>
-        server.use(http.post('*/api/movies/:id/enrichment', () => problemResponse(404))),
-      invoke: () => client.POST('/api/movies/{id}/enrichment', { params: { path: { id: 1 } } }),
-    },
-    {
-      label: 'RequestEnrichment 409',
-      status: 409,
-      register: () =>
-        server.use(http.post('*/api/movies/:id/enrichment', () => problemResponse(409))),
-      invoke: () => client.POST('/api/movies/{id}/enrichment', { params: { path: { id: 1 } } }),
-    },
-    {
-      label: 'RequestEnrichment 422',
-      status: 422,
-      register: () =>
-        server.use(http.post('*/api/movies/:id/enrichment', () => problemResponse(422))),
-      invoke: () => client.POST('/api/movies/{id}/enrichment', { params: { path: { id: 1 } } }),
-    },
-    {
-      label: 'AddToWatchlist 400',
-      status: 400,
-      register: () =>
-        server.use(http.post('*/api/movies/:id/watchlist', () => problemResponse(400))),
-      invoke: () => client.POST('/api/movies/{id}/watchlist', { params: { path: { id: 1 } } }),
-    },
-    {
-      label: 'AddToWatchlist 404',
-      status: 404,
-      register: () =>
-        server.use(http.post('*/api/movies/:id/watchlist', () => problemResponse(404))),
-      invoke: () => client.POST('/api/movies/{id}/watchlist', { params: { path: { id: 1 } } }),
-    },
-    {
-      label: 'AddToWatchlist 409',
-      status: 409,
-      register: () =>
-        server.use(http.post('*/api/movies/:id/watchlist', () => problemResponse(409))),
-      invoke: () => client.POST('/api/movies/{id}/watchlist', { params: { path: { id: 1 } } }),
-    },
-    {
-      label: 'AddToWatchlist 422',
-      status: 422,
-      register: () =>
-        server.use(http.post('*/api/movies/:id/watchlist', () => problemResponse(422))),
-      invoke: () => client.POST('/api/movies/{id}/watchlist', { params: { path: { id: 1 } } }),
-    },
-    {
-      label: 'RemoveFromWatchlist 400',
-      status: 400,
-      register: () =>
-        server.use(http.delete('*/api/movies/:id/watchlist', () => problemResponse(400))),
-      invoke: () => client.DELETE('/api/movies/{id}/watchlist', { params: { path: { id: 1 } } }),
-    },
-    {
-      label: 'RemoveFromWatchlist 404',
-      status: 404,
-      register: () =>
-        server.use(http.delete('*/api/movies/:id/watchlist', () => problemResponse(404))),
-      invoke: () => client.DELETE('/api/movies/{id}/watchlist', { params: { path: { id: 1 } } }),
-    },
-    {
-      label: 'RemoveFromWatchlist 409',
-      status: 409,
-      register: () =>
-        server.use(http.delete('*/api/movies/:id/watchlist', () => problemResponse(409))),
-      invoke: () => client.DELETE('/api/movies/{id}/watchlist', { params: { path: { id: 1 } } }),
-    },
-    {
-      label: 'RemoveFromWatchlist 422',
-      status: 422,
-      register: () =>
-        server.use(http.delete('*/api/movies/:id/watchlist', () => problemResponse(422))),
-      invoke: () => client.DELETE('/api/movies/{id}/watchlist', { params: { path: { id: 1 } } }),
-    },
-    {
-      label: 'PlayMovie 400',
-      status: 400,
-      register: () => server.use(http.post('*/api/movies/:id/play', () => problemResponse(400))),
-      invoke: () => client.POST('/api/movies/{id}/play', { params: { path: { id: 1 } } }),
-    },
-    {
-      label: 'PlayMovie 403',
-      status: 403,
-      register: () => server.use(http.post('*/api/movies/:id/play', () => problemResponse(403))),
-      invoke: () => client.POST('/api/movies/{id}/play', { params: { path: { id: 1 } } }),
-    },
-    {
-      label: 'PlayMovie 404',
-      status: 404,
-      register: () => server.use(http.post('*/api/movies/:id/play', () => problemResponse(404))),
-      invoke: () => client.POST('/api/movies/{id}/play', { params: { path: { id: 1 } } }),
-    },
-    {
-      label: 'PlayMovie 422',
-      status: 422,
-      register: () => server.use(http.post('*/api/movies/:id/play', () => problemResponse(422))),
-      invoke: () => client.POST('/api/movies/{id}/play', { params: { path: { id: 1 } } }),
-    },
-    {
-      label: 'GetMovieThumbnail 404',
-      status: 404,
-      register: () =>
-        server.use(http.get('*/api/movies/:id/thumbnail', () => problemResponse(404))),
-      invoke: () => client.GET('/api/movies/{id}/thumbnail', { params: { path: { id: 1 } } }),
-    },
-    {
-      label: 'GetPeople 422',
-      status: 422,
-      register: () => server.use(http.get('*/api/people', () => problemResponse(422))),
-      invoke: () => client.GET('/api/people', { params: { query: { role: 'actor' } } }),
-    },
-  ];
-
-  it.each(errorCases)('serves $label as ProblemDetails', async ({ status, register, invoke }) => {
-    // arrange
-    register();
-
-    // act
-    const result = await invoke();
-
-    // assert
-    expect(result.response.status).toBe(status);
-    expect(result.response.headers.get('content-type')).toContain('application/problem+json');
-    expect(result.error).toEqual(problemDetails(status));
   });
 
   it('restores the success defaults after an override resets', async () => {

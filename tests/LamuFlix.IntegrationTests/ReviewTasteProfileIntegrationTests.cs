@@ -15,8 +15,7 @@ using Xunit;
 
 namespace LamuFlix.IntegrationTests;
 
-[Collection(nameof(PostgresCollection))]
-public sealed class ReviewTasteProfileIntegrationTests(PostgresFixture fixture) : IAsyncLifetime
+public sealed class ReviewTasteProfileIntegrationTests(PostgresFixture fixture) : IAsyncLifetime, IClassFixture<PostgresFixture>
 {
     private static readonly DateTimeOffset ComputedAt = new(2026, 9, 1, 20, 0, 0, TimeSpan.Zero);
 

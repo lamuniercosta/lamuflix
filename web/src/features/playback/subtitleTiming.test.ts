@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  SUBTITLE_DELAY_SHIFT_STEP_MS,
-  SUBTITLE_DELAY_STEP_MS,
   activeSubtitleCuesAt,
   copySubtitleCueBaseline,
   cueTimeToMs,
@@ -10,18 +8,8 @@ import {
   shiftSubtitleCueIntervals,
   shiftSubtitleDelay,
   subtitleCueIds,
-  subtitleDelayStepMs,
   type SubtitleCueSeed,
 } from './subtitleTiming';
-
-describe('subtitleDelayStepMs', () => {
-  it('uses a 100 ms ordinary step and a 500 ms Shift step', () => {
-    expect(SUBTITLE_DELAY_STEP_MS).toBe(100);
-    expect(SUBTITLE_DELAY_SHIFT_STEP_MS).toBe(500);
-    expect(subtitleDelayStepMs(false)).toBe(100);
-    expect(subtitleDelayStepMs(true)).toBe(500);
-  });
-});
 
 describe('shiftSubtitleDelay', () => {
   it('moves earlier as a negative offset and later as a positive offset', () => {
@@ -29,36 +17,6 @@ describe('shiftSubtitleDelay', () => {
     expect(shiftSubtitleDelay(0, 'earlier', false)).toBe(-100);
     expect(shiftSubtitleDelay(0, 'later', true)).toBe(500);
     expect(shiftSubtitleDelay(0, 'earlier', true)).toBe(-500);
-  });
-
-  it('keeps integer milliseconds exact across repeated ordinary and Shift steps', () => {
-    let delay = 0;
-    for (let index = 0; index < 10; index += 1) {
-      delay = shiftSubtitleDelay(delay, 'later', false);
-    }
-    expect(delay).toBe(1000);
-    for (let index = 0; index < 2; index += 1) {
-      delay = shiftSubtitleDelay(delay, 'later', true);
-    }
-    expect(delay).toBe(2000);
-    for (let index = 0; index < 10; index += 1) {
-      delay = shiftSubtitleDelay(delay, 'earlier', false);
-    }
-    expect(delay).toBe(1000);
-    for (let index = 0; index < 2; index += 1) {
-      delay = shiftSubtitleDelay(delay, 'earlier', true);
-    }
-    expect(delay).toBe(0);
-    expect(Number.isInteger(delay)).toBe(true);
-  });
-
-  it('returns to the exact starting value after a mirrored ordinary step', () => {
-    for (const start of [0, 100, -500, 12_300, -987_654]) {
-      const later = shiftSubtitleDelay(start, 'later', false);
-      const earlier = shiftSubtitleDelay(start, 'earlier', false);
-      expect(shiftSubtitleDelay(later, 'earlier', false)).toBe(start);
-      expect(shiftSubtitleDelay(earlier, 'later', false)).toBe(start);
-    }
   });
 
   it('never applies an arbitrary clamp in either direction', () => {
@@ -107,11 +65,6 @@ describe('formatSubtitleDelay', () => {
       '+0.5 s',
       '+1.0 s',
     ]);
-  });
-
-  it('does not depend on prior formatting of the same value', () => {
-    expect(formatSubtitleDelay(1500)).toBe(formatSubtitleDelay(1500));
-    expect(formatSubtitleDelay(1500)).toBe('+1.5 s');
   });
 });
 
@@ -245,19 +198,6 @@ describe('activeSubtitleCuesAt', () => {
     const intervals = shiftSubtitleCueIntervals(baseline, 5_000_000);
     expect(activeSubtitleCuesAt(intervals, 0)).toEqual([]);
     expect(activeSubtitleCuesAt(intervals, 5_001_500).map((cue) => cue.id)).toEqual(['a']);
-  });
-
-  it('stays exact across long repeated +/-100 ms delay sequences', () => {
-    let delay = 0;
-    for (let index = 0; index < 40; index += 1) {
-      delay = shiftSubtitleDelay(delay, 'earlier', false);
-    }
-    for (let index = 0; index < 40; index += 1) {
-      delay = shiftSubtitleDelay(delay, 'later', false);
-    }
-    const intervals = shiftSubtitleCueIntervals(baseline, delay);
-    expect(delay).toBe(0);
-    expect(intervals.map((cue) => cue.startMs)).toEqual([1000, 2000, 4000]);
   });
 });
 

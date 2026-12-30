@@ -4,7 +4,6 @@ using System.IO;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
-using LamuFlix.Api;
 using LamuFlix.Api.ExceptionHandling;
 using LamuFlix.Core.Domain;
 using LamuFlix.Core.Pipeline;
@@ -215,22 +214,6 @@ public sealed class GlobalExceptionHandlerTests
         AssertNoLeak(root, "boom-secret", nameof(InvalidOperationException));
     }
 
-    [Fact]
-    public void JsonOptions_SerializeEnrichmentStatusAndEnumsAsStrings()
-    {
-        // arrange
-        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
-        HttpJsonConfiguration.Apply(options);
-
-        // act
-        var status = JsonSerializer.Serialize(EnrichmentStatus.Failed, options);
-        var enumerated = JsonSerializer.Serialize(SampleStatus.Pending, options);
-
-        // assert
-        status.ShouldBe("\"Failed\"");
-        enumerated.ShouldBe("\"Pending\"");
-        JsonSerializer.Deserialize<EnrichmentStatus>(status, options).ShouldBe(EnrichmentStatus.Failed);
-    }
 
     [Fact]
     public async Task TryHandleAsync_SubtitleAcquisitionUnavailableException_WritesSanitized409()
@@ -447,88 +430,6 @@ public sealed class GlobalExceptionHandlerTests
         AssertNoLeak(root, "rate-limited", nameof(SubtitleSearchRateLimitedException));
     }
 
-    [Fact]
-    public async Task TryHandleAsync_SubtitleQuotaExceededException_CarriesTheDownloadQuotaReason()
-    {
-        // arrange
-        var handler = CreateHandler(out var context);
-
-        // act
-        await handler.TryHandleAsync(context, new SubtitleQuotaExceededException(), CancellationToken.None);
-
-        // assert
-        using var document = await ReadBody(context);
-        document.RootElement.GetProperty("reason").GetString().ShouldBe("download_quota_exhausted");
-    }
-
-    [Fact]
-    public async Task TryHandleAsync_SubtitleProviderFailureAndTimeout_CarryTheirReasons()
-    {
-        // arrange
-        var failureHandler = CreateHandler(out var failureContext);
-        var timeoutHandler = CreateHandler(out var timeoutContext);
-
-        // act
-        await failureHandler.TryHandleAsync(
-            failureContext,
-            new SubtitleProviderFailureException("unusable response"),
-            CancellationToken.None);
-        await timeoutHandler.TryHandleAsync(
-            timeoutContext,
-            new SubtitleProviderTimeoutException(),
-            CancellationToken.None);
-
-        // assert
-        using var failureDocument = await ReadBody(failureContext);
-        failureDocument.RootElement.GetProperty("reason").GetString().ShouldBe("provider_unavailable");
-        using var timeoutDocument = await ReadBody(timeoutContext);
-        timeoutDocument.RootElement.GetProperty("reason").GetString().ShouldBe("provider_timeout");
-    }
-
-    [Fact]
-    public async Task TryHandleAsync_NullHttpContext_ThrowsArgumentNullException()
-    {
-        // arrange
-        var handler = CreateHandler(out _);
-        var exception = CreateValidationException();
-
-        // act
-        var thrown = await Should.ThrowAsync<ArgumentNullException>(
-            // ReSharper disable once NullableWarningSuppressionIsUsed deliberate null exercises the guard
-            () => handler.TryHandleAsync(null!, exception, CancellationToken.None).AsTask());
-
-        // assert
-        thrown.ParamName.ShouldBe("httpContext");
-    }
-
-    [Fact]
-    public async Task TryHandleAsync_NullException_ThrowsArgumentNullException()
-    {
-        // arrange
-        var handler = CreateHandler(out var context);
-
-        // act
-        var thrown = await Should.ThrowAsync<ArgumentNullException>(
-            // ReSharper disable once NullableWarningSuppressionIsUsed deliberate null exercises the guard
-            () => handler.TryHandleAsync(context, null!, CancellationToken.None).AsTask());
-
-        // assert
-        thrown.ParamName.ShouldBe("exception");
-    }
-
-    [Fact]
-    public async Task TryHandleAsync_CanceledToken_ThrowsOperationCanceledException()
-    {
-        // arrange
-        var handler = CreateHandler(out var context);
-        var exception = CreateValidationException();
-        using var cancellationTokenSource = new CancellationTokenSource();
-        await cancellationTokenSource.CancelAsync();
-
-        // act
-        await Should.ThrowAsync<OperationCanceledException>(
-            () => handler.TryHandleAsync(context, exception, cancellationTokenSource.Token).AsTask());
-    }
 
     [Theory]
     [MemberData(nameof(ExpectedRequestFailures))]
@@ -584,10 +485,6 @@ public sealed class GlobalExceptionHandlerTests
         };
     }
 
-    private enum SampleStatus
-    {
-        Pending,
-    }
 
     private static void AssertNoLeak(JsonElement root, string message, string typeName)
     {

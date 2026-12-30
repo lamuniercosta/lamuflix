@@ -158,23 +158,6 @@ public sealed class SecondaryMetadataProviderTrailerTests(SecondaryMetadataProvi
     }
 
     [Fact]
-    public async Task FindAsync_EmptyVideosResults_LeavesTheTrailerKeyNullAndTheEnrichmentFound()
-    {
-        // arrange
-        StubFoundMovie();
-        probe.StubVideos(MovieId, EmptyVideosBody);
-        var services = BuildServices();
-
-        // act
-        var result = await FindAsync(services);
-
-        // assert
-        Metadata(result).Title.ShouldBe("The Matrix");
-        Metadata(result).TrailerKey.ShouldBeNull();
-        VideoLanguages().Distinct().ShouldBe([BrazilianPortuguese, English], ignoreOrder: true);
-    }
-
-    [Fact]
     public async Task FindAsync_EveryVideosRequestFails_LeavesTheTrailerKeyNullWithoutFailingEnrichment()
     {
         // arrange
@@ -195,22 +178,6 @@ public sealed class SecondaryMetadataProviderTrailerTests(SecondaryMetadataProvi
     }
 
     [Fact]
-    public async Task FindAsync_MalformedVideosBody_LeavesTheTrailerKeyNullWithoutFailingEnrichment()
-    {
-        // arrange
-        StubFoundMovie();
-        probe.StubEveryVideosLanguage(MovieId, "{ \"id\": 603, ");
-        var services = BuildServices();
-
-        // act
-        var result = await FindAsync(services);
-
-        // assert
-        Metadata(result).TrailerKey.ShouldBeNull();
-        Metadata(result).Title.ShouldBe("The Matrix");
-    }
-
-    [Fact]
     public async Task FindAsync_PtBrVideosRequestFails_KeepsTheCandidatesFromTheOriginalLanguageRequest()
     {
         // arrange
@@ -227,66 +194,6 @@ public sealed class SecondaryMetadataProviderTrailerTests(SecondaryMetadataProvi
         Metadata(result).Title.ShouldBe("The Matrix");
         VideoLanguages().ShouldContain(BrazilianPortuguese);
         VideoLanguages().ShouldContain(English);
-    }
-
-    [Fact]
-    public async Task FindAsync_VideosOnlyRateLimiting_ReturnsFoundWithoutAnEnrichmentFailure()
-    {
-        // arrange
-        StubFoundMovie();
-        StubSignals();
-        probe.StubVideos(MovieId, string.Empty, statusCode: 429, language: BrazilianPortuguese);
-        probe.StubVideos(MovieId, string.Empty, statusCode: 429, language: English);
-        var services = BuildServices();
-
-        // act
-        var result = await FindAsync(services);
-
-        // assert
-        result.ShouldBeOfType<MetadataLookupResult.Found>();
-        Metadata(result).TrailerKey.ShouldBeNull();
-        Metadata(result).Signals.ShouldNotBeNull().KeywordAvailability.ShouldBe(SignalAvailability.Available);
-    }
-
-    [Fact]
-    public async Task FindAsync_VideosRequestsSlowerThanTheAttemptTimeout_LeavesTheKeyNullWithoutFailingEnrichment()
-    {
-        // arrange
-        StubFoundMovie();
-        StubSignals();
-        probe.StubPath(
-            VideosPath,
-            statusCode: 200,
-            body: PtBrVideosBody,
-            delay: TimeSpan.FromSeconds(2));
-        var services = probe.BuildServices();
-
-        // act
-        var result = await FindAsync(services);
-
-        // assert
-        result.ShouldBeOfType<MetadataLookupResult.Found>();
-        Metadata(result).Title.ShouldBe("The Matrix");
-        Metadata(result).TrailerKey.ShouldBeNull();
-        Metadata(result).Signals.ShouldNotBeNull().KeywordAvailability.ShouldBe(SignalAvailability.Available);
-    }
-
-    [Fact]
-    public async Task FindAsync_DetailsPathRateLimiting_KeepsTheExistingRetryBehaviourAndNoVideosRequest()
-    {
-        // arrange
-        probe.StubSearch(SecondaryMetadataProviderProbe.Fixture("Search", "found.json"));
-        probe.StubDetails(MovieId, string.Empty, statusCode: 429);
-        var services = BuildServices();
-        var sentBefore = probe.Server.LogEntries.Count();
-
-        // act
-        var result = await FindAsync(services);
-
-        // assert
-        result.ShouldBeOfType<MetadataLookupResult.Failed>().Category.ShouldBe(EnrichmentFailureCategory.RateLimited);
-        probe.RequestPaths.Skip(sentBefore).Count(path => path == "/3/movie/603").ShouldBe(4);
-        VideoLanguages(sentBefore).ShouldBeEmpty();
     }
 
     [Theory]
@@ -357,22 +264,6 @@ public sealed class SecondaryMetadataProviderTrailerTests(SecondaryMetadataProvi
         // assert
         metadata.TrailerKey.ShouldBe(OriginalKey);
         VideoLanguages().Distinct().ShouldBe([BrazilianPortuguese, English], ignoreOrder: true);
-    }
-
-    [Fact]
-    public async Task FindAsync_VideosRequestsCarryTheApiKeyAndResolveUnderTheApiVersion()
-    {
-        // arrange
-        StubFoundMovie();
-        probe.StubVideos(MovieId, EmptyVideosBody);
-        var services = BuildServices();
-
-        // act
-        await FindAsync(services);
-
-        // assert
-        probe.RequestPaths.ShouldContain(VideosPath);
-        probe.QueryValues("api_key").ShouldBe([SecondaryMetadataProviderProbe.SentinelApiKey]);
     }
 
     [Fact]

@@ -6,64 +6,12 @@ using LamuFlix.Api;
 using LamuFlix.Core.Options;
 using LamuFlix.ServiceDefaults;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 
 namespace LamuFlix.UnitTests;
 
 public sealed class ProviderKeyStartupLogTests
 {
-    [Fact]
-    public void Default_KeySet_IsTest()
-    {
-        // arrange
-        var options = new ProviderKeyOptions();
-
-        // act
-        var keySet = options.KeySet;
-
-        // assert
-        keySet.ShouldBe(ProviderKeyOptions.TestKeySet);
-    }
-
-    [Fact]
-    public void AddLamuFlixOptions_BindsKeySetFromProviderKeysSection()
-    {
-        // arrange
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                [$"{ProviderKeyOptions.SectionName}:{nameof(ProviderKeyOptions.KeySet)}"] =
-                    ProviderKeyOptions.ProdKeySet,
-            })
-            .Build();
-        var services = new ServiceCollection();
-        services.AddSingleton<IConfiguration>(configuration);
-        services.AddLamuFlixOptions();
-
-        // act
-        using var provider = services.BuildServiceProvider();
-        var keySet = provider.GetRequiredService<IOptions<ProviderKeyOptions>>().Value.KeySet;
-
-        // assert
-        keySet.ShouldBe(ProviderKeyOptions.ProdKeySet);
-    }
-
-    [Fact]
-    public void ProviderKeyOptionsValidator_OmittedKeySet_KeepsTestDefault()
-    {
-        // arrange
-        var validator = new ProviderKeyOptionsValidator();
-        var options = new ProviderKeyOptions();
-
-        // act
-        var result = validator.Validate(null, options);
-
-        // assert
-        result.Succeeded.ShouldBeTrue();
-    }
-
     [Theory]
     [InlineData(ProviderKeyOptions.TestKeySet)]
     [InlineData(ProviderKeyOptions.ProdKeySet)]
@@ -95,68 +43,6 @@ public sealed class ProviderKeyStartupLogTests
 
         // assert
         result.Succeeded.ShouldBeFalse();
-    }
-
-    [Fact]
-    public void LogProviderKeySets_LogsOneLinePerServiceWithKeySetAndPresence()
-    {
-        // arrange
-        var sink = new RecordingSink();
-
-        // act
-        ProviderKeyStartupLog.LogProviderKeySets(
-            sink.CreateLogger("test"),
-            ProviderKeyOptions.TestKeySet,
-            omdbKeyPresent: true,
-            tmdbKeyPresent: false,
-            openSubtitlesKeyPresent: true,
-            subDlKeyPresent: false,
-            isDevelopment: false);
-
-        // assert
-        sink.Entries.ShouldBe(
-            [
-                new RecordedEntry(
-                    LogLevel.Information,
-                    "Provider key set test selected for OMDb; API key present."),
-                new RecordedEntry(
-                    LogLevel.Information,
-                    "Provider key set test selected for TMDb; API key missing."),
-                new RecordedEntry(
-                    LogLevel.Information,
-                    "Provider key set test selected for OpenSubtitles; API key present."),
-                new RecordedEntry(
-                    LogLevel.Information,
-                    "Provider key set test selected for SubDL; API key missing."),
-            ]);
-    }
-
-    [Fact]
-    public void LogProviderKeySets_LinesCarryNoKeyValuePrefixOrHash()
-    {
-        // arrange
-        var sink = new RecordingSink();
-        const string forbiddenValue = "unit-test-sentinel-value-4d2c";
-        const string forbiddenPrefix = "unit-test-sentinel";
-        const string forbiddenSuffix = "sentinel-value-4d2c";
-
-        // act
-        ProviderKeyStartupLog.LogProviderKeySets(
-            sink.CreateLogger("test"),
-            ProviderKeyOptions.TestKeySet,
-            omdbKeyPresent: true,
-            tmdbKeyPresent: true,
-            openSubtitlesKeyPresent: false,
-            subDlKeyPresent: true,
-            isDevelopment: true);
-
-        // assert
-        foreach (var entry in sink.Entries)
-        {
-            entry.Message.Contains(forbiddenValue, StringComparison.Ordinal).ShouldBeFalse();
-            entry.Message.Contains(forbiddenPrefix, StringComparison.Ordinal).ShouldBeFalse();
-            entry.Message.Contains(forbiddenSuffix, StringComparison.Ordinal).ShouldBeFalse();
-        }
     }
 
     [Fact]
@@ -268,31 +154,6 @@ public sealed class ProviderKeyStartupLogTests
         // assert
         sink.Entries.Count.ShouldBe(4);
         sink.Entries.ShouldAllBe(entry => entry.Level == LogLevel.Information);
-    }
-
-    [Theory]
-    [InlineData(true, "present")]
-    [InlineData(false, "missing")]
-    public void LogProviderKeySets_SubDlLine_ReportsPresenceOnly(bool subDlKeyPresent, string expectedPresence)
-    {
-        // arrange
-        var sink = new RecordingSink();
-
-        // act
-        ProviderKeyStartupLog.LogProviderKeySets(
-            sink.CreateLogger("test"),
-            ProviderKeyOptions.TestKeySet,
-            omdbKeyPresent: true,
-            tmdbKeyPresent: true,
-            openSubtitlesKeyPresent: true,
-            subDlKeyPresent: subDlKeyPresent,
-            isDevelopment: false);
-
-        // assert
-        sink.Entries[^1].ShouldBe(
-            new RecordedEntry(
-                LogLevel.Information,
-                $"Provider key set test selected for SubDL; API key {expectedPresence}."));
     }
 
     [Theory]

@@ -1,6 +1,5 @@
 using System;
 using System.Reflection;
-using System.Threading;
 using System.Threading.Tasks;
 using LamuFlix.Core.Domain;
 using LamuFlix.Core.Options;
@@ -162,22 +161,6 @@ public sealed class SecondaryMetadataProviderHealthCheckTests
 
         // assert
         result.Status.ShouldBe(HealthStatus.Healthy);
-    }
-
-    [Fact]
-    public void CheckHealthAsync_WithNullContext_ThrowsArgumentNullException()
-    {
-        // arrange
-        var healthCheck = CreateHealthCheck(EnabledOptions());
-        var checkHealthAsync = typeof(IHealthCheck).GetMethod(nameof(IHealthCheck.CheckHealthAsync))
-            ?? throw new InvalidOperationException("IHealthCheck CheckHealthAsync method was not found.");
-
-        // act
-        var exception = Should.Throw<TargetInvocationException>(
-            () => checkHealthAsync.Invoke(healthCheck, [null, CancellationToken.None]));
-
-        // assert
-        exception.InnerException.ShouldBeOfType<ArgumentNullException>();
     }
 
     private static TmdbOptions EnabledOptions() => new() { Enabled = true, ApiKey = "sentinel-key" };

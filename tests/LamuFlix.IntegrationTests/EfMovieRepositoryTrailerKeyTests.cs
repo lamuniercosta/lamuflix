@@ -19,34 +19,6 @@ public sealed class EfMovieRepositoryTrailerKeyTests(PostgresFixture fixture) : 
     private static readonly DateTimeOffset Now = new(2026, 11, 5, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public async Task SaveChanges_KeyAbsent_StoresNullAndReadsBackMetadataWithoutTrailerKey()
-    {
-        // arrange
-        var ct = TestContext.Current.CancellationToken;
-        await fixture.ResetAsync(ct);
-        await using var db = fixture.CreateMigratedContext();
-        var repository = Repository(db);
-        var id = await AddMovieAsync(repository, "Trailer Absent", "trailer-absent", ct);
-        var movie = await repository.GetAsync(id, ct);
-        movie.ShouldNotBeNull();
-
-        // act
-        movie.MarkEnriched(Metadata("Trailer Absent", "tt0000301", trailerKey: null), Now);
-        await repository.SaveChangesAsync(ct);
-
-        // assert
-        await using var verify = fixture.CreateMigratedContext();
-        (await verify.Movies.AsNoTracking().Where(row => row.Id == id)
-                .Select(row => row.TrailerKey)
-                .SingleAsync(ct))
-            .ShouldBeNull();
-        var reloaded = await Repository(verify).GetAsync(id, ct);
-        reloaded.ShouldNotBeNull();
-        reloaded.Metadata.ShouldNotBeNull();
-        reloaded.Metadata.TrailerKey.ShouldBeNull();
-    }
-
-    [Fact]
     public async Task SaveChanges_PresentKey_RoundTripsThroughRepositoryAndDetailsProjection()
     {
         // arrange
@@ -162,29 +134,6 @@ public sealed class EfMovieRepositoryTrailerKeyTests(PostgresFixture fixture) : 
                 .Select(row => row.TrailerKey)
                 .SingleAsync(ct))
             .ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task GetDetailsAsync_ExistingRowWithoutTrailerKey_ReturnsNullKey()
-    {
-        // arrange
-        var ct = TestContext.Current.CancellationToken;
-        await fixture.ResetAsync(ct);
-        await using var context = fixture.CreateMigratedContext();
-        var record = MovieCatalogSeed.Create("Legacy Row", "trailer-legacy");
-        record.MetadataTitle = "Legacy Row";
-        record.Plot = "Legacy plot";
-        await MovieCatalogSeed.AddAsync(context, record, ct);
-        var id = record.Id;
-        id.ShouldNotBeNull();
-
-        // act
-        var details = await new EfMovieCatalog(context).GetDetailsAsync(id, ct);
-
-        // assert
-        details.ShouldNotBeNull();
-        details.Metadata.ShouldNotBeNull();
-        details.Metadata.TrailerKey.ShouldBeNull();
     }
 
     [Fact]

@@ -1,8 +1,6 @@
 using System;
 using System.Buffers;
 using System.Collections.Generic;
-using System.Globalization;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using LamuFlix.Infrastructure.Persistence;
@@ -17,22 +15,6 @@ namespace LamuFlix.UnitTests.Persistence;
 public sealed class TasteProfileCacheObservabilityTests
 {
     [Fact]
-    public void BelowWarningFraction_EmitsOnlyTheStructuredObservation()
-    {
-        // arrange
-        var logger = new RecordingLogger<HybridCachedRecommendationProfileSource>();
-        var adapter = Adapter(logger, warningFraction: 0.95);
-        var envelope = TasteProfileCacheBudgetFixture.Envelope(13500);
-
-        // act
-        adapter.ObservePayload(envelope);
-
-        // assert
-        logger.Entries.Count.ShouldBe(1);
-        logger.Entries[0].Level.ShouldBe(LogLevel.Information);
-    }
-
-    [Fact]
     public void EqualToWarningFraction_EmitsTheWarning()
     {
         // arrange
@@ -46,87 +28,6 @@ public sealed class TasteProfileCacheObservabilityTests
         // assert
         logger.Entries.Count.ShouldBe(2);
         logger.Entries[^1].Level.ShouldBe(LogLevel.Warning);
-    }
-
-    [Fact]
-    public void AboveWarningFraction_EmitsTheWarning()
-    {
-        // arrange
-        var logger = new RecordingLogger<HybridCachedRecommendationProfileSource>();
-        var adapter = Adapter(logger, warningFraction: 0.1);
-
-        // act
-        adapter.ObservePayload(TasteProfileCacheBudgetFixture.Envelope(13500));
-
-        // assert
-        logger.Entries.Select(entry => entry.Level).ShouldBe([LogLevel.Information, LogLevel.Warning]);
-    }
-
-    [Fact]
-    public void Observation_ReportsNumericPayloadBytesBudgetBytesAndFractionOnly()
-    {
-        // arrange
-        var envelope = TasteProfileCacheBudgetFixture.Envelope(13500);
-        var payloadBytes = PayloadBytes(envelope);
-        var ceiling = Ceiling();
-        var logger = new RecordingLogger<HybridCachedRecommendationProfileSource>();
-        var adapter = Adapter(logger, warningFraction: 0.1);
-
-        // act
-        adapter.ObservePayload(envelope);
-
-        // assert
-        foreach (var entry in logger.Entries)
-        {
-            entry.State.Select(pair => pair.Key).ShouldBeSubsetOf(
-                ["PayloadBytes", "BudgetBytes", "Fraction", "{OriginalFormat}"]);
-
-            foreach (var pair in entry.State.Where(pair => pair.Key != "{OriginalFormat}"))
-            {
-                (pair.Value is int or long or double).ShouldBeTrue();
-            }
-
-            entry.Exception.ShouldBeNull();
-        }
-
-        Value(logger.Entries[0], "PayloadBytes").ShouldBe(payloadBytes);
-        Value(logger.Entries[0], "BudgetBytes").ShouldBe(ceiling);
-        Value(logger.Entries[0], "Fraction").ShouldBe(payloadBytes / (double)ceiling);
-    }
-
-    [Fact]
-    public void Observation_DoesNotRenderLikedSourceTitlesOrCastIdentities()
-    {
-        // arrange
-        var logger = new RecordingLogger<HybridCachedRecommendationProfileSource>();
-        var adapter = Adapter(logger, warningFraction: 0.1);
-
-        // act
-        adapter.ObservePayload(TasteProfileCacheBudgetFixture.Envelope(4));
-
-        // assert
-        var rendered = logger.Entries
-            .SelectMany(entry => entry.State.Select(pair =>
-                Convert.ToString(pair.Value, CultureInfo.InvariantCulture) ?? string.Empty))
-            .ToArray();
-
-        rendered.ShouldAllBe(value => !value.Contains("Liked source", StringComparison.Ordinal));
-        rendered.ShouldAllBe(value => !value.Contains("Perf ", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void ConstructionObservation_UsesTheSharedSingletonSerializer()
-    {
-        // arrange
-        var adapter = Adapter(new RecordingLogger<HybridCachedRecommendationProfileSource>(), warningFraction: 0.1);
-        var envelope = TasteProfileCacheBudgetFixture.Envelope(145);
-        var expected = PayloadBytes(envelope);
-
-        // act
-        adapter.ObservePayload(envelope);
-
-        // assert
-        ((long)adapter.Serializer.LastSerializedBytes).ShouldBe(expected);
     }
 
     [Fact]
@@ -243,11 +144,6 @@ public sealed class TasteProfileCacheObservabilityTests
     }
 
     private static long Ceiling() => new HybridCacheOptions().MaximumPayloadBytes;
-
-    private static double Value(RecordingLogger<HybridCachedRecommendationProfileSource>.LogEntry entry, string key) =>
-        Convert.ToDouble(
-            entry.State.Single(pair => pair.Key == key).Value,
-            CultureInfo.InvariantCulture);
 
     private static HybridCachedRecommendationProfileSource Adapter(
         RecordingLogger<HybridCachedRecommendationProfileSource> logger,

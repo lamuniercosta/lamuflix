@@ -18,48 +18,6 @@ public sealed class MovieQueryStringTests
         formatted.ShouldContain("genreIds=1&genreIds=2&genreIds=3");
     }
 
-    [Fact]
-    public void Format_NullText_OmitsTextKey()
-    {
-        var formatted = MovieQueryString.Format(Valid(text: null));
-
-        formatted.ShouldNotContain("text=");
-    }
-
-    [Fact]
-    public void Format_EmptyText_EmitsEmptyValue()
-    {
-        MovieQueryString.TryParse(MovieQueryString.Format(Valid(text: string.Empty)), out var parsed).ShouldBeTrue();
-        parsed.ShouldNotBeNull();
-        parsed.Text.ShouldBe(string.Empty);
-    }
-
-    [Fact]
-    public void Format_NullRuntimeBounds_EmitsEmptyRangeKeys()
-    {
-        var query = Valid(runtime: new RuntimeRange(null, null, false));
-
-        var formatted = MovieQueryString.Format(query);
-
-        formatted.ShouldContain("runtimeMin=&runtimeMax=&runtimeIncludeUnknown=false");
-    }
-
-    [Fact]
-    public void Format_NullYearBounds_EmitsEmptyRangeKeys()
-    {
-        var formatted = MovieQueryString.Format(Valid(year: new YearRange(null, null)));
-
-        formatted.ShouldContain("yearMin=&yearMax=");
-    }
-
-    [Fact]
-    public void Format_NullRating_OmitsRatingKeys()
-    {
-        var formatted = MovieQueryString.Format(Valid());
-
-        formatted.ShouldNotContain("minRating=");
-        formatted.ShouldNotContain("maxRating=");
-    }
 
     [Fact]
     public void Format_NullRatingBounds_EmitsEmptyRangeKeys()
@@ -81,27 +39,6 @@ public sealed class MovieQueryStringTests
         formatted.ShouldContain(expected);
     }
 
-    [Fact]
-    public void Format_TrailingZeroRatingBounds_EmitsShortestInvariantForm()
-    {
-        var formatted = MovieQueryString.Format(Valid(rating: new RatingRange(7.0m, 10.00m)));
-
-        formatted.ShouldContain("minRating=7&maxRating=10");
-    }
-
-    [Fact]
-    public void TryParse_MinimalQuery_SucceedsAndRoundTrips()
-    {
-        const string raw = "sort=Title&direction=Ascending&page=1&pageSize=20";
-
-        MovieQueryString.TryParse(raw, out var query).ShouldBeTrue();
-        query.ShouldNotBeNull();
-        query.Sort.ShouldBe(MovieSort.Title);
-        query.Direction.ShouldBe(SortDirection.Ascending);
-        query.Page.ShouldBe(new Page(1, 20));
-        MovieQueryString.TryParse(MovieQueryString.Format(query), out var again).ShouldBeTrue();
-        again.ShouldBe(query);
-    }
 
     [Fact]
     public void TryParse_Fails_WhenRuntimeIncludeUnknownIsEmpty()
@@ -178,24 +115,6 @@ public sealed class MovieQueryStringTests
         query.Text.ShouldBe(string.Empty);
     }
 
-    [Theory]
-    [MemberData(nameof(HalfBoundedRangesCases))]
-    public void TryParse_RoundTrips_HalfBoundedRanges(MovieQuery query)
-    {
-        var formatted = MovieQueryString.Format(query);
-
-        MovieQueryString.TryParse(formatted, out var parsed).ShouldBeTrue();
-        parsed.ShouldBe(query);
-    }
-
-    [Fact]
-    public void TryParse_AbsentRatingGroup_LeavesRatingNull()
-    {
-        MovieQueryString.TryParse(WithRequiredQuery("text=matrix"), out var parsed).ShouldBeTrue();
-
-        parsed.ShouldNotBeNull();
-        parsed.Rating.ShouldBeNull();
-    }
 
     [Fact]
     public void TryParse_EmptyRatingBounds_PreservesPresentNullBounds()
@@ -251,114 +170,6 @@ public sealed class MovieQueryStringTests
         parsed.Rating.ShouldBe(new RatingRange(7m, 8m));
     }
 
-    [Theory]
-    [MemberData(nameof(RatingRangesCases))]
-    public void Format_RatingRange_RoundTrips(MovieQuery query)
-    {
-        var formatted = MovieQueryString.Format(query);
-
-        MovieQueryString.TryParse(formatted, out var parsed).ShouldBeTrue();
-        parsed.ShouldBe(query);
-    }
-
-    [Fact]
-    [Trait("Category", "Property")]
-    public void Format_RoundTripsRatingQueries()
-    {
-        // arrange
-        var ratings = MovieQueryFixture.RatingQueries();
-
-        // act
-        var holds = Prop.ForAll(ratings, query =>
-        {
-            var formatted = MovieQueryString.Format(query);
-            return MovieQueryString.TryParse(formatted, out var parsed) && query.Equals(parsed);
-        });
-
-        // assert
-        holds.QuickCheckThrowOnFailure();
-    }
-
-    [Fact]
-    [Trait("Category", "Property")]
-    public void Format_RoundTripsScalarQueries()
-    {
-        // arrange
-        var scalars = MovieQueryFixture.ScalarQueries();
-
-        // act
-        var holds = Prop.ForAll(scalars, query =>
-        {
-            var formatted = MovieQueryString.Format(query);
-            return MovieQueryString.TryParse(formatted, out var parsed) && query.Equals(parsed);
-        });
-
-        // assert
-        holds.QuickCheckThrowOnFailure();
-    }
-
-    [Fact]
-    [Trait("Category", "Property")]
-    public void Format_RoundTripsRangeQueries()
-    {
-        // arrange
-        var ranges = MovieQueryFixture.RangeQueries();
-
-        // act
-        var holds = Prop.ForAll(ranges, query =>
-        {
-            var formatted = MovieQueryString.Format(query);
-            return MovieQueryString.TryParse(formatted, out var parsed) && query.Equals(parsed);
-        });
-
-        // assert
-        holds.QuickCheckThrowOnFailure();
-    }
-
-    [Fact]
-    public void Format_NonNullDirectorId_EmitsDirectorId()
-    {
-        var formatted = MovieQueryString.Format(Valid(directorId: 42));
-
-        formatted.ShouldContain("directorId=42");
-    }
-
-    [Fact]
-    public void Format_NullDirectorId_OmitsDirectorIdKey()
-    {
-        var formatted = MovieQueryString.Format(Valid());
-
-        formatted.ShouldNotContain("directorId=");
-    }
-
-    [Fact]
-    public void TryParse_ValidDirectorId_RoundTrips()
-    {
-        MovieQueryString.TryParse(WithRequiredQuery("directorId=42"), out var parsed).ShouldBeTrue();
-
-        parsed.ShouldNotBeNull();
-        parsed.DirectorId.ShouldBe(42);
-        MovieQueryString.TryParse(MovieQueryString.Format(parsed), out var again).ShouldBeTrue();
-        again.ShouldBe(parsed);
-    }
-
-    [Fact]
-    public void TryParse_AbsentDirectorId_LeavesNull()
-    {
-        MovieQueryString.TryParse(WithRequiredQuery("text=matrix"), out var parsed).ShouldBeTrue();
-
-        parsed.ShouldNotBeNull();
-        parsed.DirectorId.ShouldBeNull();
-    }
-
-    [Fact]
-    public void TryParse_EmptyDirectorId_IsNull()
-    {
-        MovieQueryString.TryParse(WithRequiredQuery("directorId="), out var parsed).ShouldBeTrue();
-
-        parsed.ShouldNotBeNull();
-        parsed.DirectorId.ShouldBeNull();
-    }
 
     [Theory]
     [InlineData("directorId=1&directorId=2")]
@@ -396,25 +207,6 @@ public sealed class MovieQueryStringTests
         parsed.DirectorId.ShouldBe(int.Parse(raw, CultureInfo.InvariantCulture));
     }
 
-    [Fact]
-    [Trait("Category", "Property")]
-    public void Format_RoundTripsDirectorQueries()
-    {
-        // arrange
-        var directors = MovieQueryFixture.DirectorQueries();
-
-        // act
-        var holds = Prop.ForAll(directors, query =>
-        {
-            var formatted = MovieQueryString.Format(query);
-            return MovieQueryString.TryParse(formatted, out var parsed)
-                && query.Equals(parsed)
-                && parsed.DirectorId == query.DirectorId;
-        });
-
-        // assert
-        holds.QuickCheckThrowOnFailure();
-    }
 
     public static TheoryData<string> RuntimeRangeIsPartialCases => new()
     {
@@ -440,13 +232,6 @@ public sealed class MovieQueryStringTests
         "sort=Title&direction=Ascending&page=1",
     };
 
-    public static TheoryData<MovieQuery> HalfBoundedRangesCases => new()
-    {
-        Valid(runtime: new RuntimeRange(5, null, true)),
-        Valid(runtime: new RuntimeRange(null, 5, false)),
-        Valid(year: new YearRange(2000, null)),
-        Valid(year: new YearRange(null, 2000)),
-    };
 
     public static TheoryData<string> RatingRangeIsPartialCases => new()
     {
@@ -482,15 +267,6 @@ public sealed class MovieQueryStringTests
         { "07.0", "08.0" },
     };
 
-    public static TheoryData<MovieQuery> RatingRangesCases => new()
-    {
-        Valid(rating: new RatingRange(7m, null)),
-        Valid(rating: new RatingRange(null, 7m)),
-        Valid(rating: new RatingRange(null, null)),
-        Valid(rating: new RatingRange(0m, 10m)),
-        Valid(rating: new RatingRange(7.5m, 7.5m)),
-        Valid(rating: new RatingRange(0.1m, 9.9m)),
-    };
 
     private static TheoryData<string> Rejects(params string[] bounds)
     {

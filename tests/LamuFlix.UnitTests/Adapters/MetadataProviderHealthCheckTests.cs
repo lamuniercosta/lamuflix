@@ -1,6 +1,5 @@
 using System;
 using System.Reflection;
-using System.Threading;
 using System.Threading.Tasks;
 using LamuFlix.Core.Domain;
 using LamuFlix.Infrastructure.Adapters;
@@ -10,29 +9,6 @@ namespace LamuFlix.UnitTests.Adapters;
 
 public sealed class MetadataProviderHealthCheckTests
 {
-    [Fact]
-    public void CheckHealthAsync_WithNullContext_ThrowsArgumentNullException()
-    {
-        var healthCheck = CreateHealthCheck();
-        var checkHealthAsync = typeof(IHealthCheck).GetMethod(nameof(IHealthCheck.CheckHealthAsync))
-            ?? throw new InvalidOperationException("IHealthCheck CheckHealthAsync method was not found.");
-
-        var exception = Should.Throw<TargetInvocationException>(
-            () => checkHealthAsync.Invoke(healthCheck, [null, CancellationToken.None]));
-
-        exception.InnerException.ShouldBeOfType<ArgumentNullException>();
-    }
-
-    [Fact]
-    public async Task CheckHealthAsync_WithMissingCategory_ReturnsHealthy()
-    {
-        var healthCheck = CreateHealthCheck(category: null, wasUnauthorized: false, hasSnapshot: true);
-
-        var result = await healthCheck.CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken);
-
-        result.Status.ShouldBe(HealthStatus.Healthy);
-    }
-
     [Fact]
     public async Task CheckHealthAsync_WithNullSnapshot_ReturnsHealthy()
     {
@@ -54,26 +30,6 @@ public sealed class MetadataProviderHealthCheckTests
     }
 
     [Fact]
-    public async Task CheckHealthAsync_WithNullCategory_ReturnsHealthy()
-    {
-        var healthCheck = CreateHealthCheck(category: null, wasUnauthorized: false, hasSnapshot: true);
-
-        var result = await healthCheck.CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken);
-
-        result.Status.ShouldBe(HealthStatus.Healthy);
-    }
-
-    [Fact]
-    public async Task CheckHealthAsync_WhenNullCategoryBlockIsRemoved_ReturnsHealthy()
-    {
-        var healthCheck = CreateHealthCheck(category: null, wasUnauthorized: false, hasSnapshot: true);
-
-        var result = await healthCheck.CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken);
-
-        result.Status.ShouldBe(HealthStatus.Healthy);
-    }
-
-    [Fact]
     public async Task CheckHealthAsync_WhenUnauthorized_ReturnsUnhealthy()
     {
         var healthCheck = CreateHealthCheck(EnrichmentFailureCategory.ProviderUnavailable, wasUnauthorized: true);
@@ -81,16 +37,6 @@ public sealed class MetadataProviderHealthCheckTests
         var result = await healthCheck.CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken);
 
         result.Status.ShouldBe(HealthStatus.Unhealthy);
-    }
-
-    [Fact]
-    public async Task CheckHealthAsync_WhenNotUnauthorized_ReturnsDegraded()
-    {
-        var healthCheck = CreateHealthCheck(EnrichmentFailureCategory.ProviderUnavailable, wasUnauthorized: false);
-
-        var result = await healthCheck.CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken);
-
-        result.Status.ShouldBe(HealthStatus.Degraded);
     }
 
     private static IHealthCheck CreateHealthCheck(

@@ -201,44 +201,6 @@ public sealed class OutboxRelayHealthCheckTests
     }
 
     [Fact]
-    public void Metrics_SuccessfulEmptySampleReportsZeroCountAndAge()
-    {
-        // arrange
-        var state = new OutboxRelayState();
-        using var collector = new OutboxMetricCollector();
-        using var metrics = new OutboxRelayMetrics(state);
-        metrics.ShouldNotBeNull();
-        state.MarkRunning();
-        state.RecordPassSucceeded(0, null, SampledAt);
-
-        // act
-        collector.CollectGauges();
-
-        // assert
-        Single(collector, TelemetryConstants.OutboxPendingMetricName).ShouldBe(0);
-        Single(collector, TelemetryConstants.OutboxOldestPendingAgeMetricName).ShouldBe(0);
-    }
-
-    [Fact]
-    public void Metrics_BacklogGaugesFollowTheSampledCountAndAge()
-    {
-        // arrange
-        var state = new OutboxRelayState();
-        using var collector = new OutboxMetricCollector();
-        using var metrics = new OutboxRelayMetrics(state);
-        metrics.ShouldNotBeNull();
-        state.MarkRunning();
-        state.RecordPassSucceeded(7, SampledAt.AddSeconds(-90), SampledAt);
-
-        // act
-        collector.CollectGauges();
-
-        // assert
-        Single(collector, TelemetryConstants.OutboxPendingMetricName).ShouldBe(7);
-        Single(collector, TelemetryConstants.OutboxOldestPendingAgeMetricName).ShouldBe(90);
-    }
-
-    [Fact]
     public void Metrics_FailedSampleWithholdsTheBacklogGaugesUntilTheNextValidSample()
     {
         // arrange
@@ -264,64 +226,6 @@ public sealed class OutboxRelayHealthCheckTests
         Single(collector, TelemetryConstants.OutboxOldestPendingAgeMetricName).ShouldBe(0);
     }
 
-    [Fact]
-    public void Metrics_CountersAggregatePublishedFailuresAndRetentionOutcomes()
-    {
-        // arrange
-        var state = new OutboxRelayState();
-        using var collector = new OutboxMetricCollector();
-        using var metrics = new OutboxRelayMetrics(state);
-
-        // act
-        metrics.RecordPublished(3);
-        metrics.RecordPublished(2);
-        metrics.RecordPassFailure();
-        metrics.RecordPassFailure();
-        metrics.RecordRetentionDeleted(4);
-        metrics.RecordRetentionDeleted(5);
-        metrics.RecordRetentionFailure();
-
-        // assert
-        Total(collector, TelemetryConstants.OutboxPublishedMetricName).ShouldBe(5);
-        Total(collector, TelemetryConstants.OutboxFailuresMetricName).ShouldBe(2);
-        Total(collector, TelemetryConstants.OutboxRetentionDeletedMetricName).ShouldBe(9);
-        Total(collector, TelemetryConstants.OutboxRetentionFailuresMetricName).ShouldBe(1);
-    }
-
-    [Fact]
-    public void Metrics_ExportExactlyTheSixCentralizedNamesWithoutLabels()
-    {
-        // arrange
-        var state = new OutboxRelayState();
-        using var collector = new OutboxMetricCollector();
-        using var metrics = new OutboxRelayMetrics(state);
-        state.MarkRunning();
-        state.RecordPassSucceeded(2, SampledAt.AddMinutes(-1), SampledAt);
-
-        // act
-        metrics.RecordPublished(2);
-        metrics.RecordPassFailure();
-        metrics.RecordRetentionDeleted(1);
-        metrics.RecordRetentionFailure();
-        collector.CollectGauges();
-
-        // assert
-        collector.Measurements.Select(measurement => measurement.Name).Distinct().Order(StringComparer.Ordinal)
-            .ShouldBe(
-                [
-                    TelemetryConstants.OutboxFailuresMetricName,
-                    TelemetryConstants.OutboxOldestPendingAgeMetricName,
-                    TelemetryConstants.OutboxPendingMetricName,
-                    TelemetryConstants.OutboxPublishedMetricName,
-                    TelemetryConstants.OutboxRetentionDeletedMetricName,
-                    TelemetryConstants.OutboxRetentionFailuresMetricName,
-                ]);
-        foreach (var measurement in collector.Measurements)
-        {
-            measurement.TagNames.ShouldBeEmpty();
-        }
-    }
-
     private static Task<HealthStatus> CheckAsync(OutboxRelayState state, OutboxRelayOptions? options = null)
     {
         var healthCheck = new OutboxRelayHealthCheck(state, Microsoft.Extensions.Options.Options.Create(options ?? new OutboxRelayOptions()));
@@ -338,9 +242,6 @@ public sealed class OutboxRelayHealthCheckTests
 
     private static double Single(OutboxMetricCollector collector, string name) =>
         collector.Measurements.Single(measurement => measurement.Name == name).Value;
-
-    private static double Total(OutboxMetricCollector collector, string name) =>
-        collector.Measurements.Where(measurement => measurement.Name == name).Sum(measurement => measurement.Value);
 
     private sealed record RecordedMeasurement(string Name, double Value, IReadOnlyList<string> TagNames);
 

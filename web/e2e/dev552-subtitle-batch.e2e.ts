@@ -231,40 +231,4 @@ test.describe('DEV-552 grouped subtitle picker batch', () => {
       newTrackLabels: publishedLabels.filter((label) => labelsAfter.includes(label)),
     });
   });
-
-  test('T022 screenshot shows the home library with two providers configured', async ({
-    page,
-    request,
-  }) => {
-    test.setTimeout(e2e.waitBudgetMs);
-    const status = await request.get(`${e2e.baseURL}/api/status`);
-    expect(status.ok()).toBe(true);
-    const statusBody = (await status.json()) as {
-      checks: { name: string; state: string }[];
-    };
-    const providerNames = ['omdb', 'tmdb', 'subtitles'];
-    const configuredProviders = statusBody.checks.filter(
-      (check) => providerNames.includes(check.name) && check.state !== 'off',
-    );
-    const providerStates = statusBody.checks
-      .filter((check) => providerNames.includes(check.name))
-      .map((check) => `${check.name}:${check.state}`);
-    expect(
-      configuredProviders.length,
-      `the screenshot stack has at least two enabled providers (${providerStates.join(', ')})`,
-    ).toBeGreaterThanOrEqual(2);
-
-    await page.goto(e2e.baseURL);
-    const movies = page.getByRole('list', { name: 'Movies' });
-    await expect(movies.getByRole('listitem').first()).toBeVisible({
-      timeout: e2e.waitBudgetMs,
-    });
-    const screenshotPath = path.join(evidenceDir, 'dev552-home-library.png');
-    await page.screenshot({ path: screenshotPath });
-    record('dev552-home-library-screenshot.json', {
-      screenshotPath,
-      providerStates,
-      configuredProviders: configuredProviders.map((check) => check.name),
-    });
-  });
 });

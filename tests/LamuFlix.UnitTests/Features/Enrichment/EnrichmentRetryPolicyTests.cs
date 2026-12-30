@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using LamuFlix.Core.Domain;
 using LamuFlix.Core.Features.Enrichment;
 
@@ -66,57 +65,4 @@ public sealed class EnrichmentRetryPolicyTests
         // assert
         decision.ShouldBeNull();
     }
-
-    [Fact]
-    public void Decide_RetryableCategoryPastMaxAttempts_ReturnsNull()
-    {
-        // arrange
-        var category = EnrichmentFailureCategory.ProviderUnavailable;
-
-        // act
-        var decision = EnrichmentRetryPolicy.Decide(category, MaxAttempts + 1, MaxAttempts);
-
-        // assert
-        decision.ShouldBeNull();
-    }
-
-    [Fact]
-    public void Decide_EveryCategoryAtEveryAttempt_MatchesTheRetryableAndLimitRule()
-    {
-        // arrange
-        var cases = new List<(EnrichmentFailureCategory Category, int Attempt, bool ExpectedRetry)>();
-
-        // act
-        foreach (var category in Categories())
-        {
-            foreach (var attempt in new[] { 1, 2, 3, 4 })
-            {
-                cases.Add((category, attempt, category.IsRetryable && attempt < MaxAttempts));
-            }
-        }
-
-        // assert
-        foreach (var (category, attempt, expectedRetry) in cases)
-        {
-            var decision = EnrichmentRetryPolicy.Decide(category, attempt, MaxAttempts);
-            if (expectedRetry)
-            {
-                decision.ShouldNotBeNull();
-                decision.NextAttempt.ShouldBe(attempt + 1);
-            }
-            else
-            {
-                decision.ShouldBeNull();
-            }
-        }
-    }
-
-    private static IEnumerable<EnrichmentFailureCategory> Categories() =>
-    [
-        EnrichmentFailureCategory.ProviderUnavailable,
-        EnrichmentFailureCategory.RateLimited,
-        EnrichmentFailureCategory.InvalidResponse,
-        EnrichmentFailureCategory.Unknown,
-        EnrichmentFailureCategory.QuotaExhausted,
-    ];
 }

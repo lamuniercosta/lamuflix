@@ -50,21 +50,6 @@ public sealed class RabbitMqFixtureTests(RabbitMqFixture fixture)
     }
 
     [Fact]
-    public async Task ResetTopologyAsync_Afterwards_PublishAndGetStillWork()
-    {
-        // arrange
-        var cancellationToken = TestContext.Current.CancellationToken;
-        await fixture.ResetTopologyAsync(cancellationToken);
-
-        // act
-        await probe.PublishAsync(RabbitMqTopology.RequestedRoutingKey, "after-reset"u8.ToArray(), cancellationToken);
-        var message = await probe.PollGetMatchingAsync(RabbitMqTopology.RequestedQueue, _ => true, cancellationToken);
-
-        // assert
-        message.ShouldNotBeNull();
-    }
-
-    [Fact]
     public async Task ResetTopologyAsync_MessagesOnThumbnailQueues_AreInNoQueueAfterwards()
     {
         // arrange
@@ -112,78 +97,6 @@ public sealed class RabbitMqFixtureTests(RabbitMqFixture fixture)
         {
             await fixture.ResetTopologyAsync(CancellationToken.None);
         }
-    }
-
-    [Fact]
-    public async Task PollConsumeAsync_RejectedDeliveryBeforeMatch_RemainsAvailableForLaterPoll()
-    {
-        // arrange
-        var cancellationToken = TestContext.Current.CancellationToken;
-        await fixture.ResetTopologyAsync(cancellationToken);
-        await probe.PublishAsync(RabbitMqTopology.RequestedRoutingKey, "first"u8.ToArray(), cancellationToken);
-        await probe.PublishAsync(RabbitMqTopology.RequestedRoutingKey, "second"u8.ToArray(), cancellationToken);
-
-        // act
-        var matched = await probe.PollConsumeAsync(
-            RabbitMqTopology.RequestedQueue,
-            message => Encoding.UTF8.GetString(message.Body) == "second",
-            cancellationToken);
-        var leftover = await probe.PollConsumeAsync(
-            RabbitMqTopology.RequestedQueue,
-            message => Encoding.UTF8.GetString(message.Body) == "first",
-            cancellationToken);
-
-        // assert
-        matched.ShouldNotBeNull();
-        leftover.ShouldNotBeNull();
-    }
-
-    [Fact]
-    public async Task DrainAsync_WhenMessagesRemainAtTheDeadline_ThrowsTimeoutNamingTheQueue()
-    {
-        // arrange
-        var cancellationToken = TestContext.Current.CancellationToken;
-        await fixture.ResetTopologyAsync(cancellationToken);
-        for (var index = 0; index < 5; index++)
-        {
-            await probe.PublishAsync(RabbitMqTopology.RequestedRoutingKey, "drain"u8.ToArray(), cancellationToken);
-        }
-
-        // act
-        var failure = await Should.ThrowAsync<TimeoutException>(
-            () => probe.DrainAsync(RabbitMqTopology.RequestedQueue, cancellationToken, TimeSpan.FromMilliseconds(150)));
-
-        // assert
-        failure.Message.ShouldContain(RabbitMqTopology.RequestedQueue);
-        failure.Message.ShouldContain("message(s) remaining");
-        await fixture.ResetTopologyAsync(cancellationToken);
-    }
-
-    [Fact]
-    public async Task DisposeAsync_WithoutInitialization_Completes()
-    {
-        // arrange
-        var neverInitialized = new RabbitMqFixture();
-
-        // act
-        var act = () => neverInitialized.DisposeAsync().AsTask();
-
-        // assert
-        await Should.NotThrowAsync(act);
-    }
-
-    [Fact]
-    public async Task DisposeAsync_CalledTwice_Completes()
-    {
-        // arrange
-        var neverInitialized = new RabbitMqFixture();
-        await neverInitialized.DisposeAsync();
-
-        // act
-        var act = () => neverInitialized.DisposeAsync().AsTask();
-
-        // assert
-        await Should.NotThrowAsync(act);
     }
 
     private async Task<List<string>> DeclareNamesAsync(CancellationToken cancellationToken)

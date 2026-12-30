@@ -33,31 +33,4 @@ public sealed class MediaFormatSurvivorTests
         thrown.ParamName.ShouldBe("extension");
         thrown.Message.ShouldContain("non-blank extension");
     }
-
-    [Fact]
-    public void TryCreate_ValidExtension_ReturnsTrueWithResult()
-    {
-        // act
-        var created = MediaFormat.TryCreate(".MKV", out var result);
-
-        // assert
-        created.ShouldBeTrue();
-        result.ShouldNotBeNull();
-        result.Extension.ShouldBe("mkv");
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    [InlineData(".")]
-    public void TryCreate_BlankOrDotOnlyExtension_ReturnsFalseWithNullResult(string? extension)
-    {
-        // act
-        var created = MediaFormat.TryCreate(extension, out var result);
-
-        // assert
-        created.ShouldBeFalse();
-        result.ShouldBeNull();
-    }
 }

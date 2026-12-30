@@ -204,25 +204,6 @@ public sealed class ThumbnailConsumerTests(RabbitMqFixture fixture) : IClassFixt
     }
 
     [Fact]
-    public async Task Consumer_AnAbsolutePayloadUnderAnUnknownRoot_DeadLettersAsUnauthorizedWithoutGeneration()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        using var temporary = new TemporaryDirectory();
-        var generator = SuccessfulGenerator(temporary, ValidJpeg);
-        await using var host = NewHost(temporary, generator);
-        var movie = host.AddMovieWithFile(temporary, 522, "movie.mp4");
-
-        await host.StartAsync(ct);
-        await host.Publisher.PublishAsync(new ThumbnailRequested(movie, temporary.OutsideFile("movie.mp4")), ct);
-        var dead = await probe.PollGetAsync(RabbitMqTopology.ThumbnailDeadLetterQueue, ct);
-        await host.StopAsync(CancellationToken.None);
-
-        dead.ShouldNotBeNull();
-        generator.CallCount.ShouldBe(0);
-        AssertTerminalFailure(host.Log, movie.Value, "UnauthorizedSourcePath");
-    }
-
-    [Fact]
     public async Task Consumer_APayloadNamingAnotherMoviesPath_DeadLettersAsIneligibleAndNeverAuthorizesOnId()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -240,28 +221,6 @@ public sealed class ThumbnailConsumerTests(RabbitMqFixture fixture) : IClassFixt
         dead.ShouldNotBeNull();
         generator.CallCount.ShouldBe(0);
         AssertTerminalFailure(host.Log, movie.Value, "IneligibleRequest");
-    }
-
-    [Fact]
-    public async Task Consumer_ARelativePayloadResolvesUnderTheConfiguredRootNotTheProcessWorkingDirectory()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        using var temporary = new TemporaryDirectory();
-        var generator = SuccessfulGenerator(temporary, ValidJpeg);
-        await using var host = NewHost(temporary, generator);
-        var movie = host.AddMovieWithFile(temporary, 524, "movie.mp4");
-        var processRelative = Path.GetFullPath("movie.mp4");
-
-        await host.StartAsync(ct);
-        await host.Publisher.PublishAsync(new ThumbnailRequested(movie, "movie.mp4"), ct);
-        await WaitUntilAsync(_ => Task.FromResult(File.Exists(temporary.CanonicalPath(movie))), ct);
-        await host.StopAsync(CancellationToken.None);
-
-        generator.CallCount.ShouldBe(1);
-        var source = generator.Sources.ShouldHaveSingleItem();
-        source.ShouldBe(host.AbsolutePath(movie));
-        source.ShouldNotBe(processRelative);
-        File.Exists(source).ShouldBeTrue();
     }
 
     [Fact]

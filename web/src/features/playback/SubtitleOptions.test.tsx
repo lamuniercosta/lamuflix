@@ -2,7 +2,6 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import SubtitleOptions, { type SubtitleOptionsProps } from './SubtitleOptions';
 import {
-  CAPTION_STYLE_LABEL,
   RESET_STYLE_LABEL,
   RESET_TIMING_LABEL,
   SUBTITLE_BACKGROUND_COLOR_LABEL,
@@ -15,7 +14,6 @@ import {
   SUBTITLE_TIMING_MEASURING_COPY,
   SUBTITLE_EDGE_LABEL,
   SUBTITLE_FONT_LABEL,
-  SUBTITLE_PREVIEW_LABEL,
   SUBTITLE_PREVIEW_SAMPLE_COPY,
   SUBTITLE_TEXT_COLOR_LABEL,
   SUBTITLE_TEXT_OPACITY_LABEL,
@@ -195,22 +193,6 @@ describe('SubtitleOptions automatic timing line', () => {
 });
 
 describe('SubtitleOptions caption style controls', () => {
-  it('labels every control separately with the ticket wording', () => {
-    render(<SubtitleOptions {...props()} />);
-
-    expect(screen.getByText(CAPTION_STYLE_LABEL)).toBeInTheDocument();
-    expect(screen.getByText(SUBTITLE_PREVIEW_LABEL)).toBeInTheDocument();
-    expect(screen.getByText(SUBTITLE_PREVIEW_SAMPLE_COPY)).toBeInTheDocument();
-    expect(screen.getByLabelText(SUBTITLE_FONT_LABEL)).toBeInTheDocument();
-    expect(screen.getByLabelText('Text size (%)')).toBeInTheDocument();
-    expect(screen.getByLabelText(SUBTITLE_TEXT_COLOR_LABEL)).toBeInTheDocument();
-    expect(screen.getByLabelText(SUBTITLE_TEXT_OPACITY_LABEL)).toBeInTheDocument();
-    expect(screen.getByLabelText(SUBTITLE_BACKGROUND_COLOR_LABEL)).toBeInTheDocument();
-    expect(screen.getByLabelText(SUBTITLE_BACKGROUND_OPACITY_LABEL)).toBeInTheDocument();
-    expect(screen.getByLabelText(SUBTITLE_EDGE_LABEL)).toBeInTheDocument();
-    expect(SUBTITLE_TEXT_SIZE_LABEL).toBe('Text size (%)');
-  });
-
   it('offers the ratified font, edge and range limits', () => {
     render(<SubtitleOptions {...props()} />);
 

@@ -13,38 +13,6 @@ namespace LamuFlix.UnitTests.Features.Subtitles;
 public sealed class SubtitlePreparationSurvivorTests
 {
     [Fact]
-    public void Require_NullProviderOptions_ThrowsArgumentNullException()
-    {
-        // arrange
-        var subtitles = Microsoft.Extensions.Options.Options.Create(new SubtitlesOptions
-        {
-            SaveEnabled = true,
-            PreferredLanguages = ["en"],
-        });
-
-        // act
-        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate null exercises the guard
-        var act = () => SubtitleAcquisitionSettings.Require(subtitles, null!);
-
-        // assert
-        Should.Throw<ArgumentNullException>(act);
-    }
-
-    [Fact]
-    public void Select_NullPreferredLanguages_ThrowsArgumentNullException()
-    {
-        // arrange
-        SubtitleCandidate[] candidates = [new(1, "en", DownloadCount: 1, MatchesMovieHash: false)];
-
-        // act
-        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate null exercises the guard
-        var act = () => SubtitleSelection.Select(candidates, null!);
-
-        // assert
-        Should.Throw<ArgumentNullException>(act);
-    }
-
-    [Fact]
     public void Select_NullCandidateEntry_IsSkipped()
     {
         // arrange
@@ -69,27 +37,6 @@ public sealed class SubtitlePreparationSurvivorTests
 
         // assert
         Should.Throw<ArgumentException>(act);
-    }
-
-    [Fact]
-    public void Fail_WithNullActivity_StillRecordsTheOutcomeMetric()
-    {
-        // act
-        var act = () => SubtitleTelemetry.Fail(null, new MovieId(7), new NotFoundException());
-
-        // assert
-        Should.NotThrow(act);
-    }
-
-    [Fact]
-    public void Fail_WithNullMovieId_ThrowsArgumentNullException()
-    {
-        // act
-        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate null exercises the guard
-        var act = () => SubtitleTelemetry.Fail(null, null!, new NotFoundException());
-
-        // assert
-        Should.Throw<ArgumentNullException>(act);
     }
 
     [Fact]

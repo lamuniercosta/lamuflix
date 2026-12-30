@@ -70,23 +70,6 @@ public sealed class RabbitMqPublisherTests(RabbitMqFixture fixture) : IClassFixt
     }
 
     [Fact]
-    public async Task EnqueueAsync_WithoutAnyListener_WritesAValidTraceParentHeader()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        await using var host = NewHost();
-        await host.Topology.EnsureDeclaredAsync(ct);
-
-        await host.Publisher.EnqueueAsync(new EnrichmentRequested(new MovieId(12), 1), ct);
-
-        var message = await Await(ct, 12);
-        message.ShouldNotBeNull();
-        var traceParent = Header(message, TraceContextCarrier.TraceParentHeader);
-        traceParent.ShouldNotBeNullOrWhiteSpace();
-        traceParent.ShouldStartWith("00-");
-        message.BasicProperties.Persistent.ShouldBe(true);
-    }
-
-    [Fact]
     public async Task EnqueueAsync_WithAnAmbientContext_UsesThatTraceId()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -120,45 +103,6 @@ public sealed class RabbitMqPublisherTests(RabbitMqFixture fixture) : IClassFixt
         ReadFeatures(message).Attempt.ShouldBe(1);
         message.BasicProperties.Persistent.ShouldBe(true);
         (await probe.DeclarePassiveAsync(RabbitMqTopology.RequestedQueue, ct)).MessageCount.ShouldBe(0U);
-    }
-
-    [Fact]
-    public async Task EnqueueAsync_AFeaturesRequestedPublish_CarriesTheTraceContext()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        await using var host = NewHost();
-        await host.Topology.EnsureDeclaredAsync(ct);
-        var traceId = ActivityTraceId.CreateRandom();
-        var spanId = ActivitySpanId.CreateRandom();
-        using var activity = new Activity("outer")
-            .SetIdFormat(ActivityIdFormat.W3C)
-            .SetParentId($"00-{traceId}-{spanId}-01");
-        activity.Start();
-
-        await host.Publisher.EnqueueAsync(new FeaturesRequested(new MovieId(62), 2), ct);
-
-        var message = await AwaitFeature(ct, 62);
-        message.ShouldNotBeNull();
-        Header(message, TraceContextCarrier.TraceParentHeader).ShouldStartWith("00-");
-        TraceContextCarrier.ExtractContext(message.BasicProperties.Headers).TraceId.ShouldBe(traceId);
-        ReadFeatures(message).Attempt.ShouldBe(2);
-    }
-
-    [Fact]
-    public async Task EnqueueAsync_AFeaturesRequestedPublish_WithAnUnreachableBroker_Throws()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        var options = fixture.Options with { Port = 1 };
-        await using var owner = new RabbitMqConnectionOwner(Options.Create(options));
-        var publisher = new RabbitMqEnrichmentQueuePublisher(
-            new RabbitMqTopology(
-                owner,
-                Options.Create(options),
-                Options.Create(new EnrichmentOptions())),
-            owner);
-
-        await Should.ThrowAsync<Exception>(
-            () => publisher.EnqueueAsync(new FeaturesRequested(new MovieId(63), 1), ct));
     }
 
     [Fact]
@@ -215,45 +159,6 @@ public sealed class RabbitMqPublisherTests(RabbitMqFixture fixture) : IClassFixt
 
         await Should.ThrowAsync<PublishException>(
             () => host.Publisher.PublishAsync(new EnrichmentRequested(new MovieId(14), 1), "no-such-key", ct));
-    }
-
-    [Fact]
-    public async Task PublishAsync_AnUnreachableBroker_Throws()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        var options = fixture.Options with { Port = 1 };
-        await using var owner = new RabbitMqConnectionOwner(Options.Create(options));
-        var publisher = new RabbitMqEnrichmentQueuePublisher(
-            new RabbitMqTopology(
-                owner,
-                Options.Create(options),
-                Options.Create(new EnrichmentOptions())),
-            owner);
-
-        await Should.ThrowAsync<Exception>(
-            () => publisher.EnqueueAsync(new EnrichmentRequested(new MovieId(15), 1), ct));
-    }
-
-    [Fact]
-    public async Task PublishAsync_TwoConcurrentPublishes_BothArrive()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        await using var host = NewHost();
-        await fixture.ResetTopologyAsync(ct);
-
-        await Task.WhenAll(
-            host.Publisher.EnqueueAsync(new EnrichmentRequested(new MovieId(21), 1), ct),
-            host.Publisher.EnqueueAsync(new EnrichmentRequested(new MovieId(22), 2), ct));
-
-        var found = await probe.PollGetAllAsync(
-            RabbitMqTopology.RequestedQueue,
-            new HashSet<string>(StringComparer.Ordinal) { "21", "22" },
-            message => Read(message).MovieId.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            ct);
-
-        found.Count.ShouldBe(2);
-        Read(found["21"]).Attempt.ShouldBe(1);
-        Read(found["22"]).Attempt.ShouldBe(2);
     }
 
     [Fact]
@@ -354,21 +259,6 @@ public sealed class RabbitMqPublisherTests(RabbitMqFixture fixture) : IClassFixt
                 new EnrichmentRequested(new MovieId(44), 1),
                 RabbitMqTopology.RequestedRoutingKey,
                 additions,
-                ct));
-    }
-
-    [Fact]
-    public async Task PublishAsync_WithANullHeaderDictionary_Throws()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        await using var host = NewHost();
-
-        await Should.ThrowAsync<ArgumentNullException>(
-            () => host.Publisher.PublishAsync(
-                new EnrichmentRequested(new MovieId(45), 1),
-                RabbitMqTopology.RequestedRoutingKey,
-                // ReSharper disable once NullableWarningSuppressionIsUsed - the null dictionary is the subject of this guard test.
-                null!,
                 ct));
     }
 

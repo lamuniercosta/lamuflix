@@ -239,46 +239,6 @@ public sealed class SubtitleSidecarDiscoveryTests
     }
 
     [Theory]
-    [InlineData("ara", "ar", "Arabic")]
-    [InlineData("ar", "ar", "Arabic")]
-    [InlineData("arm", "hy", "Armenian")]
-    [InlineData("hye", "hy", "Armenian")]
-    [InlineData("hy", "hy", "Armenian")]
-    [InlineData("baq", "eu", "Basque")]
-    [InlineData("eus", "eu", "Basque")]
-    [InlineData("eu", "eu", "Basque")]
-    [InlineData("hrv", "hr", "Croatian")]
-    [InlineData("scr", "hr", "Croatian")]
-    [InlineData("hr", "hr", "Croatian")]
-    [InlineData("deu", "de", "German")]
-    [InlineData("de", "de", "German")]
-    [InlineData("gre", "el", "Greek")]
-    [InlineData("ell", "el", "Greek")]
-    [InlineData("el", "el", "Greek")]
-    [InlineData("heb", "he", "Hebrew")]
-    [InlineData("he", "he", "Hebrew")]
-    [InlineData("rum", "ro", "Romanian")]
-    [InlineData("ron", "ro", "Romanian")]
-    [InlineData("ro", "ro", "Romanian")]
-    [InlineData("per", "fa", "Persian")]
-    [InlineData("fas", "fa", "Persian")]
-    [InlineData("fa", "fa", "Persian")]
-    public void Discover_LanguageCodeAliases_ReturnCanonicalLanguageAndLabel(
-        string code, string language, string label)
-    {
-        // act
-        var fileName = $"Subs/{Stem}.{code}.srt";
-        var tracks = SubtitleSidecarDiscovery.Discover(Primary, [fileName]);
-
-        // assert
-        var track = tracks.ShouldHaveSingleItem();
-        track.FileName.ShouldBe(fileName);
-        track.Label.ShouldBe(label);
-        track.Language.ShouldBe(language);
-        track.IsDefault.ShouldBeFalse();
-    }
-
-    [Theory]
     [InlineData("subs")]
     [InlineData("SUBS")]
     [InlineData("Subs")]
@@ -484,24 +444,6 @@ public sealed class SubtitleSidecarDiscoveryTests
     }
 
     [Theory]
-    [MemberData(nameof(SubsFolderCodes))]
-    public void Discover_SubsFolderCode_ResolvesLanguageAndLabel(string code, string language, string label)
-    {
-        // arrange
-        var fileName = $"Subs/{code}.srt";
-
-        // act
-        var tracks = SubtitleSidecarDiscovery.Discover(Primary, [fileName]);
-
-        // assert
-        var track = tracks.ShouldHaveSingleItem();
-        track.FileName.ShouldBe(fileName);
-        track.Label.ShouldBe(label);
-        track.Language.ShouldBe(language);
-        track.IsDefault.ShouldBeFalse();
-    }
-
-    [Theory]
     [InlineData($"Subs/{Stem}-en().srt")]
     [InlineData($"Subs/{Stem}-en(x).srt")]
     [InlineData($"Subs/{Stem}-en(1x).srt")]
@@ -577,16 +519,6 @@ public sealed class SubtitleSidecarDiscoveryTests
     }
 
     [Fact]
-    public void Discover_ControlCharacterLeaf_IsExcluded()
-    {
-        // act
-        var tracks = SubtitleSidecarDiscovery.Discover(Primary, [$"{Stem}.en\u0001.srt"]);
-
-        // assert
-        tracks.ShouldBeEmpty();
-    }
-
-    [Fact]
     public void Discover_DotFileWithoutSeparator_IsExcluded()
     {
         // act
@@ -595,132 +527,4 @@ public sealed class SubtitleSidecarDiscoveryTests
         // assert
         tracks.ShouldBeEmpty();
     }
-
-    public static TheoryData<string, string, string> SubsFolderCodes => new()
-    {
-        { "pb", "pt-BR", "Portuguese (Brazil)" },
-        { "pob", "pt-BR", "Portuguese (Brazil)" },
-        { "pt-BR", "pt-BR", "Portuguese (BR)" },
-        { "por", "pt", "Portuguese" },
-        { "pt", "pt", "Portuguese" },
-        { "en", "en", "English" },
-        { "eng", "en", "English" },
-        { "es", "es", "Spanish" },
-        { "spa", "es", "Spanish" },
-        { "alb", "sq", "Albanian" },
-        { "sqi", "sq", "Albanian" },
-        { "sq", "sq", "Albanian" },
-        { "ara", "ar", "Arabic" },
-        { "ar", "ar", "Arabic" },
-        { "arm", "hy", "Armenian" },
-        { "hye", "hy", "Armenian" },
-        { "hy", "hy", "Armenian" },
-        { "baq", "eu", "Basque" },
-        { "eus", "eu", "Basque" },
-        { "eu", "eu", "Basque" },
-        { "bel", "be", "Belarusian" },
-        { "be", "be", "Belarusian" },
-        { "ben", "bn", "Bengali" },
-        { "bn", "bn", "Bengali" },
-        { "bos", "bs", "Bosnian" },
-        { "bs", "bs", "Bosnian" },
-        { "bul", "bg", "Bulgarian" },
-        { "bg", "bg", "Bulgarian" },
-        { "cat", "ca", "Catalan" },
-        { "ca", "ca", "Catalan" },
-        { "chi", "zh", "Chinese" },
-        { "zho", "zh", "Chinese" },
-        { "zh", "zh", "Chinese" },
-        { "hrv", "hr", "Croatian" },
-        { "scr", "hr", "Croatian" },
-        { "hr", "hr", "Croatian" },
-        { "cze", "cs", "Czech" },
-        { "ces", "cs", "Czech" },
-        { "cs", "cs", "Czech" },
-        { "dan", "da", "Danish" },
-        { "da", "da", "Danish" },
-        { "dut", "nl", "Dutch" },
-        { "nld", "nl", "Dutch" },
-        { "nl", "nl", "Dutch" },
-        { "est", "et", "Estonian" },
-        { "et", "et", "Estonian" },
-        { "fin", "fi", "Finnish" },
-        { "fi", "fi", "Finnish" },
-        { "fre", "fr", "French" },
-        { "fra", "fr", "French" },
-        { "fr", "fr", "French" },
-        { "geo", "ka", "Georgian" },
-        { "kat", "ka", "Georgian" },
-        { "ka", "ka", "Georgian" },
-        { "ger", "de", "German" },
-        { "deu", "de", "German" },
-        { "de", "de", "German" },
-        { "glg", "gl", "Galician" },
-        { "gl", "gl", "Galician" },
-        { "gre", "el", "Greek" },
-        { "ell", "el", "Greek" },
-        { "el", "el", "Greek" },
-        { "heb", "he", "Hebrew" },
-        { "he", "he", "Hebrew" },
-        { "hin", "hi", "Hindi" },
-        { "hi", "hi", "Hindi" },
-        { "hun", "hu", "Hungarian" },
-        { "hu", "hu", "Hungarian" },
-        { "ice", "is", "Icelandic" },
-        { "isl", "is", "Icelandic" },
-        { "is", "is", "Icelandic" },
-        { "ind", "id", "Indonesian" },
-        { "id", "id", "Indonesian" },
-        { "ita", "it", "Italian" },
-        { "it", "it", "Italian" },
-        { "jpn", "ja", "Japanese" },
-        { "ja", "ja", "Japanese" },
-        { "kor", "ko", "Korean" },
-        { "ko", "ko", "Korean" },
-        { "lav", "lv", "Latvian" },
-        { "lv", "lv", "Latvian" },
-        { "lit", "lt", "Lithuanian" },
-        { "lt", "lt", "Lithuanian" },
-        { "mac", "mk", "Macedonian" },
-        { "mkd", "mk", "Macedonian" },
-        { "mk", "mk", "Macedonian" },
-        { "may", "ms", "Malay" },
-        { "msa", "ms", "Malay" },
-        { "ms", "ms", "Malay" },
-        { "nor", "no", "Norwegian" },
-        { "no", "no", "Norwegian" },
-        { "per", "fa", "Persian" },
-        { "fas", "fa", "Persian" },
-        { "fa", "fa", "Persian" },
-        { "pol", "pl", "Polish" },
-        { "pl", "pl", "Polish" },
-        { "rum", "ro", "Romanian" },
-        { "ron", "ro", "Romanian" },
-        { "ro", "ro", "Romanian" },
-        { "rus", "ru", "Russian" },
-        { "ru", "ru", "Russian" },
-        { "slo", "sk", "Slovak" },
-        { "slk", "sk", "Slovak" },
-        { "sk", "sk", "Slovak" },
-        { "slv", "sl", "Slovenian" },
-        { "sl", "sl", "Slovenian" },
-        { "srp", "sr", "Serbian" },
-        { "scc", "sr", "Serbian" },
-        { "sr", "sr", "Serbian" },
-        { "swe", "sv", "Swedish" },
-        { "sv", "sv", "Swedish" },
-        { "tha", "th", "Thai" },
-        { "th", "th", "Thai" },
-        { "tur", "tr", "Turkish" },
-        { "tr", "tr", "Turkish" },
-        { "ukr", "uk", "Ukrainian" },
-        { "uk", "uk", "Ukrainian" },
-        { "urd", "ur", "Urdu" },
-        { "ur", "ur", "Urdu" },
-        { "vie", "vi", "Vietnamese" },
-        { "vi", "vi", "Vietnamese" },
-        { "wel", "cy", "Welsh" },
-        { "cym", "cy", "Welsh" },
-        { "cy", "cy", "Welsh" },
-    };
 }

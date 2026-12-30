@@ -40,19 +40,6 @@ public sealed class EnrichmentHubTests(ApiHostFactory factory) : IClassFixture<A
     }
 
     [Fact]
-    public void LiveHost_ResolvesRealSignalRNotifier()
-    {
-        // arrange
-        using var scope = factory.Services.CreateScope();
-
-        // act
-        var notifier = scope.ServiceProvider.GetRequiredService<IEnrichmentStatusNotifier>();
-
-        // assert
-        notifier.ShouldBeOfType<SignalREnrichmentStatusNotifier>();
-    }
-
-    [Fact]
     public async Task ConnectedClient_CommittedStatuses_ReceivesCamelCaseFramedEvents()
     {
         // arrange

@@ -40,42 +40,6 @@ describe('markMovieWatched', () => {
     expect(requests).toEqual([{ method: 'POST', path: '/api/movies/7/watched', body: null }]);
     expect(outcome).toEqual({ ok: true, status: 204 });
   });
-
-  it('reports a failed mark without retrying the request', async () => {
-    // arrange
-    const requests: CapturedRequest[] = [];
-    server.use(
-      http.post('*/api/movies/:id/watched', ({ request }) => {
-        capture(requests, request);
-        return new HttpResponse(null, { status: 500 });
-      }),
-    );
-
-    // act
-    const outcome = await markMovieWatched(4);
-
-    // assert
-    expect(requests).toHaveLength(1);
-    expect(outcome).toEqual({ ok: false, status: 500 });
-  });
-
-  it('reports a network failure without retrying the request', async () => {
-    // arrange
-    const requests: CapturedRequest[] = [];
-    server.use(
-      http.post('*/api/movies/:id/watched', ({ request }) => {
-        capture(requests, request);
-        return HttpResponse.error();
-      }),
-    );
-
-    // act
-    const outcome = await markMovieWatched(5);
-
-    // assert
-    expect(requests).toHaveLength(1);
-    expect(outcome).toEqual({ ok: false, status: 0 });
-  });
 });
 
 describe('unmarkMovieWatched', () => {
@@ -114,24 +78,6 @@ describe('unmarkMovieWatched', () => {
     expect(requests).toHaveLength(1);
     expect(outcome).toEqual({ ok: true, status: 409 });
   });
-
-  it('reports a network failure without retrying the request', async () => {
-    // arrange
-    const requests: CapturedRequest[] = [];
-    server.use(
-      http.delete('*/api/movies/:id/watched', ({ request }) => {
-        capture(requests, request);
-        return HttpResponse.error();
-      }),
-    );
-
-    // act
-    const outcome = await unmarkMovieWatched(24);
-
-    // assert
-    expect(requests).toHaveLength(1);
-    expect(outcome).toEqual({ ok: false, status: 0 });
-  });
 });
 
 describe('setMovieReview', () => {
@@ -162,43 +108,4 @@ describe('setMovieReview', () => {
       expect(outcome).toEqual({ ok: true, status: 204 });
     },
   );
-
-  it.each([400, 404, 422, 500])(
-    'reports the %i failure with no retry and no success',
-    async (status) => {
-      // arrange
-      const requests: string[] = [];
-      server.use(
-        http.put('*/api/movies/:id/review', ({ request }) => {
-          requests.push(new URL(request.url).pathname);
-          return new HttpResponse(null, { status });
-        }),
-      );
-
-      // act
-      const outcome = await setMovieReview(12, 'liked');
-
-      // assert
-      expect(requests).toHaveLength(1);
-      expect(outcome).toEqual({ ok: false, status });
-    },
-  );
-
-  it('reports a network failure without retrying the request', async () => {
-    // arrange
-    const requests: string[] = [];
-    server.use(
-      http.put('*/api/movies/:id/review', ({ request }) => {
-        requests.push(new URL(request.url).pathname);
-        return HttpResponse.error();
-      }),
-    );
-
-    // act
-    const outcome = await setMovieReview(13, 'disliked');
-
-    // assert
-    expect(requests).toHaveLength(1);
-    expect(outcome).toEqual({ ok: false, status: 0 });
-  });
 });

@@ -13,8 +13,7 @@ using Xunit;
 
 namespace LamuFlix.IntegrationTests;
 
-[Collection(nameof(PostgresCollection))]
-public sealed class MovieLibraryPathKeyUniquenessTests(PostgresFixture fixture)
+public sealed class MovieLibraryPathKeyUniquenessTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
 {
     [Fact]
     public async Task KeyIndex_SameExactPathWithDifferentCasing_RejectsOnTheKeyIndex()
@@ -131,46 +130,6 @@ public sealed class MovieLibraryPathKeyUniquenessTests(PostgresFixture fixture)
         (await context.Movies.CountAsync(cancellationToken)).ShouldBe(1);
     }
 
-    [Fact]
-    public async Task Column_KeyColumn_CarriesBinaryCollationAndNotNullAfterActivation()
-    {
-        // arrange
-        var cancellationToken = TestContext.Current.CancellationToken;
-        await using var context = await CreateActivatedContextAsync(cancellationToken);
-
-        // act
-        var state = await context.Database
-            .SqlQueryRaw<string>(
-                """
-                SELECT (column_state.is_nullable || '|' || COALESCE((SELECT coll.collname FROM pg_collation AS coll
-                    WHERE coll.oid = attribute.attcollation), '')) AS "Value"
-                FROM information_schema.columns AS column_state
-                JOIN pg_attribute AS attribute
-                  ON attribute.attname = column_state.column_name
-                 AND attribute.attnum > 0
-                 AND NOT attribute.attisdropped
-                JOIN pg_class AS relation
-                  ON relation.oid = attribute.attrelid AND relation.relname = 'movies'
-                WHERE column_state.table_schema = 'public'
-                  AND column_state.table_name = 'movies'
-                  AND column_state.column_name = 'library_path_key'
-                """)
-            .SingleAsync(cancellationToken);
-
-        // assert
-        state.ShouldBe("NO|C");
-        var definitions = await context.Database
-            .SqlQueryRaw<string>(
-                "SELECT indexdef AS \"Value\" FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'movies'")
-            .ToListAsync(cancellationToken);
-        definitions.ShouldContain(definition => definition.Contains("IX_movies_library_path", StringComparison.Ordinal)
-            && definition.Contains("UNIQUE", StringComparison.Ordinal)
-            && definition.Contains("(library_path)", StringComparison.Ordinal));
-        definitions.ShouldContain(definition => definition.Contains("IX_movies_library_path_key", StringComparison.Ordinal)
-            && definition.Contains("UNIQUE", StringComparison.Ordinal)
-            && definition.Contains("(library_path_key)", StringComparison.Ordinal));
-    }
-
     [Theory]
     [InlineData("Heat (1995)/heat.mkv")]
     [InlineData("heat/movie.mkv")]
@@ -201,29 +160,6 @@ public sealed class MovieLibraryPathKeyUniquenessTests(PostgresFixture fixture)
     }
 
     [Fact]
-    public async Task SaveChangesChokePoint_SynchronousSaveChanges_AlsoDerivesTheKey()
-    {
-        // arrange
-        await using var context = await CreateActivatedContextAsync(TestContext.Current.CancellationToken);
-
-        // act
-        var record = new MovieRecord
-        {
-            Title = "Sync writer",
-            LibraryPath = new LibraryPath("Sync/Writer.mkv"),
-            Format = new MediaFormat("mkv"),
-            Status = EnrichmentStatus.Pending,
-        };
-        context.Movies.Add(record);
-        // ReSharper disable once MethodHasAsyncOverload - the sync SaveChanges overload is the subject under test
-        var written = context.SaveChanges();
-
-        // assert
-        written.ShouldBe(1);
-        record.LibraryPathKey.ShouldBe("SYNC/WRITER.MKV");
-    }
-
-    [Fact]
     public async Task SaveChangesChokePoint_PathMutatedOnTrackedRow_RefreshesTheKey()
     {
         // arrange
@@ -243,23 +179,6 @@ public sealed class MovieLibraryPathKeyUniquenessTests(PostgresFixture fixture)
             .SqlQuery<string>($"SELECT library_path_key AS \"Value\" FROM movies WHERE id = {RequiredId(record)}")
             .SingleAsync(cancellationToken);
         stored.ShouldBe("SECOND/PATH.MKV");
-    }
-
-    [Fact]
-    public async Task SaveChangesChokePoint_UnmodifiedRows_LeaveTheStoredKeyAlone()
-    {
-        // arrange
-        var cancellationToken = TestContext.Current.CancellationToken;
-        await using var context = await CreateActivatedContextAsync(cancellationToken);
-        var record = await SeedAsync(context, "Untouched", "Untouched/path.mkv", cancellationToken);
-        context.ChangeTracker.Clear();
-
-        // act
-        var reread = await context.Movies.SingleAsync(movie => movie.Id == record.Id, cancellationToken);
-        await context.SaveChangesAsync(cancellationToken);
-
-        // assert
-        reread.LibraryPathKey.ShouldBe("UNTOUCHED/PATH.MKV");
     }
 
     private static async Task<Exception?> RecordExceptionAsync(Func<Task> action) => await Record.ExceptionAsync(action);

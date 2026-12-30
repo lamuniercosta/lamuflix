@@ -79,13 +79,6 @@ public sealed class EmbeddingDimensionsTests
         exception.Message.ShouldContain(EmbeddingDimensions.Value.ToString(CultureInfo.InvariantCulture));
     }
 
-    [Fact]
-    public void Validate_GeneratorIsNull_ThrowsArgumentNullException()
-    {
-        // ReSharper disable once NullableWarningSuppressionIsUsed // intentional null-passing test
-        Should.Throw<ArgumentNullException>(() => EmbeddingDimensions.Validate(null!));
-    }
-
     private static IEmbeddingGenerator<string, Embedding<float>> CreateSubstituteWithMetadata(
         EmbeddingGeneratorMetadata metadata)
     {

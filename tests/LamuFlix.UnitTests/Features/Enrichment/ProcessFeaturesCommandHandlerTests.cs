@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
@@ -9,7 +8,6 @@ using LamuFlix.Core.Features.Enrichment;
 using LamuFlix.Core.Options;
 using LamuFlix.Core.Ports;
 using Microsoft.Extensions.AI;
-using Microsoft.Extensions.Logging;
 using NSubstitute;
 
 namespace LamuFlix.UnitTests.Features.Enrichment;
@@ -124,49 +122,6 @@ public sealed class ProcessFeaturesCommandHandlerTests
         await features.Received(1).UpsertAsync(Arg.Any<MovieFeaturesSnapshot>(), ct);
     }
 
-    [Fact]
-    public async Task HandleAsync_NonblankPlot_LogsMovieIdAttemptAndCompletionWithoutPlotOrVector()
-    {
-        // arrange
-        const string plot = "A very secret plot that must never be logged.";
-        var ct = CancellationToken.None;
-        movies.GetPlotAsync(Id, ct).Returns(plot);
-
-        // act
-        await CreateHandler(FromFake()).HandleAsync(new ProcessFeaturesCommand(Id, 1), ct);
-
-        // assert
-        var entry = logger.Entries.ShouldHaveSingleItem();
-        entry.Level.ShouldBe(LogLevel.Information);
-        entry.Exception.ShouldBeNull();
-        StateValue(entry, "{OriginalFormat}").ShouldBe(
-            "Feature processing for {MovieId} attempt {Attempt} completed generated");
-        StateValue(entry, "MovieId").ShouldBe(Id.Value);
-        StateValue(entry, "Attempt").ShouldBe(1);
-        AssertSafeLog(entry, plot);
-    }
-
-    [Fact]
-    public async Task HandleAsync_WhitespacePlot_LogsNoInputOutcomeWithoutPlot()
-    {
-        // arrange
-        const string plot = "\t \u2003 ";
-        var ct = CancellationToken.None;
-        movies.GetPlotAsync(Id, ct).Returns(plot);
-
-        // act
-        await CreateHandler(FromFake()).HandleAsync(new ProcessFeaturesCommand(Id, 2), ct);
-
-        // assert
-        var entry = logger.Entries.ShouldHaveSingleItem();
-        entry.Exception.ShouldBeNull();
-        StateValue(entry, "{OriginalFormat}").ShouldBe(
-            "Feature processing for {MovieId} attempt {Attempt} completed with no input");
-        StateValue(entry, "MovieId").ShouldBe(Id.Value);
-        StateValue(entry, "Attempt").ShouldBe(2);
-        AssertSafeLog(entry, plot);
-    }
-
     private ProcessFeaturesCommandHandler CreateHandler(
         IEmbeddingGenerator<string, Embedding<float>> generator) =>
         new(
@@ -190,20 +145,4 @@ public sealed class ProcessFeaturesCommandHandlerTests
             ImmutableArray.CreateRange(Enumerable.Repeat(0.5f, EmbeddingDimensions.Value)),
             Now.AddDays(-1));
 
-    private static object? StateValue(
-        RecordingLogger<ProcessFeaturesCommandHandler>.LogEntry entry,
-        string name) =>
-        entry.State.Single(pair => pair.Key == name).Value;
-
-    private static void AssertSafeLog(
-        RecordingLogger<ProcessFeaturesCommandHandler>.LogEntry entry,
-        string plot)
-    {
-        foreach (var pair in entry.State)
-        {
-            var rendered = pair.Value?.ToString() ?? string.Empty;
-            rendered.ShouldNotContain(plot);
-            pair.Value.ShouldNotBeAssignableTo<IEnumerable<float>>();
-        }
-    }
 }

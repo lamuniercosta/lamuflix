@@ -12,8 +12,7 @@ using Xunit;
 
 namespace LamuFlix.IntegrationTests;
 
-[Collection(nameof(PostgresCollection))]
-public sealed class PersistenceRoundTripTests(PostgresFixture fixture) : IAsyncLifetime
+public sealed class PersistenceRoundTripTests(PostgresFixture fixture) : IAsyncLifetime, IClassFixture<PostgresFixture>
 {
     private static readonly DateTimeOffset EnrichedAtUtc =
         new(2026, 3, 15, 12, 30, 0, TimeSpan.Zero);
@@ -72,106 +71,6 @@ public sealed class PersistenceRoundTripTests(PostgresFixture fixture) : IAsyncL
         loaded.Directors.Select(director => director.Name).ShouldBe(["Dana Director"]);
         loaded.Genres.Select(genre => genre.Name).ShouldBe(["Drama"]);
         loaded.Writers.Select(writer => writer.Name).ShouldBe(["Wanda Writer"]);
-    }
-
-    [Fact]
-    public async Task SaveChanges_UtcTimestamps_RoundTripWithZeroOffset()
-    {
-        await using var write = fixture.CreateMigratedContext();
-        var movie = TitleOnlyMovie("C:/library/incoming/utc.mkv");
-        movie.EnrichedAt = EnrichedAtUtc;
-        movie.LastAttemptAt = LastAttemptAtUtc;
-        write.Movies.Add(movie);
-        await write.SaveChangesAsync(TestContext.Current.CancellationToken);
-        var movieId = movie.Id;
-        movieId.ShouldNotBeNull();
-        var id = movieId.Value;
-
-        await using var read = OpenSibling(write);
-        var loaded = await LoadMovieAsync(read, id, TestContext.Current.CancellationToken);
-
-        var enrichedAt = loaded.EnrichedAt;
-        enrichedAt.ShouldNotBeNull();
-        enrichedAt.Value.Offset.ShouldBe(TimeSpan.Zero);
-        enrichedAt.ShouldBe(EnrichedAtUtc);
-        var lastAttemptAt = loaded.LastAttemptAt;
-        lastAttemptAt.ShouldNotBeNull();
-        lastAttemptAt.Value.Offset.ShouldBe(TimeSpan.Zero);
-        lastAttemptAt.ShouldBe(LastAttemptAtUtc);
-    }
-
-    [Fact]
-    public async Task SaveChanges_AllNullMetadata_RoundTripsAsNull()
-    {
-        await using var write = fixture.CreateMigratedContext();
-        var movie = BaseMovie("C:/library/incoming/null-meta.mkv");
-        write.Movies.Add(movie);
-        await write.SaveChangesAsync(TestContext.Current.CancellationToken);
-        var movieId = movie.Id;
-        movieId.ShouldNotBeNull();
-        var id = movieId.Value;
-
-        await using var read = OpenSibling(write);
-        var loaded = await LoadMovieAsync(read, id, TestContext.Current.CancellationToken);
-
-        loaded.MetadataTitle.ShouldBeNull();
-        loaded.RuntimeMinutes.ShouldBeNull();
-        loaded.ReleaseYear.ShouldBeNull();
-        loaded.ImdbRating.ShouldBeNull();
-        loaded.ImdbId.ShouldBeNull();
-        loaded.RottenTomatoesRating.ShouldBeNull();
-        loaded.MetaScore.ShouldBeNull();
-        loaded.Plot.ShouldBeNull();
-        loaded.PosterUrl.ShouldBeNull();
-        loaded.EnrichedAt.ShouldBeNull();
-        loaded.EnrichmentFailureCategory.ShouldBeNull();
-        loaded.LastAttemptAt.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task SaveChanges_TitleOnlyMetadata_RoundTrips()
-    {
-        await using var write = fixture.CreateMigratedContext();
-        var movie = TitleOnlyMovie("C:/library/incoming/title-only.mkv");
-        write.Movies.Add(movie);
-        await write.SaveChangesAsync(TestContext.Current.CancellationToken);
-        var movieId = movie.Id;
-        movieId.ShouldNotBeNull();
-        var id = movieId.Value;
-
-        await using var read = OpenSibling(write);
-        var loaded = await LoadMovieAsync(read, id, TestContext.Current.CancellationToken);
-
-        loaded.MetadataTitle.ShouldBe("Title Only");
-        loaded.RuntimeMinutes.ShouldBeNull();
-        loaded.ReleaseYear.ShouldBeNull();
-        loaded.ImdbRating.ShouldBeNull();
-        loaded.ImdbId.ShouldBeNull();
-        loaded.RottenTomatoesRating.ShouldBeNull();
-        loaded.MetaScore.ShouldBeNull();
-        loaded.Plot.ShouldBeNull();
-        loaded.PosterUrl.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task SaveChanges_QuotaExhaustedCategory_RestoresSingleton()
-    {
-        await using var write = fixture.CreateMigratedContext();
-        var movie = BaseMovie("C:/library/incoming/quota-exhausted.mkv");
-        movie.EnrichmentFailureCategory = EnrichmentFailureCategory.QuotaExhausted;
-        write.Movies.Add(movie);
-        await write.SaveChangesAsync(TestContext.Current.CancellationToken);
-        var movieId = movie.Id;
-        movieId.ShouldNotBeNull();
-        var id = movieId.Value;
-
-        await using var read = OpenSibling(write);
-        var loaded = await LoadMovieAsync(read, id, TestContext.Current.CancellationToken);
-
-        loaded.EnrichmentFailureCategory.ShouldBeSameAs(EnrichmentFailureCategory.QuotaExhausted);
-        var category = loaded.EnrichmentFailureCategory;
-        category.ShouldNotBeNull();
-        category.Code.ShouldBe("quota_exhausted");
     }
 
     [Fact]

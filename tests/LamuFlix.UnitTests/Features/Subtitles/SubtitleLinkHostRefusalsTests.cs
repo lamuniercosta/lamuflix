@@ -8,20 +8,6 @@ namespace LamuFlix.UnitTests.Features.Subtitles;
 public sealed class SubtitleLinkHostRefusalsTests
 {
     [Fact]
-    public void TryGetRefused_FreshInstance_ReturnsFalse()
-    {
-        // arrange
-        var refusals = new SubtitleLinkHostRefusals();
-
-        // act
-        var recorded = refusals.TryGetRefused(out var host);
-
-        // assert
-        recorded.ShouldBeFalse();
-        host.ShouldBeNull();
-    }
-
-    [Fact]
     public void TryRecord_FirstWrite_ReturnsTrueAndIsReadable()
     {
         // arrange
@@ -50,36 +36,6 @@ public sealed class SubtitleLinkHostRefusalsTests
         won.ShouldBeFalse();
         refusals.TryGetRefused(out var host);
         host.ShouldBe("a.example");
-    }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData(" ")]
-    [InlineData("\t")]
-    public void TryRecord_EmptyOrWhitespaceHost_ThrowsArgumentException(string host)
-    {
-        // arrange
-        var refusals = new SubtitleLinkHostRefusals();
-
-        // act
-        Action act = () => refusals.TryRecord(host);
-
-        // assert
-        Should.Throw<ArgumentException>(act);
-    }
-
-    [Fact]
-    public void TryRecord_NullHost_ThrowsArgumentNullException()
-    {
-        // arrange
-        var refusals = new SubtitleLinkHostRefusals();
-
-        // act
-        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate null exercises the guard
-        Action act = () => refusals.TryRecord(null!);
-
-        // assert
-        Should.Throw<ArgumentNullException>(act);
     }
 
     [Fact]

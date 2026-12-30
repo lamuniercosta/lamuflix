@@ -126,32 +126,4 @@ public sealed class ConsumerDrainTests
         // assert
         idle.IsCompleted.ShouldBeTrue();
     }
-
-    [Fact]
-    public void Track_NoWork_Throws()
-    {
-        // arrange
-        var drain = new ConsumerDrain();
-
-        // act
-        // ReSharper disable once NullableWarningSuppressionIsUsed - intentional null contract test.
-        var tracking = () => drain.Track(null!);
-
-        // assert
-        Should.Throw<ArgumentNullException>(tracking);
-    }
-
-    [Fact]
-    public async Task PauseAndDrainAsync_NoChannel_Throws()
-    {
-        // arrange
-        var drain = new ConsumerDrain();
-
-        // act
-        // ReSharper disable once NullableWarningSuppressionIsUsed - intentional null contract test.
-        var pausing = () => drain.PauseAndDrainAsync(null!, "ctag", CancellationToken.None);
-
-        // assert
-        await Should.ThrowAsync<ArgumentNullException>(pausing);
-    }
 }

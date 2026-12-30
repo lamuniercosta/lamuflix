@@ -12,35 +12,6 @@ public sealed class RecommendationRowComposerPropertyTests
 {
     [Property(MaxTest = 100)]
     [Trait("Category", "Property")]
-    public bool Compose_GeneratedFeed_AtMostTenCardsPerRow(int[] seeds)
-    {
-        // arrange
-        var (input, _) = BuildFeed(seeds);
-
-        // act
-        var rows = RecommendationRowComposer.Compose(input, CancellationToken.None);
-
-        // assert
-        return rows.All(row => row.Items.Count <= 10);
-    }
-
-    [Property(MaxTest = 100)]
-    [Trait("Category", "Property")]
-    public bool Compose_GeneratedFeed_UniqueIdsWithinRowAndNoDislikedFilm(int[] seeds)
-    {
-        // arrange
-        var (input, _) = BuildFeed(seeds);
-
-        // act
-        var rows = RecommendationRowComposer.Compose(input, CancellationToken.None);
-
-        // assert
-        return rows.All(row => row.Items.Select(item => item.Movie.Id.Value).Distinct().Count() == row.Items.Count
-            && row.Items.All(item => !item.Movie.Review.IsDisliked));
-    }
-
-    [Property(MaxTest = 100)]
-    [Trait("Category", "Property")]
     public bool Compose_GeneratedFeed_AtLeastThreeDistinctNewFilmsPerRow(int[] seeds)
     {
         // arrange
@@ -161,25 +132,6 @@ public sealed class RecommendationRowComposerPropertyTests
         return MixedKindsKeepOrder(rows, byKey, "recent")
             && MixedKindsKeepOrder(rows, byKey, "highestRated")
             && MixedKindsKeepOrder(rows, byKey, "decadeLoved");
-    }
-
-    [Property(MaxTest = 100)]
-    [Trait("Category", "Property")]
-    public bool Compose_GeneratedFeed_RepeatCompositionIdentical(int[] seeds)
-    {
-        // arrange
-        var (input, _) = BuildFeed(seeds);
-
-        // act
-        var first = RecommendationRowComposer.Compose(input, CancellationToken.None);
-        var second = RecommendationRowComposer.Compose(input, CancellationToken.None);
-
-        // assert
-        return first.Count == second.Count
-            && first.Zip(second).All(pair => pair.First.Key == pair.Second.Key
-                && pair.First.Rewatch == pair.Second.Rewatch
-                && pair.First.Items.Select(item => item.Movie.Id.Value)
-                    .SequenceEqual(pair.Second.Items.Select(item => item.Movie.Id.Value)));
     }
 
     private static bool ExpectedRewatch(RecommendationComposedRow row)

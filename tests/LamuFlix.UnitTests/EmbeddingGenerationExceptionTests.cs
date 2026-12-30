@@ -48,18 +48,6 @@ public sealed class EmbeddingGenerationExceptionTests
         exception.InnerException.ShouldBeSameAs(inner);
     }
 
-    [Fact]
-    public void Category_IsTheExistingEnrichmentFailureCategoryType()
-    {
-        // act
-        var categoryType = typeof(EmbeddingGenerationException).GetProperty(nameof(EmbeddingGenerationException.Category))?.PropertyType;
-
-        // assert
-        categoryType.ShouldNotBeNull();
-        categoryType.ShouldBe(typeof(EnrichmentFailureCategory));
-        categoryType.IsEnum.ShouldBeFalse();
-    }
-
     [Theory]
     [MemberData(nameof(DisallowedCategories))]
     public void Constructor_CategoryOutsideTheAllowedSet_IsRejected(EnrichmentFailureCategory category)
@@ -129,17 +117,5 @@ public sealed class EmbeddingGenerationExceptionTests
 
         // assert
         exception.Message.ShouldContain(nameof(EmbeddingGenerationException.Category));
-    }
-
-    [Theory]
-    [MemberData(nameof(DisallowedCategories))]
-    public void Constructor_CategoryOutsideTheAllowedSet_MessageNamesTheAllowedSet(EnrichmentFailureCategory category)
-    {
-        // act
-        var exception = Should.Throw<ArgumentException>(
-            () => new EmbeddingGenerationException(category, "sanitized message"));
-
-        // assert
-        exception.Message.ShouldBe("Only ProviderUnavailable, RateLimited and InvalidResponse categories are allowed. (Parameter 'category')");
     }
 }

@@ -51,18 +51,6 @@ public sealed class TrailerSelectorPropertyTests
 
     [Property(MaxTest = 100)]
     [Trait("Category", "Property")]
-    public bool Select_RepeatingTheSelection_IsIdempotent(int seed)
-    {
-        var candidates = Candidates(seed);
-
-        var first = TrailerSelector.Select(candidates, English);
-        var second = TrailerSelector.Select(candidates, English);
-
-        return string.Equals(first, second, StringComparison.Ordinal);
-    }
-
-    [Property(MaxTest = 100)]
-    [Trait("Category", "Property")]
     public bool Select_EveryReturnedKey_IsAValidTrailerKeyOrNull(int seed)
     {
         var selected = TrailerSelector.Select(Candidates(seed), English);

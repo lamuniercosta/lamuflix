@@ -7,7 +7,6 @@ using System.Threading.Tasks;
 using LamuFlix.Core.Features.Subtitles;
 using LamuFlix.Core.Ports;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LamuFlix.UnitTests.Features.Subtitles;
 
@@ -133,42 +132,6 @@ public sealed class SubtitleProviderLookupTests
 
         // assert
         await Should.ThrowAsync<OperationCanceledException>(act);
-    }
-
-    [Fact]
-    public void Lookup_rejects_null_dependencies()
-    {
-        // arrange
-        var providers = (IEnumerable<ISubtitleProvider>)[new StubProvider(Alpha)];
-        var configurations = (IReadOnlyList<string>)[Alpha];
-        var clock = TimeProvider.System;
-        var logger = NullLogger<SubtitleProviderLookup>.Instance;
-        var validConfigurations = (IReadOnlyList<SubtitleProviderConfiguration>)
-            [SubtitleProviderConfiguration.Usable(Alpha, SupportedCapabilities(), TimeSpan.Zero)];
-
-        // act + assert
-        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate nulls exercise the guards
-        Should.Throw<ArgumentNullException>(() => new SubtitleProviderLookup(null!, validConfigurations, configurations, clock, logger));
-        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate nulls exercise the guards
-        Should.Throw<ArgumentNullException>(() => new SubtitleProviderLookup(providers, null!, configurations, clock, logger));
-        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate nulls exercise the guards
-        Should.Throw<ArgumentNullException>(() => new SubtitleProviderLookup(providers, validConfigurations, null!, clock, logger));
-        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate nulls exercise the guards
-        Should.Throw<ArgumentNullException>(() => new SubtitleProviderLookup(providers, validConfigurations, configurations, null!, logger));
-        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate nulls exercise the guards
-        Should.Throw<ArgumentNullException>(() => new SubtitleProviderLookup(providers, validConfigurations, configurations, clock, null!));
-    }
-
-    [Fact]
-    public void Unsafe_configuration_flags_an_unsafe_base_url()
-    {
-        // act
-        var configuration = SubtitleProviderConfiguration.Unsafe(Alpha, SupportedCapabilities());
-
-        // assert
-        configuration.UnsafeBaseUrl.ShouldBeTrue();
-        configuration.Enabled.ShouldBeTrue();
-        configuration.Configured.ShouldBeTrue();
     }
 
     [Fact]

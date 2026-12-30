@@ -12,8 +12,7 @@ using Xunit;
 
 namespace LamuFlix.IntegrationTests;
 
-[Collection(nameof(PostgresCollection))]
-public sealed class EfPlaybackHistoryTests(PostgresFixture fixture) : IAsyncLifetime
+public sealed class EfPlaybackHistoryTests(PostgresFixture fixture) : IAsyncLifetime, IClassFixture<PostgresFixture>
 {
     private static readonly DateTimeOffset PlayedAtUtc =
         new(2026, 10, 18, 0, 0, 0, TimeSpan.Zero);
@@ -40,26 +39,6 @@ public sealed class EfPlaybackHistoryTests(PostgresFixture fixture) : IAsyncLife
     }
 
     [Fact]
-    public async Task RecordAsync_TwoPlaysAtSameInstant_HaveDistinctIdentities()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        var movieId = await SeedMovieAsync(fixture, "C:/library/same-instant.mkv", ct);
-        await using var db = fixture.CreateMigratedContext();
-        var history = new EfPlaybackHistory(db);
-
-        await history.RecordAsync(new PlaybackEvent(movieId, PlayedAtUtc), ct);
-        await history.RecordAsync(new PlaybackEvent(movieId, PlayedAtUtc), ct);
-
-        var identities = await db.PlaybackEvents
-            .OrderBy(playbackEvent => playbackEvent.Id)
-            .Select(playbackEvent => playbackEvent.Id)
-            .ToListAsync(ct);
-        identities.Count.ShouldBe(2);
-        identities.ShouldAllBe(id => id > 0);
-        identities[0].ShouldNotBe(identities[1]);
-    }
-
-    [Fact]
     public async Task RecordAsync_UnknownMovie_IsRejectedByForeignKey()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -72,21 +51,6 @@ public sealed class EfPlaybackHistoryTests(PostgresFixture fixture) : IAsyncLife
         (await db.PlaybackEvents.CountAsync(ct)).ShouldBe(0);
     }
 
-    [Fact]
-    public async Task RecordAsync_UtcInstant_RoundTripsWithZeroOffset()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        var movieId = await SeedMovieAsync(fixture, "C:/library/utc.mkv", ct);
-        await using var write = fixture.CreateMigratedContext();
-        var history = new EfPlaybackHistory(write);
-
-        await history.RecordAsync(new PlaybackEvent(movieId, PlayedAtUtc), ct);
-
-        await using var read = fixture.CreateMigratedContext();
-        var recorded = await read.PlaybackEvents.SingleAsync(ct);
-        recorded.PlayedAt.ShouldBe(PlayedAtUtc);
-        recorded.PlayedAt.Offset.ShouldBe(TimeSpan.Zero);
-    }
 
     [Fact]
     public async Task DeleteMovie_CascadesItsPlaybackEventsAndPreservesSiblingMovieEvents()

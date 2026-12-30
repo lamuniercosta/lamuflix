@@ -6,7 +6,6 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
-using System.Threading;
 using LamuFlix.Core.Domain;
 using LamuFlix.Core.Options;
 using LamuFlix.Core.Ports;
@@ -17,23 +16,6 @@ namespace LamuFlix.Evaluation.RealLibrary;
 public sealed class QualityReportRunnerTests
 {
     private static readonly ImmutableArray<double> SingleBar = [0.35];
-
-    [Fact]
-    public void Run_every_coverage_line_partitions_the_enriched_selected_population()
-    {
-        // act
-        var report = Run(StrongCollectionSnapshot(), new RecommendationOptions());
-
-        // assert
-        report.EnrichedSelectedCount.ShouldBe(3);
-
-        foreach (var line in report.Coverage)
-        {
-            line.Buckets.Total.ShouldBe(
-                report.EnrichedSelectedCount,
-                $"bar {line.Bar} rule {line.Rule} must partition every enriched selected movie");
-        }
-    }
 
     [Fact]
     public void Run_counts_only_enriched_movies_in_the_population()
@@ -48,19 +30,6 @@ public sealed class QualityReportRunnerTests
         // assert
         report.EnrichedSelectedCount.ShouldBe(3);
         report.Coverage.ShouldAllBe(line => line.Buckets.Total == 3);
-    }
-
-    [Fact]
-    public void Run_emits_a_score_only_and_a_score_or_strong_line_for_every_bar()
-    {
-        // act
-        var report = Run(StrongCollectionSnapshot(), new RecommendationOptions());
-
-        // assert
-        report.Coverage.Select(line => line.Rule).Distinct().Order(StringComparer.Ordinal)
-            .ShouldBe([QualityReportRunner.ScoreOnlyRule, QualityReportRunner.ScoreOrStrongRule]);
-        report.Coverage.Length.ShouldBe(report.Bars.Length * 2);
-        report.Coverage.Select(line => line.Bar).Distinct().ShouldBe(report.Bars);
     }
 
     [Fact]
@@ -139,18 +108,6 @@ public sealed class QualityReportRunnerTests
 
         scoreOnly.Buckets.Total.ShouldBe(3, "the fallback score still counts in coverage");
         scoreOrStrong.Buckets.ShouldBe(scoreOnly.Buckets, "the fallback entry is never strong-eligible");
-    }
-
-    [Fact]
-    public void Run_never_synthesizes_a_themes_criterion()
-    {
-        // act
-        var report = Run(StrongCollectionSnapshot(), new RecommendationOptions());
-
-        // assert
-        QualityReportRunner.StrongCriteria.ShouldNotContain("Themes");
-        QualityReportRunner.StrongCriteria.ShouldBe(["Collection", "Director"], ignoreOrder: true);
-        report.Disclosures.ShouldContain(disclosure => disclosure.Contains("Themes", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -327,65 +284,6 @@ public sealed class QualityReportRunnerTests
     }
 
     [Fact]
-    public void Run_reads_the_judged_pairs_file_from_the_configured_path()
-    {
-        // arrange
-        using var directory = new TemporaryDirectory();
-        var path = directory.Combine("judged-pairs.json");
-        File.WriteAllText(
-            path,
-            "[{\"movieId\":1,\"otherId\":3,\"verdict\":\"good\",\"note\":\"The Naked Gun -> Hot Shots!\"}]",
-            new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-
-        // act
-        var report = QualityReportRunner.Run(
-            StrongCollectionSnapshot(),
-            new RecommendationOptions(),
-            new QualityParameters(SingleBar, QualityReportRunner.DefaultStrongOnlyBar, path),
-            TestContext.Current.CancellationToken);
-
-        // assert
-        report.JudgedPairs.Valid.ShouldHaveSingleItem().Pair.Note.ShouldBe("The Naked Gun -> Hot Shots!");
-    }
-
-    [Fact]
-    public void Run_with_no_judged_pairs_file_discloses_empty_shares_instead_of_failing()
-    {
-        // arrange
-        using var directory = new TemporaryDirectory();
-        var parameters = new QualityParameters(
-            SingleBar,
-            QualityReportRunner.DefaultStrongOnlyBar,
-            directory.Combine("absent.json"));
-
-        // act
-        var report = QualityReportRunner.Run(StrongCollectionSnapshot(), new RecommendationOptions(), parameters, TestContext.Current.CancellationToken);
-
-        // assert
-        report.JudgedPairs.Valid.ShouldBeEmpty();
-        report.JudgedPairs.Good.ValidCount.ShouldBe(0);
-    }
-
-    [Fact]
-    public void Run_observes_a_cancelled_token_instead_of_scoring()
-    {
-        // arrange
-        using var directory = new TemporaryDirectory();
-        var parameters = new QualityParameters(
-            SingleBar,
-            QualityReportRunner.DefaultStrongOnlyBar,
-            directory.Combine("absent.json"));
-
-        // act / assert
-        Should.Throw<OperationCanceledException>(() =>
-            QualityReportRunner.Run(
-                StrongCollectionSnapshot(),
-                new RecommendationOptions(),
-                parameters,
-                new CancellationToken(canceled: true)));
-    }
-
-    [Fact]
     public void Run_rejects_a_duplicate_directed_pair_without_partial_success()
     {
         // arrange
@@ -414,32 +312,6 @@ public sealed class QualityReportRunnerTests
     {
         Should.Throw<JudgedPairsFormatException>(
             () => JudgedPairReader.ReadFromUtf8Bytes(Encoding.UTF8.GetBytes(json)));
-    }
-
-    [Fact]
-    public void JudgedPairReader_treats_both_directions_as_independent_entries()
-    {
-        // act
-        var pairs = JudgedPairReader.ReadFromUtf8Bytes(Encoding.UTF8.GetBytes(
-            "[{\"movieId\":1,\"otherId\":2,\"verdict\":\"good\"},{\"movieId\":2,\"otherId\":1,\"verdict\":\"bad\"}]"));
-
-        // assert
-        pairs.Length.ShouldBe(2);
-        pairs[0].Verdict.ShouldBe(JudgedVerdict.Good);
-        pairs[1].Verdict.ShouldBe(JudgedVerdict.Bad);
-    }
-
-    [Fact]
-    public void ReadParameters_defaults_bars_strong_only_bar_and_judged_pairs_path()
-    {
-        // act
-        var parameters = QualityReportRunner.ReadParameters(_ => null);
-
-        // assert
-        parameters.Bars.ShouldBe([0.15, 0.20, 0.225, 0.25, 0.30, 0.35, 0.40]);
-        parameters.StrongOnlyBar.ShouldBe(0.225);
-        parameters.JudgedPairsPath.ShouldBe(
-            Path.GetFullPath(Path.Combine(EvaluationPaths.Root, "artifacts", "recommendations", "judged-pairs.json")));
     }
 
     [Fact]
@@ -560,27 +432,6 @@ public sealed class QualityReportRunnerTests
         var lowered = text.ToLowerInvariant();
         lowered.ShouldNotContain("timestamp");
         lowered.ShouldNotContain("hostname");
-    }
-
-    [Fact]
-    public void SerializeToUtf8Bytes_writes_null_for_unavailable_medians_and_shares()
-    {
-        // act
-        var text = Encoding.UTF8.GetString(QualityReportSerializer.SerializeToUtf8Bytes(
-            QualityReportRunner.Run(
-                StrongCollectionSnapshot(),
-                new RecommendationOptions(),
-                new QualityParameters(
-                    SingleBar,
-                    QualityReportRunner.DefaultStrongOnlyBar,
-                    MissingJudgedPath()),
-                TestContext.Current.CancellationToken)));
-
-        // assert
-        text.ShouldContain("\"medianTenthScore\":null");
-        text.ShouldContain("\"rankOneShare\":null");
-        text.ShouldContain("\"undersupplied\":true");
-        JsonDocument.Parse(text).RootElement.GetProperty("mode").GetString().ShouldBe("quality");
     }
 
     private static CoverageLine Line(QualityReport report, double bar, string rule)

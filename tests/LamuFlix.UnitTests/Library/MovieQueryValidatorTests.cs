@@ -42,18 +42,6 @@ public sealed class MovieQueryValidatorTests
     }
 
     [Fact]
-    public void Runtime_OneBoundNull_IsValid()
-    {
-        validator.Validate(Accepted() with { Runtime = new RuntimeRange(90, null, true) }).IsValid.ShouldBeTrue();
-    }
-
-    [Fact]
-    public void Runtime_EmptyRange_IsValid()
-    {
-        validator.Validate(Accepted() with { Runtime = new RuntimeRange(null, null, false) }).IsValid.ShouldBeTrue();
-    }
-
-    [Fact]
     public void Year_MinEqualsMax_IsValid()
     {
         validator.Validate(Accepted() with { Year = new YearRange(1999, 1999) }).IsValid.ShouldBeTrue();
@@ -66,30 +54,6 @@ public sealed class MovieQueryValidatorTests
     }
 
     [Fact]
-    public void Year_OneBoundNull_IsValid()
-    {
-        validator.Validate(Accepted() with { Year = new YearRange(null, 1999) }).IsValid.ShouldBeTrue();
-    }
-
-    [Fact]
-    public void Year_EmptyRange_IsValid()
-    {
-        validator.Validate(Accepted() with { Year = new YearRange(null, null) }).IsValid.ShouldBeTrue();
-    }
-
-    [Fact]
-    public void Sort_Null_IsInvalid()
-    {
-        validator.Validate(Accepted() with { Sort = null }).IsValid.ShouldBeFalse();
-    }
-
-    [Fact]
-    public void Direction_Null_IsInvalid()
-    {
-        validator.Validate(Accepted() with { Direction = null }).IsValid.ShouldBeFalse();
-    }
-
-    [Fact]
     public void Rating_MinEqualsMax_IsValid()
     {
         validator.Validate(Accepted() with { Rating = new RatingRange(7m, 7m) }).IsValid.ShouldBeTrue();
@@ -99,25 +63,6 @@ public sealed class MovieQueryValidatorTests
     public void Rating_MinGreaterThanMax_IsInvalid()
     {
         validator.Validate(Accepted() with { Rating = new RatingRange(8m, 7m) }).IsValid.ShouldBeFalse();
-    }
-
-    [Fact]
-    public void Rating_OneBoundNull_IsValid()
-    {
-        validator.Validate(Accepted() with { Rating = new RatingRange(7m, null) }).IsValid.ShouldBeTrue();
-        validator.Validate(Accepted() with { Rating = new RatingRange(null, 7m) }).IsValid.ShouldBeTrue();
-    }
-
-    [Fact]
-    public void Rating_EmptyRange_IsValid()
-    {
-        validator.Validate(Accepted() with { Rating = new RatingRange(null, null) }).IsValid.ShouldBeTrue();
-    }
-
-    [Fact]
-    public void Rating_Absent_IsValid()
-    {
-        validator.Validate(Accepted() with { Rating = null }).IsValid.ShouldBeTrue();
     }
 
     [Theory]

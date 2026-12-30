@@ -13,6 +13,8 @@ beforeAll(() => {
 afterEach(() => {
   server.resetHandlers();
   cleanup();
+  window.localStorage.clear();
+  window.sessionStorage.clear();
 });
 
 afterAll(() => {

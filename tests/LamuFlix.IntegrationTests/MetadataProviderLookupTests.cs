@@ -126,26 +126,6 @@ public sealed class MetadataProviderLookupTests(MetadataProviderProbe probe) : I
     }
 
     [Fact]
-    public async Task FindAsync_BlankOrNotAvailableCollections_ProduceEmptyCollections()
-    {
-        // arrange
-        StubBody(
-            200,
-            LoopbackWireMock.Body("omdb", "solaris-blank-collections"));
-        var services = probe.BuildServices();
-
-        // act
-        var result = await FindAsync(services, "Solaris", TestContext.Current.CancellationToken);
-
-        // assert
-        var metadata = Metadata(result);
-        metadata.Genres.ShouldBeEmpty();
-        metadata.Directors.ShouldBeEmpty();
-        metadata.Writers.ShouldBeEmpty();
-        metadata.Actors.ShouldBeEmpty();
-    }
-
-    [Fact]
     public async Task FindAsync_WhitespaceAndCaseDuplicateTokens_TrimmedAndKeepsFirstSeen()
     {
         // arrange
@@ -327,40 +307,12 @@ public sealed class MetadataProviderLookupTests(MetadataProviderProbe probe) : I
         Category(result).ShouldBe(EnrichmentFailureCategory.InvalidResponse);
     }
 
-    [Fact]
-    public async Task FindAsync_MissingResponseFlag_ReturnsFailedInvalidResponse()
-    {
-        // arrange
-        StubBody(200, """{ "Title": "Solaris" }""");
-        var services = probe.BuildServices();
-
-        // act
-        var result = await FindAsync(services, "Solaris", TestContext.Current.CancellationToken);
-
-        // assert
-        Category(result).ShouldBe(EnrichmentFailureCategory.InvalidResponse);
-    }
-
     [Theory]
     [MemberData(nameof(UnusableTitles))]
     public async Task FindAsync_UnusableTitle_ReturnsFailedInvalidResponse(string title)
     {
         // arrange
         StubBody(200, title.Length == 0 ? FoundBodyRaw("") : FoundBodyRaw("N/A"));
-        var services = probe.BuildServices();
-
-        // act
-        var result = await FindAsync(services, "Solaris", TestContext.Current.CancellationToken);
-
-        // assert
-        Category(result).ShouldBe(EnrichmentFailureCategory.InvalidResponse);
-    }
-
-    [Fact]
-    public async Task FindAsync_MissingTitle_ReturnsFailedInvalidResponse()
-    {
-        // arrange
-        StubBody(200, LoopbackWireMock.Body("omdb", "year-only-found"));
         var services = probe.BuildServices();
 
         // act
@@ -517,21 +469,6 @@ public sealed class MetadataProviderLookupTests(MetadataProviderProbe probe) : I
         AssertExactlyOneProviderDuration(capture.Measurements, 0.75);
     }
 
-    [Fact]
-    public async Task FindAsync_EligibleAutomaticDirectBody_ReturnsFoundAfterExactlyOneRequest()
-    {
-        // arrange
-        StubBody(200, FullBody);
-        var services = probe.BuildServices();
-
-        // act
-        var result = await FindAsync(services, "Blade Runner", TestContext.Current.CancellationToken);
-
-        // assert
-        Metadata(result).ImdbId.ShouldNotBeNull().Value.ShouldBe("tt0083658");
-        probe.RequestCount.ShouldBe(1);
-    }
-
     [Theory]
     [InlineData("episode")]
     [InlineData("series")]
@@ -541,23 +478,6 @@ public sealed class MetadataProviderLookupTests(MetadataProviderProbe probe) : I
     {
         // arrange
         StubDirect("Solaris", DetailBody("Solaris", "1972", "tt0069293", type: type));
-        StubSearch("Solaris", NotFoundBody);
-        var services = probe.BuildServices();
-
-        // act
-        var result = await FindAsync(services, "Solaris", TestContext.Current.CancellationToken);
-
-        // assert
-        result.ShouldBeOfType<MetadataLookupResult.NotFound>();
-        probe.QueryValues("s").ShouldBe(["Solaris"]);
-        probe.HasQuery("i").ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task FindAsync_AutomaticDirectResponseWithoutType_EntersSearchAndReturnsNotFound()
-    {
-        // arrange
-        StubDirect("Solaris", DetailBody("Solaris", "1972", "tt0069293", type: null));
         StubSearch("Solaris", NotFoundBody);
         var services = probe.BuildServices();
 

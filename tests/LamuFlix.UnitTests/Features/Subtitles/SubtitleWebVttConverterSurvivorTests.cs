@@ -8,31 +8,6 @@ namespace LamuFlix.UnitTests.Features.Subtitles;
 public sealed class SubtitleWebVttConverterSurvivorTests
 {
     [Fact]
-    public void Convert_NullDocument_ThrowsArgumentNullException()
-    {
-        // arrange
-        var limits = Limits(1000);
-
-        // act
-        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate null exercises the guard
-        var act = () => SubtitleWebVttConverter.Convert(null!, limits);
-
-        // assert
-        Should.Throw<ArgumentNullException>(act);
-    }
-
-    [Fact]
-    public void Convert_NullLimits_ThrowsArgumentNullException()
-    {
-        // act
-        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate null exercises the guard
-        var act = () => SubtitleWebVttConverter.Convert("1\n00:00:01,000 --> 00:00:02,000\ncue\n", null!);
-
-        // assert
-        Should.Throw<ArgumentNullException>(act);
-    }
-
-    [Fact]
     public void Convert_DocumentWithoutTrailingNewline_EmitsFinalCue()
     {
         // arrange

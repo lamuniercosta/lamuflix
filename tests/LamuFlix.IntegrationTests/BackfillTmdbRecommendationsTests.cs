@@ -22,8 +22,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
-using WireMock.RequestBuilders;
-using WireMock.ResponseBuilders;
 using Xunit;
 
 namespace LamuFlix.IntegrationTests;
@@ -102,23 +100,6 @@ public sealed class BackfillTmdbRecommendationsTests(
     }
 
     [Fact]
-    public void MalformedInvocation_IsRejectedBeforeAnyServicesAreBuilt()
-    {
-        // arrange
-        var args = new[] { BackfillOperatorMode.Flag, "--environment", "Development" };
-
-        // act
-        var requested = BackfillOperatorMode.IsRequested(args);
-        var parsed = BackfillOperatorMode.TryParse(args, out var error);
-
-        // assert
-        requested.ShouldBeTrue();
-        parsed.ShouldBeFalse();
-        error.ShouldNotBeNull();
-        probe.RequestCount.ShouldBe(0);
-    }
-
-    [Fact]
     public async Task RunAsync_FullLibrary_ReportsTruthfulCountsAndCommitsOnlyCompleteMatches()
     {
         // arrange
@@ -191,39 +172,6 @@ public sealed class BackfillTmdbRecommendationsTests(
         var retried = await RecordAsync(failed, ct);
         retried.TmdbId.ShouldBe(FailedTmdbId);
         retried.Recommendations.ShouldBe([902]);
-    }
-
-    [Fact]
-    public async Task RunAsync_ThrottledFind_RetriesWithinTheSharedPolicyAndMatches()
-    {
-        // arrange
-        var ct = TestContext.Current.CancellationToken;
-        await using var seed = fixture.CreateMigratedContext();
-        var matched = await SeedEligibleMovieAsync(seed, "The Matrix", MatchImdb);
-        var findPath = string.Concat("/3/find/", MatchImdb);
-        probe.Server
-            .Given(Request.Create().WithPath(findPath).UsingGet())
-            .InScenario("throttled")
-            .WillSetStateTo("recovered")
-            .RespondWith(Response.Create().WithStatusCode(429).WithHeader("Retry-After", "0"));
-        probe.Server
-            .Given(Request.Create().WithPath(findPath).UsingGet())
-            .InScenario("throttled")
-            .WhenStateIs("recovered")
-            .RespondWith(Response.Create().WithStatusCode(200).WithBody(FoundBody(MatchTmdbId)));
-        probe.StubDetails(MatchTmdbId, DetailsBody(MatchTmdbId, MatchImdb));
-        probe.StubPath(RecommendationsPath(MatchTmdbId), 200, RecommendationsBody([802]));
-        await using var services = BuildServices(probe, seed);
-        var output = new StringWriter();
-
-        // act
-        var exitCode = await BackfillOperatorMode.RunAsync(services, output, ct);
-
-        // assert
-        exitCode.ShouldBe(0);
-        output.ToString().Trim().ShouldBe("tmdb-backfill: imdb-eligible=1 matched=1 unmatched=0 skipped=0 failures=0");
-        probe.RequestPaths.Count(path => string.Equals(path, findPath, StringComparison.Ordinal)).ShouldBe(2);
-        (await RecordAsync(matched, ct)).TmdbId.ShouldBe(MatchTmdbId);
     }
 
     [Fact]

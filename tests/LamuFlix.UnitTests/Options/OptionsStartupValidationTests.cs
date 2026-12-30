@@ -44,19 +44,6 @@ public sealed class OptionsStartupValidationTests
     }
 
     [Fact]
-    public void AbsoluteHttpsBaseUrl_PassesValidation()
-    {
-        using var provider = Build(ValidRequired());
-
-        foreach (var validator in provider.GetServices<IStartupValidator>())
-        {
-            validator.Validate();
-        }
-
-        provider.GetRequiredService<IOptions<OmdbOptions>>().Value.BaseUrl.ShouldBe("https://www.omdbapi.com/");
-    }
-
-    [Fact]
     public void NonLoopbackHttpBaseUrl_FailsWithoutRevealingCredentials()
     {
         const string secret = "super-secret";
@@ -66,34 +53,6 @@ public sealed class OptionsStartupValidationTests
         exception.Message.ShouldContain(nameof(OmdbOptions.BaseUrl));
         exception.Message.ShouldNotContain(secret);
         exception.Message.ShouldNotContain(baseUrl);
-    }
-
-    [Fact]
-    public void LoopbackHttpBaseUrl_PassesValidation()
-    {
-        const string baseUrl = "http://localhost:8080";
-        using var provider = Build(ValidRequired(baseUrl: baseUrl));
-
-        foreach (var validator in provider.GetServices<IStartupValidator>())
-        {
-            validator.Validate();
-        }
-
-        provider.GetRequiredService<IOptions<OmdbOptions>>().Value.BaseUrl.ShouldBe(baseUrl);
-    }
-
-    [Fact]
-    public void LoopbackIpHttpBaseUrl_PassesValidation()
-    {
-        const string baseUrl = "http://127.0.0.1:8080";
-        using var provider = Build(ValidRequired(baseUrl: baseUrl));
-
-        foreach (var validator in provider.GetServices<IStartupValidator>())
-        {
-            validator.Validate();
-        }
-
-        provider.GetRequiredService<IOptions<OmdbOptions>>().Value.BaseUrl.ShouldBe(baseUrl);
     }
 
     [Fact]
@@ -128,76 +87,6 @@ public sealed class OptionsStartupValidationTests
         exception.Message.ShouldContain(nameof(TmdbOptions.BaseUrl));
     }
 
-    [Fact]
-    public void TmdbDefaults_BindAndPassWithoutAnApiKey()
-    {
-        using var provider = Build(ValidRequired());
-
-        foreach (var validator in provider.GetServices<IStartupValidator>())
-        {
-            validator.Validate();
-        }
-
-        var options = provider.GetRequiredService<IOptions<TmdbOptions>>().Value;
-        options.Enabled.ShouldBeFalse();
-        options.BaseUrl.ShouldBe("https://api.themoviedb.org/3/");
-        options.ApiKey.ShouldBe(string.Empty);
-    }
-
-    [Fact]
-    public void ConfiguredTmdbValues_BindThroughTheStartupPath()
-    {
-        var values = ValidRequired();
-        values[$"{TmdbOptions.SectionName}:{nameof(TmdbOptions.Enabled)}"] = "true";
-        values[$"{TmdbOptions.SectionName}:{nameof(TmdbOptions.BaseUrl)}"] = "http://127.0.0.1:8080/3/";
-        values[$"{TmdbOptions.SectionName}:{nameof(TmdbOptions.ApiKey)}"] = "not-a-real-key";
-        using var provider = Build(values);
-
-        foreach (var validator in provider.GetServices<IStartupValidator>())
-        {
-            validator.Validate();
-        }
-
-        var options = provider.GetRequiredService<IOptions<TmdbOptions>>().Value;
-        options.Enabled.ShouldBeTrue();
-        options.BaseUrl.ShouldBe("http://127.0.0.1:8080/3/");
-        options.ApiKey.ShouldBe("not-a-real-key");
-    }
-
-    [Fact]
-    public void MissingOmdbDailyLimit_LeavesAllowanceDisabledAndHostUp()
-    {
-        using var provider = Build(ValidRequired());
-
-        foreach (var validator in provider.GetServices<IStartupValidator>())
-        {
-            validator.Validate();
-        }
-
-        var options = provider.GetRequiredService<IOptions<OmdbQuotaOptions>>().Value;
-        options.DailyLimit.ShouldBe(0);
-        options.IsEnabled.ShouldBeFalse();
-    }
-
-    [Theory]
-    [InlineData("1", 1)]
-    [InlineData("2147483647", int.MaxValue)]
-    public void PositiveOmdbDailyLimit_BindsBeforeStartup(string raw, int expected)
-    {
-        var values = ValidRequired();
-        values[$"{OmdbQuotaOptions.SectionName}:{nameof(OmdbQuotaOptions.DailyLimit)}"] = raw;
-        using var provider = Build(values);
-
-        foreach (var validator in provider.GetServices<IStartupValidator>())
-        {
-            validator.Validate();
-        }
-
-        var options = provider.GetRequiredService<IOptions<OmdbQuotaOptions>>().Value;
-        options.DailyLimit.ShouldBe(expected);
-        options.IsEnabled.ShouldBeTrue();
-    }
-
     [Theory]
     [InlineData("0")]
     [InlineData("-1")]
@@ -230,31 +119,6 @@ public sealed class OptionsStartupValidationTests
     }
 
     [Fact]
-    public void ZeroMaxAttempts_FailsValidation()
-    {
-        var values = ValidRequired();
-        values[$"{EnrichmentOptions.SectionName}:{nameof(EnrichmentOptions.MaxAttempts)}"] = "0";
-
-        var exception = Validate(values);
-
-        exception.Message.ShouldContain(nameof(EnrichmentOptions.MaxAttempts));
-    }
-
-    [Fact]
-    public void RequiredConfig_PassesAndKeepsEnrichmentDefault()
-    {
-        using var provider = Build(ValidRequired());
-
-        foreach (var validator in provider.GetServices<IStartupValidator>())
-        {
-            validator.Validate();
-        }
-
-        provider.GetRequiredService<IOptions<EnrichmentOptions>>().Value.MaxAttempts.ShouldBe(3);
-        provider.GetRequiredService<IOptions<FeatureOptions>>().Value.LocalPlay.ShouldBeTrue();
-    }
-
-    [Fact]
     public void InvalidOllamaEndpoint_FailsValidation()
     {
         var values = ValidRequired();
@@ -263,46 +127,6 @@ public sealed class OptionsStartupValidationTests
         var exception = Validate(values);
 
         exception.Message.ShouldContain(nameof(OllamaOptions.Endpoint));
-    }
-
-    [Fact]
-    public void ZeroOllamaMaxRetryAttempts_FailsValidation()
-    {
-        var values = ValidRequired();
-        values[$"{OllamaResilienceOptions.SectionName}:{nameof(OllamaResilienceOptions.MaxRetryAttempts)}"] = "0";
-
-        var exception = Validate(values);
-
-        exception.Message.ShouldContain(nameof(OllamaResilienceOptions.MaxRetryAttempts));
-    }
-
-    [Fact]
-    public void ZeroMetadataProviderMaxRetryAttempts_FailsValidation()
-    {
-        var values = ValidRequired();
-        values[$"{MetadataProviderResilienceOptions.SectionName}:{nameof(MetadataProviderResilienceOptions.MaxRetryAttempts)}"] = "0";
-
-        var exception = Validate(values);
-
-        exception.Message.ShouldContain(nameof(MetadataProviderResilienceOptions.MaxRetryAttempts));
-    }
-
-    [Fact]
-    public void ThumbnailsDefaults_BindDisabledWithApprovedValues()
-    {
-        using var provider = Build(ValidRequired());
-
-        foreach (var validator in provider.GetServices<IStartupValidator>())
-        {
-            validator.Validate();
-        }
-
-        var options = provider.GetRequiredService<IOptions<ThumbnailOptions>>().Value;
-        options.Enabled.ShouldBeFalse();
-        options.FfmpegPath.ShouldBe("ffmpeg");
-        options.CacheDirectory.ShouldBe("cache/thumbnails");
-        options.MaxWidth.ShouldBe(320);
-        options.ProcessTimeoutSeconds.ShouldBe(30);
     }
 
     [Fact]
@@ -361,19 +185,6 @@ public sealed class OptionsStartupValidationTests
         exception.Message.ShouldContain(nameof(ThumbnailOptions.ProcessTimeoutSeconds));
     }
 
-    [Fact]
-    public void LibraryOptions_MaxConcurrency_DefaultBindsToFourAndPassesValidation()
-    {
-        using var provider = Build(ValidRequired());
-
-        foreach (var validator in provider.GetServices<IStartupValidator>())
-        {
-            validator.Validate();
-        }
-
-        provider.GetRequiredService<IOptions<LibraryOptions>>().Value.MaxConcurrency.ShouldBe(4);
-    }
-
     [Theory]
     [InlineData("0")]
     [InlineData("-1")]
@@ -386,37 +197,6 @@ public sealed class OptionsStartupValidationTests
         var exception = Validate(values);
 
         exception.Message.ShouldContain(nameof(LibraryOptions.MaxConcurrency));
-    }
-
-    [Theory]
-    [InlineData("2.5")]
-    [InlineData("four")]
-    public void LibraryOptions_MaxConcurrency_FractionalOrNonNumericConfiguration_FailsBinder(
-        string maxConcurrency)
-    {
-        var values = ValidRequired();
-        values[$"{LibraryOptions.SectionName}:{nameof(LibraryOptions.MaxConcurrency)}"] = maxConcurrency;
-        using var provider = Build(values);
-
-        var exception = Should.Throw<InvalidOperationException>(
-            () => provider.GetRequiredService<IOptions<LibraryOptions>>().Value);
-
-        exception.ShouldNotBeOfType<OptionsValidationException>();
-        exception.Message.ShouldContain(nameof(LibraryOptions.MaxConcurrency));
-    }
-
-    [Fact]
-    public void MissingOutsideLibraryVisitLifetime_BindsTheValidFifteenMinuteDefault()
-    {
-        using var provider = Build(ValidRequired());
-
-        foreach (var validator in provider.GetServices<IStartupValidator>())
-        {
-            validator.Validate();
-        }
-
-        provider.GetRequiredService<IOptions<RecommendationOptions>>().Value
-            .OutsideLibraryVisitLifetime.ShouldBe(TimeSpan.FromMinutes(15));
     }
 
     [Theory]

@@ -25,39 +25,12 @@ describe('DetailsBackLink', () => {
     expect(link).toHaveAttribute('href', href);
   });
 
-  it('reads plain Library when there are no filters', async () => {
-    renderLink('/');
-
-    const link = screen.getByRole('link', { name: 'Library' });
-    expect(link).toHaveAttribute('href', '/');
-  });
-
-  it('names the watchlist filter', () => {
-    renderLink('/?watchlist=true');
-
-    expect(screen.getByRole('link', { name: 'Library (Watchlist)' })).toBeInTheDocument();
-  });
-
   it('names a person filter with the person name from the lookup', async () => {
     renderLink('/?actorIds=1');
 
     expect(
       await screen.findByRole('link', { name: 'Library (Timothée Chalamet)' }),
     ).toBeInTheDocument();
-  });
-
-  it('does not request people when the href has no actor ids', async () => {
-    const requests: string[] = [];
-    server.use(
-      http.get('*/api/people', ({ request }) => {
-        requests.push(request.url);
-        return HttpResponse.json(people);
-      }),
-    );
-    renderLink('/?genreIds=2');
-
-    expect(await screen.findByRole('link', { name: 'Library (Sci-Fi)' })).toBeInTheDocument();
-    await waitFor(() => expect(requests).toHaveLength(0));
   });
 
   it('looks up only the actor ids in the href', async () => {

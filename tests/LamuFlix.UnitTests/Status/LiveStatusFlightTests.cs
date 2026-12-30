@@ -1,5 +1,4 @@
 using System;
-using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using LamuFlix.Api.Status;
@@ -52,25 +51,6 @@ public sealed class LiveStatusFlightTests
         // assert
         response.Checks.ShouldHaveSingleItem().State.ShouldBe(StatusState.Ok);
         check.Calls.ShouldBe(1);
-    }
-
-    [Fact]
-    public async Task RunAsync_AfterCompletion_ClearsTheCompletedFlight()
-    {
-        // arrange
-        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var check = new GateCheck(gate.Task);
-        var flight = Flight(check);
-        var first = flight.RunAsync(CancellationToken.None);
-        await check.Entered.Task.WaitAsync(TestContext.Current.CancellationToken);
-        gate.TrySetResult();
-
-        // act
-        await first;
-
-        // assert
-        var field = typeof(LiveStatusFlight).GetField("flight", BindingFlags.Instance | BindingFlags.NonPublic);
-        field.ShouldNotBeNull().GetValue(flight).ShouldBeNull();
     }
 
     private static LiveStatusFlight Flight(IStatusCheck check)

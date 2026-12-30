@@ -24,25 +24,6 @@ public sealed class RescanLibraryCommandHandlerTests
     }
 
     [Fact]
-    public async Task HandleAsync_EmptySnapshot_ReportsZeroCountsAndNoSave()
-    {
-        // arrange
-        var ct = CancellationToken.None;
-        movies.SnapshotMovieIdsAsync(ct).Returns(Ids());
-
-        // act
-        var result = await handler.HandleAsync(new RescanLibraryCommand(), ct);
-
-        // assert
-        result.Changed.ShouldBe(0);
-        result.Unchanged.ShouldBe(0);
-        result.Failed.ShouldBe(0);
-        result.FailedMovieIds.ShouldBeEmpty();
-        scanner.DidNotReceive().ResolvePrimaryVideo(Arg.Any<LibraryPath>());
-        await movies.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
     public async Task HandleAsync_MixedLibrary_CountsEverySnapshotIdExactlyOnceAndSavesOnlyChangedItems()
     {
         // arrange

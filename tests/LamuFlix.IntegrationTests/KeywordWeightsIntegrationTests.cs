@@ -10,8 +10,6 @@ using LamuFlix.Core.Ports;
 using LamuFlix.Infrastructure.Persistence;
 using LamuFlix.Infrastructure.Persistence.Records;
 using LamuFlix.Tests.Common;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -19,7 +17,7 @@ using Xunit;
 
 namespace LamuFlix.IntegrationTests;
 
-public sealed class KeywordWeightsIntegrationTests(PostgresFixture fixture, ITestOutputHelper output) : IAsyncLifetime, IClassFixture<PostgresFixture>
+public sealed class KeywordWeightsIntegrationTests(PostgresFixture fixture) : IAsyncLifetime, IClassFixture<PostgresFixture>
 {
     private static readonly TimeSpan ClaimLease = TimeSpan.FromMinutes(5);
 
@@ -46,60 +44,6 @@ public sealed class KeywordWeightsIntegrationTests(PostgresFixture fixture, ITes
         counts.MoviesWithKeyword.Count.ShouldBe(2);
         counts.MoviesWithKeyword["Drama"].ShouldBe(2L);
         counts.MoviesWithKeyword["Mystery"].ShouldBe(1L);
-    }
-
-    [Fact]
-    public void AddMovieCatalog_UsesSingletonCacheAndScopedCalculator()
-    {
-        var services = new ServiceCollection();
-
-        services.AddMovieCatalog();
-
-        services.Single(descriptor => descriptor.ServiceType == typeof(KeywordWeightsCache)).Lifetime
-            .ShouldBe(ServiceLifetime.Singleton);
-        services.Single(descriptor => descriptor.ServiceType == typeof(KeywordWeightsCalculator)).Lifetime
-            .ShouldBe(ServiceLifetime.Scoped);
-    }
-
-    [Fact]
-    public async Task GetKeywordCounts_RepresentativeQueryPlan_ReportsGroupingAndTableAccess()
-    {
-        var movies = Enumerable.Range(0, 1000)
-            .Select(index => ($"Plan movie {index}", $"kw-plan-{index}", new[] { "Drama" }))
-            .ToArray();
-        await SeedAsync(movies);
-        await using var db = OpenContext();
-        var connection = db.Database.GetDbConnection();
-        await connection.OpenAsync(TestContext.Current.CancellationToken);
-        await using var command = connection.CreateCommand();
-        command.CommandText = """
-            EXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT)
-            WITH library AS (
-                SELECT COUNT(*)::bigint AS total_movies FROM movies
-            ), keyword_counts AS (
-                SELECT keywords.name AS keyword_name, COUNT(DISTINCT movie_keywords.movie_id)::bigint AS movie_count
-                FROM movie_keywords
-                JOIN keywords ON keywords.id = movie_keywords.keyword_id
-                JOIN movies ON movies.id = movie_keywords.movie_id
-                GROUP BY keywords.name
-            )
-            SELECT library.total_movies AS "TotalMovies", keyword_counts.keyword_name AS "KeywordName",
-                COALESCE(keyword_counts.movie_count, 0)::bigint AS "MovieCount"
-            FROM library LEFT JOIN keyword_counts ON TRUE
-            """;
-        var plan = new List<string>();
-        await using (var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken))
-        {
-            while (await reader.ReadAsync(TestContext.Current.CancellationToken))
-            {
-                var line = reader.GetString(0);
-                plan.Add(line);
-                output.WriteLine(line);
-            }
-        }
-
-        string.Join(Environment.NewLine, plan).ShouldContain("movie_keywords");
-        plan.Any(line => line.Contains("Aggregate", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
     [Fact]

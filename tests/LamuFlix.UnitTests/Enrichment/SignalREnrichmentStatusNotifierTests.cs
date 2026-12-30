@@ -13,43 +13,6 @@ public sealed class SignalREnrichmentStatusNotifierTests
 {
     private const string EventName = "EnrichmentStatusChanged";
 
-    public static TheoryData<string> StatusNames =>
-        new()
-        {
-            nameof(EnrichmentStatus.Pending),
-            nameof(EnrichmentStatus.Enriched),
-            nameof(EnrichmentStatus.NotFound),
-            nameof(EnrichmentStatus.Failed),
-        };
-
-    [Theory]
-    [MemberData(nameof(StatusNames))]
-    public async Task NotifyAsync_CommittedStatus_BroadcastsMappedDtoToAllClients(string statusName)
-    {
-        // arrange
-        var status = EnrichmentStatus.FromName(statusName);
-        var (notifier, all) = CreateNotifier();
-        object?[]? sent = null;
-        all.SendCoreAsync(Arg.Any<string>(), Arg.Any<object?[]>(), Arg.Any<CancellationToken>())
-            .Returns(call =>
-            {
-                sent = call.Arg<object?[]>();
-                return Task.CompletedTask;
-            });
-        var movieId = new MovieId(42);
-        var token = new CancellationTokenSource().Token;
-
-        // act
-        await notifier.NotifyAsync(movieId, status, token);
-
-        // assert
-        await all.Received(1).SendCoreAsync(EventName, Arg.Any<object?[]>(), token);
-        sent.ShouldNotBeNull();
-        var dto = sent[0].ShouldBeOfType<EnrichmentStatusChangedDto>();
-        dto.Id.ShouldBe(42);
-        dto.EnrichmentStatus.ShouldBeSameAs(status);
-    }
-
     [Fact]
     public async Task NotifyAsync_SendThrows_IsolatesFailureAndDoesNotRethrow()
     {

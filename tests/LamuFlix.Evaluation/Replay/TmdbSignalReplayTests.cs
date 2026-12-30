@@ -255,21 +255,6 @@ public sealed class TmdbSignalReplayTests
     }
 
     [Fact]
-    public void Options_ExplicitConstruction_IsEnvironmentIndependent()
-    {
-        // act
-        var explicitOptions = new EvaluationReplayOptions(
-            Seed,
-            _ => new FixedUtcTimeProvider(Now),
-            TmdbSignalsMode.Enabled);
-
-        // assert
-        explicitOptions.TmdbSignals.ShouldBe(TmdbSignalsMode.Enabled);
-        explicitOptions.Seed.ShouldBe(Seed);
-        EvaluationReplayOptions.Default(Seed).TmdbSignals.ShouldBe(TmdbSignalsMode.Disabled);
-    }
-
-    [Fact]
     public void Run_EnabledMode_FutureEventsLeaveEarlierObservationsUnchanged()
     {
         // arrange

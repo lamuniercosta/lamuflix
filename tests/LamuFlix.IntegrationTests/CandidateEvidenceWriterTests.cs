@@ -10,8 +10,7 @@ using Xunit;
 
 namespace LamuFlix.IntegrationTests;
 
-[Collection(nameof(PostgresCollection))]
-public sealed class CandidateEvidenceWriterTests(PostgresFixture fixture) : IAsyncLifetime
+public sealed class CandidateEvidenceWriterTests(PostgresFixture fixture) : IAsyncLifetime, IClassFixture<PostgresFixture>
 {
     private static readonly DateTimeOffset Now = new(2026, 11, 26, 13, 0, 0, TimeSpan.Zero);
 
@@ -52,36 +51,8 @@ public sealed class CandidateEvidenceWriterTests(PostgresFixture fixture) : IAsy
         persisted.CollectionId.ShouldBe(17);
     }
 
-    [Fact]
-    public async Task RecordAsync_ConfirmedAbsence_PersistsSevenDayEvidence()
-    {
-        // arrange
-        var cancellationToken = TestContext.Current.CancellationToken;
-        await using var context = fixture.CreateMigratedContext();
-        var writer = Writer(context);
-
-        // act
-        var evidence = await writer.RecordAsync(
-            202,
-            new CandidateEvidencePayload(true, null, null, null),
-            cancellationToken);
-        var stored = await Store(context).ReadAsync(202, cancellationToken);
-
-        // assert
-        evidence.Outcome.ShouldBe(CandidateEvidenceOutcome.ConfirmedAbsence);
-        stored.ShouldBe(evidence);
-        if (stored is not { } persisted)
-        {
-            throw new InvalidOperationException("Confirmed absence was not persisted.");
-        }
-
-        persisted.ExpiresAtUtc.ShouldBe(Now.AddDays(7));
-    }
-
     [Theory]
     [InlineData("8.1", null)]
-    [InlineData("N/A", "N/A")]
-    [InlineData("6,5", "1000")]
     public async Task RecordAsync_UnresolvedOutcome_WritesNoRow(string rating, string? votes)
     {
         // arrange

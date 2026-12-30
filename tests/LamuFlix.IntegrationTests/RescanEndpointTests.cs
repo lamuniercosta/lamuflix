@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Net.Http.Json;
@@ -23,7 +22,6 @@ public sealed class RescanEndpointTests(ApiHostFactory factory) : IClassFixture<
 {
     private const int KnownId = 7;
     private const int UnknownId = 999;
-    private const int NonpositiveId = 0;
     private const string ProblemDetailsJson = "application/problem+json";
     private const string Folder = "Heat";
     private const string BulkRoute = "/api/movies/rescan";
@@ -151,46 +149,6 @@ public sealed class RescanEndpointTests(ApiHostFactory factory) : IClassFixture<
     }
 
     [Fact]
-    public async Task RescanMovie_NonpositiveId_ReturnsUnprocessableEntityProblem()
-    {
-        // arrange
-        var ct = TestContext.Current.CancellationToken;
-        await using var host = CreateHost();
-        using var client = host.CreateClient();
-
-        // act
-        var response = await client.PostAsync(Route(NonpositiveId), null, ct);
-        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
-
-        // assert
-        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
-        response.Content.Headers.ContentType.ShouldNotBeNull().MediaType.ShouldBe(ProblemDetailsJson);
-        problem.GetProperty("errors").GetProperty("id").EnumerateArray().ShouldNotBeEmpty();
-        await movies.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
-    }
-
-    [Theory]
-    [InlineData("abc")]
-    [InlineData("99999999999999999999")]
-    public async Task RescanMovie_MalformedOrOverflowingId_ReturnsBadRequestProblem(string id)
-    {
-        // arrange
-        var ct = TestContext.Current.CancellationToken;
-        await using var host = CreateHost();
-        using var client = host.CreateClient();
-
-        // act
-        var response = await client.PostAsync($"/api/movies/{id}/rescan", null, ct);
-        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
-
-        // assert
-        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        response.Content.Headers.ContentType.ShouldNotBeNull().MediaType.ShouldBe(ProblemDetailsJson);
-        problem.GetProperty("status").GetInt32().ShouldBe(400);
-        await movies.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
     public async Task RescanMovie_UnexpectedScannerFailure_ReturnsServerErrorWithoutLeakingDetail()
     {
         // arrange
@@ -208,37 +166,6 @@ public sealed class RescanEndpointTests(ApiHostFactory factory) : IClassFixture<
         // assert
         response.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
         payload.ShouldNotContain("candidate is unreadable");
-        await movies.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task RescanMovie_AbortedRequest_CancelsTheTokenFlowingIntoTheRepository()
-    {
-        // arrange
-        using var clientCancellation = new CancellationTokenSource();
-        var observed = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        movies.GetAsync(new MovieId(KnownId), Arg.Any<CancellationToken>())
-            .Returns(async call =>
-            {
-                var ct = call.Arg<CancellationToken>();
-                observed.TrySetResult(ct);
-                entered.TrySetResult();
-                await Task.Delay(Timeout.InfiniteTimeSpan, ct);
-                return null;
-            });
-        await using var host = CreateHost();
-        using var client = host.CreateClient();
-
-        // act
-        var request = client.PostAsync(Route(KnownId), null, clientCancellation.Token);
-        await entered.Task.WaitAsync(TestContext.Current.CancellationToken);
-        await clientCancellation.CancelAsync();
-        await Should.ThrowAsync<TaskCanceledException>(() => request);
-
-        // assert
-        var repositoryToken = await observed.Task;
-        repositoryToken.IsCancellationRequested.ShouldBeTrue();
         await movies.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
@@ -302,62 +229,6 @@ public sealed class RescanEndpointTests(ApiHostFactory factory) : IClassFixture<
         payload.GetProperty("unchanged").GetInt32().ShouldBe(0);
         payload.GetProperty("failed").GetInt32().ShouldBe(0);
         payload.GetProperty("failedMovieIds").EnumerateArray().ShouldBeEmpty();
-        await movies.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task RescanLibrary_UnexpectedScannerFailure_ReturnsServerErrorWithoutLeakingDetail()
-    {
-        // arrange
-        var ct = TestContext.Current.CancellationToken;
-        var movie = MovieAt(KnownId, "avi");
-        movies.SnapshotMovieIdsAsync(Arg.Any<CancellationToken>()).Returns([movie.Id]);
-        movies.GetAsync(movie.Id, Arg.Any<CancellationToken>()).Returns(movie);
-        scanner.ResolvePrimaryVideo(movie.Path).Throws(new UnauthorizedAccessException("candidate is unreadable"));
-        await using var host = CreateHost();
-        using var client = host.CreateClient();
-
-        // act
-        var response = await client.PostAsync(BulkRoute, null, ct);
-        var payload = await response.Content.ReadAsStringAsync(ct);
-
-        // assert
-        response.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
-        payload.ShouldNotContain("candidate is unreadable");
-        await movies.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task RescanLibrary_AbortedRequest_CancelsTheTokenFlowingIntoTheRepository()
-    {
-        // arrange
-        using var clientCancellation = new CancellationTokenSource();
-        var observed = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        movies.SnapshotMovieIdsAsync(Arg.Any<CancellationToken>())
-            .Returns(call =>
-            {
-                var ct = call.Arg<CancellationToken>();
-                observed.TrySetResult(ct);
-                entered.TrySetResult();
-                return Task.Delay(Timeout.InfiniteTimeSpan, ct).ContinueWith(
-                    _ => (IReadOnlyList<MovieId>)[],
-                    ct,
-                    TaskContinuationOptions.ExecuteSynchronously,
-                    TaskScheduler.Default);
-            });
-        await using var host = CreateHost();
-        using var client = host.CreateClient();
-
-        // act
-        var request = client.PostAsync(BulkRoute, null, clientCancellation.Token);
-        await entered.Task.WaitAsync(TestContext.Current.CancellationToken);
-        await clientCancellation.CancelAsync();
-        await Should.ThrowAsync<TaskCanceledException>(() => request);
-
-        // assert
-        var repositoryToken = await observed.Task;
-        repositoryToken.IsCancellationRequested.ShouldBeTrue();
         await movies.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 

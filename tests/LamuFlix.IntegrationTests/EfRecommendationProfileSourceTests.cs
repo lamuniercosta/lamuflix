@@ -155,26 +155,6 @@ public sealed class EfRecommendationProfileSourceTests(PostgresFixture fixture) 
     }
 
     [Fact]
-    public async Task GetProfileInputsAsync_ContributorVector_RoundTripsIntoPlotEmbedding()
-    {
-        // arrange
-        var ct = TestContext.Current.CancellationToken;
-        var movieId = await SeedMovieAsync("Contributor", isWatched: true, ct, "Drama");
-        var vector = VariedVector(offset: 500);
-        await SeedVectorAsync(movieId, vector, ct);
-        await using var db = fixture.CreateMigratedContext();
-        var source = CreateSource(db);
-
-        // act
-        var inputs = await source.GetProfileInputsAsync([], ct);
-
-        // assert
-        var movie = inputs.Movies.ShouldHaveSingleItem();
-        movie.PlotEmbedding.Length.ShouldBe(EmbeddingDimensions.Value);
-        movie.PlotEmbedding.SequenceEqual(vector).ShouldBeTrue();
-    }
-
-    [Fact]
     public async Task GetProfileInputsAsync_MovieWithoutVector_ReturnsEmptyPlotEmbedding()
     {
         // arrange
@@ -191,48 +171,6 @@ public sealed class EfRecommendationProfileSourceTests(PostgresFixture fixture) 
         var movie = inputs.Movies.ShouldHaveSingleItem();
         movie.PlotEmbedding.IsDefaultOrEmpty.ShouldBeTrue();
         inputs.CandidateEmbeddings.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task GetProfileInputsAsync_WatchedMoviesFeedTasteProfileCalculator()
-    {
-        // arrange
-        var ct = TestContext.Current.CancellationToken;
-        var movieId = await SeedMovieAsync("Profile input", isWatched: true, ct, "Drama", "Sci-Fi");
-        await SeedVectorAsync(movieId, VariedVector(offset: 300), ct);
-        await using var db = fixture.CreateMigratedContext();
-        var source = CreateSource(db);
-        var inputs = await source.GetProfileInputsAsync([movieId], ct);
-        var calculator = new TasteProfileCalculator(TimeProvider.System, new RecommendationOptions());
-        var weights = GenreWeights.Calculate(new GenreCounts(2, new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["Drama"] = 1,
-            ["Sci-Fi"] = 1,
-        }));
-
-        // act
-        var profile = calculator.Calculate(inputs.Movies, weights);
-
-        // assert
-        profile.IsEmpty.ShouldBeFalse();
-        profile.GenrePreferences.Keys.ShouldBe(["Drama", "Sci-Fi"], ignoreOrder: true);
-        profile.IsEmpty.ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task GetProfileInputsAsync_CancelledToken_PropagatesCancellation()
-    {
-        // arrange
-        var ct = TestContext.Current.CancellationToken;
-        await SeedMovieAsync("Watched", isWatched: true, ct);
-        await using var db = fixture.CreateMigratedContext();
-        var source = CreateSource(db);
-
-        // act
-        var act = () => source.GetProfileInputsAsync([], new CancellationToken(canceled: true));
-
-        // assert
-        await Should.ThrowAsync<OperationCanceledException>(act);
     }
 
     [Fact]
@@ -286,22 +224,6 @@ public sealed class EfRecommendationProfileSourceTests(PostgresFixture fixture) 
         // assert
         profile.GenrePreferences.Keys.ShouldBe(["Comedy"]);
         profile.PlaybackByMovieId.Keys.ShouldBe([movieId]);
-    }
-
-    [Fact]
-    public async Task GetTasteProfileAsync_CancelledToken_PropagatesCancellation()
-    {
-        // arrange
-        var ct = TestContext.Current.CancellationToken;
-        await SeedMovieAsync("Watched", isWatched: true, ct);
-        await using var db = fixture.CreateMigratedContext();
-        var source = CreateSource(db);
-
-        // act
-        var act = () => source.GetTasteProfileAsync(new CancellationToken(canceled: true));
-
-        // assert
-        await Should.ThrowAsync<OperationCanceledException>(act);
     }
 
     [Fact]

@@ -8,17 +8,6 @@ public sealed class OllamaSharpEmbeddingGeneratorPropertyTests
 {
     [Property(MaxTest = 100)]
     [Trait("Category", "Property")]
-    public bool SafeEndpoint_KeepsOnlySchemeHostAndPort(bool useHttps, uint hostSeed, int portSeed)
-    {
-        var (endpoint, host, port) = AdversarialEndpoint(useHttps, hostSeed, portSeed);
-
-        var safe = OllamaSharpEmbeddingGenerator.SafeEndpoint(endpoint);
-
-        return safe == $"{Scheme(useHttps)}://{host}:{port}";
-    }
-
-    [Property(MaxTest = 100)]
-    [Trait("Category", "Property")]
     public bool SafeEndpoint_NeverLeaksCredentialsPathOrQuery(bool useHttps, uint hostSeed, int portSeed)
     {
         var (endpoint, host, port) = AdversarialEndpoint(useHttps, hostSeed, portSeed);

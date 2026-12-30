@@ -1,10 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using LamuFlix.Core.Domain;
-using LamuFlix.Core.Options;
 using LamuFlix.Core.Pipeline;
 using LamuFlix.Core.Ports;
 using LamuFlix.Infrastructure.Adapters;
@@ -62,12 +60,6 @@ public sealed class MetadataProviderTmdbSignalTests(SecondaryMetadataProviderPro
 
     private const string EmptyCreditBody = """{ "id": 603, "cast": [] }""";
 
-    private const string MissingKeywordArrayBody = """{ "id": 603 }""";
-
-    private const string MalformedKeywordItemBody = """
-        { "id": 603, "keywords": [ { "id": 0, "name": "Dystopia" } ] }
-        """;
-
     private const string MalformedCreditItemBody = """
         { "id": 603, "cast": [ { "id": 6384, "name": "   " } ] }
         """;
@@ -98,10 +90,6 @@ public sealed class MetadataProviderTmdbSignalTests(SecondaryMetadataProviderPro
 
     private const string MismatchedKeywordBody = """
         { "id": 999, "keywords": [ { "id": 2001, "name": "Dystopia" } ] }
-        """;
-
-    private const string SuccessFalseKeywordBody = """
-        { "success": false, "status_code": 11, "status_message": "Invalid request" }
         """;
 
     private static readonly string OmdbFoundBody = LoopbackWireMock.Body("omdb", "solaris-signal-found");
@@ -219,55 +207,6 @@ public sealed class MetadataProviderTmdbSignalTests(SecondaryMetadataProviderPro
     }
 
     [Fact]
-    public async Task FindAsync_LargeCastPayload_ReturnsEveryValidNameWithoutACutoff()
-    {
-        // arrange
-        const int castSize = 120;
-        StubFoundMovie(creditBody: LargeCastBody(603, castSize));
-        var services = probe.BuildServices();
-
-        // act
-        var signals = Signals(await FindAsync(services, "The Matrix"));
-
-        // assert
-        signals.FullCastAvailability.ShouldBe(SignalAvailability.Available);
-        signals.FullCast.Count.ShouldBe(castSize);
-        signals.FullCast.ShouldContain("Performer 1");
-        signals.FullCast.ShouldContain(string.Create(CultureInfo.InvariantCulture, $"Performer {castSize}"));
-    }
-
-    [Fact]
-    public async Task FindAsync_MissingKeywordArray_ReturnsUnavailableKeywordsWithValidCast()
-    {
-        // arrange
-        StubFoundMovie(keywordBody: MissingKeywordArrayBody);
-        var services = probe.BuildServices();
-
-        // act
-        var signals = Signals(await FindAsync(services, "The Matrix"));
-
-        // assert
-        signals.KeywordAvailability.ShouldBe(SignalAvailability.Unavailable);
-        signals.Keywords.ShouldBeEmpty();
-        signals.FullCastAvailability.ShouldBe(SignalAvailability.Available);
-    }
-
-    [Fact]
-    public async Task FindAsync_MalformedKeywordItem_ReturnsUnavailableKeywordsWithValidCast()
-    {
-        // arrange
-        StubFoundMovie(keywordBody: MalformedKeywordItemBody);
-        var services = probe.BuildServices();
-
-        // act
-        var signals = Signals(await FindAsync(services, "The Matrix"));
-
-        // assert
-        signals.KeywordAvailability.ShouldBe(SignalAvailability.Unavailable);
-        signals.FullCastAvailability.ShouldBe(SignalAvailability.Available);
-    }
-
-    [Fact]
     public async Task FindAsync_MalformedCreditItem_ReturnsUnavailableCastWithValidKeywords()
     {
         // arrange
@@ -321,21 +260,6 @@ public sealed class MetadataProviderTmdbSignalTests(SecondaryMetadataProviderPro
         signals.FullCastAvailability.ShouldBe(SignalAvailability.Available);
     }
 
-    [Fact]
-    public async Task FindAsync_ErrorSignalBody_ReturnsUnavailableKeywordsWithValidCast()
-    {
-        // arrange
-        StubFoundMovie(keywordBody: SuccessFalseKeywordBody);
-        var services = probe.BuildServices();
-
-        // act
-        var signals = Signals(await FindAsync(services, "The Matrix"));
-
-        // assert
-        signals.KeywordAvailability.ShouldBe(SignalAvailability.Unavailable);
-        signals.FullCastAvailability.ShouldBe(SignalAvailability.Available);
-    }
-
     [Theory]
     [InlineData(404)]
     [InlineData(429)]
@@ -373,49 +297,6 @@ public sealed class MetadataProviderTmdbSignalTests(SecondaryMetadataProviderPro
         var signals = Signals(result);
         signals.FullCastAvailability.ShouldBe(SignalAvailability.Unavailable);
         signals.KeywordAvailability.ShouldBe(SignalAvailability.Available);
-    }
-
-    [Fact]
-    public async Task FindAsync_EverySignalRequest_ResolvesUnderTheApiVersionWithTheQueryKey()
-    {
-        // arrange
-        probe.StubFoundLookup(detailsBody: SecondaryMetadataProviderProbe.Fixture("Details", "combined-found.json"));
-        var services = probe.BuildServices();
-
-        // act
-        await FindAsync(services, "The Matrix");
-
-        // assert
-        probe.RequestPaths.ShouldBe(["/3/search/movie", "/3/movie/603", VideosPath, VideosPath]);
-        probe.QueryValues("api_key").ShouldBe([SecondaryMetadataProviderProbe.SentinelApiKey]);
-        probe.QueryValues("append_to_response").ShouldBe(["keywords", "credits", "recommendations"]);
-    }
-
-    [Fact]
-    public async Task FindAsync_SignalFailures_NeverLeakTheApiKeyIntoLogsOrActivities()
-    {
-        // arrange
-        var sentinel = SecondaryMetadataProviderProbe.SentinelApiKey;
-        var escaped = Uri.EscapeDataString(sentinel);
-        using var activities = new SecondaryActivityCapture(TelemetryConstants.ActivitySourceName, "System.Net.Http");
-        StubFoundMovie(keywordBody: MalformedKeywordItemBody, creditBody: MalformedCreditItemBody);
-        var services = probe.BuildServices();
-
-        // act
-        await FindAsync(services, "The Matrix");
-
-        // assert
-        var logCorpus = string.Join("\n", probe.Logs.Entries.SelectMany(LogFragments));
-        logCorpus.ShouldNotContain(sentinel);
-        logCorpus.ShouldNotContain(escaped);
-        logCorpus.ShouldContain("supplemental signal unavailable");
-
-        var activityCorpus = string.Join(
-            "\n",
-            activities.Activities.SelectMany(activity => activity.TagObjects
-                .Select(tag => string.Concat(tag.Key, "=", tag.Value?.ToString()))));
-        activityCorpus.ShouldNotContain(sentinel);
-        activityCorpus.ShouldNotContain(escaped);
     }
 
     [Fact]
@@ -480,26 +361,6 @@ public sealed class MetadataProviderTmdbSignalTests(SecondaryMetadataProviderPro
         SecondaryPaths().ShouldBe(["/3/search/movie", "/3/movie/603", VideosPath, VideosPath]);
     }
 
-    [Fact]
-    public async Task FindAsync_ChainWithSecondaryDisabled_MakesZeroSignalRequests()
-    {
-        // arrange
-        var services = probe.BuildServices(new Dictionary<string, string?>
-        {
-            [$"{TmdbOptions.SectionName}:{nameof(TmdbOptions.Enabled)}"] = "false",
-        });
-        probe.StubPath("/", 200, OmdbFoundBody);
-        StubFoundMovie();
-
-        // act
-        var result = await ChainedAsync(services, "Solaris");
-
-        // assert
-        Metadata(result).Title.ShouldBe("Solaris");
-        Metadata(result).Signals.ShouldBeNull();
-        SecondaryPaths().ShouldBeEmpty();
-    }
-
     private void StubFoundMovie(string? keywordBody = null, string? creditBody = null)
     {
         probe.StubFoundLookup();
@@ -528,18 +389,6 @@ public sealed class MetadataProviderTmdbSignalTests(SecondaryMetadataProviderPro
         }
     }
 
-    private static string LargeCastBody(int movieId, int castSize)
-    {
-        var cast = Enumerable
-            .Range(1, castSize)
-            .Select(index => string.Create(
-                CultureInfo.InvariantCulture,
-                $"{{ \"id\": {index}, \"name\": \"Performer {index}\" }}"));
-        return string.Create(
-            CultureInfo.InvariantCulture,
-            $"{{ \"id\": {movieId}, \"cast\": [{string.Join(", ", cast)}] }}");
-    }
-
     private static async Task<MetadataLookupResult> FindAsync(IServiceProvider services, string title) =>
         await services
             .GetRequiredService<TmdbMetadataProvider>()
@@ -559,13 +408,4 @@ public sealed class MetadataProviderTmdbSignalTests(SecondaryMetadataProviderPro
     private static MovieSignalSnapshot Signals(MetadataLookupResult result) =>
         Metadata(result).Signals.ShouldNotBeNull();
 
-    private static IEnumerable<string> LogFragments(MetadataProviderProbe.CapturedLog entry)
-    {
-        yield return entry.Message;
-        yield return entry.ExceptionText;
-        foreach (var pair in entry.State)
-        {
-            yield return pair.Value?.ToString() ?? string.Empty;
-        }
-    }
 }

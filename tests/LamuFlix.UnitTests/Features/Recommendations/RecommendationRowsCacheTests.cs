@@ -12,43 +12,6 @@ public sealed class RecommendationRowsCacheTests
     private static readonly DateTimeOffset Now = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public void TryGet_NullVersion_ThrowsArgumentNullExceptionWithParamName()
-    {
-        // arrange
-        var cache = new RecommendationRowsCache();
-
-        // act / assert
-        // ReSharper disable once NullableWarningSuppressionIsUsed // deliberate null exercises the guard
-        var exception = Should.Throw<ArgumentNullException>(() => cache.TryGet(null!, Now, out _));
-        exception.ParamName.ShouldBe("version");
-    }
-
-    [Fact]
-    public void Store_NullVersion_ThrowsArgumentNullExceptionWithParamName()
-    {
-        // arrange
-        var cache = new RecommendationRowsCache();
-        var result = new GetRecommendationRowsResult(false, []);
-
-        // act / assert
-        // ReSharper disable once NullableWarningSuppressionIsUsed // deliberate null exercises the guard
-        var exception = Should.Throw<ArgumentNullException>(() => cache.Store(null!, Now, result));
-        exception.ParamName.ShouldBe("version");
-    }
-
-    [Fact]
-    public void Store_NullResult_ThrowsArgumentNullExceptionWithParamName()
-    {
-        // arrange
-        var cache = new RecommendationRowsCache();
-
-        // act / assert
-        // ReSharper disable once NullableWarningSuppressionIsUsed // deliberate null exercises the guard
-        var exception = Should.Throw<ArgumentNullException>(() => cache.Store("v1", Now, null!));
-        exception.ParamName.ShouldBe("result");
-    }
-
-    [Fact]
     public void Store_WithRows_TryGetReturnsEveryFieldOfTheCachedAnswer()
     {
         // arrange

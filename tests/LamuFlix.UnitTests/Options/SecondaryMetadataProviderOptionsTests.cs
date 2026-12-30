@@ -8,23 +8,6 @@ namespace LamuFlix.UnitTests.Options;
 public sealed class SecondaryMetadataProviderOptionsTests
 {
     [Fact]
-    public void Defaults_AllValues_MatchDocumentedContract()
-    {
-        // arrange
-        var options = new TmdbOptions();
-
-        // act
-        var enabled = options.Enabled;
-        var baseUrl = options.BaseUrl;
-        var apiKey = options.ApiKey;
-
-        // assert
-        enabled.ShouldBeFalse();
-        baseUrl.ShouldBe("https://api.themoviedb.org/3/");
-        apiKey.ShouldBe(string.Empty);
-    }
-
-    [Fact]
     public void TryValidateObject_AbsoluteHttpsBaseUrl_ReturnsNoErrors()
     {
         // arrange

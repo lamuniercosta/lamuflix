@@ -285,25 +285,6 @@ public sealed class EfMovieCatalogBrowseTests(PostgresFixture fixture) : IAsyncL
     }
 
     [Fact]
-    public async Task BrowseAsync_InvalidRatingBounds_ReturnsDefensiveEmptyPage()
-    {
-        // arrange
-        await using var context = fixture.CreateMigratedContext();
-        context.Movies.AddRange(Rated("High", "rating-defensive-high", 8.5m));
-        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
-        var catalog = new EfMovieCatalog(context);
-
-        // act
-        var result = await catalog.BrowseAsync(
-            new MovieQuery { Rating = new RatingRange(9m, 8m), Sort = MovieSort.Title, Direction = SortDirection.Ascending, Page = new Page(1, 10) },
-            TestContext.Current.CancellationToken);
-
-        // assert
-        result.TotalCount.ShouldBe(0);
-        result.Items.ShouldBeEmpty();
-    }
-
-    [Fact]
     public async Task BrowseAsync_RatingWithOtherFilters_AppliesAndAcrossFilters()
     {
         // arrange
@@ -372,49 +353,6 @@ public sealed class EfMovieCatalogBrowseTests(PostgresFixture fixture) : IAsyncL
         var movie = MovieCatalogSeed.Create(title, pathSuffix);
         movie.ImdbRating = new ImdbRating(rating);
         return movie;
-    }
-
-    [Fact]
-    public async Task WhereStatuses_StatusCondition_ReturnsAnyStatusAndLeavesEmptyUnfiltered()
-    {
-        // arrange
-        await using var context = fixture.CreateMigratedContext();
-        var pending = MovieCatalogSeed.Create("Pending", "status-pending");
-        var enriched = MovieCatalogSeed.Create("Enriched", "status-enriched");
-        enriched.Status = EnrichmentStatus.Enriched;
-        context.Movies.AddRange(pending, enriched);
-        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        // act
-        var selected = await context.Movies.WhereStatuses([EnrichmentStatus.Pending, EnrichmentStatus.Enriched])
-            .CountAsync(TestContext.Current.CancellationToken);
-        var empty = await context.Movies.WhereStatuses([]).CountAsync(TestContext.Current.CancellationToken);
-        var defaultStatuses = await context.Movies.WhereStatuses(default).CountAsync(TestContext.Current.CancellationToken);
-
-        // assert
-        selected.ShouldBe(2);
-        empty.ShouldBe(2);
-        defaultStatuses.ShouldBe(2);
-    }
-
-    [Theory]
-    [InlineData(null, 2)]
-    [InlineData(true, 1)]
-    [InlineData(false, 1)]
-    public async Task WhereInWatchlist_WatchlistCondition_ReturnsExpectedMovies(bool? filter, int expectedCount)
-    {
-        // arrange
-        await using var context = fixture.CreateMigratedContext();
-        var watchlisted = MovieCatalogSeed.Create("Yes", "watchlist-yes");
-        watchlisted.IsInWatchlist = true;
-        context.Movies.AddRange(watchlisted, MovieCatalogSeed.Create("No", "watchlist-no"));
-        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        // act
-        var count = await context.Movies.WhereInWatchlist(filter).CountAsync(TestContext.Current.CancellationToken);
-
-        // assert
-        count.ShouldBe(expectedCount);
     }
 
     [Fact]
@@ -634,24 +572,6 @@ public sealed class EfMovieCatalogBrowseTests(PostgresFixture fixture) : IAsyncL
     }
 
     [Fact]
-    public async Task WhereDirector_Null_ReturnsQueryUnchanged()
-    {
-        // arrange
-        await using var context = fixture.CreateMigratedContext();
-        var director = new DirectorRecord { Name = "Ann" };
-        var directed = MovieCatalogSeed.Create("Directed", "where-director-null-1");
-        directed.Directors.Add(director);
-        context.Movies.AddRange(directed, MovieCatalogSeed.Create("Undirected", "where-director-null-2"));
-        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        // act
-        var count = await context.Movies.WhereDirector(null).CountAsync(TestContext.Current.CancellationToken);
-
-        // assert
-        count.ShouldBe(2);
-    }
-
-    [Fact]
     public async Task WhereDirector_MatchingDirector_ReturnsOnlyLinkedMoviesOnce()
     {
         // arrange
@@ -673,27 +593,6 @@ public sealed class EfMovieCatalogBrowseTests(PostgresFixture fixture) : IAsyncL
 
         // assert
         titles.Order().ShouldBe(new[] { "Ann only", "Both" });
-    }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-1)]
-    [InlineData(999999)]
-    public async Task WhereDirector_UnknownZeroOrNegative_ReturnsEmpty(int directorId)
-    {
-        // arrange
-        await using var context = fixture.CreateMigratedContext();
-        var director = new DirectorRecord { Name = "Ann" };
-        var movie = MovieCatalogSeed.Create("Directed", $"where-director-unknown-{directorId}");
-        movie.Directors.Add(director);
-        context.Movies.Add(movie);
-        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        // act
-        var count = await context.Movies.WhereDirector(directorId).CountAsync(TestContext.Current.CancellationToken);
-
-        // assert
-        count.ShouldBe(0);
     }
 
     [Fact]

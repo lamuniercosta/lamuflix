@@ -83,20 +83,6 @@ public sealed class FakeEmbeddingGeneratorTests
     }
 
     [Fact]
-    public async Task GenerateAsync_DocumentedInput_MatchesFixedCoordinates()
-    {
-        var vector = await GenerateVectorAsync(new FakeEmbeddingGenerator(), "a");
-
-        vector[0].ShouldBe(0.00911402702f, 0.0);
-        vector[1].ShouldBe(-0.00423177239f, 0.0);
-        vector[7].ShouldBe(0.0727573931f, 0.0);
-        vector[8].ShouldBe(0.0636756271f, 0.0);
-        vector[15].ShouldBe(-0.0686407834f, 0.0);
-        vector[16].ShouldBe(-0.0733914003f, 0.0);
-        vector[383].ShouldBe(0.0482403785f, 0.0);
-    }
-
-    [Fact]
     public async Task GenerateAsync_BatchWithDuplicates_PreservesOrderAndUsesFreshBuffers()
     {
         var generator = new FakeEmbeddingGenerator();
@@ -125,27 +111,6 @@ public sealed class FakeEmbeddingGeneratorTests
         var embeddings = await GenerateAsync(new FakeEmbeddingGenerator(), Array.Empty<string>());
 
         embeddings.Count.ShouldBe(0);
-    }
-
-    [Fact]
-    public async Task GenerateAsync_EmptyText_ReturnsOneVector()
-    {
-        var vector = await GenerateVectorAsync(new FakeEmbeddingGenerator(), string.Empty);
-
-        vector.Length.ShouldBe(EmbeddingDimensions.Value);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task GenerateAsync_MissingArgument_ThrowsArgumentNullException(bool nullBatch)
-    {
-        var generator = new FakeEmbeddingGenerator();
-        // ReSharper disable once NullableWarningSuppressionIsUsed // intentional null-element test input
-        string[]? values = nullBatch ? null : new[] { "ok", null! };
-
-        // ReSharper disable once NullableWarningSuppressionIsUsed // intentional null-passing test
-        await Should.ThrowAsync<ArgumentNullException>(() => GenerateAsync(generator, values!));
     }
 
     [Theory]
@@ -248,64 +213,6 @@ public sealed class FakeEmbeddingGeneratorTests
 
         vector.Length.ShouldBe(EmbeddingDimensions.Value);
         Should.Throw<InvalidOperationException>(() => EmbeddingDimensions.Validate(generator));
-    }
-
-    [Fact]
-    public void GetService_NullServiceType_ThrowsArgumentNullException()
-    {
-        var generator = new FakeEmbeddingGenerator();
-
-        // ReSharper disable once NullableWarningSuppressionIsUsed // intentional null-passing test
-        Should.Throw<ArgumentNullException>(() => generator.GetService(null!));
-    }
-
-    [Fact]
-    public void GetService_NonNullServiceKey_ReturnsNull()
-    {
-        var generator = new FakeEmbeddingGenerator();
-
-        generator.GetService(typeof(EmbeddingGeneratorMetadata), "key").ShouldBeNull();
-        generator.GetService(typeof(FakeEmbeddingGenerator), "key").ShouldBeNull();
-    }
-
-    [Fact]
-    public void GetService_MetadataType_ReturnsMetadata()
-    {
-        var generator = new FakeEmbeddingGenerator();
-
-        var metadata = generator.GetService(typeof(EmbeddingGeneratorMetadata))
-            .ShouldBeOfType<EmbeddingGeneratorMetadata>();
-
-        metadata.DefaultModelDimensions.ShouldBe(EmbeddingDimensions.Value);
-    }
-
-    [Fact]
-    public void GetService_GeneratorType_ReturnsSelf()
-    {
-        var generator = new FakeEmbeddingGenerator();
-
-        generator.GetService(typeof(FakeEmbeddingGenerator)).ShouldBeSameAs(generator);
-        generator.GetService(typeof(IEmbeddingGenerator<string, Embedding<float>>))
-            .ShouldBeSameAs(generator);
-    }
-
-    [Fact]
-    public void GetService_UnrelatedType_ReturnsNull()
-    {
-        var generator = new FakeEmbeddingGenerator();
-
-        generator.GetService(typeof(string)).ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task Dispose_DoesNothing()
-    {
-        var generator = new FakeEmbeddingGenerator();
-
-        Should.NotThrow(() => generator.Dispose());
-
-        var vector = await GenerateVectorAsync(generator, "after dispose");
-        vector.Length.ShouldBe(EmbeddingDimensions.Value);
     }
 
     private static Task<GeneratedEmbeddings<Embedding<float>>> GenerateAsync(

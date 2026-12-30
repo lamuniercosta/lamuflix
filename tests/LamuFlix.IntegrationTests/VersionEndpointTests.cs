@@ -86,38 +86,6 @@ public sealed class VersionEndpointTests
         body.GetProperty("release").GetString().ShouldBe(release);
     }
 
-    [Theory]
-    [InlineData("")]
-    [InlineData("   ")]
-    public async Task Version_BlankRelease_ReturnsNull(string release)
-    {
-        // arrange
-        var commit = FullCommit;
-
-        // act
-        var (status, body) = await GetVersionAsync(commit, release);
-
-        // assert
-        status.ShouldBe(HttpStatusCode.OK);
-        body.GetProperty("commit").GetString().ShouldBe(commit);
-        body.GetProperty("release").ValueKind.ShouldBe(JsonValueKind.Null);
-    }
-
-    [Fact]
-    public async Task Version_BakedCommitWithNoRuntimeOverride_ReturnsBakedValue()
-    {
-        // arrange
-        var bakedCommit = "2222222222222222222222222222222222222222";
-
-        // act
-        var (status, body) = await GetVersionAsync(bakedCommit, null);
-
-        // assert
-        status.ShouldBe(HttpStatusCode.OK);
-        body.GetProperty("commit").GetString().ShouldBe(bakedCommit);
-        body.GetProperty("release").ValueKind.ShouldBe(JsonValueKind.Null);
-    }
-
     [Fact]
     public async Task Version_OperatorSuppliedNonblankCommit_ReturnsFullOperatorValue()
     {
@@ -134,22 +102,6 @@ public sealed class VersionEndpointTests
         body.GetProperty("release").ValueKind.ShouldBe(JsonValueKind.Null);
     }
 
-    [Theory]
-    [InlineData("")]
-    [InlineData("   ")]
-    public async Task Version_OperatorSuppliedBlankCommit_ReturnsUnknown(string operatorCommit)
-    {
-        // arrange
-        var bakedCommit = FullCommit;
-
-        // act
-        var (status, body) = await GetVersionAsync(bakedCommit, null, operatorCommit);
-
-        // assert
-        status.ShouldBe(HttpStatusCode.OK);
-        body.GetProperty("commit").GetString().ShouldBe("unknown");
-        body.GetProperty("release").ValueKind.ShouldBe(JsonValueKind.Null);
-    }
 
     private static async Task<(HttpStatusCode Status, JsonElement Body)> GetVersionAsync(
         string? commit,

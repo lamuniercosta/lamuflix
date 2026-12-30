@@ -14,8 +14,7 @@ using Shouldly;
 
 namespace LamuFlix.IntegrationTests;
 
-[Collection(nameof(PostgresCollection))]
-public sealed class EfMovieRepositoryDeferralTests(PostgresFixture fixture) : IAsyncLifetime
+public sealed class EfMovieRepositoryDeferralTests(PostgresFixture fixture) : IAsyncLifetime, IClassFixture<PostgresFixture>
 {
     private static readonly DateTimeOffset Now = new(2026, 9, 30, 12, 0, 0, TimeSpan.Zero);
     private static readonly TimeSpan ClaimLease = TimeSpan.FromMinutes(5);

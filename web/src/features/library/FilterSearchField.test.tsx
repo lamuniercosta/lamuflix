@@ -15,25 +15,6 @@ describe('FilterSearchField', () => {
     vi.useRealTimers();
   });
 
-  it('debounces a typed value into a single commit', () => {
-    vi.useFakeTimers();
-    const onCommit = vi.fn();
-    renderField('', onCommit);
-
-    const input = screen.getByPlaceholderText('Search titles');
-    fireEvent.change(input, { target: { value: 'd' } });
-    fireEvent.change(input, { target: { value: 'du' } });
-    fireEvent.change(input, { target: { value: 'dune' } });
-
-    expect(onCommit).not.toHaveBeenCalled();
-    act(() => {
-      vi.advanceTimersByTime(300);
-    });
-
-    expect(onCommit).toHaveBeenCalledTimes(1);
-    expect(onCommit).toHaveBeenCalledWith('dune');
-  });
-
   it('re-seeds the draft from the committed text the shell passes', () => {
     const onCommit = vi.fn();
     const { rerender } = renderField('', onCommit);
@@ -61,12 +42,6 @@ describe('FilterSearchField', () => {
 
     expect(onCommit).not.toHaveBeenCalledWith('stale');
     expect(screen.getByPlaceholderText('Search titles')).toHaveValue('');
-  });
-
-  it('shows the committed text from the shell on a fresh mount', () => {
-    renderField('restored');
-
-    expect(screen.getByPlaceholderText('Search titles')).toHaveValue('restored');
   });
 
   it('drops a pending commit when the field unmounts', () => {

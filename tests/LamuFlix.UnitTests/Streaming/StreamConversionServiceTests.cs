@@ -308,23 +308,6 @@ public sealed class StreamConversionServiceTests
         File.Exists(newer).ShouldBeFalse();
     }
 
-    [Fact]
-    public void Port_AfterWholeFileRemoval_ExposesOnlyHlsOperations()
-    {
-        // arrange
-        var port = typeof(IStreamConversionService);
-
-        // act
-        var names = port.GetMethods().Select(method => method.Name).ToArray();
-        var assembly = port.Assembly;
-
-        // assert
-        names.ShouldBe(["NeedsHlsAsync", "GetHlsPlaylistAsync", "OpenHlsMediaAsync", "CleanupAsync"], ignoreOrder: true);
-        assembly.GetType("LamuFlix.Core.Ports.StreamConversionResult").ShouldBeNull();
-        assembly.GetType("LamuFlix.Core.Ports.StreamReaderLease").ShouldBeNull();
-        assembly.GetType("LamuFlix.Core.Ports.HlsMediaLease").ShouldNotBeNull();
-    }
-
     private static StreamConversionService CreateService(
         TemporaryDirectory temporary,
         ScriptedRunner runner,

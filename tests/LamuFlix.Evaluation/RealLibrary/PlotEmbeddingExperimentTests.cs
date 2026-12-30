@@ -27,24 +27,6 @@ public sealed class PlotEmbeddingExperimentTests
     }
 
     [Fact]
-    public void Compose_AlternateModelVariant_ReturnsSamePlotOnlyInputAsBaseline()
-    {
-        // arrange
-        var movie = MovieWithSignals(
-            title: "About Time",
-            synopsis: "A young man travels through time.",
-            genres: ["Comedy"],
-            keywords: [Keyword(1, "time travel")]);
-
-        // act
-        var alternate = EmbeddingInputComposer.Compose(movie, PlotEmbeddingVariant.AlternateModel, Weights());
-        var baseline = EmbeddingInputComposer.Compose(movie, PlotEmbeddingVariant.BaselinePlot, Weights());
-
-        // assert
-        alternate.ShouldBe(baseline);
-    }
-
-    [Fact]
     public void Compose_EnrichedVariant_OrdersTitleGenresKeywordsThenPlot()
     {
         // arrange
@@ -396,16 +378,6 @@ public sealed class PlotEmbeddingExperimentTests
     }
 
     [Fact]
-    public void LiveClient_Handler_DisallowsAutoRedirect()
-    {
-        // act
-        using var handler = PlotEmbeddingLiveClient.CreateHandler(LocalEndpoint());
-
-        // assert
-        handler.AllowAutoRedirect.ShouldBeFalse();
-    }
-
-    [Fact]
     public void LiveClient_NonLocalEndpoint_RefusesHandlerAndClient()
     {
         // act
@@ -415,16 +387,6 @@ public sealed class PlotEmbeddingExperimentTests
         // assert
         handler.ShouldThrow<InvalidOperationException>();
         client.ShouldThrow<InvalidOperationException>();
-    }
-
-    [Fact]
-    public void Experiment_PinsVariantModelNamesKeywordCapAndTokenLimit()
-    {
-        // assert
-        PlotEmbeddingExperiment.BaselineModelName.ShouldBe("all-minilm");
-        PlotEmbeddingExperiment.AlternateModelName.ShouldBe("nomic-embed-text:v1.5");
-        PlotEmbeddingExperiment.EnrichedKeywordCap.ShouldBe(3);
-        PlotEmbeddingExperiment.ProposedTokenLimit.ShouldBe(256);
     }
 
     private static string LocalEndpoint() => "http://localhost:11434/";

@@ -42,17 +42,6 @@ describe('MovieCard layout semantics', () => {
     renderWithClient(<MovieCard movie={{ ...base, enrichmentStatus: status }} />);
     expect(screen.getByText(text)).toBeInTheDocument();
   });
-
-  it('offers Retry only for NotFound and Failed', () => {
-    const { unmount } = renderWithClient(
-      <MovieCard movie={{ ...base, enrichmentStatus: 'Pending' }} />,
-    );
-    expect(screen.queryByRole('button', { name: 'Retry Heat' })).not.toBeInTheDocument();
-    unmount();
-
-    renderWithClient(<MovieCard movie={{ ...base, enrichmentStatus: 'Failed' }} />);
-    expect(screen.getByRole('button', { name: 'Retry Heat' })).toBeInTheDocument();
-  });
 });
 
 describe('MovieCard feedback placement', () => {

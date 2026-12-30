@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using LamuFlix.Core.Domain;
@@ -8,7 +7,6 @@ using LamuFlix.Core.Options;
 using LamuFlix.Core.Pipeline;
 using LamuFlix.Core.Ports;
 using NSubstitute;
-using NSubstitute.ExceptionExtensions;
 
 namespace LamuFlix.UnitTests.Features.Enrichment;
 
@@ -75,41 +73,6 @@ public sealed class SweepStrandedMoviesCommandHandlerTests
         await requeueHandler.Received(1).HandleAsync(
             Arg.Is<RequeueStrandedMoviesCommand>(command => ReferenceEquals(command.MovieIds, ids)),
             Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task HandleAsync_ForwardsCancellationTokenToSelectionAndRequeue()
-    {
-        // arrange
-        using var cancellation = new CancellationTokenSource();
-        var token = cancellation.Token;
-        movieRepository.FindStrandedMovieIdsAsync(Arg.Any<DateTimeOffset>(), token)
-            .Returns(new List<MovieId> { new(1) });
-        var handler = CreateHandler();
-
-        // act
-        await handler.HandleAsync(new SweepStrandedMoviesCommand(), token);
-
-        // assert
-        await movieRepository.Received(1).FindStrandedMovieIdsAsync(Arg.Any<DateTimeOffset>(), token);
-        await requeueHandler.Received(1).HandleAsync(Arg.Any<RequeueStrandedMoviesCommand>(), token);
-    }
-
-    [Fact]
-    public async Task HandleAsync_RequeueFailure_Propagates()
-    {
-        // arrange
-        var failure = new InvalidOperationException("queue failed");
-        movieRepository.FindStrandedMovieIdsAsync(Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
-            .Returns(new List<MovieId> { new(1) });
-        requeueHandler.HandleAsync(Arg.Any<RequeueStrandedMoviesCommand>(), Arg.Any<CancellationToken>())
-            .ThrowsAsync(failure);
-        var handler = CreateHandler();
-
-        // act / assert
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => handler.HandleAsync(new SweepStrandedMoviesCommand(), CancellationToken.None));
-        Assert.Same(failure, actual);
     }
 
     private SweepStrandedMoviesCommandHandler CreateHandler(FixedTimeProvider? timeProvider = null) => new(

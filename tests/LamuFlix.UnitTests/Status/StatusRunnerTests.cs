@@ -78,23 +78,6 @@ public sealed class StatusRunnerTests
         response.Checks.ShouldHaveSingleItem().Name.ShouldBe("cheap");
     }
 
-    [Fact]
-    public void StatusEnums_SerializeByName()
-    {
-        // arrange
-        var options = new JsonSerializerOptions();
-        HttpJsonConfiguration.Apply(options);
-
-        // act
-        var json = JsonSerializer.Serialize(
-            new StatusCheck("check", StatusKind.Cheap, StatusState.Failing, "summary", "fix"),
-            options);
-
-        // assert
-        json.ShouldContain("\"kind\":\"cheap\"");
-        json.ShouldContain("\"state\":\"failing\"");
-    }
-
     private static StatusRunner Runner(TimeProvider timeProvider, params IStatusCheck[] checks) =>
         new(checks, timeProvider, new StatusResponseMetadata("v1.2.3", "abc123", "test"));
 

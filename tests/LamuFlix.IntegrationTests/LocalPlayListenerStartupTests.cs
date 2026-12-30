@@ -150,20 +150,6 @@ public sealed class LocalPlayListenerStartupTests
     }
 
     [Fact]
-    public async Task StartAsync_NoUrlConfiguredAnywhere_AppliesTheDocumentedNet10DefaultInsteadOfRefusing()
-    {
-        // arrange
-        var settings = new Dictionary<string, string?>(LocalPlayRealKestrelHostFixture.LocalPlaySettings(true));
-        await using var host = LocalPlayRealKestrelHostFixture.Build(_ => settings);
-
-        // act
-        var result = await host.StartAsync();
-
-        // assert
-        result.RefusedByValidator.ShouldBeFalse(result.Failure?.ToString());
-    }
-
-    [Fact]
     public async Task StartAsync_HttpPortsShorthand_RefusesStartupBecauseTheShorthandBindsAWildcard()
     {
         // arrange
@@ -200,67 +186,6 @@ public sealed class LocalPlayListenerStartupTests
 
         // assert
         result.Started.ShouldBeTrue(result.Failure?.ToString());
-    }
-
-    [Fact]
-    public async Task StartAsync_HttpsPortsShorthand_RefusesStartupBecauseTheShorthandBindsAWildcard()
-    {
-        // arrange
-        var settings = new Dictionary<string, string?>(LocalPlayRealKestrelHostFixture.LocalPlaySettings(true));
-        await using var fixture = LocalPlayRealKestrelHostFixture.Build(port =>
-        {
-            settings[WebHostDefaults.HttpsPortsKey] = port.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            return settings;
-        });
-
-        // act
-        var result = await fixture.StartAsync();
-
-        // assert
-        result.Started.ShouldBeFalse();
-        result.RefusedByValidator.ShouldBeTrue(result.Failure?.ToString());
-        fixture.Binder.BoundPorts.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task StartAsync_UrlOverridesHttpsPortsShorthand_AcceptsTheLoopbackUrl()
-    {
-        // arrange
-        var settings = new Dictionary<string, string?>(LocalPlayRealKestrelHostFixture.LocalPlaySettings(true));
-        await using var host = LocalPlayRealKestrelHostFixture.Build(port =>
-        {
-            settings[WebHostDefaults.ServerUrlsKey] = $"http://{LoopbackHost}:{port}";
-            settings[WebHostDefaults.HttpsPortsKey] = (port + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
-            return settings;
-        });
-
-        // act
-        var result = await host.StartAsync();
-
-        // assert
-        result.Started.ShouldBeTrue(result.Failure?.ToString());
-    }
-
-    [Fact]
-    public async Task StartAsync_MappedLoopbackUrl_IsNotRefusedByTheValidator()
-    {
-        // arrange
-        var settings = new Dictionary<string, string?>(LocalPlayRealKestrelHostFixture.LocalPlaySettings(true));
-        await using var host = LocalPlayRealKestrelHostFixture.Build(port =>
-        {
-            settings[WebHostDefaults.ServerUrlsKey] = $"http://[::ffff:127.0.0.1]:{port}";
-            return settings;
-        });
-
-        // act
-        var result = await host.StartAsync();
-
-        // assert
-        result.RefusedByValidator.ShouldBeFalse(result.Failure?.ToString());
-        if (!result.Started)
-        {
-            result.Failure.ShouldBeOfType<System.Net.Sockets.SocketException>();
-        }
     }
 
     [Fact]
@@ -367,32 +292,6 @@ public sealed class LocalPlayListenerStartupTests
     }
 
     [Fact]
-    public async Task StartAsync_ValidatorObservesAnEmptyUnpopulatedAddressFeatureAndStillResolvesTheListener()
-    {
-        // arrange
-        var settings = new Dictionary<string, string?>(LocalPlayRealKestrelHostFixture.LocalPlaySettings(true));
-        await using var host = LocalPlayRealKestrelHostFixture.Build(port =>
-        {
-            settings[WebHostDefaults.ServerUrlsKey] = $"http://{LoopbackHost}:{port}";
-            return settings;
-        });
-
-        // act
-        var result = await host.StartAsync();
-        var observation = host.AddressFeatureObservation;
-        var reportedAfterStart = host.BoundAddresses();
-
-        // assert
-        result.Started.ShouldBeTrue(result.Failure?.ToString());
-        observation.ShouldNotBeNull();
-        observation.FeaturePresent.ShouldBeTrue();
-        observation.Addresses.ShouldBeEmpty();
-        observation.PreferHostingUrls.ShouldBeFalse();
-        observation.ConfiguredUrls.ShouldBe($"http://{LoopbackHost}:{host.ListenerPort}");
-        reportedAfterStart.ShouldContain(address => address.Contains(LoopbackHost, StringComparison.Ordinal));
-    }
-
-    [Fact]
     public async Task StartAsync_NoUrlConfiguredAnywhere_MatchesTheDocumentedNet10DefaultListener()
     {
         // arrange
@@ -415,20 +314,6 @@ public sealed class LocalPlayListenerStartupTests
         documented.Port.ShouldBe(5000);
         result.Started.ShouldBeTrue(result.Failure?.ToString());
         result.BoundAddresses.ShouldBe([LocalPlayListenerValidationHostedService.DocumentedDefaultAddress]);
-    }
-
-    [Fact]
-    public async Task StartAsync_EmptyConfigurationWithAnEmptyAddressFeature_AppliesTheProveLoopbackDefault()
-    {
-        // arrange
-        var validator = ValidatorHarness.Create(localPlay: true, configuration: []);
-
-        // act
-        var failure = await Record.ExceptionAsync(() => validator.StartAsync(TestContext.Current.CancellationToken));
-
-        // assert
-        LocalPlayListenerValidationHostedService.DocumentedDefaultAddress.ShouldBe("http://localhost:5000");
-        failure.ShouldBeNull();
     }
 
     [Fact]

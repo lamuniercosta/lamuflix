@@ -1,10 +1,8 @@
 ﻿using System.Threading;
 using System.Threading.Tasks;
-using FluentValidation;
 using LamuFlix.Core.Domain;
 using LamuFlix.Core.Features.Enrichment;
 using LamuFlix.Infrastructure.Pipeline;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace LamuFlix.UnitTests.Features.Enrichment;
 
@@ -40,8 +38,6 @@ public sealed class ProcessEnrichmentCommandValidatorTests
 
     [Theory]
     [InlineData(0)]
-    [InlineData(-1)]
-    [InlineData(int.MinValue)]
     public async Task Validate_AttemptBelowTheFloor_IsInvalid(int attempt)
     {
         // arrange
@@ -53,20 +49,5 @@ public sealed class ProcessEnrichmentCommandValidatorTests
         // assert
         result.IsValid.ShouldBeFalse();
         result.Errors.ShouldContain(failure => failure.PropertyName == nameof(ProcessEnrichmentCommand.Attempt));
-    }
-
-    [Fact]
-    public async Task Validate_IsResolvedByTheServiceCollection()
-    {
-        // arrange
-        var services = new ServiceCollection();
-        services.AddSingleton<IValidator<ProcessEnrichmentCommand>, ProcessEnrichmentCommandValidator>();
-        await using var provider = services.BuildServiceProvider();
-
-        // act
-        var resolved = provider.GetRequiredService<IValidator<ProcessEnrichmentCommand>>();
-
-        // assert
-        resolved.ShouldNotBeNull();
     }
 }

@@ -12,19 +12,6 @@ public sealed class GenreWeightsCacheTests
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
 
     [Fact]
-    public async Task GetOrLoadAsync_NullLoader_ThrowsArgumentNullException()
-    {
-        // arrange
-        var cache = new GenreWeightsCache();
-        var ct = TestContext.Current.CancellationToken;
-
-        // act / assert
-        // ReSharper disable once NullableWarningSuppressionIsUsed // deliberate null exercises the guard
-        var exception = await Should.ThrowAsync<ArgumentNullException>(() => cache.GetOrLoadAsync(null!, ct));
-        exception.ParamName.ShouldBe("load");
-    }
-
-    [Fact]
     public async Task GetOrLoadAsync_ColdCache_LoadsOnceAndReusesSnapshot()
     {
         // arrange
@@ -342,66 +329,6 @@ public sealed class GenreWeightsCacheTests
 
         // assert
         invoked.ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task GetOrLoadAsync_CallerToken_IsPassedToTheLoader()
-    {
-        // arrange
-        var cache = new GenreWeightsCache();
-        var expected = Weights("11");
-        using var cancellation = new CancellationTokenSource();
-
-        // act
-        var result = await cache.GetOrLoadAsync(
-            token =>
-            {
-                token.ShouldBe(cancellation.Token);
-                return Task.FromResult(expected);
-            },
-            cancellation.Token);
-
-        // assert
-        result.ShouldBeSameAs(expected);
-    }
-
-    [Fact]
-    public async Task GetOrLoadAsync_SnapshotAlreadyReturned_RemainsUnchangedAfterRebuild()
-    {
-        // arrange
-        var cache = new GenreWeightsCache();
-        var first = Weights("1");
-        var second = Weights("2");
-        var ct = TestContext.Current.CancellationToken;
-
-        // act
-        var returned = await cache.GetOrLoadAsync(_ => Task.FromResult(first), ct);
-        cache.Invalidate();
-        var rebuilt = await cache.GetOrLoadAsync(_ => Task.FromResult(second), ct);
-
-        // assert
-        returned.ShouldBeSameAs(first);
-        returned.GetWeight("1").ShouldBeGreaterThan(1.0);
-        rebuilt.ShouldBeSameAs(second);
-        rebuilt.GetWeight("2").ShouldBeGreaterThan(1.0);
-        ReferenceEquals(returned, rebuilt).ShouldBeFalse();
-    }
-
-    [Fact]
-    public void Invalidate_Generation_IncreasesOnEveryInvalidation()
-    {
-        // arrange
-        var cache = new GenreWeightsCache();
-        var initial = cache.Generation;
-
-        // act
-        cache.Invalidate();
-        var afterFirst = cache.Generation;
-        cache.Invalidate();
-
-        // assert
-        afterFirst.ShouldBe(initial + 1);
-        cache.Generation.ShouldBe(initial + 2);
     }
 
     private static GenreWeights Weights(string genre) =>

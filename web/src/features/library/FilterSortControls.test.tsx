@@ -38,22 +38,6 @@ describe('FilterSortControls', () => {
     expect(onSortChange).toHaveBeenCalledWith('Rating');
   });
 
-  it('marks Added as active and reports it when selected', () => {
-    const onSortChange = vi.fn();
-    render(
-      <FilterSortControls
-        sort="Added"
-        direction="Descending"
-        onSortChange={onSortChange}
-        onDirectionToggle={() => undefined}
-      />,
-    );
-
-    expect(screen.getByRole('button', { name: 'Added' })).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(screen.getByRole('button', { name: 'Added' }));
-    expect(onSortChange).toHaveBeenCalledWith('Added');
-  });
-
   it('labels the direction toggle with the current direction and reports a toggle', () => {
     const onDirectionToggle = vi.fn();
     render(

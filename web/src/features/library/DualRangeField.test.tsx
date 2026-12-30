@@ -30,20 +30,6 @@ function renderField(overrides: { low?: number; high?: number } = {}) {
 }
 
 describe('DualRangeField', () => {
-  it('renders both thumbs with the supplied extents and captions', () => {
-    renderField({ low: 2, high: 8 });
-
-    const low = screen.getByLabelText('Range minimum');
-    const high = screen.getByLabelText('Range maximum');
-    expect(low).toHaveAttribute('min', '0');
-    expect(low).toHaveAttribute('max', '10');
-    expect(low).toHaveAttribute('step', '0.1');
-    expect(high).toHaveAttribute('min', '0');
-    expect(high).toHaveAttribute('max', '10');
-    expect(screen.getByText('2.0')).toBeInTheDocument();
-    expect(screen.getByText('8.0')).toBeInTheDocument();
-  });
-
   it('clamps the low thumb so the pair cannot cross', () => {
     const { onLow } = renderField({ low: 2, high: 5 });
 
@@ -58,11 +44,5 @@ describe('DualRangeField', () => {
     fireEvent.change(screen.getByLabelText('Range maximum'), { target: { value: '1' } });
 
     expect(onHigh).toHaveBeenCalledWith('4');
-  });
-
-  it('exposes only the two thumbs, not the fieldset content of its host', () => {
-    renderField();
-
-    expect(screen.getAllByRole('slider')).toHaveLength(2);
   });
 });

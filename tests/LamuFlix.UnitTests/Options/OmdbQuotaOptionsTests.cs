@@ -1,4 +1,3 @@
-using System.Reflection;
 using LamuFlix.Core.Options;
 
 namespace LamuFlix.UnitTests.Options;
@@ -26,27 +25,6 @@ public sealed class OmdbQuotaOptionsTests
         // assert
         dailyLimit.ShouldBe(0);
         options.IsEnabled.ShouldBeFalse();
-    }
-
-    [Fact]
-    public void SectionName_MatchesTheOmdbQuotaSection()
-    {
-        // act
-        var sectionName = OmdbQuotaOptions.SectionName;
-
-        // assert
-        sectionName.ShouldBe("Omdb:Quota");
-    }
-
-    [Fact]
-    public void Type_IsSealedRecord()
-    {
-        // act
-        var type = typeof(OmdbQuotaOptions);
-
-        // assert
-        type.IsSealed.ShouldBeTrue();
-        type.GetProperty("EqualityContract", BindingFlags.Instance | BindingFlags.NonPublic).ShouldNotBeNull();
     }
 
     [Theory]

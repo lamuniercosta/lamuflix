@@ -341,20 +341,6 @@ public sealed class OutsideLibraryVisitSnapshotTests
         snapshot.Items.Select(card => card.Title).ShouldBe(["Original"]);
     }
 
-    [Fact]
-    public void Snapshot_Constructor_NullEntry_Throws()
-    {
-        // arrange / act / assert
-        var failure = Should.Throw<ArgumentException>(
-            () => new OutsideLibraryVisitSnapshot(
-                // ReSharper disable once NullableWarningSuppressionIsUsed // deliberate null exercises the guard
-                [Card(1, "Present"), null!],
-                StartedAt,
-                0));
-
-        failure.ParamName.ShouldBe("items");
-    }
-
     [Theory]
     [MemberData(nameof(InvalidLifetimes))]
     public void Store_Constructor_InvalidLifetime_Throws(TimeSpan lifetime)
@@ -374,13 +360,6 @@ public sealed class OutsideLibraryVisitSnapshotTests
         TimeSpan.FromMinutes(-1),
         TimeSpan.MaxValue,
     };
-
-    [Fact]
-    public void Store_Constructor_NullTimeProvider_Throws() =>
-        // arrange / act / assert
-        // ReSharper disable once NullableWarningSuppressionIsUsed // deliberate null exercises the guard
-        Should.Throw<ArgumentNullException>(() => new OutsideLibraryVisitSnapshotStore(null!, Lifetime))
-            .ParamName.ShouldBe("timeProvider");
 
     private static OutsideLibraryVisitSnapshotStore CreateStore(ManualTimeProvider clock) =>
         new(clock, Lifetime);

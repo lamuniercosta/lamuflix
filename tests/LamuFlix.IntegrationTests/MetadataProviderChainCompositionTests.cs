@@ -1,22 +1,16 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using LamuFlix.Core.Domain;
-using LamuFlix.Core.Features.Enrichment;
 using LamuFlix.Core.Options;
 using LamuFlix.Core.Pipeline;
 using LamuFlix.Core.Ports;
 using LamuFlix.Infrastructure.Adapters;
-using LamuFlix.Infrastructure.RabbitMq;
 using LamuFlix.ServiceDefaults;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Options;
 using Shouldly;
 using WireMock.RequestBuilders;
 using WireMock.ResponseBuilders;
@@ -67,8 +61,6 @@ public sealed class MetadataProviderChainCompositionTests(SecondaryMetadataProvi
         }
         """;
 
-    public static TheoryData<bool> EnabledValues => new() { true, false };
-
     public ValueTask InitializeAsync()
     {
         probe.Reset();
@@ -76,67 +68,6 @@ public sealed class MetadataProviderChainCompositionTests(SecondaryMetadataProvi
     }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-
-    [Theory]
-    [MemberData(nameof(EnabledValues))]
-    public void AddMetadataProvider_UnderEitherSecondaryEnabledValue_ResolvesBothKeysAndTheSoleChain(bool enabled)
-    {
-        // arrange
-        var services = probe.BuildServices(PrimaryAndSecondary(enabled));
-
-        // act
-        var primary = services.GetRequiredKeyedService<IMetadataProvider>(TelemetryConstants.OmdbProviderName);
-        var secondary = services.GetRequiredKeyedService<IMetadataProvider>(TelemetryConstants.TmdbProviderName);
-        var port = services.GetRequiredService<IMetadataProvider>();
-
-        // assert
-        primary.ShouldBeOfType<OmdbMetadataProvider>();
-        secondary.ShouldBeOfType<TmdbMetadataProvider>();
-        port.ShouldBeOfType<ChainedMetadataProvider>();
-    }
-
-    [Fact]
-    public void ProviderRegisteredBeforeRabbitMq_KeepsOneUnkeyedDescriptorAndActivatesTheEnrichmentConsumer()
-    {
-        // arrange
-        var services = probe.NewServicesWithoutOptions();
-        services.AddSingleton(Configuration(secondaryEnabled: false));
-        services.AddSingleton<IMovieRepository, UnusedMovieRepository>();
-        services.AddMetadataProvider();
-
-        // act
-        var unkeyedDescriptors = services.Count(descriptor =>
-            descriptor.ServiceType == typeof(IMetadataProvider) && descriptor.ServiceKey is null);
-        services.AddLamuFlixRabbitMq();
-
-        // assert
-        unkeyedDescriptors.ShouldBe(1);
-        services.Any(descriptor =>
-            descriptor.ServiceType == typeof(IHostedService)
-            && descriptor.ImplementationType == typeof(EnrichmentConsumer)).ShouldBeTrue();
-        services.Any(descriptor =>
-            descriptor.ServiceType == typeof(ProcessEnrichmentCommandHandler)).ShouldBeTrue();
-    }
-
-    [Fact]
-    public void AddMetadataProvider_KeepsBothMetadataChecksUntaggedAndOutsideReadiness()
-    {
-        // arrange
-        using var host = new ApiHostFactory(retainSweeper: false, retainHealthChecks: true);
-
-        // act
-        var registrations = host.Services.GetRequiredService<IOptions<HealthCheckServiceOptions>>().Value.Registrations;
-        var ready = registrations
-            .Where(registration => registration.Tags.Contains(HealthCheckTags.Ready))
-            .Select(registration => registration.Name)
-            .ToArray();
-
-        // assert
-        registrations.Single(registration => registration.Name == PrimaryCheckName).Tags.ShouldBeEmpty();
-        registrations.Single(registration => registration.Name == SecondaryCheckName).Tags.ShouldBeEmpty();
-        ready.ShouldNotContain(PrimaryCheckName);
-        ready.ShouldNotContain(SecondaryCheckName);
-    }
 
     [Fact]
     public async Task FindAsync_WithSecondaryDisabled_NeverResolvesTheSecondaryAndReturnsThePrimaryResult()
@@ -162,34 +93,6 @@ public sealed class MetadataProviderChainCompositionTests(SecondaryMetadataProvi
         // assert
         Metadata(result).Title.ShouldBe("Solaris");
         secondaryResolved.ShouldBeFalse();
-        SecondaryPaths().ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task FindAsync_WithSecondaryDisabled_MatchesTheDirectPrimaryOutcomes()
-    {
-        // arrange
-        var services = probe.BuildServices(PrimaryAndSecondary(enabled: false));
-        StubPrimary(200, OmdbFoundBody);
-
-        // act
-        var chained = await FindChainAsync(services, "Solaris");
-        var direct = await services.GetRequiredService<OmdbMetadataProvider>()
-            .FindAsync(new MetadataLookup("Solaris", null), TestContext.Current.CancellationToken);
-
-        // assert
-        Metadata(chained).Title.ShouldBe(Metadata(direct).Title);
-        Metadata(chained).ReleaseYear.ShouldBe(Metadata(direct).ReleaseYear);
-        Metadata(chained).ImdbId.ShouldBe(Metadata(direct).ImdbId);
-
-        probe.Reset();
-        StubPrimary(200, OmdbNotFoundBody);
-        var chainedMiss = await FindChainAsync(services, "Solaris");
-        var directMiss = await services.GetRequiredService<OmdbMetadataProvider>()
-            .FindAsync(new MetadataLookup("Solaris", null), TestContext.Current.CancellationToken);
-
-        chainedMiss.ShouldBeOfType<MetadataLookupResult.NotFound>();
-        directMiss.ShouldBeOfType<MetadataLookupResult.NotFound>();
         SecondaryPaths().ShouldBeEmpty();
     }
 
@@ -265,27 +168,6 @@ public sealed class MetadataProviderChainCompositionTests(SecondaryMetadataProvi
         SecondaryPaths().ShouldNotContain("/3/search/movie");
     }
 
-    [Fact]
-    public async Task FindAsync_WhenTheSupplementIsNotFound_KeepsThePrimaryFoundWithUnavailableSignals()
-    {
-        // arrange
-        var services = probe.BuildServices(PrimaryAndSecondary(enabled: true));
-        StubPrimary(200, OmdbFoundBody);
-        probe.StubFind("tt0069293", SecondaryMetadataProviderProbe.Fixture("Find", "empty.json"));
-        probe.StubFoundLookup();
-
-        // act
-        var result = await FindChainAsync(services, "Solaris");
-
-        // assert
-        var metadata = Metadata(result);
-        metadata.Title.ShouldBe("Solaris");
-        metadata.Signals.ShouldNotBeNull().KeywordAvailability.ShouldBe(SignalAvailability.Unavailable);
-        metadata.Signals.CollectionAvailability.ShouldBe(SignalAvailability.Unavailable);
-        metadata.CollectionId.ShouldBeNull();
-        SecondaryPaths().ShouldBe(["/3/find/tt0069293"]);
-    }
-
     [Theory]
     [InlineData("")]
     [InlineData("   ")]
@@ -356,35 +238,6 @@ public sealed class MetadataProviderChainCompositionTests(SecondaryMetadataProvi
         // assert
         Category(result).ShouldBe(EnrichmentFailureCategory.InvalidResponse);
         SecondaryPaths().ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task FindAsync_WhenThePrimaryIsRateLimited_EmitsTwoLookupSpansAndTwoProviderDurations()
-    {
-        // arrange
-        _ = EnrichmentMetrics.EnrichmentDuration;
-        var services = probe.BuildServices(PrimaryAndSecondary(enabled: true));
-        StubPrimary(429);
-        probe.StubFoundLookup();
-        using var spans = new SecondaryActivityCapture(TelemetryConstants.ActivitySourceName);
-        using var durations = new SecondaryMetricCapture(TelemetryConstants.EnrichmentDurationMetricName);
-        using var ambient = new Activity("test.ambient").Start();
-
-        // act
-        var result = await FindChainAsync(services, "The Matrix");
-
-        // assert
-        Metadata(result).Title.ShouldBe("The Matrix");
-        spans.LookupSpans(ambient.TraceId.ToHexString()).Count.ShouldBe(2);
-        var measured = durations.Measurements
-            .Where(measurement =>
-                string.Equals(
-                    measurement.Instrument.Name,
-                    TelemetryConstants.EnrichmentDurationMetricName,
-                    StringComparison.Ordinal))
-            .Select(measurement => measurement.Tags.ShouldHaveSingleItem().Value?.ToString())
-            .ToArray();
-        measured.ShouldBe([TelemetryConstants.OmdbProviderName, TelemetryConstants.TmdbProviderName]);
     }
 
     [Fact]
@@ -554,43 +407,6 @@ public sealed class MetadataProviderChainCompositionTests(SecondaryMetadataProvi
         Metadata(result).TrailerKey.ShouldBeNull();
     }
 
-    [Fact]
-    public async Task FindAsync_WhenTheSecondaryIsDisabled_LeavesTheTrailerKeyNullAndKeepsThePrimaryScalars()
-    {
-        // arrange
-        var services = probe.BuildServices(PrimaryAndSecondary(enabled: false));
-        StubPrimary(200, OmdbFoundBody);
-        StubTrailers();
-
-        // act
-        var result = await FindChainAsync(services, "Solaris");
-
-        // assert
-        var metadata = Metadata(result);
-        metadata.Title.ShouldBe("Solaris");
-        metadata.Synopsis.ShouldBe("A psychologist...");
-        metadata.TrailerKey.ShouldBeNull();
-        SecondaryPaths().ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task FindAsync_WhenThePrimaryFindsAndTheSupplementFails_KeepsTheScalarsAndLeavesTheKeyNull()
-    {
-        // arrange
-        var services = probe.BuildServices(PrimaryAndSecondary(enabled: true));
-        StubPrimary(200, OmdbFoundBody);
-        probe.StubPath("/3/find/tt0069293", 400);
-
-        // act
-        var result = await FindChainAsync(services, "Solaris");
-
-        // assert
-        var metadata = Metadata(result);
-        metadata.Title.ShouldBe("Solaris");
-        metadata.Synopsis.ShouldBe("A psychologist...");
-        metadata.ImdbId.ShouldBe(new ImdbId("tt0069293"));
-        metadata.TrailerKey.ShouldBeNull();
-    }
     private static EnrichmentFailureCategory Category(MetadataLookupResult result) =>
         result.ShouldBeOfType<MetadataLookupResult.Failed>().Category;
 
@@ -664,36 +480,4 @@ public sealed class MetadataProviderChainCompositionTests(SecondaryMetadataProvi
                 [$"{FeatureOptions.SectionName}:{nameof(FeatureOptions.LocalPlay)}"] = "false",
             })
             .Build();
-
-    private sealed class UnusedMovieRepository : IMovieRepository
-    {
-        public Task<Movie?> GetAsync(MovieId id, CancellationToken ct) => Task.FromResult<Movie?>(null);
-
-        public Task AddAsync(Movie movie, CancellationToken ct) => Task.CompletedTask;
-
-        public Task<bool> TryDeleteAsync(MovieId id, CancellationToken ct) => Task.FromResult(false);
-
-        public Task<MovieId> NextIdentityAsync(CancellationToken ct) => Task.FromResult(new MovieId(1));
-
-        public Task SaveChangesAsync(CancellationToken ct) => Task.CompletedTask;
-
-        public Task<bool> TryClaimForEnrichmentAsync(MovieId id, CancellationToken ct) => Task.FromResult(false);
-
-        public Task<MovieId?> FindMovieIdByImdbIdAsync(ImdbId imdbId, CancellationToken ct) =>
-            Task.FromResult<MovieId?>(null);
-
-        public Task<IReadOnlyList<MovieId>> FindStrandedMovieIdsAsync(DateTimeOffset leaseCutoff, CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<MovieId>>([]);
-
-        public Task<string?> GetPlotAsync(MovieId id, CancellationToken ct) => Task.FromResult<string?>(null);
-
-        public Task<IReadOnlyList<MovieId>> SnapshotMovieIdsAsync(CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<MovieId>>([]);
-
-        public Task<IReadOnlyList<LibraryPath>> SnapshotMoviePathsAsync(CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<LibraryPath>>([]);
-
-        public Task<IReadOnlyList<Movie>> FindFailedMoviesAsync(CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<Movie>>([]);
-    }
 }

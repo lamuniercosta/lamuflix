@@ -20,8 +20,7 @@ using Xunit;
 
 namespace LamuFlix.IntegrationTests;
 
-[Collection(nameof(PostgresCollection))]
-public sealed class StrandedMovieSweeperTests(PostgresFixture fixture) : IAsyncLifetime
+public sealed class StrandedMovieSweeperTests(PostgresFixture fixture) : IAsyncLifetime, IClassFixture<PostgresFixture>
 {
     public async ValueTask InitializeAsync() => await fixture.ResetAsync(TestContext.Current.CancellationToken);
 
@@ -71,9 +70,8 @@ public sealed class StrandedMovieSweeperTests(PostgresFixture fixture) : IAsyncL
     }
 }
 
-[Collection(nameof(PostgresCollection))]
 public sealed class StrandedMovieRecoveryTests(PostgresFixture postgres, RabbitMqFixture rabbitMq)
-    : IClassFixture<RabbitMqFixture>, IAsyncLifetime
+    : IClassFixture<PostgresFixture>, IClassFixture<RabbitMqFixture>, IAsyncLifetime
 {
     private readonly RabbitMqProbe probe = new(rabbitMq);
 

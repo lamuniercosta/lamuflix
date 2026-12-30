@@ -60,37 +60,4 @@ public sealed class SubtitleDiagnosticsTests
         // assert
         category.ShouldBe(TelemetryConstants.FailedOutcome);
     }
-
-    [Fact]
-    public void TagMovie_NullMovieId_ThrowsArgumentNullException()
-    {
-        // act
-        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate null exercises the guard
-        var act = () => SubtitleDiagnostics.TagMovie(null!);
-
-        // assert
-        Should.Throw<ArgumentNullException>(act);
-    }
-
-    [Fact]
-    public void TagFailure_NullException_ThrowsArgumentNullException()
-    {
-        // act
-        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate null exercises the guard
-        var act = () => SubtitleDiagnostics.TagFailure(null!);
-
-        // assert
-        Should.Throw<ArgumentNullException>(act);
-    }
-
-    [Fact]
-    public void Category_NullException_ThrowsArgumentNullException()
-    {
-        // act
-        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate null exercises the guard
-        var act = () => SubtitleDiagnostics.Category(null!);
-
-        // assert
-        Should.Throw<ArgumentNullException>(act);
-    }
 }

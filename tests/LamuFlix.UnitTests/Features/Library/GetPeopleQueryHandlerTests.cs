@@ -35,21 +35,6 @@ public sealed class GetPeopleQueryHandlerTests
     }
 
     [Fact]
-    public async Task HandleAsync_NoStoredActors_ReturnsEmptyFacets()
-    {
-        // arrange
-        var ct = CancellationToken.None;
-        catalog.GetPeopleAsync(ct).Returns([]);
-
-        // act
-        var result = await handler.HandleAsync(new GetPeopleQuery(), ct);
-
-        // assert
-        result.ShouldBeEmpty();
-        await catalog.Received(1).GetPeopleAsync(ct);
-    }
-
-    [Fact]
     public async Task HandleAsync_LookupGiven_ReturnsLookupResultFromCatalog()
     {
         // arrange

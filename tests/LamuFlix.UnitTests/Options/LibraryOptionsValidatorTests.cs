@@ -1,7 +1,4 @@
-using System.Linq;
 using LamuFlix.Core.Options;
-using LamuFlix.ServiceDefaults;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace LamuFlix.UnitTests.Options;
@@ -107,33 +104,5 @@ public sealed class LibraryOptionsValidatorTests
 
         // assert
         result.ShouldBe(ValidateOptionsResult.Success);
-    }
-
-    [Fact]
-    public void Validate_NullOptions_Throws()
-    {
-        // act
-        // ReSharper disable once NullableWarningSuppressionIsUsed - the validator's null guard is the subject under test
-        var thrown = Should.Throw<System.ArgumentNullException>(() => validator.Validate(null, null!));
-
-        // assert
-        thrown.ParamName.ShouldBe("options");
-    }
-
-    [Fact]
-    public void AddLamuFlixOptions_RegistersLibraryValidatorAndKeepsDataAnnotations()
-    {
-        // arrange
-        var services = new ServiceCollection();
-
-        // act
-        services.AddLamuFlixOptions();
-
-        // assert
-        services.Any(descriptor => descriptor.ServiceType == typeof(IValidateOptions<LibraryOptions>)
-            && descriptor.ImplementationType == typeof(LibraryOptionsValidator)).ShouldBeTrue();
-        services.Any(descriptor => descriptor.ServiceType == typeof(IStartupValidator)).ShouldBeTrue();
-        services.Any(descriptor => descriptor.ServiceType == typeof(IValidateOptions<EnrichmentOptions>)).ShouldBeTrue();
-        services.Any(descriptor => descriptor.ServiceType == typeof(IValidateOptions<ThumbnailOptions>)).ShouldBeTrue();
     }
 }

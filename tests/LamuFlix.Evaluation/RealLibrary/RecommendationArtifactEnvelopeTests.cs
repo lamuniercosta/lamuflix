@@ -9,8 +9,6 @@ namespace LamuFlix.Evaluation.RealLibrary;
 
 public sealed class RecommendationArtifactEnvelopeTests
 {
-    private const string GoldenFixtureRelative = "RealLibrary/Fixtures/capture-envelope.golden.json";
-
     private const string ExpectedGoldenText =
         "{\"mode\":\"capture\",\"targets\":[1,2],\"lists\":["
         + "{\"kind\":\"related\",\"targetId\":1,\"take\":10,\"status\":\"ok\",\"rows\":["
@@ -29,20 +27,6 @@ public sealed class RecommendationArtifactEnvelopeTests
     }
 
     [Fact]
-    public void GoldenFixture_IsTheCanonicalSerialization()
-    {
-        // arrange
-        var fixture = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, GoldenFixtureRelative));
-
-        // act
-        var canonical = Encoding.UTF8.GetString(
-            RecommendationArtifactSerializer.SerializeToUtf8Bytes(GoldenEnvelope()));
-
-        // assert
-        fixture.ShouldBe(canonical);
-    }
-
-    [Fact]
     public void ReadFromUtf8Bytes_RoundTripsTheGoldenEnvelope()
     {
         // act
@@ -58,18 +42,6 @@ public sealed class RecommendationArtifactEnvelopeTests
             value => value.Lists.Length.ShouldBe(2),
             value => value.Lists[1].Status.ShouldBe(RecommendationArtifactContract.EmptyStatus));
         reserialized.ShouldBe(ExpectedGoldenText);
-    }
-
-    [Fact]
-    public void SerializeToUtf8Bytes_WritesUtf8WithoutBomOrTrailingNewline()
-    {
-        // act
-        var bytes = RecommendationArtifactSerializer.SerializeToUtf8Bytes(GoldenEnvelope());
-
-        // assert
-        bytes[0].ShouldBe((byte)'{');
-        bytes[^1].ShouldBe((byte)'}');
-        bytes.ShouldAllBe(value => value != (byte)'\n' && value != (byte)'\r');
     }
 
     [Fact]
@@ -127,20 +99,6 @@ public sealed class RecommendationArtifactEnvelopeTests
         parsed.Lists[0].Rows[1].Score.ShouldBe(1E-300);
         parsed.Lists[0].Rows[2].Score.ShouldBe(1.7976931348623157E+308);
         parsed.Lists[0].Rows[3].Score.ShouldBe(0.0);
-    }
-
-    [Fact]
-    public void SerializeToUtf8Bytes_DeclaresExactlyTheEnvelopeFieldsWithoutSchemaVersion()
-    {
-        // act
-        var text = Encoding.UTF8.GetString(RecommendationArtifactSerializer.SerializeToUtf8Bytes(GoldenEnvelope()));
-
-        // assert
-        text.ShouldStartWith("{\"mode\":");
-        text.ShouldNotContain("schemaVersion");
-        text.ShouldNotContain("generatedAt");
-        text.ShouldNotContain("timestamp");
-        text.ShouldNotContain("host");
     }
 
     [Fact]

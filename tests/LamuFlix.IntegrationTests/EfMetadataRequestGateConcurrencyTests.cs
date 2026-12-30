@@ -13,8 +13,7 @@ using Xunit;
 
 namespace LamuFlix.IntegrationTests;
 
-[Collection(nameof(PostgresCollection))]
-public sealed class EfMetadataRequestGateConcurrencyTests(PostgresFixture fixture) : IAsyncLifetime
+public sealed class EfMetadataRequestGateConcurrencyTests(PostgresFixture fixture) : IAsyncLifetime, IClassFixture<PostgresFixture>
 {
     private static readonly DateTimeOffset Now = new(2026, 10, 30, 12, 0, 0, TimeSpan.Zero);
     private static readonly DateOnly Today = new(2026, 10, 30);

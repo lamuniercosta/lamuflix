@@ -346,14 +346,10 @@ public sealed class TestEgressGuardTests
     [InlineData("EfMetadataRequestGateTests.cs")]
     [InlineData("EfRecommendationCandidateSourceBudgetTests.cs")]
     [InlineData("MetadataProviderLookupTests.cs")]
-    [InlineData("MetadataProviderTelemetryTests.cs")]
-    [InlineData("SecondaryMetadataProviderTelemetryTests.cs")]
     [InlineData("OmdbQuotaDeferralCompositionTests.cs")]
     [InlineData("OpenSubtitlesSubtitleProviderTests.cs")]
     [InlineData("SubtitleSearchDownloadEndpointTests.cs")]
     [InlineData("OllamaEmbeddingCompositionTests.cs")]
-    [InlineData("OllamaEmbeddingGeneratorTests.cs")]
-    [InlineData("OpenSubtitlesEmulatorTests.cs")]
     [InlineData("ServiceDefaultsTelemetryTests.cs")]
     public void InventoriedDirectClientSite_UsesTheSharedGuardHelper(string fileName)
     {

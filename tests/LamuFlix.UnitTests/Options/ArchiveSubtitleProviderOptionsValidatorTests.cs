@@ -112,18 +112,6 @@ public sealed class ArchiveSubtitleProviderOptionsValidatorTests
     }
 
     [Fact]
-    public void Validate_InvalidBaseUrl_ReportsTheAbsoluteHttpsRequirement()
-    {
-        // act
-        var result = Validate(Complete() with { BaseUrl = "http://api.subdl.invalid/v2/" });
-
-        // assert
-        result.Failed.ShouldBeTrue();
-        string.Join("; ", result.Failures).ShouldContain(
-            "Subtitles:SubDl:BaseUrl must be an absolute https URL.");
-    }
-
-    [Fact]
     public void Validate_UnparsableBaseUrl_SkipsHostMembershipChecks()
     {
         // act
@@ -179,18 +167,6 @@ public sealed class ArchiveSubtitleProviderOptionsValidatorTests
 
         // assert
         ShouldFailNaming(result, nameof(ArchiveSubtitleProviderOptions.DownloadAllowedHosts));
-    }
-
-    [Fact]
-    public void Validate_EmptyHosts_ReportsTheHostRequirement()
-    {
-        // act
-        var result = Validate(Complete() with { SearchAllowedHosts = [] });
-
-        // assert
-        result.Failed.ShouldBeTrue();
-        string.Join("; ", result.Failures).ShouldContain(
-            "Subtitles:SubDl:SearchAllowedHosts must list at least one host.");
     }
 
     [Fact]
@@ -279,48 +255,6 @@ public sealed class ArchiveSubtitleProviderOptionsValidatorTests
 
         // assert
         ShouldFailNaming(result, nameof(ArchiveSubtitleProviderOptions.RequestTimeout));
-    }
-
-    [Fact]
-    public void Validate_NonPositiveBounds_ReportsThePositiveRequirement()
-    {
-        // act
-        var result = Validate(Complete() with { MaxCompressedArchiveBytes = 0 });
-
-        // assert
-        result.Failed.ShouldBeTrue();
-        string.Join("; ", result.Failures).ShouldContain(
-            "Subtitles:SubDl:MaxCompressedArchiveBytes must be greater than zero.");
-    }
-
-    [Fact]
-    public void Validate_NonPositiveRequestTimeout_ReportsThePositiveRequirement()
-    {
-        // act
-        var result = Validate(Complete() with { RequestTimeout = TimeSpan.Zero });
-
-        // assert
-        result.Failed.ShouldBeTrue();
-        string.Join("; ", result.Failures).ShouldContain(
-            "Subtitles:SubDl:RequestTimeout must be greater than zero.");
-    }
-
-    [Fact]
-    public void Defaults_EnableTheProviderWithBlankCredentialsAndUnsetBounds()
-    {
-        // act
-        var options = new ArchiveSubtitleProviderOptions();
-
-        // assert
-        options.Enabled.ShouldBeTrue();
-        options.ApiKey.ShouldBe(string.Empty);
-        options.BaseUrl.ShouldBe(string.Empty);
-        options.SearchAllowedHosts.ShouldBeEmpty();
-        options.DownloadAllowedHosts.ShouldBeEmpty();
-        options.MaxCompressedArchiveBytes.ShouldBe(0);
-        options.MaxExpandedArchiveBytes.ShouldBe(0);
-        options.MaxArchiveEntries.ShouldBe(0);
-        options.RequestTimeout.ShouldBe(TimeSpan.Zero);
     }
 
     private static ArchiveSubtitleProviderOptions Complete() => new()

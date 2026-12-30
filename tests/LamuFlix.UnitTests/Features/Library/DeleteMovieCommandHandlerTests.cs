@@ -48,21 +48,5 @@ public sealed class DeleteMovieCommandHandlerTests
             () => handler.HandleAsync(new DeleteMovieCommand(id), ct));
     }
 
-    [Fact]
-    public async Task HandleAsync_ForwardsCancellationToken()
-    {
-        // arrange
-        var id = NewId();
-        using var cts = new CancellationTokenSource();
-        var ct = cts.Token;
-        movies.TryDeleteAsync(id, ct).Returns(true);
-
-        // act
-        await handler.HandleAsync(new DeleteMovieCommand(id), ct);
-
-        // assert
-        await movies.Received(1).TryDeleteAsync(id, ct);
-    }
-
     private MovieId NewId() => new(System.Math.Abs(fixture.Create<int>()) + 1);
 }

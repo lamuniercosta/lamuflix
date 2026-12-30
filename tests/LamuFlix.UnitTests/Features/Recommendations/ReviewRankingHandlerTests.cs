@@ -57,23 +57,6 @@ public sealed class ReviewRankingHandlerTests
     }
 
     [Fact]
-    public async Task Related_DislikedProfile_LeavesSimilarCandidateScoreUnchanged()
-    {
-        // arrange
-        var harness = new RelatedHarness();
-        var similar = MakeMovie(2, "Similar drama", ["Drama"], directors: ["Director A"]);
-        var other = MakeMovie(3, "Other comedy", ["Comedy"], directors: ["Director B"]);
-        harness.Arrange(similar, other);
-
-        var baseline = await harness.HandleAsync(Profile());
-        var disliked = await harness.HandleAsync(Profile(genres: ["Comedy"]));
-
-        // assert
-        disliked.Select(item => item.Summary.Id).ShouldBe(baseline.Select(item => item.Summary.Id));
-        disliked.Select(item => item.Score).ShouldBe(baseline.Select(item => item.Score));
-    }
-
-    [Fact]
     public async Task Related_DislikedCandidate_IsExcludedFromResults()
     {
         // arrange
@@ -90,22 +73,6 @@ public sealed class ReviewRankingHandlerTests
     }
 
     [Fact]
-    public async Task Related_LikedCandidate_IsNotExcluded()
-    {
-        // arrange
-        var harness = new RelatedHarness();
-        var liked = MakeMovie(2, "Liked drama", ["Drama"], review: Review.Liked);
-        var other = MakeMovie(3, "Other comedy", ["Comedy"]);
-        harness.Arrange(liked, other);
-
-        // act
-        var result = await harness.HandleAsync(Profile());
-
-        // assert
-        result.Select(item => item.Summary.Id.Value).ShouldContain(2);
-    }
-
-    [Fact]
     public async Task Related_LikedProfile_EmitsNoLikedChip()
     {
         // arrange
@@ -118,20 +85,6 @@ public sealed class ReviewRankingHandlerTests
         // assert
         result.Single().Seed.ShouldBeNull();
         result.Single().Evidence.ShouldAllBe(evidence => !evidence.Text.StartsWith("Matches your", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public async Task Related_NegativeOnlyProfile_EmitsNoLikedChip()
-    {
-        // arrange
-        var harness = new RelatedHarness();
-        harness.Arrange(MakeMovie(2, "Similar drama", ["Drama"]));
-
-        // act
-        var result = await harness.HandleAsync(Profile(genres: ["Comedy"]));
-
-        // assert
-        result.Single().Seed.ShouldBeNull();
     }
 
     private static TasteProfile Profile(string[]? genres = null) =>

@@ -16,8 +16,7 @@ using Xunit;
 
 namespace LamuFlix.IntegrationTests;
 
-[Collection(nameof(PostgresCollection))]
-public sealed class EfSubtitleDownloadRecordStoreTests(PostgresFixture fixture) : IAsyncLifetime
+public sealed class EfSubtitleDownloadRecordStoreTests(PostgresFixture fixture) : IAsyncLifetime, IClassFixture<PostgresFixture>
 {
     private static readonly DateTimeOffset FirstDownload = new(2026, 12, 1, 10, 0, 0, TimeSpan.Zero);
 

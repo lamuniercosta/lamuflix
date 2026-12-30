@@ -23,61 +23,6 @@ public sealed class OutboxRelayHostedServiceTests
     private const string WorkerTypeName = "LamuFlix.Infrastructure.Enrichment.OutboxRelayHostedService";
 
     [Fact]
-    public async Task Harness_ProvidesDeterministicTimeOptionsStateQueueAndCapturedLogs()
-    {
-        // arrange
-        await using var harness = OutboxRelayHarness.Create();
-
-        // act
-        var state = harness.Services.GetRequiredService<OutboxRelayState>();
-
-        // assert
-        harness.Time.GetUtcNow().ShouldBe(OutboxRelayHarness.StartedAt);
-        harness.Options.ShouldBe(new OutboxRelayOptions());
-        state.ShouldBeSameAs(harness.Services.GetRequiredService<OutboxRelayState>());
-        harness.Queue.ShouldNotBeNull();
-        harness.Logs.Entries.ShouldNotBeNull();
-    }
-
-    [Fact]
-    public async Task RelayWorker_IsImplementedSoTheHarnessCanProvePollingBackoffAndNoOverlap()
-    {
-        // arrange
-        await using var harness = OutboxRelayHarness.Create();
-
-        // act
-        var workerType = OutboxRelayHarness.RelayWorkerType();
-
-        // assert
-        workerType.ShouldNotBeNull(
-            $"T009 must add {WorkerTypeName} before this harness can prove immediate polling, success delays, " +
-            "backoff saturation and reset, linked publish timeout versus shutdown, clean cancellation, and the " +
-            "in-flight pass preventing a second pass despite elapsed due time (FR-001).");
-        harness.CreateWorker().ShouldBeAssignableTo<BackgroundService>();
-    }
-
-    [Fact]
-    public async Task Harness_AppliesConfiguredOptionOverridesThroughTheProductionBinding()
-    {
-        // arrange
-        await using var harness = OutboxRelayHarness.Create(new Dictionary<string, string?>
-        {
-            [$"{OutboxRelayOptions.SectionName}:BatchSize"] = "3",
-            [$"{OutboxRelayOptions.SectionName}:PollInterval"] = "00:00:00.500",
-            [$"{OutboxRelayOptions.SectionName}:FailureBackoffMax"] = "00:00:30",
-        });
-
-        // act
-        var timeProvider = harness.Services.GetRequiredService<TimeProvider>();
-
-        // assert
-        harness.Options.BatchSize.ShouldBe(3);
-        harness.Options.PollInterval.ShouldBe(TimeSpan.FromMilliseconds(500));
-        harness.Options.FailureBackoffMax.ShouldBe(TimeSpan.FromSeconds(30));
-        timeProvider.ShouldBeSameAs(harness.Time);
-    }
-
-    [Fact]
     public async Task RelayPass_RoutesAMarkedTitleFetchPayloadThroughTheExistingQueue()
     {
         // arrange

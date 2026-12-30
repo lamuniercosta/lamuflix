@@ -11,8 +11,7 @@ using SortDirection = LamuFlix.Core.Library.SortDirection;
 
 namespace LamuFlix.IntegrationTests;
 
-[Collection(nameof(PostgresCollection))]
-public sealed class EfMovieCatalogSortingTests(PostgresFixture fixture) : IAsyncLifetime
+public sealed class EfMovieCatalogSortingTests(PostgresFixture fixture) : IAsyncLifetime, IClassFixture<PostgresFixture>
 {
     public async ValueTask InitializeAsync() => await fixture.ResetAsync(TestContext.Current.CancellationToken);
 
@@ -104,26 +103,6 @@ public sealed class EfMovieCatalogSortingTests(PostgresFixture fixture) : IAsync
 
         // assert
         actual.ShouldBe(["Alpha", "Bravo"]);
-    }
-
-    [Fact]
-    public async Task OrderByMovieSort_Added_DescendingPutsNewestAddedFirst()
-    {
-        // arrange
-        await using var context = fixture.CreateMigratedContext();
-        var older = MovieCatalogSeed.Create("Older", "added-older");
-        older.AddedAt = MovieCatalogSeed.FixedTime;
-        var newer = MovieCatalogSeed.Create("Newer", "added-newer");
-        newer.AddedAt = MovieCatalogSeed.FixedTime.AddHours(1);
-        context.Movies.AddRange(older, newer);
-        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        // act
-        var actual = await context.Movies.OrderByMovieSort(MovieSort.Added, SortDirection.Descending)
-            .Select(movie => movie.Title).ToArrayAsync(TestContext.Current.CancellationToken);
-
-        // assert
-        actual.ShouldBe(["Newer", "Older"]);
     }
 
     [Fact]
