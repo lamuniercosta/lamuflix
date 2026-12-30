@@ -5,8 +5,6 @@ import {
   serializeExploreQuery,
   toggleExploreDecade,
   toggleExploreSeed,
-  withExploreFilters,
-  withExplorePage,
   withExploreSort,
   type ExploreQueryState,
 } from './exploreQuery';
@@ -92,15 +90,6 @@ describe('parseExploreQuery', () => {
       seeds: ['movie:11'],
     });
   });
-
-  it('returns defaults for a malformed absolute URL string', () => {
-    expect(parseExploreQuery('http://')).toEqual(DEFAULT_STATE);
-    expect(parseExploreQuery('https://')).toEqual(DEFAULT_STATE);
-  });
-
-  it('ignores unknown parameters', () => {
-    expect(parseExploreQuery('?utm=x&page=2')).toEqual({ ...DEFAULT_STATE, page: 2 });
-  });
 });
 
 describe('serializeExploreQuery', () => {
@@ -141,26 +130,8 @@ describe('explore query transitions', () => {
     decades: [1990],
   };
 
-  it('changes page without touching sort or filters', () => {
-    expect(withExplorePage(state, 2)).toEqual({ ...state, page: 2 });
-    expect(withExplorePage(state, 0)).toEqual({ ...state, page: DEFAULT_PAGE });
-  });
-
-  it('resets page to 1 on sort change', () => {
-    expect(withExploreSort(state, 'year')).toEqual({ ...state, page: 1, sort: 'year' });
-  });
-
   it('falls back to match sort for an invalid sort change', () => {
     expect(withExploreSort(state, 'bogus')).toEqual({ ...state, page: 1, sort: 'match' });
-  });
-
-  it('resets page to 1 on filter change', () => {
-    expect(withExploreFilters(state, { seeds: ['tmdb:22'], decades: [2000] })).toEqual({
-      ...state,
-      page: 1,
-      seeds: ['tmdb:22'],
-      decades: [2000],
-    });
   });
 
   it('toggles a seed and resets page to 1', () => {

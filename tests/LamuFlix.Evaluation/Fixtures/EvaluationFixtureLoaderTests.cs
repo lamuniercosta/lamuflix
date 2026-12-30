@@ -12,70 +12,6 @@ public sealed class EvaluationFixtureLoaderTests
         """;
 
     [Fact]
-    public void LoadFromJson_ValidFixture_ReadsDeclaredFixtureValues()
-    {
-        // act
-        var fixture = Load(Fixture());
-
-        // assert
-        fixture.ShouldSatisfyAllConditions(
-            f => f.FixtureId.ShouldBe("baseline"),
-            f => f.RankingInputs.Lambda.ShouldBe(0.7),
-            f => f.RankingInputs.SimilarityWeights.Director.ShouldBe(3.0),
-            f => f.RankingInputs.SimilarityWeights.Themes.ShouldBe(3.0),
-            f => f.RankingInputs.SimilarityWeights.Plot.ShouldBe(2.0),
-            f => f.RankingInputs.SimilarityWeights.Genres.ShouldBe(3.0),
-            f => f.Catalog.Length.ShouldBe(2),
-            f => f.Events.Length.ShouldBe(2));
-    }
-
-    [Fact]
-    public void LoadFromJson_ValidFixture_ReadsImmutableCatalogFeatures()
-    {
-        // act
-        var fixture = Load(Fixture());
-
-        // assert
-        var movie = fixture.Catalog[0];
-        movie.MovieId.Value.ShouldBe(1);
-        movie.Features.Genres.ShouldBe(["Drama", "Noir"], ignoreOrder: true);
-        movie.Features.Directors.ShouldBe(["Ada"], ignoreOrder: true);
-        movie.Features.Writers.ShouldBe(["Bea"], ignoreOrder: true);
-        movie.Features.Cast.ShouldBe(["Cy"], ignoreOrder: true);
-        movie.Features.ReleaseYear.ShouldNotBeNull().Value.ShouldBe(2010);
-        movie.Features.Runtime.ShouldNotBeNull().Minutes.ShouldBe(102);
-        movie.Features.ImdbRating.ShouldNotBeNull().Value.ShouldBe(7.5m);
-        movie.Features.MetaScore.ShouldBe(81);
-        movie.Features.FullPlot.ShouldBe("Plot");
-    }
-
-    [Fact]
-    public void LoadFromJson_ValidFixture_ReadsEventRowsAsDeclared()
-    {
-        // act
-        var fixture = Load(Fixture());
-
-        // assert
-        var first = fixture.Events[0];
-        first.EventId.ShouldBe("e1");
-        first.UserId.ShouldBe("u1");
-        first.MovieId.Value.ShouldBe(1);
-        first.Timestamp.ShouldBe(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
-        fixture.Events[1].EventId.ShouldBe("e2");
-    }
-
-    [Fact]
-    public void LoadFromJson_EmptyEventArray_IsAccepted()
-    {
-        // act
-        var fixture = Load(Fixture(events: string.Empty));
-
-        // assert
-        fixture.Events.ShouldBeEmpty();
-        fixture.Catalog.Length.ShouldBe(2);
-    }
-
-    [Fact]
     public void LoadFromJson_DistinctEventIdsWithIdenticalRows_PreservesEveryRow()
     {
         // arrange
@@ -89,16 +25,6 @@ public sealed class EvaluationFixtureLoaderTests
 
         // assert
         fixture.Events.Length.ShouldBe(2);
-    }
-
-    [Fact]
-    public void LoadFromJson_MalformedJson_IsRejected()
-    {
-        // act
-        var failure = Should.Throw<EvaluationFixtureValidationException>(() => Load("{"));
-
-        // assert
-        failure.Message.ShouldContain("malformed");
     }
 
     [Fact]

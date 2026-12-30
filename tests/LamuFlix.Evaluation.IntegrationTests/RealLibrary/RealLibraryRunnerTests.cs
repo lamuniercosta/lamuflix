@@ -14,36 +14,18 @@ using LamuFlix.Infrastructure.Persistence;
 using LamuFlix.Infrastructure.Persistence.Records;
 using Microsoft.EntityFrameworkCore;
 using Pgvector;
-using Testcontainers.PostgreSql;
 
 namespace LamuFlix.Evaluation.IntegrationTests.RealLibrary;
 
-public sealed class RealLibraryRunnerTests : IAsyncLifetime
+[Collection(RealLibraryPostgresCollection.Name)]
+public sealed class RealLibraryRunnerTests(RealLibraryPostgresFixture postgres) : IAsyncLifetime
 {
-    private const string Image =
-        "pgvector/pgvector:0.8.7-pg17@sha256:ac08538c6f8b9904c33c8224c5e5706dbe760aca29db1d096972b4052c22a75d";
-
     private static readonly RecommendationOptions Options = new();
 
-    private PostgreSqlContainer? container;
+    public async ValueTask InitializeAsync() =>
+        await postgres.ResetAsync(TestContext.Current.CancellationToken);
 
-    public async ValueTask InitializeAsync()
-    {
-        container = new PostgreSqlBuilder(Image).Build();
-        await container.StartAsync(TestContext.Current.CancellationToken);
-
-        await using var db = OpenContext();
-        await db.Database.MigrateAsync(TestContext.Current.CancellationToken);
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        if (container is not null)
-        {
-            await container.DisposeAsync();
-            container = null;
-        }
-    }
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     [Fact]
     public async Task Compare_scores_every_other_enriched_movie_without_writing()
@@ -116,9 +98,7 @@ public sealed class RealLibraryRunnerTests : IAsyncLifetime
         document.RootElement.GetProperty("mode").GetString().ShouldBe(RecommendationArtifactContract.CompareMode);
     }
 
-    private string ConnectionString() =>
-        container?.GetConnectionString()
-        ?? throw new InvalidOperationException("The PostgreSQL container is not running.");
+    private string ConnectionString() => postgres.ConnectionString;
 
     private sealed class TemporaryOutputDirectory : IDisposable
     {
@@ -149,19 +129,10 @@ public sealed class RealLibraryRunnerTests : IAsyncLifetime
         }
     }
 
-    private LamuFlixDbContext OpenContext() => OpenContext(new NoopInterceptor());
+    private LamuFlixDbContext OpenContext() => postgres.OpenContext();
 
-    private LamuFlixDbContext OpenContext(Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor interceptor)
-    {
-        var connectionString = container?.GetConnectionString()
-            ?? throw new InvalidOperationException("The PostgreSQL container is not running.");
-
-        return new LamuFlixDbContext(
-            new DbContextOptionsBuilder<LamuFlixDbContext>()
-                .UseNpgsql(connectionString, npgsql => npgsql.UseVector())
-                .AddInterceptors(interceptor)
-                .Options);
-    }
+    private LamuFlixDbContext OpenContext(Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor interceptor) =>
+        postgres.OpenContext(interceptor);
 
     private async Task<MovieId> SeedMovieAsync(
         string title,
@@ -210,8 +181,6 @@ public sealed class RealLibraryRunnerTests : IAsyncLifetime
         values[1] = (float)Math.Sqrt(Math.Max(0.0, 1.0 - (cosine * cosine)));
         return values;
     }
-
-    private sealed class NoopInterceptor : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor;
 
     private sealed class RecordingCommandInterceptor : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
     {

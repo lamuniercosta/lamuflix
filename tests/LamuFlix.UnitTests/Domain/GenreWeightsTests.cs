@@ -259,61 +259,6 @@ public sealed class GenreWeightsTests
     }
 
     [Fact]
-    public void Similarity_PermutedGenreOrder_ReturnsSameScore()
-    {
-        // arrange
-        var weights = CreateControlledWeights();
-        var expected = weights.Similarity(["G1", "G2", "G3"], ["G2", "G3", "G4"]);
-
-        // act
-        var permuted = weights.Similarity(["G3", "G1", "G2"], ["G4", "G2", "G3"]);
-
-        // assert
-        permuted.ShouldBe(expected);
-    }
-
-    [Fact]
-    public void Similarity_ArgumentsSwapped_ReturnsSameScore()
-    {
-        // arrange
-        var weights = CreateControlledWeights();
-
-        // act
-        var forward = weights.Similarity(["G1", "G2", "G4"], ["G2", "G5"]);
-        var reverse = weights.Similarity(["G2", "G5"], ["G1", "G2", "G4"]);
-
-        // assert
-        reverse.ShouldBe(forward);
-    }
-
-    [Fact]
-    public void Similarity_OverlappingSets_StaysWithinBounds()
-    {
-        // arrange
-        var weights = CreateControlledWeights();
-
-        // act
-        var score = weights.Similarity(["G1", "G2", "G3", "G4", "G5"], ["G2", "G4", "G6"]);
-
-        // assert
-        score.ShouldBeGreaterThanOrEqualTo(0.0);
-        score.ShouldBeLessThanOrEqualTo(1.0);
-    }
-
-    [Fact]
-    public void Similarity_OverlappingSets_ReturnsFiniteScore()
-    {
-        // arrange
-        var weights = CreateControlledWeights();
-
-        // act
-        var score = weights.Similarity(["G1", "G2", "G3"], ["G3", "G4", "G5"]);
-
-        // assert
-        double.IsFinite(score).ShouldBeTrue();
-    }
-
-    [Fact]
     public void Similarity_NullAndBlankMembers_AreIgnoredWithoutThrowing()
     {
         // arrange

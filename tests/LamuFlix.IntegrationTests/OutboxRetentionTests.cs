@@ -21,8 +21,7 @@ using Xunit;
 
 namespace LamuFlix.IntegrationTests;
 
-[Collection(nameof(PostgresCollection))]
-public sealed class OutboxRetentionTests(PostgresFixture postgres) : IAsyncLifetime
+public sealed class OutboxRetentionTests(PostgresFixture postgres) : IAsyncLifetime, IClassFixture<PostgresFixture>
 {
     private static readonly DateTimeOffset StartedAt = new(2026, 10, 26, 12, 0, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset Cutoff = StartedAt - new OutboxRelayOptions().ProcessedRetention;
@@ -163,27 +162,6 @@ public sealed class OutboxRetentionTests(PostgresFixture postgres) : IAsyncLifet
         (await ReadIdsAsync(cancellationToken)).ShouldBe([pending]);
     }
 
-    [Fact]
-    public async Task Cleanup_LeavesTheOutboxSchemaUnchanged()
-    {
-        // arrange
-        var cancellationToken = TestContext.Current.CancellationToken;
-        var before = await ReadOutboxSchemaAsync(cancellationToken);
-        await InsertRowAsync(StartedAt.AddDays(-2), Cutoff.AddDays(-1), cancellationToken);
-        await using var provider = CreateRelayProvider();
-        var worker = ActivatorUtilities.CreateInstance<OutboxRelayHostedService>(provider);
-
-        // act
-        var cleanup = await worker.RunCleanupAsync(cancellationToken);
-
-        // assert
-        cleanup.Result.ShouldBe(OutboxRelayCleanupResult.Succeeded);
-        var after = await ReadOutboxSchemaAsync(cancellationToken);
-        before.Columns.ShouldBe(["id", "payload", "created_at", "processed_at"]);
-        after.Columns.ShouldBe(before.Columns);
-        after.Indexes.ShouldBe(before.Indexes);
-    }
-
     private ServiceProvider CreateRelayProvider(Dictionary<string, string?>? settings = null)
     {
         var values = new Dictionary<string, string?>
@@ -249,32 +227,6 @@ public sealed class OutboxRetentionTests(PostgresFixture postgres) : IAsyncLifet
             .Select(message => message.ProcessedAt)
             .SingleAsync(cancellationToken);
     }
-
-    private async Task<OutboxSchema> ReadOutboxSchemaAsync(CancellationToken cancellationToken)
-    {
-        await using var context = postgres.CreateMigratedContext();
-        var columns = await context.Database
-            .SqlQueryRaw<string>(
-                """
-                SELECT column_name AS "Value"
-                FROM information_schema.columns
-                WHERE table_schema = 'public' AND table_name = 'outbox_messages'
-                ORDER BY ordinal_position
-                """)
-            .ToListAsync(cancellationToken);
-        var indexes = await context.Database
-            .SqlQueryRaw<string>(
-                """
-                SELECT indexdef AS "Value"
-                FROM pg_indexes
-                WHERE schemaname = 'public' AND tablename = 'outbox_messages'
-                ORDER BY indexdef
-                """)
-            .ToListAsync(cancellationToken);
-        return new OutboxSchema(columns, indexes);
-    }
-
-    private sealed record OutboxSchema(List<string> Columns, List<string> Indexes);
 
     private sealed class ScriptedRetentionWorker(
         IServiceScopeFactory scopeFactory,

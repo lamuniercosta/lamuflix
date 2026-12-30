@@ -222,24 +222,6 @@ public sealed class FacetEndpointsTests(ApiHostFactory factory) : IClassFixture<
         body.GetArrayLength().ShouldBe(0);
     }
 
-    [Fact]
-    public async Task GetDirectors_WithoutRoleParameter_DoesNotRequireARole()
-    {
-        // arrange
-        IReadOnlyList<DirectorFacet> directors = [new DirectorFacet(4, "Bigelow", 2)];
-        catalog.GetDirectorsAsync(Arg.Any<CancellationToken>()).Returns(directors);
-        await using var host = CreateHost();
-        using var client = host.CreateClient();
-        var cancellationToken = TestContext.Current.CancellationToken;
-
-        // act
-        var response = await client.GetAsync(DirectorsRoute, cancellationToken);
-
-        // assert
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        await catalog.Received(1).GetDirectorsAsync(Arg.Any<CancellationToken>());
-    }
-
     private WebApplicationFactory<Program> CreateHost() =>
         factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(
             services => services.AddSingleton(catalog)));

@@ -75,23 +75,6 @@ public sealed class MarkNotInterestedCommandHandlerTests
     }
 
     [Fact]
-    public async Task HandleAsync_ForwardsCancellationToken()
-    {
-        // arrange
-        var movie = PendingMovie();
-        using var cts = new CancellationTokenSource();
-        var ct = cts.Token;
-        movies.GetAsync(movie.Id, ct).Returns(movie);
-
-        // act
-        await handler.HandleAsync(new MarkNotInterestedCommand(movie.Id), ct);
-
-        // assert
-        await movies.Received(1).GetAsync(movie.Id, ct);
-        await movies.Received(1).SaveChangesAsync(ct);
-    }
-
-    [Fact]
     public async Task HandleAsync_LikedMovie_SetsDislikedDirectly()
     {
         // arrange

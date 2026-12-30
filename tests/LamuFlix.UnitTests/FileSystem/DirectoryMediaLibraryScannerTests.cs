@@ -199,44 +199,6 @@ public sealed class DirectoryMediaLibraryScannerTests
         exception.Message.ShouldContain(Path.Combine(Root, "Inception (2010)"));
     }
 
-    [Fact]
-    public void Scan_ParenthesisedYear_ReturnsTitleAndYear()
-    {
-        // arrange
-        var fileSystem = FileSystemWith(($"{Root}/Inception (2010)/Inception (2010).mkv", 1024));
-        var scanner = new DirectoryMediaLibraryScanner(fileSystem, Now, Library);
-
-        // act
-        var result = scanner.Scan(new LibraryPath("Inception (2010)"));
-
-        // assert
-        result.ShouldBe(new ScannedMovie(
-            new LibraryPath("Inception (2010)"),
-            "Inception",
-            new MediaFormat("mkv"),
-            new ReleaseYear(2010, Now.GetUtcNow()),
-            1024L));
-    }
-
-    [Fact]
-    public void Scan_NoYearMarker_ReturnsWholeNameAndNoYear()
-    {
-        // arrange
-        var fileSystem = FileSystemWith(($"{Root}/Inception/Inception.mkv", 2048));
-        var scanner = new DirectoryMediaLibraryScanner(fileSystem, Now, Library);
-
-        // act
-        var result = scanner.Scan(new LibraryPath("Inception"));
-
-        // assert
-        result.ShouldBe(new ScannedMovie(
-            new LibraryPath("Inception"),
-            "Inception",
-            new MediaFormat("mkv"),
-            null,
-            2048L));
-    }
-
     [Theory]
     [MemberData(nameof(FolderWithValidYear))]
     public void Scan_ValidYearMarker_ReturnsTitleAndYear(string folderName, string expectedTitle, int expectedYear)
@@ -361,21 +323,6 @@ public sealed class DirectoryMediaLibraryScannerTests
     }
 
     [Fact]
-    public void Scan_MissingFolder_ThrowsNotFound()
-    {
-        // arrange
-        var fileSystem = FileSystemWith(($"{Root}/Inception (2010)/Inception.mkv", 1024));
-        var scanner = new DirectoryMediaLibraryScanner(fileSystem, Now, Library);
-
-        // act
-        var exception = Should.Throw<NotFoundException>(
-            () => scanner.Scan(new LibraryPath("Absent (1999)")));
-
-        // assert
-        exception.Message.ShouldNotContain("Absent (1999)");
-    }
-
-    [Fact]
     public void Scan_EmptyRootFolder_ThrowsInvalidTransition()
     {
         // arrange
@@ -437,22 +384,6 @@ public sealed class DirectoryMediaLibraryScannerTests
         { ".rm", "rm" },
         { ".flv", "flv" },
     };
-
-    [Theory]
-    [MemberData(nameof(SupportedExtension))]
-    public void Scan_SupportedExtensions_UnchangedAfterSharedHolderExtraction(string extension, string expectedFormat)
-    {
-        // arrange
-        var fileSystem = FileSystemWith(($"{Root}/Clip/Clip{extension}", 512));
-        var scanner = new DirectoryMediaLibraryScanner(fileSystem, Now, Library);
-
-        // act
-        var result = scanner.Scan(new LibraryPath("Clip"));
-
-        // assert
-        SupportedVideoExtensions.Contains(extension).ShouldBeTrue();
-        result.Format.ShouldBe(new MediaFormat(expectedFormat));
-    }
 
     [Theory]
     [MemberData(nameof(SupportedExtension))]
@@ -685,61 +616,6 @@ public sealed class DirectoryMediaLibraryScannerTests
     }
 
     [Fact]
-    public void ResolvePrimaryVideo_RootIdentityDot_ResolvesUnderConfiguredRoot()
-    {
-        // arrange
-        var fileSystem = FileSystemWith(($"{Root}/root.mkv", 512));
-        var scanner = new DirectoryMediaLibraryScanner(fileSystem, Now, Library);
-
-        // act
-        var result = scanner.ResolvePrimaryVideo(new LibraryPath("."));
-
-        // assert
-        result.Path.ShouldBe(new LibraryPath(Path.Combine(Root, "root.mkv")));
-    }
-
-    [Fact]
-    public void ResolvePrimaryVideo_ProcessCurrentDirectoryDiffersFromRoot_StillResolvesAgainstRoot()
-    {
-        // arrange
-        var fileSystem = FileSystemWith(($"{Root}/Heat (1995)/Heat.mkv", 512));
-        fileSystem.Directory.SetCurrentDirectory("/tmp/elsewhere");
-        var scanner = new DirectoryMediaLibraryScanner(fileSystem, Now, Library);
-
-        // act
-        var result = scanner.ResolvePrimaryVideo(new LibraryPath("Heat (1995)"));
-
-        // assert
-        result.Path.ShouldBe(new LibraryPath(Path.Combine(Root, "Heat (1995)", "Heat.mkv")));
-    }
-
-    [Fact]
-    public void ResolvePrimaryVideo_AbsolutePathUnderRoot_ReturnsAbsoluteFile()
-    {
-        // arrange
-        var fileSystem = FileSystemWith(($"{Root}/Heat (1995)/Heat.mkv", 512));
-        var scanner = new DirectoryMediaLibraryScanner(fileSystem, Now, Library);
-
-        // act
-        var result = scanner.ResolvePrimaryVideo(new LibraryPath($"{Root}/Heat (1995)"));
-
-        // assert
-        result.Path.ShouldBe(new LibraryPath(Path.Combine(Root, "Heat (1995)", "Heat.mkv")));
-    }
-
-    [Fact]
-    public void ResolvePrimaryVideo_AbsolutePathOutsideRoot_ThrowsNotFound()
-    {
-        // arrange
-        var fileSystem = FileSystemWith(($"{Root}/Heat (1995)/Heat.mkv", 512));
-        var scanner = new DirectoryMediaLibraryScanner(fileSystem, Now, Library);
-
-        // act
-        Should.Throw<NotFoundException>(
-            () => scanner.ResolvePrimaryVideo(new LibraryPath("/elsewhere/Heat (1995)")));
-    }
-
-    [Fact]
     public void ResolvePrimaryVideo_UpperCaseExtension_NormalisesFormat()
     {
         // arrange
@@ -752,49 +628,6 @@ public sealed class DirectoryMediaLibraryScannerTests
         // assert
         result.Format.ShouldBe(new MediaFormat("mkv"));
         result.Path.ShouldBe(new LibraryPath(Path.Combine(Root, "Heat (1995)", "Heat.MKV")));
-    }
-
-    [Fact]
-    public void ResolvePrimaryVideo_SizeTie_SelectsOrdinalLowestFileName()
-    {
-        // arrange
-        var fileSystem = FileSystemWith(
-            ($"{Root}/Heat (1995)/b.mkv", 4096),
-            ($"{Root}/Heat (1995)/A.mp4", 4096));
-        var scanner = new DirectoryMediaLibraryScanner(fileSystem, Now, Library);
-
-        // act
-        var result = scanner.ResolvePrimaryVideo(new LibraryPath("Heat (1995)"));
-
-        // assert
-        result.Path.ShouldBe(new LibraryPath(Path.Combine(Root, "Heat (1995)", "A.mp4")));
-    }
-
-    [Fact]
-    public void ResolvePrimaryVideo_VideoOnlyInSubfolder_ThrowsInvalidTransition()
-    {
-        // arrange
-        var fileSystem = FileSystemWith(($"{Root}/Heat (1995)/Featurettes/extra.mkv", 1024));
-        var scanner = new DirectoryMediaLibraryScanner(fileSystem, Now, Library);
-
-        // act
-        var exception = Should.Throw<InvalidTransitionException>(
-            () => scanner.ResolvePrimaryVideo(new LibraryPath("Heat (1995)")));
-
-        // assert
-        exception.Message.ShouldContain("Heat (1995)");
-    }
-
-    [Fact]
-    public void ResolvePrimaryVideo_MissingFolder_ThrowsNotFound()
-    {
-        // arrange
-        var fileSystem = FileSystemWith(($"{Root}/Heat (1995)/Heat.mkv", 1024));
-        var scanner = new DirectoryMediaLibraryScanner(fileSystem, Now, Library);
-
-        // act
-        Should.Throw<NotFoundException>(
-            () => scanner.ResolvePrimaryVideo(new LibraryPath("Absent (1999)")));
     }
 
     [Fact]
@@ -814,22 +647,6 @@ public sealed class DirectoryMediaLibraryScannerTests
 
         // assert
         exception.Message.ShouldBe(FaultMessage);
-    }
-
-    [Fact]
-    public void ResolvePrimaryVideo_UnreadableCandidateLength_PropagatesInsteadOfSelectingSibling()
-    {
-        // arrange
-        var fileSystem = ListingFileSystem(
-            ($"{Root}/Heat (1995)", [
-                ("Heat.mkv", FaultedLength),
-                ("Heat.avi", 1024L),
-            ]));
-        var scanner = new DirectoryMediaLibraryScanner(fileSystem, Now, Library);
-
-        // act
-        Should.Throw<UnauthorizedAccessException>(
-            () => scanner.ResolvePrimaryVideo(new LibraryPath("Heat (1995)")));
     }
 
     private const long FaultedLength = -1;

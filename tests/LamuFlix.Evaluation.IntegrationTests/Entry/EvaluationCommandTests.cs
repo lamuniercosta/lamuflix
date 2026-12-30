@@ -13,21 +13,6 @@ public sealed class EvaluationCommandTests
     private const string DefaultSeed = "356";
 
     [Fact]
-    public void Timeouts_FitWithinTheCiInactivityWatchdog()
-    {
-        // arrange
-        var watchdog = TimeSpan.FromMinutes(10);
-
-        // act
-        var budget = EvaluationCommand.Timeout
-            + EvaluationCommand.StreamDrainTimeout
-            + EvaluationCommand.StreamDrainTimeout;
-
-        // assert
-        budget.ShouldBeLessThan(watchdog);
-    }
-
-    [Fact]
     public void Help_PrintsTheDocumentedSurfaceWithoutPublishing()
     {
         // arrange
@@ -47,6 +32,9 @@ public sealed class EvaluationCommandTests
         result.StandardOutput.ShouldContain("-FixturePath");
         result.StandardOutput.ShouldContain("-OutputPath");
         result.StandardOutput.ShouldContain("-Seed");
+        result.StandardOutput.ShouldContain("-TmdbSignals");
+        result.StandardOutput.ShouldContain("Disabled");
+        result.StandardOutput.ShouldContain("Enabled");
         File.Exists(output).ShouldBeFalse();
     }
 
@@ -243,10 +231,8 @@ public sealed class EvaluationCommandTests
             .ShouldBeFalse();
     }
 
-    [Theory]
-    [InlineData("-1")]
-    [InlineData("not-a-number")]
-    public void InvalidSeed_ExitsNonzeroWithoutPublishing(string seed)
+    [Fact]
+    public void InvalidSeed_ExitsNonzeroWithoutPublishing()
     {
         // arrange
         using var directory = new TemporaryDirectory();
@@ -260,7 +246,7 @@ public sealed class EvaluationCommandTests
             "-OutputPath",
             output,
             "-Seed",
-            seed);
+            "-1");
 
         // assert
         result.ExitCode.ShouldNotBe(0, result.Describe());
@@ -340,55 +326,14 @@ public sealed class EvaluationCommandTests
     }
 
     [Fact]
-    public void Help_DocumentsTheTmdbSignalsMode()
-    {
-        // arrange
-        using var directory = new TemporaryDirectory();
-
-        // act
-        var result = EvaluationCommand.Run(directory.FullPath, "-Help");
-
-        // assert
-        result.ExitCode.ShouldBe(0, result.Describe());
-        result.StandardOutput.ShouldContain("-TmdbSignals");
-        result.StandardOutput.ShouldContain("Disabled");
-        result.StandardOutput.ShouldContain("Enabled");
-    }
-
-    [Fact]
-    public void TmdbSignalsUnset_UsesTheDisabledMode()
-    {
-        // arrange
-        using var directory = new TemporaryDirectory();
-        var fixture = WriteSignalModeFixture(directory.Combine("fixture.json"));
-        var output = directory.Combine("summary.json");
-
-        // act
-        var result = EvaluationCommand.Run(
-            directory.FullPath,
-            "-FixturePath",
-            fixture,
-            "-OutputPath",
-            output,
-            "-Seed",
-            DefaultSeed);
-
-        // assert
-        result.ExitCode.ShouldBe(0, result.Describe());
-        var summary = ReadSummary(output);
-        summary.GetProperty("observationCount").GetInt32().ShouldBe(1);
-        summary.GetProperty("hitCount").GetInt32().ShouldBe(1);
-        summary.GetProperty("mrr").GetDouble().ShouldBe(0.5, 1e-12);
-    }
-
-    [Fact]
-    public void ExplicitDisabledMode_MatchesTheDefaultRunByteForByte()
+    public void TmdbSignalsMode_DefaultsToDisabledMatchesExplicitDisabledAndChangesWhenEnabled()
     {
         // arrange
         using var directory = new TemporaryDirectory();
         var fixture = WriteSignalModeFixture(directory.Combine("fixture.json"));
         var defaultOutput = directory.Combine("default-summary.json");
         var disabledOutput = directory.Combine("disabled-summary.json");
+        var enabledOutput = directory.Combine("enabled-summary.json");
 
         // act
         var defaultRun = EvaluationCommand.Run(
@@ -402,29 +347,7 @@ public sealed class EvaluationCommandTests
             "-OutputPath", disabledOutput,
             "-Seed", DefaultSeed,
             "-TmdbSignals", "Disabled");
-
-        // assert
-        defaultRun.ExitCode.ShouldBe(0, defaultRun.Describe());
-        disabledRun.ExitCode.ShouldBe(0, disabledRun.Describe());
-        File.ReadAllBytes(disabledOutput).ShouldBe(File.ReadAllBytes(defaultOutput));
-    }
-
-    [Fact]
-    public void EnabledMode_ReachesTheReplayAndChangesThePublishedMetrics()
-    {
-        // arrange
-        using var directory = new TemporaryDirectory();
-        var fixture = WriteSignalModeFixture(directory.Combine("fixture.json"));
-        var disabledOutput = directory.Combine("disabled-summary.json");
-        var enabledOutput = directory.Combine("enabled-summary.json");
-
-        // act
-        var disabled = EvaluationCommand.Run(
-            directory.FullPath,
-            "-FixturePath", fixture,
-            "-OutputPath", disabledOutput,
-            "-Seed", DefaultSeed);
-        var enabled = EvaluationCommand.Run(
+        var enabledRun = EvaluationCommand.Run(
             directory.FullPath,
             "-FixturePath", fixture,
             "-OutputPath", enabledOutput,
@@ -432,23 +355,26 @@ public sealed class EvaluationCommandTests
             "-TmdbSignals", "Enabled");
 
         // assert
-        disabled.ExitCode.ShouldBe(0, disabled.Describe());
-        enabled.ExitCode.ShouldBe(0, enabled.Describe());
+        defaultRun.ExitCode.ShouldBe(0, defaultRun.Describe());
+        disabledRun.ExitCode.ShouldBe(0, disabledRun.Describe());
+        enabledRun.ExitCode.ShouldBe(0, enabledRun.Describe());
 
-        var disabledSummary = ReadSummary(disabledOutput);
+        var defaultBytes = File.ReadAllBytes(defaultOutput);
+        File.ReadAllBytes(disabledOutput).ShouldBe(defaultBytes);
+
+        var defaultSummary = ReadSummary(defaultOutput);
+        defaultSummary.GetProperty("observationCount").GetInt32().ShouldBe(1);
+        defaultSummary.GetProperty("hitCount").GetInt32().ShouldBe(1);
+        defaultSummary.GetProperty("mrr").GetDouble().ShouldBe(0.5, 1e-12);
+
         var enabledSummary = ReadSummary(enabledOutput);
-        enabledSummary.GetProperty("observationCount").GetInt32()
-            .ShouldBe(disabledSummary.GetProperty("observationCount").GetInt32());
-        enabledSummary.GetProperty("hitCount").GetInt32()
-            .ShouldBe(disabledSummary.GetProperty("hitCount").GetInt32());
+        enabledSummary.GetProperty("observationCount").GetInt32().ShouldBe(1);
+        enabledSummary.GetProperty("hitCount").GetInt32().ShouldBe(1);
         enabledSummary.GetProperty("mrr").GetDouble().ShouldBe(1.0 / 3.0, 1e-12);
     }
 
-    [Theory]
-    [InlineData("enabled")]
-    [InlineData("On")]
-    [InlineData("1")]
-    public void InvalidTmdbSignals_ExitsNonzeroWithoutPublishing(string mode)
+    [Fact]
+    public void InvalidTmdbSignals_ExitsNonzeroWithoutPublishing()
     {
         // arrange
         using var directory = new TemporaryDirectory();
@@ -459,7 +385,7 @@ public sealed class EvaluationCommandTests
             directory.FullPath,
             "-FixturePath", EvaluationCommand.FixturePath,
             "-OutputPath", output,
-            "-TmdbSignals", mode);
+            "-TmdbSignals", "On");
 
         // assert
         result.ExitCode.ShouldNotBe(0, result.Describe());

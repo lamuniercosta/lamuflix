@@ -14,8 +14,7 @@ using Xunit;
 
 namespace LamuFlix.IntegrationTests;
 
-[Collection(nameof(PostgresCollection))]
-public sealed class ApiStartupLibraryPathBarrierTests(PostgresFixture fixture)
+public sealed class ApiStartupLibraryPathBarrierTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
 {
     private const string MigrationsKey =
         $"{DatabaseOptions.SectionName}:{nameof(DatabaseOptions.ApplyMigrationsOnStartup)}";

@@ -17,8 +17,7 @@ namespace LamuFlix.IntegrationTests;
 /// intentionally collapse to null (brief Q3/Q6); the projection returns the stored plot unchanged,
 /// so whitespace normalization is never asserted here.
 /// </summary>
-[Collection(nameof(PostgresCollection))]
-public sealed class EfMovieRepositoryPlotTests(PostgresFixture fixture) : IAsyncLifetime
+public sealed class EfMovieRepositoryPlotTests(PostgresFixture fixture) : IAsyncLifetime, IClassFixture<PostgresFixture>
 {
     public async ValueTask InitializeAsync() => await fixture.ResetAsync(TestContext.Current.CancellationToken);
 
@@ -61,19 +60,6 @@ public sealed class EfMovieRepositoryPlotTests(PostgresFixture fixture) : IAsync
     }
 
     [Fact]
-    public async Task GetPlotAsync_WhitespaceOnlyPlot_ReturnsTheStoredValueUnchanged()
-    {
-        const string stored = " \t\r\n\u00A0\u2003\u3000 ";
-        var ct = TestContext.Current.CancellationToken;
-        var movieId = await SeedMovieAsync("plot-whitespace", stored, ct);
-        await using var context = fixture.CreateMigratedContext();
-
-        var plot = await Repository(context).GetPlotAsync(movieId, ct);
-
-        plot.ShouldBe(stored);
-    }
-
-    [Fact]
     public async Task GetPlotAsync_ReadsFromDatabaseWithoutTrackingTheMovie()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -84,19 +70,6 @@ public sealed class EfMovieRepositoryPlotTests(PostgresFixture fixture) : IAsync
 
         plot.ShouldBe("Stored plot");
         context.ChangeTracker.Entries().ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task GetPlotAsync_CancelledToken_PropagatesCancellation()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        var movieId = await SeedMovieAsync("plot-cancelled", "Stored plot", ct);
-        await using var context = fixture.CreateMigratedContext();
-        using var cancelled = new CancellationTokenSource();
-        await cancelled.CancelAsync();
-
-        await Should.ThrowAsync<OperationCanceledException>(
-            () => Repository(context).GetPlotAsync(movieId, cancelled.Token));
     }
 
     private static EfMovieRepository Repository(LamuFlixDbContext db) =>

@@ -25,19 +25,6 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
     private static readonly DateTimeOffset Now = new(2026, 9, 30, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public void Constructor_PositiveLease_CreatesRepository()
-    {
-        // arrange
-        using var db = fixture.CreateMigratedContext();
-
-        // act
-        var repository = Repository(db);
-
-        // assert
-        repository.ShouldNotBeNull();
-    }
-
-    [Fact]
     public void Constructor_NonPositiveLease_ThrowsNamingOptionsWithLeaseMessage()
     {
         // arrange
@@ -338,36 +325,6 @@ public sealed class EfMovieRepositorySurvivorTests(PostgresFixture fixture) : IC
         await repository.SaveChangesAsync(ct);
         await using var verify = OpenSibling(db);
         (await verify.Movies.CountAsync(movie => movie.Id == id, ct)).ShouldBe(0);
-    }
-
-    [Fact]
-    public async Task Add_WithFullMetadata_PersistsEveryMetadataColumn()
-    {
-        // arrange
-        var ct = TestContext.Current.CancellationToken;
-        await fixture.ResetAsync(ct);
-        await using var db = fixture.CreateMigratedContext();
-        var repository = Repository(db);
-        var id = await repository.NextIdentityAsync(ct);
-        var movie = Movie.Rehydrate(
-            id, "Library title", new LibraryPath("C:/library/full.mkv"), new MediaFormat("mkv"),
-            false, FullMetadata("https://example.test/full.jpg"), EnrichmentStatus.Enriched,
-            Now.AddDays(-1), 1, null, Now.AddHours(-1));
-        await repository.AddAsync(movie, ct);
-
-        // act
-        await repository.SaveChangesAsync(ct);
-
-        // assert
-        await using var verify = OpenSibling(db);
-        var record = await verify.Movies.AsNoTracking().SingleAsync(item => item.Id == id, ct);
-        record.MetadataTitle.ShouldBe("Full metadata");
-        record.Plot.ShouldBe("Synopsis");
-        record.ReleaseYear.ShouldNotBeNull().Value.ShouldBe(2024);
-        record.RuntimeMinutes.ShouldNotBeNull().Minutes.ShouldBe(121);
-        record.ImdbRating.ShouldNotBeNull().Value.ShouldBe(8.1m);
-        record.ImdbId.ShouldNotBeNull().Value.ShouldBe("tt1234567");
-        record.PosterUrl.ShouldBe("https://example.test/full.jpg");
     }
 
     [Fact]

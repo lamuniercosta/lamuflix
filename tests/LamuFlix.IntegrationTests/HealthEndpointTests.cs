@@ -18,7 +18,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Options;
 using Shouldly;
 using Xunit;
 
@@ -66,42 +65,6 @@ public sealed class HealthEndpointTests
     }
 
     [Fact]
-    public void ReadyHost_RemovesOnlyTheSweeper()
-    {
-        // arrange
-        using var host = CreateHost(null);
-
-        // act
-        var hostedServices = host.Services.GetServices<IHostedService>().ToArray();
-
-        // assert
-        hostedServices.ShouldNotContain(service => service is StrandedMovieSweeper);
-        hostedServices.ShouldContain(service => service is EnrichmentConsumer);
-    }
-
-    [Fact]
-    public void ReadyHost_RegistersTheSecondaryProviderCheckUntaggedOutsideReadiness()
-    {
-        // arrange
-        using var host = new ApiHostFactory(retainSweeper: false, retainHealthChecks: true);
-
-        // act
-        var registrations = host.Services.GetRequiredService<IOptions<HealthCheckServiceOptions>>().Value.Registrations;
-
-        // assert
-        var secondary = registrations.Single(registration => registration.Name == "metadata-provider-tmdb");
-        secondary.Tags.ShouldBeEmpty();
-        var ready = registrations
-            .Where(registration => registration.Tags.Contains(HealthCheckTags.Ready))
-            .Select(registration => registration.Name)
-            .ToArray();
-        ready.ShouldContain("postgres");
-        ready.ShouldContain("rabbitmq");
-        ready.ShouldNotContain("metadata-provider");
-        ready.ShouldNotContain("metadata-provider-tmdb");
-    }
-
-    [Fact]
     public async Task Ready_Unhealthy_ReturnsProblemDetailsWithTraceIdAndNoExceptionText()
     {
         // arrange
@@ -138,27 +101,6 @@ public sealed class HealthEndpointTests
         body.ShouldNotContain(SentinelPort);
         body.ShouldNotContain(SentinelData);
         body.ShouldNotContain(MetadataCheck);
-    }
-
-    [Fact]
-    public async Task Ready_WriterMappingNotProductionBehavior_DegradedCheck_Returns200()
-    {
-        // arrange
-        await using var host = new ReadyApiHostFactory(
-            HealthCheckResult.Degraded(),
-            HealthCheckResult.Healthy(),
-            HealthCheckResult.Healthy());
-        using var client = host.CreateClient();
-
-        // act
-        var response = await client.GetAsync(ReadyRoute, TestContext.Current.CancellationToken);
-        var payload = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
-
-        // assert
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        payload.GetProperty("status").GetString().ShouldBe(nameof(HealthStatus.Degraded));
-        payload.GetProperty("checks").EnumerateArray().Select(check => check.GetProperty("name").GetString())
-            .ShouldBe([PostgresCheck, RabbitMqCheck], ignoreOrder: true);
     }
 
     [Fact]

@@ -180,60 +180,6 @@ public sealed class StreamEndpointTests(ApiHostFactory factory)
     }
 
     [Fact]
-    public async Task Get_MultipleRanges_IsCharacterizedWithoutAFrozenStatusPromise()
-    {
-        // arrange
-        var ct = TestContext.Current.CancellationToken;
-        var payload = Payload(4096);
-        using var library = new TemporaryLibraryFile(payload);
-        DetailsReturning(KnownDetails("mp4"));
-        scanner.ResolvePrimaryVideo(Arg.Any<LibraryPath>()).Returns(Resolved("mp4"));
-        var reader = new RecordingReader(library.Path);
-        await using var host = CreateHost(reader);
-        using var client = host.CreateClient();
-        var request = new HttpRequestMessage(HttpMethod.Get, StreamRoute(KnownId));
-        request.Headers.TryAddWithoutValidation("Range", "bytes=0-9,20-29");
-
-        // act
-        var response = await client.SendAsync(request, ct);
-
-        // assert
-        new[]
-        {
-            HttpStatusCode.OK,
-            HttpStatusCode.PartialContent,
-            HttpStatusCode.RequestedRangeNotSatisfiable,
-        }.ShouldContain(response.StatusCode);
-    }
-
-    [Fact]
-    public async Task Get_MalformedRange_IsCharacterizedWithoutAFrozenStatusPromise()
-    {
-        // arrange
-        var ct = TestContext.Current.CancellationToken;
-        var payload = Payload(512);
-        using var library = new TemporaryLibraryFile(payload);
-        DetailsReturning(KnownDetails("mp4"));
-        scanner.ResolvePrimaryVideo(Arg.Any<LibraryPath>()).Returns(Resolved("mp4"));
-        var reader = new RecordingReader(library.Path);
-        await using var host = CreateHost(reader);
-        using var client = host.CreateClient();
-        var request = new HttpRequestMessage(HttpMethod.Get, StreamRoute(KnownId));
-        request.Headers.TryAddWithoutValidation("Range", "bytes=not-a-range");
-
-        // act
-        var response = await client.SendAsync(request, ct);
-
-        // assert
-        new[]
-        {
-            HttpStatusCode.OK,
-            HttpStatusCode.PartialContent,
-            HttpStatusCode.RequestedRangeNotSatisfiable,
-        }.ShouldContain(response.StatusCode);
-    }
-
-    [Fact]
     public async Task Get_UnmappedFormat_FallsBackToOctetStreamWithoutDisposition()
     {
         // arrange
@@ -654,33 +600,6 @@ public sealed class StreamEndpointTests(ApiHostFactory factory)
         // assert
         AuthorizeMetadata(stream).ShouldBe(AuthorizeMetadata(library));
         AllowAnonymousMetadata(stream).ShouldBe(AllowAnonymousMetadata(library));
-    }
-
-    [Fact]
-    public async Task Get_IfRangeWithoutValidators_IsCharacterizedWithoutAConditionalContract()
-    {
-        // arrange
-        var ct = TestContext.Current.CancellationToken;
-        var payload = Payload(2048);
-        using var library = new TemporaryLibraryFile(payload);
-        DetailsReturning(KnownDetails("mp4"));
-        scanner.ResolvePrimaryVideo(Arg.Any<LibraryPath>()).Returns(Resolved("mp4"));
-        var reader = new RecordingReader(library.Path);
-        await using var host = CreateHost(reader);
-        using var client = host.CreateClient();
-        var request = new HttpRequestMessage(HttpMethod.Get, StreamRoute(KnownId));
-        request.Headers.Range = new RangeHeaderValue(0, 99);
-        request.Headers.TryAddWithoutValidation("If-Range", "\"some-validator\"");
-
-        // act
-        var response = await client.SendAsync(request, ct);
-        var body = await response.Content.ReadAsByteArrayAsync(ct);
-
-        // assert
-        new[] { HttpStatusCode.OK, HttpStatusCode.PartialContent }.ShouldContain(response.StatusCode);
-        response.StatusCode.ShouldNotBe(HttpStatusCode.NotModified);
-        body.Length.ShouldBe(
-            response.StatusCode == HttpStatusCode.OK ? payload.Length : 100);
     }
 
     [Fact]

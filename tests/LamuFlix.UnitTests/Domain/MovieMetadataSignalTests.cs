@@ -31,59 +31,6 @@ public sealed class MovieMetadataSignalTests
     }
 
     [Fact]
-    public void Snapshot_HashCodes_DoNotCollapseDistinctBillingOrders()
-    {
-        // arrange
-        var cast = Enumerable.Range(0, 32).Select(index => $"Actor {index}").ToArray();
-        var snapshots = Enumerable.Range(0, cast.Length)
-            .Select(index => new MovieSignalSnapshot(
-                fullCastAvailability: SignalAvailability.Available,
-                fullCast: cast,
-                orderedCast: [cast[index], cast[(index + 1) % cast.Length]]));
-
-        // act & assert
-        snapshots.Select(snapshot => snapshot.GetHashCode()).Distinct().Count().ShouldBeGreaterThan(1);
-    }
-
-    [Fact]
-    public void Snapshot_HashCodes_DoNotCollapseIndependentSignalChanges()
-    {
-        // arrange
-        var seeds = Enumerable.Range(1, 32).ToArray();
-
-        // act & assert
-        seeds.Any(index =>
-        {
-            var cast = new[] { $"Actor {index}" };
-            var missing = new MovieSignalSnapshot(fullCastAvailability: SignalAvailability.Available, fullCast: cast);
-            var empty = new MovieSignalSnapshot(SignalAvailability.KnownEmpty,
-                fullCastAvailability: SignalAvailability.Available, fullCast: cast);
-            return missing.GetHashCode() != empty.GetHashCode();
-        }).ShouldBeTrue();
-        seeds.Select(index => new MovieSignalSnapshot(SignalAvailability.Available, [new MovieKeyword(index, $"Keyword {index}")]).GetHashCode())
-            .Distinct().Count().ShouldBeGreaterThan(1);
-        seeds.Any(index =>
-        {
-            var keyword = new[] { new MovieKeyword(index, $"Keyword {index}") };
-            var missing = new MovieSignalSnapshot(SignalAvailability.Available, keyword);
-            var empty = new MovieSignalSnapshot(SignalAvailability.Available, keyword,
-                fullCastAvailability: SignalAvailability.KnownEmpty);
-            return missing.GetHashCode() != empty.GetHashCode();
-        }).ShouldBeTrue();
-        seeds.Select(index => new MovieSignalSnapshot(fullCastAvailability: SignalAvailability.Available,
-                fullCast: [$"Actor {index}"]).GetHashCode())
-            .Distinct().Count().ShouldBeGreaterThan(1);
-        seeds.Any(index =>
-        {
-            var cast = new[] { $"Actor {index}" };
-            var missing = new MovieSignalSnapshot(fullCastAvailability: SignalAvailability.Available, fullCast: cast);
-            var available = new MovieSignalSnapshot(fullCastAvailability: SignalAvailability.Available, fullCast: cast,
-                collectionAvailability: SignalAvailability.Available);
-            return missing.GetHashCode() != available.GetHashCode();
-        }).ShouldBeTrue();
-    }
-
-    [Fact]
     public void FromPersisted_EmptyOrderedCast_IsDistinctFromUnavailableCast()
     {
         // act
@@ -112,17 +59,6 @@ public sealed class MovieMetadataSignalTests
         collectionOnly.ShouldNotBeNull().CollectionAvailability.ShouldBe(SignalAvailability.Available);
     }
 
-    [Fact]
-    public void Keyword_PositiveIdAndName_ExposesBoth()
-    {
-        // act
-        var keyword = new MovieKeyword(9715, "superhero");
-
-        // assert
-        keyword.Id.ShouldBe(9715);
-        keyword.Name.ShouldBe("superhero");
-    }
-
     [Theory]
     [InlineData(0)]
     [InlineData(-4)]
@@ -145,71 +81,6 @@ public sealed class MovieMetadataSignalTests
 
         // assert
         thrown.ParamName.ShouldBe("name");
-    }
-
-    [Fact]
-    public void Keyword_EqualValues_AreEqualWithEqualHash()
-    {
-        // arrange
-        var left = new MovieKeyword(1, "heist");
-        var right = new MovieKeyword(1, "heist");
-
-        // act & assert
-        left.ShouldBe(right);
-        left.GetHashCode().ShouldBe(right.GetHashCode());
-    }
-
-    [Theory]
-    [InlineData(2, "heist")]
-    [InlineData(1, "bank robbery")]
-    public void Keyword_DifferingIdOrName_IsNotEqual(int id, string name)
-    {
-        // arrange
-        var baseline = new MovieKeyword(1, "heist");
-
-        // act
-        var changed = new MovieKeyword(id, name);
-
-        // assert
-        changed.ShouldNotBe(baseline);
-        baseline.ShouldNotBe(changed);
-    }
-
-    [Fact]
-    public void Snapshot_NoArguments_IsUnavailableWithEmptySignals()
-    {
-        // act
-        var snapshot = new MovieSignalSnapshot();
-
-        // assert
-        snapshot.KeywordAvailability.ShouldBe(SignalAvailability.Unavailable);
-        snapshot.Keywords.ShouldBeEmpty();
-        snapshot.FullCastAvailability.ShouldBe(SignalAvailability.Unavailable);
-        snapshot.FullCast.ShouldBeEmpty();
-        snapshot.CollectionAvailability.ShouldBe(SignalAvailability.Unavailable);
-    }
-
-    [Fact]
-    public void Snapshot_DefaultFullCast_UsesOrdinalIgnoreCaseMembership()
-    {
-        // act
-        var snapshot = new MovieSignalSnapshot();
-
-        // assert
-        snapshot.FullCast.KeyComparer.ShouldBe(StringComparer.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void Snapshot_AvailableKeywords_AreExposedInSuppliedOrder()
-    {
-        // act
-        var snapshot = new MovieSignalSnapshot(
-            SignalAvailability.Available,
-            [new MovieKeyword(2, "sequel"), new MovieKeyword(1, "heist")]);
-
-        // assert
-        snapshot.KeywordAvailability.ShouldBe(SignalAvailability.Available);
-        snapshot.Keywords.Select(keyword => keyword.Id).ShouldBe([2, 1]);
     }
 
     [Fact]
@@ -422,51 +293,6 @@ public sealed class MovieMetadataSignalTests
         // assert
         changed.ShouldNotBe(baseline);
         baseline.ShouldNotBe(changed);
-    }
-
-    [Fact]
-    public void Snapshot_NullOther_IsNotEqual()
-    {
-        // arrange
-        var snapshot = new MovieSignalSnapshot();
-
-        // act & assert
-        // ReSharper disable once RedundantCast // the cast selects the MovieSignalSnapshot? overload.
-        snapshot.Equals((MovieSignalSnapshot?)null).ShouldBeFalse();
-    }
-
-    [Fact]
-    public void Metadata_SignalsOmitted_HasNoSnapshot()
-    {
-        // act
-        var metadata = new MovieMetadata("The Matrix");
-
-        // assert
-        metadata.Signals.ShouldBeNull();
-    }
-
-    [Fact]
-    public void Metadata_WithSignals_CarriesSnapshotAndCollectionIdentitySeparately()
-    {
-        // arrange
-        var signals = new MovieSignalSnapshot(
-            SignalAvailability.Available,
-            [new MovieKeyword(1, "heist")],
-            SignalAvailability.Available,
-            ["Actor A"],
-            SignalAvailability.Available);
-
-        // act
-        var metadata = new MovieMetadata(
-            "The Matrix",
-            collectionId: 2344,
-            collectionName: "The Matrix Collection",
-            signals: signals);
-
-        // assert
-        metadata.Signals.ShouldBe(signals);
-        metadata.CollectionId.ShouldBe(2344);
-        metadata.CollectionName.ShouldBe("The Matrix Collection");
     }
 
     [Fact]

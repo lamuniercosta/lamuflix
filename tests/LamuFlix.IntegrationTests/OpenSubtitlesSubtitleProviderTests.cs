@@ -1009,7 +1009,7 @@ public sealed class OpenSubtitlesSubtitleProviderTests : IDisposable
         headers is not null && headers.TryGetValue(name, out var values) ? [.. values] : [];
 }
 
-[CollectionDefinition(Name, DisableParallelization = true)]
+[CollectionDefinition(Name)]
 public sealed class SubtitleProviderCollection
 {
     public const string Name = "subtitle-provider";

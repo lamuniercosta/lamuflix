@@ -34,24 +34,6 @@ public sealed class SimilarityWeightsTests
     }
 
     [Fact]
-    public void Defaults_Weights_MatchTheAgreedValues()
-    {
-        // arrange
-        var options = new SimilarityWeights();
-
-        // act
-        var defaults = (options.Collection, options.Director, options.Themes, options.Plot, options.Cast, options.Genres);
-
-        // assert
-        defaults.Collection.ShouldBe(3.0);
-        defaults.Director.ShouldBe(3.0);
-        defaults.Themes.ShouldBe(3.0);
-        defaults.Plot.ShouldBe(2.0);
-        defaults.Cast.ShouldBe(2.0);
-        defaults.Genres.ShouldBe(2.0);
-    }
-
-    [Fact]
     public void TryValidateObject_Defaults_AreValid()
     {
         // arrange

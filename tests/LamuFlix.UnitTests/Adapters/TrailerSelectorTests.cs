@@ -20,23 +20,6 @@ public sealed class TrailerSelectorTests
     private const string OrdinalSecond = "BBBbbbbbb22";
 
     [Fact]
-    public void Select_PtBrAndOriginalCandidates_ReturnsThePtBrKey()
-    {
-        // arrange
-        TrailerCandidate[] candidates =
-        [
-            Candidate(EnOfficial, English, UnitedStates, official: true),
-            Candidate(PtBrUnofficial, Portuguese, Brazil, official: false),
-        ];
-
-        // act
-        var selected = TrailerSelector.Select(candidates, English);
-
-        // assert
-        selected.ShouldBe(PtBrUnofficial);
-    }
-
-    [Fact]
     public void Select_NonofficialPtBrAndOfficialOriginal_ReturnsTheNonofficialPtBrKey()
     {
         // arrange

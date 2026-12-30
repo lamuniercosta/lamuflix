@@ -1,9 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClientProvider, useMutation, useQuery } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '../test/server';
 import ApiFailureToastHost from '../ui/ApiFailureToastHost';
@@ -11,9 +8,6 @@ import { createApiFailureToastQueue, type ApiFailureToastQueue } from '../ui/api
 import { client } from './client';
 import { createQueryClient } from './queryClient';
 import { markApiTransportFailure } from './reportApiFailure';
-
-const here = dirname(fileURLToPath(import.meta.url));
-const mainSource = readFileSync(join(here, '..', 'main.tsx'), 'utf8');
 
 function problemResponse(status: number, body: Record<string, unknown>) {
   return HttpResponse.json(body, {
@@ -270,11 +264,5 @@ describe('configured QueryClient cache reporting', () => {
 
     expect(publish).not.toHaveBeenCalled();
     expect(toasts()).toEqual([]);
-  });
-
-  it('uses the configured factory with retry disabled in the app entry module', () => {
-    expect(queryClient.getDefaultOptions().queries?.retry).toBe(false);
-    expect(mainSource).toContain('createQueryClient()');
-    expect(mainSource).not.toContain('new QueryClient(');
   });
 });

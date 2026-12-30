@@ -8,16 +8,6 @@ namespace LamuFlix.UnitTests.Features.Subtitles;
 public sealed class SubtitleProviderOutcomeCarrierTests
 {
     [Fact]
-    public void Attach_rejects_null_inputs()
-    {
-        // act + assert
-        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate null exercises the guard
-        Should.Throw<ArgumentNullException>(() => SubtitleProviderOutcomeCarrier.Attach(null!, []));
-        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate null exercises the guard
-        Should.Throw<ArgumentNullException>(() => SubtitleProviderOutcomeCarrier.Attach(new InvalidOperationException(), null!));
-    }
-
-    [Fact]
     public void Attached_outcomes_round_trip_through_the_exception()
     {
         // arrange

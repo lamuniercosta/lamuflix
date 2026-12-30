@@ -29,8 +29,7 @@ namespace LamuFlix.IntegrationTests;
 /// DEV-333 US1: the real bounded handler, real filesystem discovery, real per-folder scopes and
 /// real PostgreSQL persistence produce exactly one movie and one outbox row per candidate.
 /// </summary>
-[Collection(nameof(PostgresCollection))]
-public sealed class ImportLibraryCommandHandlerPersistenceTests(PostgresFixture postgres) : IAsyncLifetime
+public sealed class ImportLibraryCommandHandlerPersistenceTests(PostgresFixture postgres) : IAsyncLifetime, IClassFixture<PostgresFixture>
 {
     private static readonly JsonSerializerOptions WebDefaults = new(JsonSerializerDefaults.Web);
 

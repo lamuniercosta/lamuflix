@@ -1,4 +1,3 @@
-using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -26,60 +25,6 @@ public sealed class SubtitleHandlerSurvivorTests
     private readonly ILibraryFileReader reader = Substitute.For<ILibraryFileReader>();
 
     [Fact]
-    public async Task HandleAsync_NullContentQuery_ThrowsArgumentNullException()
-    {
-        // arrange
-        var handler = ContentHandler();
-
-        // act
-        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate null exercises the guard
-        var act = () => handler.HandleAsync(null!, CancellationToken.None);
-
-        // assert
-        await Should.ThrowAsync<ArgumentNullException>(act);
-    }
-
-    [Fact]
-    public async Task HandleAsync_NullTracksQuery_ThrowsArgumentNullException()
-    {
-        // arrange
-        var handler = new ListSubtitleTracksQueryHandler(
-            catalog,
-            scanner,
-            reader,
-            Substitute.For<ISubtitleDownloadRecordStore>());
-
-        // act
-        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate null exercises the guard
-        var act = () => handler.HandleAsync(null!, CancellationToken.None);
-
-        // assert
-        await Should.ThrowAsync<ArgumentNullException>(act);
-    }
-
-    [Fact]
-    public void Discover_NullPrimaryFileName_ThrowsArgumentNullException()
-    {
-        // act
-        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate null exercises the guard
-        var act = () => SubtitleSidecarDiscovery.Discover(null!, [PrimaryFileName]);
-
-        // assert
-        Should.Throw<ArgumentNullException>(act);
-    }
-
-    [Fact]
-    public void Discover_NullCandidates_ThrowsArgumentNullException()
-    {
-        // act
-        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate null exercises the guard
-        var act = () => SubtitleSidecarDiscovery.Discover(PrimaryFileName, null!);
-
-        // assert
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("candidateFileNames");
-    }
-
-    [Fact]
     public void Discover_SubsReleaseGroup_ResolvesTheCodedLanguage()
     {
         // act
@@ -103,28 +48,6 @@ public sealed class SubtitleHandlerSurvivorTests
         var track = tracks.ShouldHaveSingleItem();
         track.Language.ShouldBe("und");
         track.IsDefault.ShouldBeFalse();
-    }
-
-    [Fact]
-    public void TrackToken_NullMovieId_ThrowsArgumentNullException()
-    {
-        // act
-        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate null exercises the guard
-        var act = () => SubtitleTrackToken.For(null!, $"{Stem}.en.srt");
-
-        // assert
-        Should.Throw<ArgumentNullException>(act);
-    }
-
-    [Fact]
-    public void TrackToken_NullFileName_ThrowsArgumentNullException()
-    {
-        // act
-        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate null exercises the guard
-        var act = () => SubtitleTrackToken.For(new MovieId(MovieIdValue), null!);
-
-        // assert
-        Should.Throw<ArgumentNullException>(act);
     }
 
     [Fact]

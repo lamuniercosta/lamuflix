@@ -2,5 +2,5 @@ using Xunit;
 
 namespace LamuFlix.IntegrationTests;
 
-[CollectionDefinition(nameof(ApiEndToEndCollection), DisableParallelization = true)]
+[CollectionDefinition(nameof(ApiEndToEndCollection))]
 public sealed class ApiEndToEndCollection : ICollectionFixture<ApiEndToEndFixture>;

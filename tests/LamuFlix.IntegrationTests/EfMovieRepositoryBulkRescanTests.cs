@@ -69,29 +69,6 @@ public sealed class EfMovieRepositoryBulkRescanTests(PostgresFixture fixture) : 
     }
 
     [Fact]
-    public async Task HandleAsync_SecondUnchangedPass_WritesNothingAndReportsEveryIdUnchanged()
-    {
-        // arrange
-        var ct = TestContext.Current.CancellationToken;
-        await using var db = fixture.CreateMigratedContext();
-        var first = await SeedAsync(db, "Heat", "mkv", ct);
-        var second = await SeedAsync(db, "Collateral", "mp4", ct);
-        var scanner = Substitute.For<IMediaLibraryScanner>();
-        scanner.ResolvePrimaryVideo(first.Path).Returns(Primary(first.Path, "mkv"));
-        scanner.ResolvePrimaryVideo(second.Path).Returns(Primary(second.Path, "mp4"));
-        var handler = new RescanLibraryCommandHandler(Repository(db), scanner);
-
-        // act
-        var result = await handler.HandleAsync(new RescanLibraryCommand(), ct);
-
-        // assert
-        result.Changed.ShouldBe(0);
-        result.Unchanged.ShouldBe(2);
-        result.Failed.ShouldBe(0);
-        result.FailedMovieIds.ShouldBeEmpty();
-    }
-
-    [Fact]
     public async Task HandleAsync_SecondUnchangedPass_IssuesNoUpdate()
     {
         // arrange

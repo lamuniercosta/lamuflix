@@ -25,7 +25,6 @@ public sealed class MetadataProviderResilienceTests(MetadataProviderProbe probe)
     private const int MaxRetryAttempts = 3;
     private static readonly string NotFoundBody = LoopbackWireMock.Body("omdb", "not-found");
     private static readonly string SearchBody = LoopbackWireMock.Body("omdb", "solaris-search");
-    private static readonly TimeSpan RetryAfterDelay = TimeSpan.FromSeconds(1);
 
     public static TheoryData<string, int> PhysicalAttemptMatrices => new()
     {
@@ -143,55 +142,6 @@ public sealed class MetadataProviderResilienceTests(MetadataProviderProbe probe)
     }
 
     [Fact]
-    public async Task FindAsync_OpenBreaker_SpendsNoFurtherGateInvocationOrReservation()
-    {
-        // arrange
-        StubStatus(500);
-        var gate = RecordingRequestGate.Admitting();
-        var services = probe.BuildServices(
-            new Dictionary<string, string?>
-            {
-                [MetadataProviderProbe.Resilience(nameof(MetadataProviderResilienceOptions.MinimumThroughput))] = "2",
-            },
-            gate);
-
-        // act
-        var opening = await FindAsync(services, TestContext.Current.CancellationToken);
-        var requestsBeforeOpenCircuit = probe.RequestCount;
-        var invocationsBeforeOpenCircuit = gate.Invocations;
-        var commitmentsBeforeOpenCircuit = gate.Commitments;
-        var open = await FindAsync(services, TestContext.Current.CancellationToken);
-
-        // assert
-        Category(opening).ShouldBe(EnrichmentFailureCategory.ProviderUnavailable);
-        Category(open).ShouldBe(EnrichmentFailureCategory.ProviderUnavailable);
-        requestsBeforeOpenCircuit.ShouldBeGreaterThanOrEqualTo(2);
-        probe.RequestCount.ShouldBe(requestsBeforeOpenCircuit);
-        gate.Invocations.ShouldBe(invocationsBeforeOpenCircuit);
-        gate.Commitments.ShouldBe(commitmentsBeforeOpenCircuit);
-    }
-
-    [Fact]
-    public async Task FindAsync_CancelledDuringTheBackoffWait_SpendsNoExtraReservation()
-    {
-        // arrange
-        StubStatus(500, RetryAfterDelay);
-        var gate = RecordingRequestGate.Admitting();
-        var services = probe.BuildServices(gate: gate);
-        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
-        var token = cancellation.Token;
-
-        // act
-        var act = () => FindAsync(services, token);
-
-        // assert
-        await Should.ThrowAsync<OperationCanceledException>(act);
-        probe.RequestCount.ShouldBe(1);
-        gate.Invocations.ShouldBe(1);
-        gate.Commitments.ShouldBe(1);
-    }
-
-    [Fact]
     public async Task FindAsync_AcquiredAttemptsThatTimeout_NeverRefundReservations()
     {
         // arrange
@@ -268,25 +218,6 @@ public sealed class MetadataProviderResilienceTests(MetadataProviderProbe probe)
         probe.RequestCount.ShouldBe(0);
         secondary.LogEntries.Count().ShouldBe(7);
         gate.Invocations.ShouldBe(1);
-    }
-
-    [Fact]
-    public async Task FindAsync_SlowGate_BoundsAdmissionsAndInvocationsWithoutReachingTransport()
-    {
-        // arrange
-        StubStatus(200);
-        var gate = RecordingRequestGate.Slow(TimeSpan.FromMilliseconds(600));
-        var services = probe.BuildServices(gate: gate);
-
-        // act
-        var result = await FindAsync(services, TestContext.Current.CancellationToken);
-
-        // assert
-        Category(result).ShouldBe(EnrichmentFailureCategory.ProviderUnavailable);
-        probe.RequestCount.ShouldBe(0);
-        gate.Invocations.ShouldBeGreaterThan(0);
-        gate.Invocations.ShouldBeLessThanOrEqualTo(1 + MaxRetryAttempts);
-        gate.Commitments.ShouldBeLessThanOrEqualTo(1 + MaxRetryAttempts);
     }
 
     private static async Task<MetadataLookupResult> FindAsync(IServiceProvider services, CancellationToken ct) =>

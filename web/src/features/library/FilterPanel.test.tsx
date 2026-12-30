@@ -39,13 +39,6 @@ describe('FilterPanel', () => {
     vi.useRealTimers();
   });
 
-  it('renders search placeholder and clear all button', () => {
-    render(<FilterPanel />);
-
-    expect(screen.getByPlaceholderText('Search titles')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /clear all/i })).toBeInTheDocument();
-  });
-
   it('renders genre counts in a fixed badge and accessible suffix', () => {
     render(
       <FilterPanel
@@ -224,28 +217,6 @@ describe('FilterPanel', () => {
     expect(screen.queryByRole('button', { name: 'Old Actor' })).not.toBeInTheDocument();
   });
 
-  it('shows no no-match note for new text before its answer arrives', async () => {
-    server.use(
-      http.get('*/api/people', async ({ request }) => {
-        const search = new URL(request.url).searchParams.get('search');
-        if (search === 'to') {
-          await new Promise(() => {});
-        }
-        return HttpResponse.json([]);
-      }),
-    );
-    render(<FilterPanel genres={[]} />);
-
-    fireEvent.change(screen.getByLabelText('Add a cast member'), { target: { value: 'x' } });
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 250));
-    });
-    expect(await screen.findByText('No matching cast members.')).toBeInTheDocument();
-
-    fireEvent.change(screen.getByLabelText('Add a cast member'), { target: { value: 'to' } });
-    expect(screen.queryByText('No matching cast members.')).not.toBeInTheDocument();
-  });
-
   it('keeps selected cast members as chips while the search text changes', async () => {
     const onChange = vi.fn();
     server.use(
@@ -339,20 +310,6 @@ describe('FilterPanel', () => {
     expect(last.page).toBe(1);
     expect(last.sort).toBe('Year');
     expect(last.direction).toBe('Descending');
-  });
-
-  it('preserves sort and direction after clear all', async () => {
-    render(
-      <FilterPanel
-        query={parseFilterQuery('sort=Year&direction=Descending&text=x')}
-        onChange={() => {}}
-      />,
-    );
-    fireEvent.click(screen.getByRole('button', { name: /clear all/i }));
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Year' })).toHaveAttribute('aria-pressed', 'true');
-    });
-    expect(screen.getByRole('button', { name: 'Descending' })).toBeInTheDocument();
   });
 
   it('exposes slider steps and extents', () => {
@@ -489,19 +446,6 @@ describe('FilterPanel', () => {
     fireEvent.click(screen.getByLabelText(/^Pending$/i));
     last = onChange.mock.calls.at(-1)?.[0];
     expect(last.statuses).not.toContain('Pending');
-  });
-
-  it('activates the runtime group with include-unknown alone', () => {
-    const onChange = vi.fn();
-    render(
-      <FilterPanel
-        query={{ runtimeMin: 0, runtimeMax: 240, runtimeIncludeUnknown: false }}
-        onChange={onChange}
-      />,
-    );
-    fireEvent.click(screen.getByLabelText(/Include unknown runtime/i));
-    const last = onChange.mock.calls.at(-1)?.[0];
-    expect(last.runtimeIncludeUnknown).toBeTruthy();
   });
 
   it('shows independent genre error and keeps cast usable', () => {

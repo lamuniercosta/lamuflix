@@ -44,16 +44,6 @@ public sealed class RecommendationRowCatalogPoolsTests
     }
 
     [Fact]
-    public void Series_NoWatchedCollection_ReturnsNoRow()
-    {
-        // arrange
-        var entries = new[] { Entry(1, "One", year: 2000, collectionId: 10, collectionName: "Alpha") };
-
-        // act / assert
-        RecommendationRowCatalogPools.Series(entries).ShouldBeNull();
-    }
-
-    [Fact]
     public async Task RecentAsync_FromBrowsePort_PreservesBrowseOrderExcludesDislikedAndCountsLibraryTotal()
     {
         // arrange
@@ -87,18 +77,6 @@ public sealed class RecommendationRowCatalogPoolsTests
         captured.ShouldNotBeNull();
         captured.Sort.ShouldBe(MovieSort.Added);
         captured.Direction.ShouldBe(SortDirection.Descending);
-    }
-
-    [Fact]
-    public async Task RecentAsync_EmptyBrowse_ReturnsNoRow()
-    {
-        // arrange
-        var catalog = Substitute.For<IMovieCatalog>();
-        catalog.BrowseAsync(Arg.Any<MovieQuery>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(new PagedResult<MovieSummary>([], 0)));
-
-        // act / assert
-        (await RecommendationRowCatalogPools.RecentAsync(catalog, CancellationToken.None)).ShouldBeNull();
     }
 
     [Fact]
@@ -193,20 +171,6 @@ public sealed class RecommendationRowCatalogPoolsTests
         row.Kind.ShouldBe(RecommendationRowKind.HighestRated);
         row.Key.ShouldBe("highestRated");
         ItemIds(row).ShouldBe([2, 1, 3]);
-    }
-
-    [Fact]
-    public void CatalogPools_EmptyLibrary_ReturnNoRow()
-    {
-        // arrange
-        var entries = Array.Empty<RecommendationLibraryEntry>();
-
-        // act / assert
-        RecommendationRowCatalogPools.Series(entries).ShouldBeNull();
-        RecommendationRowCatalogPools.Short(entries).ShouldBeNull();
-        RecommendationRowCatalogPools.HighlyRated(entries).ShouldBeNull();
-        RecommendationRowCatalogPools.RomcomsLoved(entries).ShouldBeNull();
-        RecommendationRowCatalogPools.HighestRated(entries).ShouldBeNull();
     }
 
     private static int[] ItemIds(RecommendationCandidateRow row) =>

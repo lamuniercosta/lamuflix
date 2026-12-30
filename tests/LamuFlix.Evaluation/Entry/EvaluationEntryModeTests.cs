@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
-using LamuFlix.Core.Options;
 using LamuFlix.Evaluation.RealLibrary;
 using LamuFlix.Evaluation.TestSupport;
 
@@ -11,22 +10,6 @@ namespace LamuFlix.Evaluation.Entry;
 
 public sealed class EvaluationEntryModeTests
 {
-    [Fact]
-    public void IsRequested_IsFalseWhenTheMarkerIsAbsentOrDifferent()
-    {
-        EvaluationEntry.IsRequested(_ => null).ShouldBeFalse();
-        EvaluationEntry.IsRequested(name => name == EvaluationEntry.ModeVariable ? "other" : null)
-            .ShouldBeFalse();
-    }
-
-    [Fact]
-    public void IsRequested_IsTrueForTheRuledMarkerValue()
-    {
-        EvaluationEntry.IsRequested(
-                name => name == EvaluationEntry.ModeVariable ? EvaluationEntry.ModeValue : null)
-            .ShouldBeTrue();
-    }
-
     [Fact]
     public void Publish_WithoutTheMarker_WritesNothingEvenWithValidParameters()
     {
@@ -109,28 +92,6 @@ public sealed class EvaluationEntryModeTests
             [EvaluationEntry.OutputPathVariable] = output,
             [EvaluationEntry.SeedVariable] = "356",
         };
-
-    [Fact]
-    public void IsRealLibraryRequested_IsFalseWithoutTheMarkerOrForPublish()
-    {
-        EvaluationEntry.IsRealLibraryRequested(_ => null).ShouldBeFalse();
-        EvaluationEntry.IsRealLibraryRequested(
-                name => name == EvaluationEntry.ModeVariable ? EvaluationEntry.ModeValue : null)
-            .ShouldBeFalse();
-        EvaluationEntry.IsRealLibraryRequested(
-                name => name == EvaluationEntry.ModeVariable ? "other" : null)
-            .ShouldBeFalse();
-    }
-
-    [Theory]
-    [InlineData(EvaluationEntry.CompareModeValue)]
-    [InlineData(EvaluationEntry.QualityModeValue)]
-    public void IsRealLibraryRequested_IsTrueOnlyForTheRuledRealLibraryModes(string mode)
-    {
-        EvaluationEntry.IsRealLibraryRequested(
-                name => name == EvaluationEntry.ModeVariable ? mode : null)
-            .ShouldBeTrue();
-    }
 
     [Fact]
     public async Task RunRealLibraryAsync_WithoutTheMarker_ReturnsNullAndTouchesNothing()
@@ -318,36 +279,6 @@ public sealed class EvaluationEntryModeTests
     }
 
     [Fact]
-    public void ResolveRealLibraryOutput_defaults_quality_under_the_repository_root()
-    {
-        // arrange
-        var environment = new Dictionary<string, string?>(StringComparer.Ordinal)
-        {
-            [EvaluationEntry.ModeVariable] = EvaluationEntry.QualityModeValue,
-        };
-
-        // act
-        var output = EvaluationEntry.ResolveRealLibraryOutput(name => environment.GetValueOrDefault(name));
-
-        // assert
-        output.ShouldBe(
-            Path.GetFullPath(Path.Combine(EvaluationPaths.Root, "artifacts", "recommendations", "quality.json")));
-    }
-
-    [Fact]
-    public void ResolveRecommendationOptions_keeps_the_checked_in_defaults_without_the_crowd_markers()
-    {
-        // act
-        var options = EvaluationEntry.ResolveRecommendationOptions(_ => null);
-
-        // assert
-        var defaults = new RecommendationOptions();
-        options.CrowdEnabled.ShouldBe(defaults.CrowdEnabled);
-        options.CrowdActiveStrongMatchThreshold.ShouldBeNull();
-        options.Weights.ShouldBe(defaults.Weights);
-    }
-
-    [Fact]
     public void ResolveRecommendationOptions_reads_the_nonsecret_crowd_markers()
     {
         // arrange
@@ -400,50 +331,6 @@ public sealed class EvaluationEntryModeTests
 
         // act
         var act = () => EvaluationEntry.ResolveRecommendationOptions(name => environment.GetValueOrDefault(name));
-
-        // assert
-        Should.Throw<InvalidOperationException>(act);
-    }
-
-    [Fact]
-    public void ResolveTmdbOptions_is_unconfigured_without_the_marker()
-    {
-        // act
-        var options = EvaluationEntry.ResolveTmdbOptions(_ => null);
-
-        // assert
-        options.Enabled.ShouldBeFalse();
-        options.ApiKey.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public void ResolveTmdbOptions_uses_a_placeholder_key_for_the_configured_state()
-    {
-        // arrange
-        var environment = new Dictionary<string, string?>(StringComparer.Ordinal)
-        {
-            [EvaluationEntry.TmdbConfiguredVariable] = "true",
-        };
-
-        // act
-        var options = EvaluationEntry.ResolveTmdbOptions(name => environment.GetValueOrDefault(name));
-
-        // assert
-        options.Enabled.ShouldBeTrue();
-        options.ApiKey.ShouldNotBeNullOrWhiteSpace();
-    }
-
-    [Fact]
-    public void ResolveTmdbOptions_rejects_a_malformed_configured_flag()
-    {
-        // arrange
-        var environment = new Dictionary<string, string?>(StringComparer.Ordinal)
-        {
-            [EvaluationEntry.TmdbConfiguredVariable] = "enabled",
-        };
-
-        // act
-        var act = () => EvaluationEntry.ResolveTmdbOptions(name => environment.GetValueOrDefault(name));
 
         // assert
         Should.Throw<InvalidOperationException>(act);

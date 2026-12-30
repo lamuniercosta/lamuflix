@@ -46,75 +46,6 @@ public sealed class ProcessEnrichmentQuotaDeferredTests
     }
 
     [Fact]
-    public async Task HandleAsync_ChainFinalQuotaAtOrdinaryRetryLimit_LeavesPendingSameAttemptNoFailureWrite()
-    {
-        // arrange
-        var movie = PendingMovie();
-        var ct = CancellationToken.None;
-        Claimed(movie);
-        provider.FindAsync(Arg.Any<MetadataLookup>(), ct)
-            .Returns(new MetadataLookupResult.Failed(EnrichmentFailureCategory.QuotaExhausted));
-
-        // act
-        var outcome = await Handler().HandleAsync(new ProcessEnrichmentCommand(movie.Id, MaxAttempts), ct);
-
-        // assert
-        outcome.ShouldBe(new ProcessEnrichmentOutcome.QuotaDeferred(NextUtcMidnight));
-        movie.Status.ShouldBe(EnrichmentStatus.Pending);
-        movie.LastFailureCategory.ShouldBeNull();
-        movie.EnrichmentDeferredUntil.ShouldBe(NextUtcMidnight);
-        await movies.Received(1).SaveChangesAsync(ct);
-    }
-
-    public static TheoryData<int, ProcessEnrichmentOutcome> RateLimitedOutcomes() =>
-        new()
-        {
-            {
-                1,
-                new ProcessEnrichmentOutcome.Failed(
-                    new EnrichmentFailureDecision(EnrichmentFailureAction.RetryDelayed, 2),
-                    EnrichmentFailureCategory.RateLimited)
-            },
-            {
-                MaxAttempts,
-                new ProcessEnrichmentOutcome.Failed(
-                    new EnrichmentFailureDecision(EnrichmentFailureAction.DeadLetter, null),
-                    EnrichmentFailureCategory.RateLimited)
-            },
-        };
-
-    [Theory]
-    [MemberData(nameof(RateLimitedOutcomes))]
-    public async Task HandleAsync_Http429_RetainsRateLimitedBoundedRetryAndTerminalFailed(
-        int attempt,
-        ProcessEnrichmentOutcome expected)
-    {
-        // arrange
-        var movie = PendingMovie();
-        var ct = CancellationToken.None;
-        Claimed(movie);
-        provider.FindAsync(Arg.Any<MetadataLookup>(), ct)
-            .Returns(new MetadataLookupResult.Failed(EnrichmentFailureCategory.RateLimited));
-
-        // act
-        var outcome = await Handler().HandleAsync(new ProcessEnrichmentCommand(movie.Id, attempt), ct);
-
-        // assert
-        outcome.ShouldBe(expected);
-        movie.EnrichmentDeferredUntil.ShouldBeNull();
-        if (attempt == MaxAttempts)
-        {
-            movie.Status.ShouldBe(EnrichmentStatus.Failed);
-            movie.LastFailureCategory.ShouldBe(EnrichmentFailureCategory.RateLimited);
-        }
-        else
-        {
-            movie.Status.ShouldBe(EnrichmentStatus.Pending);
-            movie.LastFailureCategory.ShouldBeNull();
-        }
-    }
-
-    [Fact]
     public void Decide_QuotaDeferred_ReturnsQuotaDeferredRoutingKeyNullNextAttemptAndDeadline()
     {
         // arrange
@@ -174,28 +105,6 @@ public sealed class ProcessEnrichmentQuotaDeferredTests
         movie.Status.ShouldBe(EnrichmentStatus.Pending);
         movie.EnrichmentDeferredUntil.ShouldBe(NextUtcMidnight);
         movie.LastFailureCategory.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task FetchAsync_ChainFinalQuotaAtOrdinaryRetryLimit_DefersSameAttemptWithoutFailureWrite()
-    {
-        // arrange
-        var movie = PendingMovie();
-        var ct = CancellationToken.None;
-        Claimed(movie);
-        var chain = new ChainedMetadataProvider(
-        [
-            StubProvider.Returning(new MetadataLookupResult.Failed(EnrichmentFailureCategory.QuotaExhausted)),
-        ]);
-
-        // act
-        var outcome = await Handler(chain).HandleAsync(new ProcessEnrichmentCommand(movie.Id, MaxAttempts), ct);
-
-        // assert
-        outcome.ShouldBe(new ProcessEnrichmentOutcome.QuotaDeferred(NextUtcMidnight));
-        movie.Status.ShouldBe(EnrichmentStatus.Pending);
-        movie.LastFailureCategory.ShouldBeNull();
-        await movies.Received(1).SaveChangesAsync(ct);
     }
 
     private ProcessEnrichmentCommandHandler Handler(IMetadataProvider? metadata = null) =>

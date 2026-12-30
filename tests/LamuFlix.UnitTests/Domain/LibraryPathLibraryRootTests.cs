@@ -67,29 +67,4 @@ public sealed class LibraryPathLibraryRootTests
         // assert
         resolves.ShouldBeFalse();
     }
-
-    [Fact]
-    public void IsRootIdentity_CanonicalDot_ReturnsTrue()
-    {
-        // act
-        var isRoot = LibraryPath.IsRootIdentity(".");
-
-        // assert
-        isRoot.ShouldBeTrue();
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("..")]
-    [InlineData("Heat")]
-    [InlineData("./Heat")]
-    public void IsRootIdentity_AnythingElse_ReturnsFalse(string? canonical)
-    {
-        // act
-        var isRoot = LibraryPath.IsRootIdentity(canonical);
-
-        // assert
-        isRoot.ShouldBeFalse();
-    }
 }

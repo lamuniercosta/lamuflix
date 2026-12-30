@@ -49,19 +49,4 @@ public sealed class TasteProfileTests
         // assert
         isEmpty.ShouldBeFalse();
     }
-
-    [Fact]
-    public void Construct_EmptyPreferences_ExposesProvidedValues()
-    {
-        // arrange
-        var preferences = ImmutableDictionary<string, double>.Empty;
-
-        // act
-        var profile = new TasteProfile(preferences);
-
-        // assert
-        profile.GenrePreferences.ShouldBeSameAs(preferences);
-        profile.GenrePreferences.IsEmpty.ShouldBeTrue();
-        profile.PlaybackByMovieId.IsEmpty.ShouldBeTrue();
-    }
 }

@@ -16,7 +16,7 @@ using Xunit;
 
 namespace LamuFlix.IntegrationTests;
 
-[CollectionDefinition(Name, DisableParallelization = true)]
+[CollectionDefinition(Name)]
 public sealed class MetadataProviderCollection
 {
     public const string Name = "metadata-provider";

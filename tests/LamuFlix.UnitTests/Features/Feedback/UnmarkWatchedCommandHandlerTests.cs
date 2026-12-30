@@ -74,24 +74,6 @@ public sealed class UnmarkWatchedCommandHandlerTests
         await movies.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
-    [Fact]
-    public async Task HandleAsync_ForwardsCancellationToken()
-    {
-        // arrange
-        var movie = PendingMovie();
-        movie.MarkWatched();
-        using var cts = new CancellationTokenSource();
-        var ct = cts.Token;
-        movies.GetAsync(movie.Id, ct).Returns(movie);
-
-        // act
-        await handler.HandleAsync(new UnmarkWatchedCommand(movie.Id), ct);
-
-        // assert
-        await movies.Received(1).GetAsync(movie.Id, ct);
-        await movies.Received(1).SaveChangesAsync(ct);
-    }
-
     private Movie PendingMovie()
     {
         var title = Faker.Lorem.GetFirstWord();

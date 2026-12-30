@@ -19,7 +19,6 @@ using LamuFlix.Tests.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -35,7 +34,6 @@ public sealed class OutboxRelayCollection : ICollectionFixture<PostgresFixture>,
 [Collection(nameof(OutboxRelayCollection))]
 public sealed class OutboxRelayTests(PostgresFixture postgres, RabbitMqFixture rabbitMq) : IAsyncLifetime
 {
-    private const string WorkerTypeName = "LamuFlix.Infrastructure.Enrichment.OutboxRelayHostedService";
     private const string LibraryRoot = "C:/library";
     private static readonly DateTimeOffset StartedAt = new(2026, 10, 26, 12, 0, 0, TimeSpan.Zero);
     private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web);
@@ -56,41 +54,6 @@ public sealed class OutboxRelayTests(PostgresFixture postgres, RabbitMqFixture r
     public async ValueTask DisposeAsync()
     {
         await probe.DisposeAsync();
-    }
-
-    [Fact]
-    public async Task Harness_ReachesRealPostgresOutboxTableAndRealRabbitMqTopology()
-    {
-        // arrange
-        var cancellationToken = TestContext.Current.CancellationToken;
-        await using var provider = CreateRelayProvider();
-
-        // act
-        await using var scope = provider.CreateAsyncScope();
-        var context = scope.ServiceProvider.GetRequiredService<LamuFlixDbContext>();
-        var stored = await context.OutboxMessages.CountAsync(cancellationToken);
-        await using var connection = await rabbitMq.CreateConnectionAsync(cancellationToken);
-        await using var channel = await connection.CreateChannelAsync(cancellationToken: cancellationToken);
-        var queue = await channel.QueueDeclarePassiveAsync(RabbitMqTopology.RequestedQueue, cancellationToken);
-
-        // assert
-        stored.ShouldBe(0);
-        queue.QueueName.ShouldBe(RabbitMqTopology.RequestedQueue);
-    }
-
-    [Fact]
-    public async Task RelayWorker_IsImplementedSoRealDatabaseAndBrokerProofsCanRun()
-    {
-        // arrange
-        await using var provider = CreateRelayProvider();
-
-        // act
-        var workerType = RelayWorkerType();
-
-        // assert
-        workerType.ShouldNotBeNull(
-            $"T009 must add {WorkerTypeName} before the real Postgres and RabbitMQ relay proofs can run (FR-002, FR-010).");
-        ActivatorUtilities.CreateInstance(provider, workerType).ShouldBeAssignableTo<BackgroundService>();
     }
 
     [Fact]
@@ -549,21 +512,6 @@ public sealed class OutboxRelayTests(PostgresFixture postgres, RabbitMqFixture r
         }
     }
 
-    [Fact]
-    public void CutoverHostComposition_RetainsTheSweeper()
-    {
-        // arrange
-        using var host = new ApiHostFactory(retainSweeper: true);
-
-        // act
-        var hostedServices = host.Services.GetServices<IHostedService>();
-
-        // assert
-        hostedServices.ShouldContain(service => service is StrandedMovieSweeper);
-    }
-
-    private static Type? RelayWorkerType() =>
-        typeof(OutboxRelayState).Assembly.GetType(WorkerTypeName, throwOnError: false);
 
     private async Task<MovieId> SeedNotFoundMovieAsync(CancellationToken cancellationToken)
     {

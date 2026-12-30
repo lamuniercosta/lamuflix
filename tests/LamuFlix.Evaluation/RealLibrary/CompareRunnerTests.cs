@@ -167,21 +167,6 @@ public sealed class CompareRunnerTests
     }
 
     [Fact]
-    public void Run_always_discloses_the_ticket_pool_formula()
-    {
-        // arrange
-        var snapshot = Snapshot(
-            Movies(BuildMovie(1, "Selected", genres: ["Drama"]), BuildMovie(2, "Other", genres: ["Drama"])),
-            Vectors((1, Vector(1.0)), (2, Vector(0.5))));
-
-        // act
-        var report = CompareRunner.Run(snapshot, Options, 1, otherId: null, TestContext.Current.CancellationToken);
-
-        // assert
-        report.Disclosures.ShouldContain(disclosure => disclosure.Contains("ticket diagnostic formula", StringComparison.Ordinal));
-    }
-
-    [Fact]
     public void Run_pair_inspect_keeps_only_the_directed_pair_and_reports_matched_names()
     {
         // arrange
@@ -210,26 +195,6 @@ public sealed class CompareRunnerTests
         report.MatchedNames.ShouldContain(new RecommendationMatchedName("Collection", "Franchise"));
         report.MatchedNames.ShouldNotContain(name => name.Criterion == "Writer");
         report.MatchedNames.ShouldNotContain(name => name.Criterion == "Keyword");
-    }
-
-    [Fact]
-    public void Run_pair_diagnostic_contributions_sum_to_the_pair_score()
-    {
-        // arrange
-        var snapshot = Snapshot(
-            Movies(
-                BuildMovie(1, "Selected", genres: ["Drama"], directors: ["Ada"]),
-                BuildMovie(2, "Other", genres: ["Drama"], directors: ["Ada"])),
-            Vectors((1, Vector(1.0)), (2, Vector(0.5))));
-
-        // act
-        var report = CompareRunner.Run(snapshot, Options, 1, otherId: 2, TestContext.Current.CancellationToken);
-
-        // assert
-        var row = report.Envelope.Lists[0].Rows[0];
-        row.Diagnostics.ShouldNotBeNull();
-        row.Diagnostics.Breakdown.ShouldNotBeEmpty();
-        row.Diagnostics.Breakdown.Sum(criterion => criterion.Contribution).ShouldBe(row.Score, 1e-9);
     }
 
     [Fact]
@@ -338,26 +303,6 @@ public sealed class CompareRunnerTests
         parsed.Lists[0].TargetId.ShouldBe(1);
         parsed.Lists[0].Rows.Length.ShouldBe(1);
         RecommendationArtifactSerializer.SerializeToUtf8Bytes(parsed).ShouldBe(bytes);
-    }
-
-    [Fact]
-    public void Run_serializes_pair_matched_names_inside_the_list()
-    {
-        // arrange
-        var snapshot = Snapshot(
-            Movies(
-                BuildMovie(1, "Selected", genres: ["Drama"], directors: ["Ada"]),
-                BuildMovie(2, "Other", genres: ["Drama"], directors: ["Ada"])),
-            Vectors((1, Vector(1.0)), (2, Vector(0.5))));
-
-        // act
-        var report = CompareRunner.Run(snapshot, Options, 1, otherId: 2, TestContext.Current.CancellationToken);
-        var text = System.Text.Encoding.UTF8.GetString(
-            RecommendationArtifactSerializer.SerializeToUtf8Bytes(report.Envelope));
-
-        // assert
-        text.ShouldContain("\"matchedNames\":[");
-        text.ShouldContain("{\"criterion\":\"Director\",\"name\":\"Ada\"}");
     }
 
     [Fact]

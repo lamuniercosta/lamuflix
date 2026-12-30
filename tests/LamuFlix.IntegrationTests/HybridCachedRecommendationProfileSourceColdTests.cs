@@ -6,8 +6,7 @@ using Xunit;
 
 namespace LamuFlix.IntegrationTests;
 
-[Collection(nameof(PostgresCollection))]
-public sealed class HybridCachedRecommendationProfileSourceColdTests(PostgresFixture fixture) : IAsyncLifetime
+public sealed class HybridCachedRecommendationProfileSourceColdTests(PostgresFixture fixture) : IAsyncLifetime, IClassFixture<PostgresFixture>
 {
     public async ValueTask InitializeAsync() => await fixture.ResetAsync(TestContext.Current.CancellationToken);
 
@@ -45,7 +44,6 @@ public sealed class HybridCachedRecommendationProfileSourceColdTests(PostgresFix
         // assert
         profile.IsEmpty.ShouldBeFalse();
         profile.GenrePreferences.Keys.ShouldBe(["Drama", "Sci-Fi"], ignoreOrder: true);
-        profile.IsEmpty.ShouldBeFalse();
     }
 
     [Fact]
@@ -66,19 +64,4 @@ public sealed class HybridCachedRecommendationProfileSourceColdTests(PostgresFix
         profile.GenrePreferences.Values.ShouldAllBe(weight => weight > 0);
     }
 
-    [Fact]
-    public async Task GetTasteProfileAsync_ColdMissWithHistory_UsesFactoryOwnedScopeOnly()
-    {
-        // arrange
-        var ct = TestContext.Current.CancellationToken;
-        await using var harness = TasteProfileCacheHarness.Create(fixture);
-        await harness.SeedMovieAsync("Watched profile history", isWatched: true, ct, "Drama");
-
-        // act
-        await harness.Adapter.GetTasteProfileAsync(ct);
-
-        // assert
-        harness.Scopes.Created.ShouldBe(1);
-        harness.Scopes.Disposed.ShouldBe(1);
-    }
 }

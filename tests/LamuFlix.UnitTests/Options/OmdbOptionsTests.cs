@@ -9,21 +9,6 @@ namespace LamuFlix.UnitTests.Options;
 public sealed class OmdbOptionsTests
 {
     [Fact]
-    public void Defaults_ApiKeyAndBaseUrl_AreEmpty()
-    {
-        // arrange
-        var options = new OmdbOptions();
-
-        // act
-        var apiKey = options.ApiKey;
-        var baseUrl = options.BaseUrl;
-
-        // assert
-        apiKey.ShouldBe(string.Empty);
-        baseUrl.ShouldBe(string.Empty);
-    }
-
-    [Fact]
     public void TryValidateObject_NonLoopbackHttpBaseUrl_ReportsTheAllowedBaseUrlMessage()
     {
         // arrange

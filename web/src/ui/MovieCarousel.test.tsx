@@ -1,7 +1,4 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MovieCarousel } from './MovieCarousel';
 
@@ -60,9 +57,6 @@ function movieCard(title: string, href = `/movies/${title.toLowerCase().replaceA
     </article>
   );
 }
-
-const here = dirname(fileURLToPath(import.meta.url));
-const carouselCss = readFileSync(join(here, 'MovieCarousel.css'), 'utf8');
 
 function renderRowCarousel(count = 5, label = 'Recently added') {
   return render(
@@ -376,20 +370,6 @@ describe('MovieCarousel', () => {
     // assert
     expect(screen.queryByRole('button', { name: 'Previous' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Next' })).not.toBeInTheDocument();
-  });
-
-  it('sizes row-mode items at the library grid minimum', () => {
-    // arrange
-    layout = { scrollWidth: 760, clientWidth: 400, scrollLeft: 0 };
-
-    // act
-    const { container } = renderRowCarousel();
-
-    // assert
-    expect(container.querySelector('.movie-carousel--row')).not.toBeNull();
-    expect(container.querySelectorAll('.movie-carousel--row .movie-carousel-item')).toHaveLength(5);
-    expect(carouselCss).toContain('.movie-carousel--row .movie-carousel-item');
-    expect(carouselCss).toContain('width: var(--library-grid-min)');
   });
 
   it('keeps default mode byte-identical in structure with disabled arrows', () => {

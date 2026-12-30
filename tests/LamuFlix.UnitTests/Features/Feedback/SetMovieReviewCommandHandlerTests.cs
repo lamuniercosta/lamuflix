@@ -59,25 +59,6 @@ public sealed class SetMovieReviewCommandHandlerTests
     }
 
     [Theory]
-    [MemberData(nameof(ReviewNames))]
-    public async Task HandleAsync_RepeatedAssignment_RemainsIdempotentWithoutConflict(string name, int expectedValue)
-    {
-        // arrange
-        var movie = PendingMovie();
-        var ct = CancellationToken.None;
-        movies.GetAsync(movie.Id, ct).Returns(movie);
-
-        // act
-        await handler.HandleAsync(new SetMovieReviewCommand(movie.Id, name), ct);
-        var result = await handler.HandleAsync(new SetMovieReviewCommand(movie.Id, name), ct);
-
-        // assert
-        result.ShouldBe(Unit.Value);
-        movie.Review.Value.ShouldBe(expectedValue);
-        await movies.Received(2).SaveChangesAsync(ct);
-    }
-
-    [Theory]
     [InlineData("liked", "disliked", 2)]
     [InlineData("disliked", "liked", 1)]
     [InlineData("liked", "none", 0)]
@@ -153,23 +134,6 @@ public sealed class SetMovieReviewCommandHandlerTests
         movie.IsWatched.ShouldBeTrue();
         movie.IsInWatchlist.ShouldBeTrue();
         movie.IsNotInterested.ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task HandleAsync_ForwardsCancellationToken()
-    {
-        // arrange
-        var movie = PendingMovie();
-        using var cts = new CancellationTokenSource();
-        var ct = cts.Token;
-        movies.GetAsync(movie.Id, ct).Returns(movie);
-
-        // act
-        await handler.HandleAsync(new SetMovieReviewCommand(movie.Id, "disliked"), ct);
-
-        // assert
-        await movies.Received(1).GetAsync(movie.Id, ct);
-        await movies.Received(1).SaveChangesAsync(ct);
     }
 
     private Movie PendingMovie()

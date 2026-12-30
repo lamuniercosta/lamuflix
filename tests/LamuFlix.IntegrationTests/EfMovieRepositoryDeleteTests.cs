@@ -16,8 +16,7 @@ using Xunit;
 
 namespace LamuFlix.IntegrationTests;
 
-[Collection(nameof(PostgresCollection))]
-public sealed class EfMovieRepositoryDeleteTests(PostgresFixture fixture) : IAsyncLifetime
+public sealed class EfMovieRepositoryDeleteTests(PostgresFixture fixture) : IAsyncLifetime, IClassFixture<PostgresFixture>
 {
     private static readonly TimeSpan ClaimLease = TimeSpan.FromMinutes(5);
 

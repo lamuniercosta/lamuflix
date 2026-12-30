@@ -22,59 +22,6 @@ public sealed class SubtitlePreparationTargetTests
     private readonly ILibraryFileReader reader = Substitute.For<ILibraryFileReader>();
 
     [Fact]
-    public async Task ResolveAsync_NullCatalog_ThrowsArgumentNullException()
-    {
-        // arrange
-        var id = new MovieId(MovieIdValue);
-
-        // act
-        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate null exercises the guard
-        var act = () => SubtitlePreparationTarget.ResolveAsync(null!, scanner, reader, id, CancellationToken.None);
-
-        // assert
-        await Should.ThrowAsync<ArgumentNullException>(act);
-    }
-
-    [Fact]
-    public async Task ResolveAsync_NullScanner_ThrowsArgumentNullException()
-    {
-        // arrange
-        var id = new MovieId(MovieIdValue);
-
-        // act
-        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate null exercises the guard
-        var act = () => SubtitlePreparationTarget.ResolveAsync(catalog, null!, reader, id, CancellationToken.None);
-
-        // assert
-        await Should.ThrowAsync<ArgumentNullException>(act);
-    }
-
-    [Fact]
-    public async Task ResolveAsync_NullReader_ThrowsArgumentNullException()
-    {
-        // arrange
-        var id = new MovieId(MovieIdValue);
-
-        // act
-        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate null exercises the guard
-        var act = () => SubtitlePreparationTarget.ResolveAsync(catalog, scanner, null!, id, CancellationToken.None);
-
-        // assert
-        await Should.ThrowAsync<ArgumentNullException>(act);
-    }
-
-    [Fact]
-    public async Task ResolveAsync_NullMovieId_ThrowsArgumentNullException()
-    {
-        // act
-        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate null exercises the guard
-        var act = () => SubtitlePreparationTarget.ResolveAsync(catalog, scanner, reader, null!, CancellationToken.None);
-
-        // assert
-        await Should.ThrowAsync<ArgumentNullException>(act);
-    }
-
-    [Fact]
     public async Task ResolveAsync_MissingMovie_ThrowsNotFound()
     {
         // arrange

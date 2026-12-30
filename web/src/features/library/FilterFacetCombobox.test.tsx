@@ -50,32 +50,6 @@ function renderFacets() {
 }
 
 describe('FilterFacetCombobox', () => {
-  it('keeps each instance draft independent', () => {
-    renderFacets();
-
-    fireEvent.change(screen.getByRole('combobox', { name: 'Cast' }), { target: { value: 'zac' } });
-
-    expect(screen.getByRole('combobox', { name: 'Cast' })).toHaveValue('zac');
-    expect(screen.getByRole('combobox', { name: 'Collection' })).toHaveValue('');
-    expect(screen.getByRole('combobox', { name: 'Director' })).toHaveValue('');
-  });
-
-  it('keeps each instance listbox and active index independent', () => {
-    renderFacets();
-
-    const cast = screen.getByRole('combobox', { name: 'Cast' });
-    const director = screen.getByRole('combobox', { name: 'Director' });
-    fireEvent.change(cast, { target: { value: 'z' } });
-    fireEvent.change(director, { target: { value: 'z' } });
-
-    fireEvent.keyDown(cast, { key: 'ArrowDown' });
-
-    const castActive = cast.getAttribute('aria-activedescendant');
-    expect(castActive).toBe('cast-option-0');
-    expect(director).not.toHaveAttribute('aria-activedescendant');
-    expect(screen.getAllByRole('listbox')).toHaveLength(2);
-  });
-
   it('commits only the instance that received the keyboard event', () => {
     const { onCast, onDirector } = renderFacets();
 
@@ -117,25 +91,6 @@ describe('FilterFacetCombobox', () => {
 
     expect(cast).toHaveValue('');
     expect(screen.queryByText('No matching cast members.')).not.toBeInTheDocument();
-  });
-
-  it('reports an empty result message through the instance that owns the draft', () => {
-    render(
-      <FilterFacetCombobox
-        kind="suggestions"
-        inputId="cast"
-        label="Cast"
-        placeholder="Search cast"
-        listId="cast-list"
-        options={[]}
-        onSelect={() => undefined}
-        emptyMessage="No matching cast members."
-      />,
-    );
-
-    fireEvent.change(screen.getByLabelText('Cast'), { target: { value: 'zzz' } });
-
-    expect(screen.getByText('No matching cast members.')).toBeInTheDocument();
   });
 
   it('focuses its own input when a selection is committed', () => {

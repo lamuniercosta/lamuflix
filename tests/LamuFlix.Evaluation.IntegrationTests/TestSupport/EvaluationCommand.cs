@@ -36,8 +36,37 @@ internal static class EvaluationCommand
     public static string DefaultOutputPath =>
         Path.Combine(RepositoryRoot, "artifacts", "evaluation", "metrics-summary.json");
 
-    public static CommandResult Run(string workingDirectory, params string[] arguments) =>
-        RunScript(ScriptPath, "scripts/run-evaluation.ps1", workingDirectory, arguments);
+    private static readonly object BuildGate = new();
+    private static bool _evaluationBuilt;
+
+    public static CommandResult Run(string workingDirectory, params string[] arguments)
+    {
+        var isHelp = Array.Exists(arguments, arg => string.Equals(arg, "-Help", StringComparison.OrdinalIgnoreCase));
+        if (isHelp)
+        {
+            return RunScript(ScriptPath, "scripts/run-evaluation.ps1", workingDirectory, arguments);
+        }
+
+        if (!_evaluationBuilt)
+        {
+            lock (BuildGate)
+            {
+                if (!_evaluationBuilt)
+                {
+                    var initial = RunScript(ScriptPath, "scripts/run-evaluation.ps1", workingDirectory, arguments);
+                    var exePath = Path.Combine(RepositoryRoot, "artifacts", "evaluation", "bin", "LamuFlix.Evaluation.dll");
+                    if (File.Exists(exePath))
+                    {
+                        _evaluationBuilt = true;
+                    }
+
+                    return initial;
+                }
+            }
+        }
+
+        return RunScript(ScriptPath, "scripts/run-evaluation.ps1", workingDirectory, [.. arguments, "-NoBuild"]);
+    }
 
     public static CommandResult RunSnapshot(string workingDirectory, params string[] arguments) =>
         RunScript(SnapshotScriptPath, "scripts/run-recommendation-snapshot.ps1", workingDirectory, arguments);

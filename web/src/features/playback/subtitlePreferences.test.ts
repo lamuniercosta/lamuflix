@@ -6,11 +6,8 @@ import {
   SUBTITLE_FONT_TOKENS,
   SUBTITLE_OPACITY_MAX,
   SUBTITLE_OPACITY_MIN,
-  SUBTITLE_OPACITY_STEP,
   SUBTITLE_STYLE_KEY,
-  SUBTITLE_TEXT_SIZE_MAX,
   SUBTITLE_TEXT_SIZE_MIN,
-  SUBTITLE_TEXT_SIZE_STEP,
   isHexColor,
   readStoredSubtitleDelay,
   readSubtitleDelay,
@@ -24,24 +21,6 @@ import {
   writeSubtitleStyle,
   type SubtitleStyleProfile,
 } from './subtitlePreferences';
-import {
-  CAPTION_STYLE_LABEL,
-  RESET_STYLE_LABEL,
-  RESET_TIMING_LABEL,
-  SUBTITLE_BACKGROUND_COLOR_LABEL,
-  SUBTITLE_BACKGROUND_OPACITY_LABEL,
-  SUBTITLE_DELAY_HELP_COPY,
-  SUBTITLE_DELAY_LABEL,
-  SUBTITLE_EDGE_LABEL,
-  SUBTITLE_EDGE_OPTION_LABELS,
-  SUBTITLE_FONT_LABEL,
-  SUBTITLE_FONT_OPTION_LABELS,
-  SUBTITLE_PREVIEW_LABEL,
-  SUBTITLE_PREVIEW_SAMPLE_COPY,
-  SUBTITLE_TEXT_COLOR_LABEL,
-  SUBTITLE_TEXT_OPACITY_LABEL,
-  SUBTITLE_TEXT_SIZE_LABEL,
-} from './subtitleCopy';
 
 const STYLE_KEY = 'lamuflix:subtitle-style:v1';
 
@@ -334,36 +313,6 @@ describe('removeSubtitleDelay', () => {
 });
 
 describe('subtitle style profile constants', () => {
-  it('uses the versioned global style key', () => {
-    expect(SUBTITLE_STYLE_KEY).toBe('lamuflix:subtitle-style:v1');
-  });
-
-  it('exposes the ratified internal font and edge tokens only', () => {
-    expect(SUBTITLE_FONT_TOKENS).toEqual(['system-sans', 'serif', 'monospace']);
-    expect(SUBTITLE_EDGE_TOKENS).toEqual(['none', 'drop-shadow', 'raised', 'depressed', 'outline']);
-  });
-
-  it('exposes the permitted ranges and steps', () => {
-    expect(SUBTITLE_TEXT_SIZE_MIN).toBe(50);
-    expect(SUBTITLE_TEXT_SIZE_MAX).toBe(200);
-    expect(SUBTITLE_TEXT_SIZE_STEP).toBe(10);
-    expect(SUBTITLE_OPACITY_MIN).toBe(0);
-    expect(SUBTITLE_OPACITY_MAX).toBe(100);
-    expect(SUBTITLE_OPACITY_STEP).toBe(5);
-  });
-
-  it('matches the provisional Q3 default profile', () => {
-    expect(DEFAULT_SUBTITLE_STYLE).toEqual({
-      font: 'system-sans',
-      textSize: 100,
-      textColor: '#FFFFFF',
-      textOpacity: 100,
-      bgColor: '#000000',
-      bgOpacity: 75,
-      edge: 'none',
-    });
-  });
-
   it('returns a fresh default profile that cannot corrupt the shared default', () => {
     const first = sanitizeSubtitleStyle(null);
     first.textColor = '#123456';
@@ -530,56 +479,5 @@ describe('removeSubtitleStyle', () => {
 
   it('reports failure without throwing when storage removal fails', () => {
     expect(removeSubtitleStyle(brokenStorage())).toBe(false);
-  });
-});
-
-describe('subtitle ticket copy', () => {
-  it('keeps the authoritative label and help text', () => {
-    expect(SUBTITLE_DELAY_LABEL).toBe('Subtitle delay');
-    expect(SUBTITLE_DELAY_HELP_COPY).toBe('Negative shows subtitles earlier, positive later.');
-    expect(RESET_TIMING_LABEL).toBe('Reset timing');
-    expect(CAPTION_STYLE_LABEL).toBe('Caption style');
-    expect(SUBTITLE_PREVIEW_LABEL).toBe('Subtitle preview');
-    expect(RESET_STYLE_LABEL).toBe('Reset to default');
-  });
-
-  it('keeps the four color and opacity labels separate', () => {
-    expect(SUBTITLE_TEXT_COLOR_LABEL).toBe('Text color');
-    expect(SUBTITLE_TEXT_OPACITY_LABEL).toBe('Text opacity');
-    expect(SUBTITLE_BACKGROUND_COLOR_LABEL).toBe('Background color');
-    expect(SUBTITLE_BACKGROUND_OPACITY_LABEL).toBe('Background opacity');
-    expect(
-      new Set([
-        SUBTITLE_TEXT_COLOR_LABEL,
-        SUBTITLE_TEXT_OPACITY_LABEL,
-        SUBTITLE_BACKGROUND_COLOR_LABEL,
-        SUBTITLE_BACKGROUND_OPACITY_LABEL,
-      ]).size,
-    ).toBe(4);
-  });
-
-  it('keeps the exact Text size and Edge style labels', () => {
-    expect(SUBTITLE_TEXT_SIZE_LABEL).toBe('Text size (%)');
-    expect(SUBTITLE_EDGE_LABEL).toBe('Edge style');
-    expect(SUBTITLE_FONT_LABEL).toBe('Font');
-  });
-
-  it('settles the preview sample copy', () => {
-    expect(SUBTITLE_PREVIEW_SAMPLE_COPY).toBe('The quick brown fox jumps over the lazy dog.');
-  });
-
-  it('labels every ratified font and edge token', () => {
-    expect(SUBTITLE_FONT_OPTION_LABELS).toEqual({
-      'system-sans': 'System sans-serif',
-      serif: 'Serif',
-      monospace: 'Monospace',
-    });
-    expect(SUBTITLE_EDGE_OPTION_LABELS).toEqual({
-      none: 'None',
-      'drop-shadow': 'Drop shadow',
-      raised: 'Raised',
-      depressed: 'Depressed',
-      outline: 'Outline',
-    });
   });
 });

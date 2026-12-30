@@ -23,7 +23,7 @@ using Xunit;
 
 namespace LamuFlix.IntegrationTests;
 
-[CollectionDefinition(Name, DisableParallelization = true)]
+[CollectionDefinition(Name)]
 public sealed class SecondaryMetadataProviderCollection
 {
     public const string Name = "secondary-metadata-provider";

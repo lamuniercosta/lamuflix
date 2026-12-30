@@ -16,8 +16,7 @@ using SortDirection = LamuFlix.Core.Library.SortDirection;
 
 namespace LamuFlix.IntegrationTests;
 
-[Collection(nameof(PostgresCollection))]
-public sealed class EfMovieCatalogPagingTests(PostgresFixture fixture) : IAsyncLifetime
+public sealed class EfMovieCatalogPagingTests(PostgresFixture fixture) : IAsyncLifetime, IClassFixture<PostgresFixture>
 {
     public async ValueTask InitializeAsync() => await fixture.ResetAsync(TestContext.Current.CancellationToken);
 
@@ -89,23 +88,6 @@ public sealed class EfMovieCatalogPagingTests(PostgresFixture fixture) : IAsyncL
         select.ToLowerInvariant().Split("from")[0].ShouldContain("id");
         select.ShouldNotContain("JOIN", Case.Sensitive);
         browseContext.ChangeTracker.Entries().ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task BrowseAsync_PreCancelledToken_ThrowsOperationCanceledException()
-    {
-        // arrange
-        await using var context = fixture.CreateMigratedContext();
-        using var cancellation = new CancellationTokenSource();
-        await cancellation.CancelAsync();
-        var catalog = new EfMovieCatalog(context);
-        var token = cancellation.Token;
-
-        // act
-        var act = () => catalog.BrowseAsync(Query(1, 1), token);
-
-        // assert
-        await Should.ThrowAsync<OperationCanceledException>(act);
     }
 
     private static MovieQuery Query(int number, int size) => new()

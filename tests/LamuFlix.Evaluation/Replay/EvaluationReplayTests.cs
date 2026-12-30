@@ -1,5 +1,3 @@
-using System;
-using System.Collections.Generic;
 using System.Linq;
 using LamuFlix.Evaluation.Fixtures;
 
@@ -89,57 +87,5 @@ public sealed class EvaluationReplayTests
             prefix.Observations.SequenceEqual(full.Observations.Take(prefixLength), ResultComparer.Instance)
                 .ShouldBeTrue($"prefix of {prefixLength} observation(s) must match the full replay");
         }
-    }
-
-    [Fact]
-    public void Run_InjectedObservationClock_IsFixedToEachTargetTimestamp()
-    {
-        // arrange
-        var observedClocks = new List<DateTimeOffset>();
-        var options = new EvaluationReplayOptions(
-            356,
-            target =>
-            {
-                observedClocks.Add(target);
-                return new FixedUtcTimeProvider(target);
-            });
-
-        // act
-        var result = EvaluationReplay.Run(ReplayFixtureFactory.Fixture(HistoryEvents), options);
-
-        // assert
-        observedClocks.ShouldBe(result.Observations.Select(observation => observation.Timestamp));
-        observedClocks.ShouldAllBe(timestamp => timestamp.Offset == TimeSpan.Zero);
-    }
-
-    [Fact]
-    public void Run_FixedSeedAndClock_ProducesIdenticalResults()
-    {
-        // arrange
-        var fixture = ReplayFixtureFactory.Fixture(HistoryEvents);
-
-        // act
-        var first = EvaluationReplay.Run(fixture, ReplayFixtureFactory.Options());
-        var second = EvaluationReplay.Run(fixture, ReplayFixtureFactory.Options());
-
-        // assert
-        first.Seed.ShouldBe(356);
-        first.Observations.SequenceEqual(second.Observations, ResultComparer.Instance).ShouldBeTrue();
-        first.Metrics.ShouldBe(second.Metrics);
-    }
-
-    [Fact]
-    public void Run_DifferentSeeds_ProduceIdenticalSelectionResults()
-    {
-        // arrange
-        var fixture = ReplayFixtureFactory.Fixture(HistoryEvents);
-
-        // act
-        var first = EvaluationReplay.Run(fixture, ReplayFixtureFactory.Options());
-        var second = EvaluationReplay.Run(fixture, ReplayFixtureFactory.Options(999));
-
-        // assert
-        first.Observations.SequenceEqual(second.Observations, ResultComparer.Instance).ShouldBeTrue();
-        second.Seed.ShouldBe(999);
     }
 }

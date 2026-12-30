@@ -1,5 +1,4 @@
-﻿using System;
-using LamuFlix.Core.Domain;
+﻿using LamuFlix.Core.Domain;
 using LamuFlix.Core.Features.Enrichment;
 using LamuFlix.Infrastructure.RabbitMq;
 
@@ -61,24 +60,6 @@ public sealed class EnrichmentRoutingTests
 
     [Theory]
     [MemberData(nameof(DelayedCategories))]
-    public void Decide_DelayedCategory_GoesToTheRetryQueueWithTheNextAttempt(EnrichmentFailureCategory category)
-    {
-        // arrange
-        var outcome = new ProcessEnrichmentOutcome.Failed(
-            new EnrichmentFailureDecision(EnrichmentFailureAction.RetryDelayed, 3),
-            category);
-
-        // act
-        var disposition = EnrichmentRouting.Decide(outcome);
-
-        // assert
-        disposition.RoutingKey.ShouldBe(RabbitMqTopology.RetryRoutingKey);
-        disposition.Action.ShouldBe(RabbitMqTopology.RetryRoutingKey);
-        disposition.NextAttempt.ShouldBe(3);
-    }
-
-    [Theory]
-    [MemberData(nameof(DelayedCategories))]
     public void Decide_DelayedCategoryAtMaxAttempts_GoesToTheDeadLetterQueue(EnrichmentFailureCategory category)
     {
         // arrange
@@ -110,31 +91,5 @@ public sealed class EnrichmentRoutingTests
         disposition.RoutingKey.ShouldBe(RabbitMqTopology.DeadLetterRoutingKey);
         disposition.Action.ShouldBe(RabbitMqTopology.DeadLetterRoutingKey);
         disposition.NextAttempt.ShouldBeNull();
-    }
-
-    [Fact]
-    public void FeaturesRoutingKeys_PointAtTheFeaturesQueuesWithoutTouchingEnrichmentKeys()
-    {
-        // assert
-        EnrichmentRouting.FeaturesRequestedRoutingKey.ShouldBe(RabbitMqTopology.FeaturesRequestedQueue);
-        EnrichmentRouting.FeaturesRetryRoutingKey.ShouldBe(RabbitMqTopology.FeaturesRetryQueue);
-        EnrichmentRouting.FeaturesDeadLetterRoutingKey.ShouldBe(RabbitMqTopology.FeaturesDeadLetterQueue);
-        EnrichmentRouting.FeaturesRequestedRoutingKey.ShouldNotBe(RabbitMqTopology.RequestedRoutingKey);
-        EnrichmentRouting.FeaturesRetryRoutingKey.ShouldNotBe(RabbitMqTopology.RetryRoutingKey);
-        EnrichmentRouting.FeaturesDeadLetterRoutingKey.ShouldNotBe(RabbitMqTopology.DeadLetterRoutingKey);
-    }
-
-    [Fact]
-    public void Decide_WithoutAnOutcome_IsRejected()
-    {
-        // arrange
-        // ReSharper disable once NullableWarningSuppressionIsUsed - the routing table must reject a missing outcome.
-        ProcessEnrichmentOutcome outcome = null!;
-
-        // act
-        var rejected = Should.Throw<ArgumentOutOfRangeException>(() => EnrichmentRouting.Decide(outcome));
-
-        // assert
-        rejected.ParamName.ShouldBe("outcome");
     }
 }

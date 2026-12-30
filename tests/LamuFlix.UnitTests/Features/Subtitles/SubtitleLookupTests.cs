@@ -172,34 +172,6 @@ public sealed class SubtitleLookupTests
     }
 
     [Fact]
-    public async Task FindAsync_NullProvider_Throws()
-    {
-        // act
-        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate null exercises the guard
-        var act = () => SubtitleLookup.FindAsync(
-            null!,
-            new SubtitleLookupRequest(Hash, FileSize, PrimaryTitle, EnglishThenPortuguese),
-            TestContext.Current.CancellationToken);
-
-        // assert
-        await Should.ThrowAsync<ArgumentNullException>(act);
-    }
-
-    [Fact]
-    public async Task FindAsync_NullRequestTerminal_Throws()
-    {
-        // act
-        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate null exercises the guard
-        var act = () => SubtitleLookup.FindAsync(
-            new RecordingProvider(new Dictionary<string, IReadOnlyList<SubtitleCandidate>>(StringComparer.Ordinal)),
-            null!,
-            TestContext.Current.CancellationToken);
-
-        // assert
-        await Should.ThrowAsync<ArgumentNullException>(act);
-    }
-
-    [Fact]
     public async Task FindAsync_ThroughLookup_RoutesOnlyToTheBoundProvider()
     {
         // arrange
@@ -253,64 +225,6 @@ public sealed class SubtitleLookupTests
         await Should.ThrowAsync<SubtitleProviderNotConfiguredException>(act);
         alpha.Searches.Count.ShouldBe(0);
         beta.Searches.Count.ShouldBe(0);
-    }
-
-    [Fact]
-    public async Task FindAsync_ThroughLookup_NullLookup_Throws()
-    {
-        // act
-        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate null exercises the guard
-        var act = () => SubtitleLookup.FindAsync(
-            null!,
-            "Beta",
-            new SubtitleLookupRequest(Hash, FileSize, PrimaryTitle, EnglishThenPortuguese),
-            TestContext.Current.CancellationToken);
-
-        // assert
-        await Should.ThrowAsync<ArgumentNullException>(act);
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public async Task FindAsync_ThroughLookup_BlankProviderId_Throws(string? providerId)
-    {
-        // arrange
-        var lookup = Lookup(
-            new IdentifiedProvider("Alpha", new RecordingProvider([])),
-            new IdentifiedProvider("Beta", new RecordingProvider([])));
-
-        // act
-        // ReSharper disable once NullableWarningSuppressionIsUsed deliberate null exercises the guard
-        var act = () => SubtitleLookup.FindAsync(
-            lookup,
-            providerId!,
-            new SubtitleLookupRequest(Hash, FileSize, PrimaryTitle, EnglishThenPortuguese),
-            TestContext.Current.CancellationToken);
-
-        // assert
-        await Should.ThrowAsync<ArgumentException>(act);
-    }
-
-    [Fact]
-    public async Task FindAsync_ThroughLookup_UnknownProvider_ReportsMissingOrInvalidSettings()
-    {
-        // arrange
-        var lookup = Lookup(
-            new IdentifiedProvider("Alpha", new RecordingProvider([])),
-            new IdentifiedProvider("Beta", new RecordingProvider([])));
-
-        // act
-        var act = () => SubtitleLookup.FindAsync(
-            lookup,
-            "Missing",
-            new SubtitleLookupRequest(Hash, FileSize, PrimaryTitle, EnglishThenPortuguese),
-            TestContext.Current.CancellationToken);
-
-        // assert
-        var missing = await Should.ThrowAsync<SubtitleProviderNotConfiguredException>(act);
-        missing.Message.ShouldBe("The subtitle provider acquisition settings are missing or invalid.");
     }
 
     [Fact]

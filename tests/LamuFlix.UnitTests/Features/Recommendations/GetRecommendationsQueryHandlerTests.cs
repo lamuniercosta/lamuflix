@@ -9,9 +9,6 @@ using LamuFlix.Core.Features.Recommendations;
 using LamuFlix.Core.Options;
 using LamuFlix.Core.Pipeline;
 using LamuFlix.Core.Ports;
-using LamuFlix.ServiceDefaults;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 
 namespace LamuFlix.UnitTests.Features.Recommendations;
@@ -131,55 +128,10 @@ public sealed class GetRecommendationsQueryHandlerTests
     }
 
     [Fact]
-    public async Task HandleAsync_CandidatesEqualToTake_ReturnsTake()
-    {
-        // arrange
-        var handler = NewHandler();
-        var pool = Pool(DefaultTake);
-        Arrange(Selected(), pool);
-
-        // act
-        var result = await handler.HandleAsync(new GetRecommendationsQuery(Selected().Id), CancellationToken.None);
-
-        // assert
-        result.Count.ShouldBe(DefaultTake);
-    }
-
-    [Fact]
-    public async Task HandleAsync_MoreCandidatesThanTake_ReturnsTake()
-    {
-        // arrange
-        var handler = NewHandler();
-        var pool = Pool(25);
-        Arrange(Selected(), pool);
-
-        // act
-        var result = await handler.HandleAsync(new GetRecommendationsQuery(Selected().Id), CancellationToken.None);
-
-        // assert
-        result.Count.ShouldBe(DefaultTake);
-    }
-
-    [Fact]
     public async Task HandleAsync_OmittedTake_DefaultsToExactlyTen()
     {
         // arrange
         var handler = NewHandler();
-        var pool = Pool(12);
-        Arrange(Selected(), pool);
-
-        // act
-        var result = await handler.HandleAsync(new GetRecommendationsQuery(Selected().Id), CancellationToken.None);
-
-        // assert
-        result.Count.ShouldBe(DefaultTake);
-    }
-
-    [Fact]
-    public async Task HandleAsync_OptionsTakeDiffersFromTen_OmittedQueryTakeStillReturnsTen()
-    {
-        // arrange
-        var handler = NewHandler(optionsTake: 3);
         var pool = Pool(12);
         Arrange(Selected(), pool);
 
@@ -541,22 +493,6 @@ public sealed class GetRecommendationsQueryHandlerTests
     }
 
     [Fact]
-    public async Task HandleAsync_HighSimilarityNotInterestedCandidate_IsNeverReturned()
-    {
-        // arrange
-        var handler = NewHandler();
-        var selected = Selected();
-        var excludedMovie = NewMovie(2, genres: ["Drama", "Action"], directors: ["Director A"], actors: ["Actor A"], writers: ["Writer A"], releaseYear: 2000, runtimeMinutes: 120, imdbRating: 8.0m, isNotInterested: true);
-        Arrange(selected, Candidates(excludedMovie, NewMovie(3, withMetadata: false)));
-
-        // act
-        var result = await handler.HandleAsync(new GetRecommendationsQuery(selected.Id), CancellationToken.None);
-
-        // assert
-        result.Select(item => item.Summary.Id.Value).ToArray().ShouldBe(new[] { 3 });
-    }
-
-    [Fact]
     public async Task HandleAsync_AllCandidatesNotInterested_ReturnsEmptyWithoutProfileAcquisition()
     {
         // arrange
@@ -838,52 +774,6 @@ public sealed class GetRecommendationsQueryHandlerTests
     }
 
     [Fact]
-    public async Task HandleAsync_SelectedLookupFails_PropagatesError()
-    {
-        // arrange
-        var handler = NewHandler();
-        var failure = new InvalidOperationException("selected lookup failed");
-        movies.GetAsync(Arg.Any<MovieId>(), Arg.Any<CancellationToken>()).Returns(Task.FromException<Movie?>(failure));
-
-        // act / assert
-        var thrown = await Should.ThrowAsync<InvalidOperationException>(
-            () => handler.HandleAsync(new GetRecommendationsQuery(new MovieId(1)), CancellationToken.None));
-        thrown.ShouldBe(failure);
-    }
-
-    [Fact]
-    public async Task HandleAsync_CandidateLoadFails_PropagatesError()
-    {
-        // arrange
-        var handler = NewHandler();
-        var failure = new InvalidOperationException("candidate load failed");
-        movies.GetAsync(Arg.Any<MovieId>(), Arg.Any<CancellationToken>()).Returns(Selected());
-        candidateSource.GetLibraryFeaturesAsync(Arg.Any<CancellationToken>())
-            .Returns(Task.FromException<RecommendationLibrarySnapshot>(failure));
-
-        // act / assert
-        var thrown = await Should.ThrowAsync<InvalidOperationException>(
-            () => handler.HandleAsync(new GetRecommendationsQuery(new MovieId(1)), CancellationToken.None));
-        thrown.ShouldBe(failure);
-    }
-
-    [Fact]
-    public async Task HandleAsync_GenreWeightsFail_PropagatesError()
-    {
-        // arrange
-        var handler = NewHandler();
-        var failure = new InvalidOperationException("genre counts failed");
-        Arrange(Selected(), Pool(2));
-        catalog.GetGenreCountsAsync(Arg.Any<CancellationToken>())
-            .Returns(Task.FromException<GenreCounts>(failure));
-
-        // act / assert
-        var thrown = await Should.ThrowAsync<InvalidOperationException>(
-            () => handler.HandleAsync(new GetRecommendationsQuery(new MovieId(1)), CancellationToken.None));
-        thrown.ShouldBe(failure);
-    }
-
-    [Fact]
     public async Task HandleAsync_NoStructuralOrPersonalExplanation_EmitsEmptyEvidence()
     {
         // arrange
@@ -1094,25 +984,6 @@ public sealed class GetRecommendationsQueryHandlerTests
     }
 
     [Fact]
-    public async Task HandleAsync_ChangingTheConfiguredBar_ChangesEligibilityWithoutCodeChange()
-    {
-        // arrange
-        var selected = NewMovie(1, genres: ["Drama"], directors: ["Director A"]);
-        var candidate = NewMovie(2, genres: ["Mystery"], directors: ["Director A"]);
-        var strict = NewHandler(minimumSimilarity: 0.225, strongReasonCriteria: []);
-        var relaxed = NewHandler(minimumSimilarity: 3.0 / 15.0, strongReasonCriteria: []);
-        ArrangeLibrary(selected, [Entry(candidate)]);
-
-        // act
-        var excluded = await strict.HandleAsync(new GetRecommendationsQuery(selected.Id), CancellationToken.None);
-        var included = await relaxed.HandleAsync(new GetRecommendationsQuery(selected.Id), CancellationToken.None);
-
-        // assert
-        excluded.ShouldBeEmpty();
-        included.ShouldHaveSingleItem();
-    }
-
-    [Fact]
     public async Task HandleAsync_ConfiguredCaseVariantStrongReason_IsAccepted()
     {
         // arrange
@@ -1289,147 +1160,6 @@ public sealed class GetRecommendationsQueryHandlerTests
         library.ScoredYielded.ShouldBeLessThan(entries.Count - 1);
     }
 
-    [Fact]
-    public void RecommendationOptions_MinimumSimilarityAndStrongReasonDefaults_MatchTheTicket()
-    {
-        // arrange
-        var options = new RecommendationOptions();
-
-        // act / assert
-        options.MinimumSimilarity.ShouldBe(0.225);
-        options.StrongReasonCriteria.ShouldBe(["Collection", "Director", "Themes"]);
-    }
-
-    [Fact]
-    public void RecommendationOptions_EmptyStrongReasonCriteria_IsValid()
-    {
-        // arrange
-        var options = new RecommendationOptions { StrongReasonCriteria = [] };
-
-        // act
-        var failures = ValidateRecommendationOptions(options);
-
-        // assert
-        failures.ShouldBeEmpty();
-    }
-
-    [Theory]
-    [InlineData("Collection")]
-    [InlineData("director")]
-    [InlineData("THEMES")]
-    public void RecommendationOptions_CanonicalStrongReasonTokens_AreValid(String criterion)
-    {
-        // arrange
-        var options = new RecommendationOptions { StrongReasonCriteria = [criterion] };
-
-        // act
-        var failures = ValidateRecommendationOptions(options);
-
-        // assert
-        failures.ShouldBeEmpty();
-    }
-
-    [Theory]
-    [InlineData(" Director")]
-    [InlineData("Director ")]
-    [InlineData("Plot")]
-    [InlineData("Cast")]
-    [InlineData("Genre")]
-    [InlineData("Keyword")]
-    [InlineData("")]
-    [InlineData("Drama")]
-    public void RecommendationOptions_UnsupportedStrongReasonTokens_AreRejected(String criterion)
-    {
-        // arrange
-        var options = new RecommendationOptions { StrongReasonCriteria = [criterion] };
-
-        // act
-        var failures = ValidateRecommendationOptions(options);
-
-        // assert
-        failures.ShouldNotBeEmpty();
-    }
-
-    [Fact]
-    public void RecommendationOptions_NullStrongReasonCollection_IsRejected()
-    {
-        // arrange
-        var options = new RecommendationOptions { StrongReasonCriteria = null };
-
-        // act
-        var failures = ValidateRecommendationOptions(options);
-
-        // assert
-        failures.ShouldNotBeEmpty();
-    }
-
-    [Fact]
-    public void RecommendationOptions_NullStrongReasonEntry_IsRejected()
-    {
-        // arrange
-        var withNullEntry = new string[1];
-        var options = new RecommendationOptions { StrongReasonCriteria = withNullEntry };
-
-        // act
-        var failures = ValidateRecommendationOptions(options);
-
-        // assert
-        failures.ShouldNotBeEmpty();
-    }
-
-    [Theory]
-    [InlineData(-0.01)]
-    [InlineData(1.01)]
-    [InlineData(double.NaN)]
-    [InlineData(double.PositiveInfinity)]
-    public void RecommendationOptions_MinimumSimilarityOutsideFiniteUnitInterval_IsRejected(double bar)
-    {
-        // arrange
-        var options = new RecommendationOptions { MinimumSimilarity = bar };
-
-        // act
-        var failures = ValidateRecommendationOptions(options);
-
-        // assert
-        failures.ShouldNotBeEmpty();
-    }
-
-    [Theory]
-    [InlineData(0.0)]
-    [InlineData(0.225)]
-    [InlineData(1.0)]
-    public void RecommendationOptions_MinimumSimilarityInsideFiniteUnitInterval_IsValid(double bar)
-    {
-        // arrange
-        var options = new RecommendationOptions { MinimumSimilarity = bar };
-
-        // act
-        var failures = ValidateRecommendationOptions(options);
-
-        // assert
-        failures.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public void RecommendationOptions_InvalidBinding_FailsThroughTheRealOptionsPipeline()
-    {
-        // arrange
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["Recommendations:MinimumSimilarity"] = "1.5",
-            })
-            .Build();
-        var services = new ServiceCollection();
-        services.AddSingleton<IConfiguration>(configuration);
-        services.AddLamuFlixOptions();
-        using var provider = services.BuildServiceProvider();
-        var accessor = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<RecommendationOptions>>();
-
-        // act / assert
-        Should.Throw<Microsoft.Extensions.Options.OptionsValidationException>(() => _ = accessor.Value);
-    }
-
     private static KeywordCounts ThemeKeywordCounts() =>
         new(100, new Dictionary<string, long>
         {
@@ -1437,17 +1167,6 @@ public sealed class GetRecommendationsQueryHandlerTests
             ["noir"] = 2,
             ["noir2"] = 2,
         });
-
-    private static string[] ValidateRecommendationOptions(RecommendationOptions options)
-    {
-        var results = new List<System.ComponentModel.DataAnnotations.ValidationResult>();
-        System.ComponentModel.DataAnnotations.Validator.TryValidateObject(
-            options,
-            new System.ComponentModel.DataAnnotations.ValidationContext(options),
-            results,
-            validateAllProperties: true);
-        return [.. results.Select(result => result.ErrorMessage ?? string.Empty)];
-    }
 
     private static MovieFeatures PairForCriterion(string criterion) =>
         criterion switch

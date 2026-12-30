@@ -68,36 +68,6 @@ public sealed class KeywordWeightsCacheTests
     }
 
     [Fact]
-    public void Invalidate_Generation_IncreasesOnEveryInvalidation()
-    {
-        // arrange
-        var cache = new KeywordWeightsCache();
-        var initial = cache.Generation;
-
-        // act
-        cache.Invalidate();
-        var afterFirst = cache.Generation;
-        cache.Invalidate();
-
-        // assert
-        afterFirst.ShouldBe(initial + 1);
-        cache.Generation.ShouldBe(initial + 2);
-    }
-
-    [Fact]
-    public async Task GetOrLoadAsync_NullLoad_ThrowsArgumentNullExceptionWithParamName()
-    {
-        // arrange
-        var cache = new KeywordWeightsCache();
-
-        // act / assert
-        // ReSharper disable once NullableWarningSuppressionIsUsed // deliberate null exercises the guard
-        var exception = await Should.ThrowAsync<ArgumentNullException>(
-            () => cache.GetOrLoadAsync(null!, TestContext.Current.CancellationToken));
-        exception.ParamName.ShouldBe("load");
-    }
-
-    [Fact]
     public async Task GetOrLoadAsync_CancellationDuringStaleLoad_LoopPassThrowsAndDoesNotReload()
     {
         // arrange

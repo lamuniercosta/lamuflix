@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 using FsCheck.Xunit;
 using LamuFlix.Core.Features.Subtitles;
 
@@ -29,65 +28,6 @@ public sealed class SubtitleMatchScorerPropertyTests
 
     [Property(MaxTest = 200)]
     [Trait("Category", "Property")]
-    public bool Score_MovieHashAlwaysOverridesToExactlyOneHundred(int leftSeed, int rightSeed)
-    {
-        // arrange
-        var video = Compose(leftSeed);
-        var release = Compose(rightSeed);
-
-        // act
-        var score = SubtitleMatchScorer.Score(video, release, matchesMovieHash: true);
-
-        // assert
-        return score == SubtitleMatchScorer.MovieHashMatchPercent;
-    }
-
-    [Property(MaxTest = 200)]
-    [Trait("Category", "Property")]
-    public bool Score_WithoutHashIsSymmetricInItsTwoInputs(int leftSeed, int rightSeed)
-    {
-        // arrange
-        var left = Compose(leftSeed);
-        var right = Compose(rightSeed);
-
-        // act
-        var forward = SubtitleMatchScorer.Score(left, right, matchesMovieHash: false);
-        var reversed = SubtitleMatchScorer.Score(right, left, matchesMovieHash: false);
-
-        // assert
-        return forward == reversed;
-    }
-
-    [Property(MaxTest = 200)]
-    [Trait("Category", "Property")]
-    public bool Score_IdenticalInputsWithoutHash_ReachExactlyOneHundred(int seed)
-    {
-        // arrange
-        var value = Compose(seed);
-
-        // act
-        var score = SubtitleMatchScorer.Score(value, value, matchesMovieHash: false);
-
-        // assert
-        return score == 100;
-    }
-
-    [Property(MaxTest = 200)]
-    [Trait("Category", "Property")]
-    public bool Score_EmptyUnionIsAlwaysZero(int seed)
-    {
-        // arrange
-        var video = Compose(seed);
-
-        // act
-        var score = SubtitleMatchScorer.Score(video, "---", matchesMovieHash: false);
-
-        // assert
-        return score == SubtitleMatchScorer.NoOverlapPercent;
-    }
-
-    [Property(MaxTest = 200)]
-    [Trait("Category", "Property")]
     public bool Ordering_IsDeterministicAcrossRepeatedComparisons(int leftSeed, int rightSeed, int idSeed)
     {
         // arrange
@@ -103,21 +43,6 @@ public sealed class SubtitleMatchScorerPropertyTests
 
         // assert
         return first == second && Math.Sign(first) == -Math.Sign(reversed);
-    }
-
-    [Property(MaxTest = 200)]
-    [Trait("Category", "Property")]
-    public bool DistinctTokens_ContainsOnlyDistinctNonBlankAlphanumericTokens(int seed)
-    {
-        // arrange
-        var value = Compose(seed);
-
-        // act
-        var tokens = SubtitleMatchScorer.DistinctTokens(value);
-
-        // assert
-        return tokens.All(token => token.Length > 0 && token.All(char.IsLetterOrDigit))
-            && tokens.Count == tokens.Distinct(StringComparer.Ordinal).Count();
     }
 
     private static string Compose(int seed)

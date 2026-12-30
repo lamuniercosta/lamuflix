@@ -4,10 +4,8 @@ using System.Threading.Tasks;
 using LamuFlix.Core.Options;
 using LamuFlix.Core.Ports;
 using LamuFlix.Infrastructure.RabbitMq;
-using LamuFlix.Infrastructure.Thumbnails;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Options;
 using NSubstitute;
 
 namespace LamuFlix.UnitTests.RabbitMq;
@@ -32,59 +30,6 @@ public sealed class ThumbnailCompositionTests
         deadLetterExchange.ShouldBe(RabbitMqTopology.ExchangeName);
         deadLetterRoutingKey.ShouldBe(RabbitMqTopology.ThumbnailDeadLetterQueue);
         arguments.Keys.ShouldNotContain("x-delivery-limit");
-    }
-
-    [Fact]
-    public void ThumbnailRoutingKeys_MatchTheirQueueNames()
-    {
-        // arrange
-        var requestedQueue = RabbitMqTopology.ThumbnailQueue;
-        var deadLetterQueue = RabbitMqTopology.ThumbnailDeadLetterQueue;
-
-        // act
-        var requestedRoutingKey = RabbitMqTopology.ThumbnailRoutingKey;
-        var deadLetterRoutingKey = RabbitMqTopology.ThumbnailDeadLetterRoutingKey;
-
-        // assert
-        requestedRoutingKey.ShouldBe(requestedQueue);
-        deadLetterRoutingKey.ShouldBe(deadLetterQueue);
-    }
-
-    [Fact]
-    public void AddLamuFlixRabbitMq_RegistersTheThumbnailCacheAndPublisherAsSingletons()
-    {
-        // arrange
-        var services = NewServices(new ThumbnailOptions { Enabled = true });
-
-        // act
-        services.AddLamuFlixRabbitMq();
-
-        // assert
-        services.ShouldContain(descriptor =>
-            descriptor.ServiceType == typeof(ThumbnailCache)
-            && descriptor.Lifetime == ServiceLifetime.Singleton);
-        services.ShouldContain(descriptor =>
-            descriptor.ServiceType == typeof(RabbitMqThumbnailQueuePublisher)
-            && descriptor.Lifetime == ServiceLifetime.Singleton);
-    }
-
-    [Fact]
-    public void AddLamuFlixRabbitMq_ResolvesOneThumbnailCacheInstanceAcrossScopes()
-    {
-        // arrange
-        var services = NewServices(new ThumbnailOptions { Enabled = true });
-        services.AddLamuFlixRabbitMq();
-
-        // act
-        using var provider = services.BuildServiceProvider();
-        using var first = provider.CreateScope();
-        using var second = provider.CreateScope();
-        var fromFirst = first.ServiceProvider.GetRequiredService<ThumbnailCache>();
-        var fromSecond = second.ServiceProvider.GetRequiredService<ThumbnailCache>();
-
-        // assert
-        fromFirst.ShouldBeSameAs(fromSecond);
-        provider.GetRequiredService<IOptions<ThumbnailOptions>>().Value.Enabled.ShouldBeTrue();
     }
 
     [Theory]

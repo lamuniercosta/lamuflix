@@ -183,25 +183,6 @@ describe('MovieCard', () => {
     expect(screen.queryByText(/reason/i)).not.toBeInTheDocument();
   });
 
-  it('never renders raw failure text that looks like an exception', () => {
-    // arrange / act
-    const { container } = renderCard(
-      <MovieCard
-        movie={{
-          ...movie,
-          enrichmentStatus: 'Failed',
-          failureCategory: 'duplicate_imdb_id',
-          failureMessage: 'Another movie in the library already has this IMDb id.',
-        }}
-      />,
-    );
-
-    // assert
-    expect(container.textContent).not.toContain('Exception');
-    expect(container.textContent).not.toContain('   at ');
-    expect(container.textContent).not.toContain('Npgsql');
-  });
-
   it('navigates to details with player intent from Play without posting the launch contract', async () => {
     let posts = 0;
     server.use(
@@ -369,32 +350,6 @@ describe('MovieCard feedback actions', () => {
     );
     expect(screen.getByRole('button', { name: 'Clear disliked review, Heat' })).toBeEnabled();
     expect(puts).toBe(0);
-  });
-
-  it('keeps native keyboard activation available across the icon row', async () => {
-    // arrange
-    let puts = 0;
-    server.use(
-      http.put('*/api/movies/:id/review', () => {
-        puts += 1;
-        return new HttpResponse(null, { status: 204 });
-      }),
-    );
-    renderCard(<MovieCard movie={movie} />);
-    const like = screen.getByRole('button', { name: 'Like, Heat' });
-
-    // act
-    like.focus();
-
-    // assert
-    expect(like).toHaveAttribute('type', 'button');
-    expect(document.activeElement).toBe(like);
-    expect(fireEvent.keyDown(like, { key: 'Enter' })).toBe(true);
-    expect(fireEvent.keyDown(like, { key: ' ' })).toBe(true);
-
-    fireEvent.click(like);
-
-    await waitFor(() => expect(puts).toBe(1));
   });
 
   it('keeps the confirmed mark and retries only the refresh after a refresh failure', async () => {

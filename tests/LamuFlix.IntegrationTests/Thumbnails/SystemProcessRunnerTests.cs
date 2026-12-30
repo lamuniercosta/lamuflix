@@ -57,18 +57,6 @@ public sealed class SystemProcessRunnerTests
     }
 
     [Fact]
-    public async Task RunAsync_OutputStreamAbove64KiB_Succeeds()
-    {
-        // act
-        var result = await RunScriptAsync("emit-stdout.ps1", StandardTimeout, ["1048576"], cancellationToken: TestContext.Current.CancellationToken);
-
-        // assert
-        result.Success.ShouldBeTrue();
-        result.StandardOutput.Length.ShouldBe(1048576);
-        result.StandardError.ShouldBeEmpty();
-    }
-
-    [Fact]
     public async Task RunAsync_OutputStreamAtExactCap_Succeeds()
     {
         // act

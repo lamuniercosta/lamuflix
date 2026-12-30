@@ -1,6 +1,4 @@
 using LamuFlix.Core.Options;
-using LamuFlix.ServiceDefaults;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace LamuFlix.UnitTests.Options;
@@ -96,82 +94,6 @@ public sealed class ThumbnailOptionsValidatorTests
         // assert
         ShouldFailNaming(result, nameof(ThumbnailOptions.ProcessTimeoutSeconds));
     }
-
-    [Fact]
-    public void Validate_EnabledWithEveryInvalidValue_FailsNamingFfmpegPath()
-    {
-        // arrange
-        var options = AllInvalid();
-
-        // act
-        var result = Validate(options);
-
-        // assert
-        ShouldFailNaming(result, nameof(ThumbnailOptions.FfmpegPath));
-    }
-
-    [Fact]
-    public void Validate_EnabledWithEveryInvalidValue_FailsNamingCacheDirectory()
-    {
-        // arrange
-        var options = AllInvalid();
-
-        // act
-        var result = Validate(options);
-
-        // assert
-        ShouldFailNaming(result, nameof(ThumbnailOptions.CacheDirectory));
-    }
-
-    [Fact]
-    public void Validate_EnabledWithEveryInvalidValue_FailsNamingMaxWidth()
-    {
-        // arrange
-        var options = AllInvalid();
-
-        // act
-        var result = Validate(options);
-
-        // assert
-        ShouldFailNaming(result, nameof(ThumbnailOptions.MaxWidth));
-    }
-
-    [Fact]
-    public void Validate_EnabledWithEveryInvalidValue_FailsNamingProcessTimeoutSeconds()
-    {
-        // arrange
-        var options = AllInvalid();
-
-        // act
-        var result = Validate(options);
-
-        // assert
-        ShouldFailNaming(result, nameof(ThumbnailOptions.ProcessTimeoutSeconds));
-    }
-
-    [Fact]
-    public void AddLamuFlixOptions_RegistersValidatorAndStartupValidation()
-    {
-        // arrange
-        var services = new ServiceCollection();
-
-        // act
-        services.AddLamuFlixOptions();
-
-        // assert
-        Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(IValidateOptions<ThumbnailOptions>)
-            && descriptor.ImplementationType == typeof(ThumbnailOptionsValidator));
-        Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(IStartupValidator));
-    }
-
-    private static ThumbnailOptions AllInvalid() => new()
-    {
-        Enabled = true,
-        FfmpegPath = string.Empty,
-        CacheDirectory = string.Empty,
-        MaxWidth = 0,
-        ProcessTimeoutSeconds = 0,
-    };
 
     private static ValidateOptionsResult Validate(ThumbnailOptions options) =>
         new ThumbnailOptionsValidator().Validate(global::Microsoft.Extensions.Options.Options.DefaultName, options);

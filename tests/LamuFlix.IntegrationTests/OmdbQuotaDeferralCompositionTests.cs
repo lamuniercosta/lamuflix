@@ -21,8 +21,7 @@ using Shouldly;
 
 namespace LamuFlix.IntegrationTests;
 
-[Collection(nameof(PostgresCollection))]
-public sealed class OmdbQuotaDeferralCompositionTests(PostgresFixture fixture) : IAsyncLifetime
+public sealed class OmdbQuotaDeferralCompositionTests(PostgresFixture fixture) : IAsyncLifetime, IClassFixture<PostgresFixture>
 {
     private static readonly string FoundBody = LoopbackWireMock.Body("omdb", "solaris-found-runtime");
 

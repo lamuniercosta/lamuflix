@@ -27,9 +27,8 @@ namespace LamuFlix.IntegrationTests;
 /// DEV-414 T012: live-broker redelivery through the real EfMovieFeaturesRepository upsert leaves
 /// exactly one movie_features row and never mutates the metadata enrichment state.
 /// </summary>
-[Collection(nameof(PostgresCollection))]
 public sealed class FeaturesConsumerPersistenceTests(PostgresFixture postgres, RabbitMqFixture rabbitMq)
-    : IClassFixture<RabbitMqFixture>, IAsyncLifetime
+    : IClassFixture<PostgresFixture>, IClassFixture<RabbitMqFixture>, IAsyncLifetime
 {
     private static readonly DateTimeOffset ComputedAt = new(2026, 10, 23, 9, 30, 0, TimeSpan.Zero);
     private static readonly TimeSpan PollDeadline = TimeSpan.FromSeconds(30);

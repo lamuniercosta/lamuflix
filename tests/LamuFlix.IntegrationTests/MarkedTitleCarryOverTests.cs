@@ -18,8 +18,7 @@ using Xunit;
 
 namespace LamuFlix.IntegrationTests;
 
-[Collection(nameof(PostgresCollection))]
-public sealed class MarkedTitleCarryOverTests(PostgresFixture fixture) : IAsyncLifetime
+public sealed class MarkedTitleCarryOverTests(PostgresFixture fixture) : IAsyncLifetime, IClassFixture<PostgresFixture>
 {
     private const int MarkedId = 1301;
     private static readonly DateTimeOffset RecordedAt = new(2026, 12, 7, 12, 0, 0, TimeSpan.Zero);

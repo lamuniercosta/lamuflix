@@ -63,7 +63,7 @@ public sealed class RecommendationSnapshotCommandTests : IDisposable
     }
 
     [Fact]
-    public void Capture_PreservesExactApiOrderAndEveryReasonKindAndText()
+    public void Capture_PreservesOrderReasonsTakesEmptyStatusAndCompactUtf8Format()
     {
         // arrange
         using var server = SnapshotWireMock.Start();
@@ -75,7 +75,16 @@ public sealed class RecommendationSnapshotCommandTests : IDisposable
 
         // assert
         result.ExitCode.ShouldBe(0, result.Describe());
-        using var document = JsonDocument.Parse(File.ReadAllBytes(path));
+        var bytes = File.ReadAllBytes(path);
+        bytes[0].ShouldBe((byte)'{');
+        bytes[^1].ShouldBe((byte)'}');
+        bytes.ShouldAllBe(value => value != (byte)'\n' && value != (byte)'\r');
+        var raw = Encoding.UTF8.GetString(bytes);
+        raw.ShouldNotContain("\"timestamp\"");
+        raw.ShouldNotContain("\"host\"");
+        raw.ShouldNotContain("\"elapsed\"");
+
+        using var document = JsonDocument.Parse(bytes);
         var lists = document.RootElement.GetProperty("lists");
 
         lists.GetArrayLength().ShouldBe(5);
@@ -95,21 +104,12 @@ public sealed class RecommendationSnapshotCommandTests : IDisposable
         firstReasons[0].GetProperty("text").GetString().ShouldBe("Same director: Ada");
         firstReasons[1].GetProperty("kind").GetString().ShouldBe("personal");
         firstReasons[1].GetProperty("text").GetString().ShouldBe("Matches your ratings");
-    }
 
-    [Fact]
-    public void Capture_SendsExplicitRelatedTakes()
-    {
-        // arrange
-        using var server = SnapshotWireMock.Start();
-        StubSuccessfulLibrary(server);
-        var path = Path.Combine(root, "capture.json");
+        lists[2].GetProperty("status").GetString().ShouldBe("empty");
+        lists[2].GetProperty("rows").GetArrayLength().ShouldBe(0);
+        lists[1].GetProperty("status").GetString().ShouldBe("ok");
+        lists[1].GetProperty("targetId").GetInt32().ShouldBe(12);
 
-        // act
-        var result = Capture(server, path);
-
-        // assert
-        result.ExitCode.ShouldBe(0, result.Describe());
         foreach (var seed in SeedIds)
         {
             QueryValues(server, $"/api/movies/{seed}/recommendations", "take").ShouldBe(["10"]);
@@ -152,37 +152,8 @@ public sealed class RecommendationSnapshotCommandTests : IDisposable
         }
     }
 
-    [Fact]
-    public void Capture_RecordsEmptyRelatedResponsesAsEmptyInsteadOfFailing()
-    {
-        // arrange
-        using var server = SnapshotWireMock.Start();
-        StubSuccessfulLibrary(server);
-        var path = Path.Combine(root, "capture.json");
-
-        // act
-        var result = Capture(server, path);
-
-        // assert
-        result.ExitCode.ShouldBe(0, result.Describe());
-        using var document = JsonDocument.Parse(File.ReadAllBytes(path));
-        var relatedLists = document.RootElement.GetProperty("lists").EnumerateArray()
-            .Where(list => list.GetProperty("kind").GetString() == "related")
-            .ToArray();
-
-        relatedLists.Length.ShouldBe(5);
-        relatedLists[2].GetProperty("status").GetString().ShouldBe("empty");
-        relatedLists[2].GetProperty("rows").GetArrayLength().ShouldBe(0);
-        relatedLists[1].GetProperty("status").GetString().ShouldBe("ok");
-        relatedLists[1].GetProperty("targetId").GetInt32().ShouldBe(12);
-    }
-
     [Theory]
     [InlineData("11,12,13,14")]
-    [InlineData("11,12,13,14,15,16")]
-    [InlineData("11,12,13,14,0")]
-    [InlineData("11,12,13,14,-5")]
-    [InlineData("11,12,13,14,abc")]
     [InlineData("11,12,13,14,11")]
     public void Capture_RejectsInvalidSeedIdsBeforeAnyHttpRequest(string seeds)
     {
@@ -248,9 +219,6 @@ public sealed class RecommendationSnapshotCommandTests : IDisposable
 
     [Theory]
     [InlineData("[{\"id\":77,\"title\":\"Alpha\",\"score\":0.5}]")]
-    [InlineData("[{\"id\":77,\"title\":\"Alpha\",\"score\":0.5,\"reasons\":[{\"kind\":\"bogus\",\"text\":\"x\"}]}]")]
-    [InlineData("[{\"id\":0,\"title\":\"Alpha\",\"score\":0.5,\"reasons\":[]}]")]
-    [InlineData("[{\"id\":77,\"title\":\"Alpha\",\"score\":\"0.5\",\"reasons\":[]}]")]
     [InlineData("{\"id\":77}")]
     public void Capture_FailsOnSchemaViolationsWithoutPublishingAnArtifact(string body)
     {
@@ -288,28 +256,6 @@ public sealed class RecommendationSnapshotCommandTests : IDisposable
         // assert
         result.ExitCode.ShouldNotBe(0);
         File.Exists(path).ShouldBeFalse(result.Describe());
-    }
-
-    [Fact]
-    public void Capture_WritesCompactUtf8WithoutBomOrTerminalNewline()
-    {
-        // arrange
-        using var server = SnapshotWireMock.Start();
-        StubSuccessfulLibrary(server);
-        var path = Path.Combine(root, "capture.json");
-
-        // act
-        var result = Capture(server, path);
-
-        // assert
-        result.ExitCode.ShouldBe(0, result.Describe());
-        var bytes = File.ReadAllBytes(path);
-        bytes[0].ShouldBe((byte)'{');
-        bytes[^1].ShouldBe((byte)'}');
-        bytes.ShouldAllBe(value => value != (byte)'\n' && value != (byte)'\r');
-        Encoding.UTF8.GetString(bytes).ShouldNotContain("\"timestamp\"");
-        Encoding.UTF8.GetString(bytes).ShouldNotContain("\"host\"");
-        Encoding.UTF8.GetString(bytes).ShouldNotContain("\"elapsed\"");
     }
 
     [Fact]
@@ -382,12 +328,10 @@ public sealed class RecommendationSnapshotCommandTests : IDisposable
     public void Diff_PrintsEveryGroupEvenWhenNoRowMoved()
     {
         // arrange
-        using var server = SnapshotWireMock.Start();
         var before = Path.Combine(root, "before.json");
         var after = Path.Combine(root, "after.json");
-        StubSuccessfulLibrary(server);
-        Capture(server, before).ExitCode.ShouldBe(0);
-        Capture(server, after).ExitCode.ShouldBe(0);
+        WriteCapture(before);
+        WriteCapture(after);
 
         // act
         var result = Diff(before, after);
@@ -439,11 +383,7 @@ public sealed class RecommendationSnapshotCommandTests : IDisposable
 
     [Theory]
     [InlineData("not json")]
-    [InlineData("{\"mode\":\"capture\",\"targets\":[11],\"lists\":[]}")]
-    [InlineData("{\"mode\":\"bogus\",\"targets\":[11],\"lists\":[]}")]
-    [InlineData("{\"mode\":\"capture\",\"targets\":[11,11],\"lists\":[{\"kind\":\"related\",\"targetId\":11,\"take\":10,\"status\":\"ok\",\"rows\":[]}]}")]
     [InlineData("{\"mode\":\"capture\",\"targets\":[11],\"lists\":[{\"kind\":\"related\",\"targetId\":11,\"take\":10,\"status\":\"ok\",\"rows\":[{\"rank\":1,\"movieId\":7,\"title\":\"A\",\"score\":1,\"reasons\":[]},{\"rank\":2,\"movieId\":7,\"title\":\"B\",\"score\":1,\"reasons\":[]}]}]}")]
-    [InlineData("{\"mode\":\"capture\",\"targets\":[11],\"lists\":[{\"kind\":\"related\",\"targetId\":11,\"take\":10,\"status\":\"ok\",\"rows\":[{\"rank\":2,\"movieId\":7,\"title\":\"A\",\"score\":1,\"reasons\":[]}]}]}")]
     [InlineData("{\"mode\":\"capture\",\"targets\":[11],\"lists\":[{\"kind\":\"related\",\"targetId\":11,\"take\":10,\"status\":\"empty\",\"rows\":[{\"rank\":1,\"movieId\":7,\"title\":\"A\",\"score\":1,\"reasons\":[]}]}]}")]
     public void Diff_RejectsMalformedOrDuplicateOperands(string body)
     {

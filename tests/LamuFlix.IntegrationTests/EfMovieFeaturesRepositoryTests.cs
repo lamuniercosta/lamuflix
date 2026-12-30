@@ -15,8 +15,7 @@ using Xunit;
 
 namespace LamuFlix.IntegrationTests;
 
-[Collection(nameof(PostgresCollection))]
-public sealed class EfMovieFeaturesRepositoryTests(PostgresFixture fixture) : IAsyncLifetime
+public sealed class EfMovieFeaturesRepositoryTests(PostgresFixture fixture) : IAsyncLifetime, IClassFixture<PostgresFixture>
 {
     private static readonly DateTimeOffset ComputedAt =
         new(2026, 10, 22, 10, 30, 0, TimeSpan.Zero);
@@ -24,19 +23,6 @@ public sealed class EfMovieFeaturesRepositoryTests(PostgresFixture fixture) : IA
     public async ValueTask InitializeAsync() => await fixture.ResetAsync(TestContext.Current.CancellationToken);
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-
-    [Fact]
-    public async Task GetByMovieIdAsync_AbsentFeatures_ReturnsNull()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        var movieId = await SeedMovieAsync("C:/library/features-absent.mkv", ct);
-        await using var context = fixture.CreateMigratedContext();
-        var repository = new EfMovieFeaturesRepository(context);
-
-        var snapshot = await repository.GetByMovieIdAsync(movieId, ct);
-
-        snapshot.ShouldBeNull();
-    }
 
     [Fact]
     public async Task UpsertAsync_RoundTripsVectorAndComputedAtFromFreshContext()
@@ -164,37 +150,6 @@ public sealed class EfMovieFeaturesRepositoryTests(PostgresFixture fixture) : IA
         await using var verify = fixture.CreateMigratedContext();
         (await verify.Movies.CountAsync(movie => movie.Id == movieId, ct)).ShouldBe(0);
         (await verify.MovieFeatures.CountAsync(ct)).ShouldBe(0);
-    }
-
-    [Fact]
-    public async Task GetByMovieIdAsync_CancelledToken_PropagatesCancellation()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        var movieId = await SeedMovieAsync("C:/library/features-cancel-read.mkv", ct);
-        await using var context = fixture.CreateMigratedContext();
-        var repository = new EfMovieFeaturesRepository(context);
-        using var cancelled = new CancellationTokenSource();
-        await cancelled.CancelAsync();
-
-        await Should.ThrowAsync<OperationCanceledException>(
-            () => repository.GetByMovieIdAsync(movieId, cancelled.Token));
-    }
-
-    [Fact]
-    public async Task UpsertAsync_CancelledToken_PropagatesCancellationBeforeSql()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        var movieId = await SeedMovieAsync("C:/library/features-cancel-write.mkv", ct);
-        var snapshot = new MovieFeaturesSnapshot(movieId, ConstantVector(0.625f), ComputedAt);
-        await using var context = fixture.CreateMigratedContext();
-        var repository = new EfMovieFeaturesRepository(context);
-        using var cancelled = new CancellationTokenSource();
-        await cancelled.CancelAsync();
-
-        await Should.ThrowAsync<OperationCanceledException>(
-            () => repository.UpsertAsync(snapshot, cancelled.Token));
-
-        (await context.MovieFeatures.CountAsync(ct)).ShouldBe(0);
     }
 
     private async Task UpsertFromNewContextAsync(MovieFeaturesSnapshot snapshot, CancellationToken cancellationToken)

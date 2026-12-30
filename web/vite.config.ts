@@ -7,7 +7,7 @@ export default defineConfig({
     environment: 'jsdom',
     globals: false,
     setupFiles: ['./src/test/setup.ts'],
-    pool: 'forks',
+    pool: 'threads',
     maxWorkers: '50%',
     testTimeout: 20000,
     hookTimeout: 30000,

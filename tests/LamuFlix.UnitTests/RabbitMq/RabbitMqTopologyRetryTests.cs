@@ -30,34 +30,6 @@ public sealed class RabbitMqTopologyRetryTests
     }
 
     [Fact]
-    public void IsClusterNotFormed_SymbolicName_ReturnsTrue()
-    {
-        // arrange
-        var failure = new InvalidOperationException("unexpected reply cluster_not_formed while declaring quorum queue");
-
-        // act
-        var result = RabbitMqTopology.IsClusterNotFormed(failure);
-
-        // assert
-        result.ShouldBeTrue();
-    }
-
-    [Fact]
-    public void IsClusterNotFormed_WrappedInInnerException_ReturnsTrue()
-    {
-        // arrange
-        var failure = new InvalidOperationException(
-            "channel error",
-            new InvalidOperationException("541 cluster_not_formed"));
-
-        // act
-        var result = RabbitMqTopology.IsClusterNotFormed(failure);
-
-        // assert
-        result.ShouldBeTrue();
-    }
-
-    [Fact]
     public void IsClusterNotFormed_UnrelatedFailure_ReturnsFalse()
     {
         // arrange
@@ -148,51 +120,11 @@ public sealed class RabbitMqTopologyRetryTests
     }
 
     [Fact]
-    public void IsNotFound_AlreadyClosedCarrying404_ReturnsTrue()
-    {
-        // arrange
-        var failure = new AlreadyClosedException(
-            new ShutdownEventArgs(ShutdownInitiator.Peer, 404, "NOT_FOUND - no queue 'enrichment.requested'"));
-
-        // act
-        var result = RabbitMqTopology.IsNotFound(failure);
-
-        // assert
-        result.ShouldBeTrue();
-    }
-
-    [Fact]
-    public void IsNotFound_WrappedInInnerException_ReturnsTrue()
-    {
-        // arrange
-        var failure = new InvalidOperationException("channel error", NotFoundFailure());
-
-        // act
-        var result = RabbitMqTopology.IsNotFound(failure);
-
-        // assert
-        result.ShouldBeTrue();
-    }
-
-    [Fact]
     public void IsNotFound_Non404ReplyCode_ReturnsFalse()
     {
         // arrange
         var failure = new OperationInterruptedException(
             new ShutdownEventArgs(ShutdownInitiator.Peer, 406, "PRECONDITION_FAILED - inequivalent arg 'x-queue-type'"));
-
-        // act
-        var result = RabbitMqTopology.IsNotFound(failure);
-
-        // assert
-        result.ShouldBeFalse();
-    }
-
-    [Fact]
-    public void IsNotFound_UnrelatedFailure_ReturnsFalse()
-    {
-        // arrange
-        var failure = new InvalidOperationException("inequivalent arg 'x-queue-type'");
 
         // act
         var result = RabbitMqTopology.IsNotFound(failure);

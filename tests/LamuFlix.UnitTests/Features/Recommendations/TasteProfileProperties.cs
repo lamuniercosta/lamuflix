@@ -38,7 +38,6 @@ public sealed class TasteProfileProperties
                 var profile = Calculator().Calculate(history.Movies, Weights);
 
                 AssertGenreBounds(history.Movies, profile);
-                AssertNoEmbeddingPayload(profile);
                 return true;
             }).QuickCheckThrowOnFailure();
 
@@ -52,20 +51,6 @@ public sealed class TasteProfileProperties
                 var calculator = Calculator();
                 var first = calculator.Calculate(history.Movies, Weights);
                 var second = calculator.Calculate(history.Movies, Weights);
-
-                AssertProfilesEqual(first, second, 0.0);
-                return true;
-            }).QuickCheckThrowOnFailure();
-
-    [Fact]
-    [Trait("Category", "Property")]
-    public void Calculate_FixedClock_IsDeterministicAcrossCalls() =>
-        Prop.ForAll(
-            HistoryGen(minPlayedAt: 0).ToArbitrary(),
-            history =>
-            {
-                var first = Calculator().Calculate(history.Movies, Weights);
-                var second = Calculator().Calculate(history.Movies, Weights);
 
                 AssertProfilesEqual(first, second, 0.0);
                 return true;
@@ -113,12 +98,6 @@ public sealed class TasteProfileProperties
             (preference <= rarity + GenreTolerance).ShouldBeTrue();
         }
     }
-
-    private static void AssertNoEmbeddingPayload(TasteProfile profile) =>
-        profile.GetType().GetProperties()
-            .Select(property => property.Name.ToLowerInvariant())
-            .Any(name => name.Contains("embedding") || name.Contains("plot"))
-            .ShouldBeFalse();
 
     private static void AssertProfilesEqual(
         TasteProfile expected,

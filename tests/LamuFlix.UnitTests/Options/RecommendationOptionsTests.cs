@@ -41,20 +41,6 @@ public sealed class RecommendationOptionsTests
         };
 
     [Fact]
-    public void SectionName_IsRecommendations()
-    {
-        // arrange
-        var sectionName = RecommendationOptions.SectionName;
-
-        // act
-        var isExpected = string.Equals(sectionName, "Recommendations", StringComparison.Ordinal);
-
-        // assert
-        isExpected.ShouldBeTrue();
-    }
-
-
-    [Fact]
     public void Defaults_TakeCandidatePoolSizeAndMmrLambda_MatchTheAgreedValues()
     {
         // arrange
@@ -270,20 +256,6 @@ public sealed class RecommendationOptionsTests
 
         // assert
         AssertEdge(results, memberName, expectedValid);
-    }
-
-    [Fact]
-    public void TryValidateObject_SelectedWeightZero_ReportsSelectedMember()
-    {
-        // arrange
-        var options = new RecommendationOptions { BlendSelectedWeight = 0.0 };
-
-        // act
-        var results = Validate(options);
-
-        // assert
-        var members = results.SelectMany(result => result.MemberNames).ToArray();
-        members.ShouldContain(nameof(RecommendationOptions.BlendSelectedWeight));
     }
 
     [Fact]

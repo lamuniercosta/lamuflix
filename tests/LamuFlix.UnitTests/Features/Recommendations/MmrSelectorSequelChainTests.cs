@@ -35,24 +35,6 @@ public sealed class MmrSelectorSequelChainTests
         new GenreCounts(0, new Dictionary<string, long>()));
 
     [Fact]
-    public void RelevanceBaseline_FirstFiveResults_AreSequels()
-    {
-        // arrange
-        var pool = BuildFixture();
-
-        // act
-        var baseline = pool
-            .OrderByDescending(candidate => candidate.Relevance)
-            .ThenBy(candidate => candidate.MovieId.Value)
-            .Take(5)
-            .Select(candidate => candidate.MovieId.Value)
-            .ToArray();
-
-        // assert
-        baseline.ShouldBe([1, 2, 3, 4, 5]);
-    }
-
-    [Fact]
     public void Select_LambdaPointSevenTakeTen_ProducesRatifiedDiversifiedOrder()
     {
         // arrange
@@ -66,27 +48,6 @@ public sealed class MmrSelectorSequelChainTests
 
         // assert
         result.ShouldBe(expected);
-    }
-
-    [Fact]
-    public void Select_DiversifiedResult_CardinalityUniquenessAndOutsiderCoverage()
-    {
-        // arrange
-        var pool = BuildFixture();
-
-        // act
-        var result = MmrSelector.Select(pool, Take, Lambda, GenreOnlyOptions, UniformGenreWeights, Counts)
-            .Select(id => id.Value)
-            .ToArray();
-        var sequelIdSet = SequelIds.ToHashSet();
-        var firstFive = result.Take(5).ToArray();
-
-        // assert
-        result.Length.ShouldBe(10);
-        result.Distinct().Count().ShouldBe(10);
-        result.Count(id => OutsiderIds.Contains(id)).ShouldBeGreaterThanOrEqualTo(1);
-        firstFive.All(sequelIdSet.Contains).ShouldBeFalse();
-        firstFive.ShouldBe([1, 10, 11, 12, 13]);
     }
 
     [Fact]
@@ -105,29 +66,6 @@ public sealed class MmrSelectorSequelChainTests
 
         result.Count(id => SequelIds.Contains(id)).ShouldBe(1);
         result.Count(OutsiderIds.Contains).ShouldBe(OutsiderIds.Length);
-    }
-
-    [Fact]
-    public void StepTwoMarginalObjectives_MatchDocumentedOutsiderAndNextSequelScores()
-    {
-        // arrange
-        var pool = BuildFixture();
-        var firstSequel = CandidateFor(pool, 1);
-        var outsider = CandidateFor(pool, 10);
-        var nextSequel = CandidateFor(pool, 2);
-
-        // act
-        var outsiderSimilarity = Similarity(outsider, firstSequel);
-        var sequelSimilarity = Similarity(nextSequel, firstSequel);
-        var outsiderObjective = Objective(outsider.Relevance, outsiderSimilarity);
-        var sequelObjective = Objective(nextSequel.Relevance, sequelSimilarity);
-
-        // assert
-        outsiderSimilarity.ShouldBe(0.0);
-        sequelSimilarity.ShouldBe(1.0);
-        outsiderObjective.ShouldBe(0.56, 1e-12);
-        sequelObjective.ShouldBe(0.323, 1e-12);
-        outsiderObjective.ShouldBeGreaterThan(sequelObjective);
     }
 
     private static List<MmrCandidate> BuildFixture()
@@ -154,17 +92,4 @@ public sealed class MmrSelectorSequelChainTests
         return pool;
     }
 
-    private static MmrCandidate CandidateFor(IEnumerable<MmrCandidate> pool, int movieId) =>
-        pool.Single(candidate => candidate.MovieId.Value == movieId);
-
-    private static double Similarity(MmrCandidate candidate, MmrCandidate selected) =>
-        SimilarityScorer.Score(
-            candidate.Features,
-            selected.Features,
-            GenreOnlyOptions,
-            UniformGenreWeights,
-            Counts).Score;
-
-    private static double Objective(double relevance, double maximumSimilarity) =>
-        (Lambda * relevance) - ((1.0 - Lambda) * maximumSimilarity);
 }

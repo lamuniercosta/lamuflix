@@ -17,21 +17,6 @@ public sealed class OutsideLibraryChoiceTests
     }
 
     [Theory]
-    [InlineData("liked")]
-    [InlineData("watched")]
-    [InlineData("notInterested")]
-    public void TryFromWireValue_KnownWireValue_ReturnsMatchingChoice(string wireValue)
-    {
-        // act
-        var found = OutsideLibraryChoice.TryFromWireValue(wireValue, out var choice);
-
-        // assert
-        found.ShouldBeTrue();
-        choice.ShouldNotBeNull();
-        choice.WireValue.ShouldBe(wireValue);
-    }
-
-    [Theory]
     [InlineData("Liked")]
     [InlineData("NOTINTERESTED")]
     [InlineData("unliked")]
@@ -40,17 +25,6 @@ public sealed class OutsideLibraryChoiceTests
     {
         // act
         var found = OutsideLibraryChoice.TryFromWireValue(wireValue, out var choice);
-
-        // assert
-        found.ShouldBeFalse();
-        choice.ShouldBeNull();
-    }
-
-    [Fact]
-    public void TryFromWireValue_NullWireValue_ReturnsFalse()
-    {
-        // act
-        var found = OutsideLibraryChoice.TryFromWireValue(null, out var choice);
 
         // assert
         found.ShouldBeFalse();

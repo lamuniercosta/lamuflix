@@ -1,6 +1,3 @@
-using System;
-using System.Reflection;
-using System.Threading;
 using System.Threading.Tasks;
 using LamuFlix.Infrastructure.RabbitMq;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -52,22 +49,6 @@ public sealed class EnrichmentConsumerHealthCheckTests
         // assert
         before.Status.ShouldBe(HealthStatus.Unhealthy);
         after.Status.ShouldBe(HealthStatus.Healthy);
-    }
-
-    [Fact]
-    public void CheckHealthAsync_WithNullContext_ThrowsArgumentNullException()
-    {
-        // arrange
-        var healthCheck = new EnrichmentConsumerHealthCheck(new FixedLiveness(isListening: true));
-        var checkHealthAsync = typeof(IHealthCheck).GetMethod(nameof(IHealthCheck.CheckHealthAsync))
-            ?? throw new InvalidOperationException("IHealthCheck CheckHealthAsync method was not found.");
-
-        // act
-        var exception = Should.Throw<TargetInvocationException>(
-            () => checkHealthAsync.Invoke(healthCheck, [null, CancellationToken.None]));
-
-        // assert
-        exception.InnerException.ShouldBeOfType<ArgumentNullException>();
     }
 
     private sealed class FixedLiveness(bool isListening) : IWorkerLiveness

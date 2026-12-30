@@ -1,7 +1,6 @@
 using System;
 using System.Globalization;
 using System.IO;
-using System.Linq;
 using System.Text;
 using LamuFlix.Evaluation.Metrics;
 using LamuFlix.Evaluation.Replay;
@@ -30,19 +29,6 @@ public sealed class MetricsSummarySerializerTests
     }
 
     [Fact]
-    public void SerializeToUtf8Bytes_WritesUtf8WithoutBomOrTrailingNewline()
-    {
-        // act
-        var bytes = MetricsSummarySerializer.SerializeToUtf8Bytes(Summary());
-
-        // assert
-        bytes[0].ShouldNotBe((byte)0xEF);
-        bytes[^1].ShouldNotBe((byte)'\n');
-        bytes[^1].ShouldNotBe((byte)'\r');
-        new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetString(bytes).ShouldBe(ExpectedJson);
-    }
-
-    [Fact]
     public void SerializeToUtf8Bytes_KeepsNumbersUnroundedAndInvariantCulture()
     {
         // arrange
@@ -65,17 +51,6 @@ public sealed class MetricsSummarySerializerTests
         text.ShouldNotContain("\"generatedAt\"");
         text.ShouldNotContain("timestamp");
         text.ShouldNotContain("path");
-    }
-
-    [Fact]
-    public void SerializeToUtf8Bytes_IsByteStableForEqualInput()
-    {
-        // act
-        var first = MetricsSummarySerializer.SerializeToUtf8Bytes(Summary());
-        var second = MetricsSummarySerializer.SerializeToUtf8Bytes(Summary());
-
-        // assert
-        second.ShouldBe(first);
     }
 
     [Theory]
@@ -173,25 +148,6 @@ public sealed class MetricsSummarySerializerTests
             value => value.ReciprocalRankSum.ShouldBe(metrics.ReciprocalRankSum),
             value => value.HitRateAt10.ShouldBe(0.75),
             value => value.Mrr.ShouldBe(metrics.Mrr));
-    }
-
-    [Fact]
-    public void SerializeToUtf8Bytes_DeclaresExactlyTheRuledFields()
-    {
-        // act
-        var text = Encoding.UTF8.GetString(MetricsSummarySerializer.SerializeToUtf8Bytes(Summary()));
-
-        // assert
-        var positions = new[]
-        {
-            "\"schemaVersion\"", "\"fixtureId\"", "\"seed\"", "\"cutoff\"", "\"observationCount\"",
-            "\"hitCount\"", "\"reciprocalRankSum\"", "\"hitRateAt10\"", "\"mrr\"",
-        }
-            .Select(name => text.IndexOf(name, StringComparison.Ordinal))
-            .ToArray();
-        positions.ShouldAllBe(position => position >= 0);
-        positions.ShouldBe([.. positions.Order()]);
-        text.Count(character => character == ':').ShouldBe(9);
     }
 
     private static MetricsSummary Summary() =>

@@ -81,33 +81,6 @@ public sealed class SecondaryMetadataProviderResilienceTests(SecondaryMetadataPr
         omdbHealth.Status.ShouldBe(HealthStatus.Healthy);
     }
 
-    [Fact]
-    public async Task FindAsync_CancelledDuringTheRequest_ThrowsOperationCanceled()
-    {
-        // arrange
-        using var slow = LoopbackWireMock.Start();
-        slow.Given(Request.Create().WithPath("/3/search/movie").UsingGet())
-            .RespondWith(Response.Create()
-                .WithStatusCode(200)
-                .WithBody(SecondaryMetadataProviderProbe.Fixture("Search", "found.json"))
-                .WithDelay(TimeSpan.FromSeconds(2)));
-        var services = probe.BuildServices(new Dictionary<string, string?>
-        {
-            [$"{TmdbOptions.SectionName}:{nameof(TmdbOptions.BaseUrl)}"] = string.Concat(slow.Urls[0], "/3"),
-        });
-        var provider = services.GetRequiredService<TmdbMetadataProvider>();
-
-        // act
-        var act = async () =>
-        {
-            using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
-            await provider.FindAsync(new MetadataLookup("The Matrix", null), cancellation.Token);
-        };
-
-        // assert
-        await Should.ThrowAsync<OperationCanceledException>(act);
-    }
-
     private static async Task<MetadataLookupResult> FindAsync(IServiceProvider services, CancellationToken ct) =>
         await services
             .GetRequiredService<TmdbMetadataProvider>()

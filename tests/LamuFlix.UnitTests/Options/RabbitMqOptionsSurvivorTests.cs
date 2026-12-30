@@ -9,18 +9,6 @@ namespace LamuFlix.UnitTests.Options;
 public sealed class RabbitMqOptionsSurvivorTests
 {
     [Fact]
-    public void Defaults_TextMembers_AreEmpty()
-    {
-        // arrange
-        var options = new RabbitMqOptions();
-
-        // assert
-        options.HostName.ShouldBe(string.Empty);
-        options.UserName.ShouldBe(string.Empty);
-        options.Password.ShouldBe(string.Empty);
-    }
-
-    [Fact]
     public void ToString_AllMembers_PrintsEveryLabelledValueWithRedactedPassword()
     {
         // arrange

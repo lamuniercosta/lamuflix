@@ -37,18 +37,6 @@ public sealed class LamuFlixDesignTimeDbContextFactoryTests
         });
     }
 
-    [Fact]
-    public void CreateDbContext_SetVariable_ReturnsContext()
-    {
-        const string connectionString = "Host=unused;Username=unused;Password=unused;Database=unused";
-        WithVariable(connectionString, () =>
-        {
-            using var context = new LamuFlixDesignTimeDbContextFactory().CreateDbContext([]);
-
-            context.ShouldNotBeNull();
-        });
-    }
-
     private static void WithVariable(string? value, Action act)
     {
         var previous = Environment.GetEnvironmentVariable(

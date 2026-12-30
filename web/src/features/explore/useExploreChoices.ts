@@ -122,6 +122,14 @@ export default function useExploreChoices({
   const activeNotice = useRef<number | null>(null);
   const sequence = useRef(0);
   const previousResetKey = useRef<string | null>(null);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (resetKey === null || resetKey === undefined) {
@@ -265,12 +273,15 @@ export default function useExploreChoices({
       try {
         await recordOutsideLibraryChoice(tmdbId, choice);
         put.resolve('saved');
-        if (operations.current.get(tmdbId)?.sequence !== operationId) {
+        if (!mounted.current || operations.current.get(tmdbId)?.sequence !== operationId) {
           return;
         }
         await refetchCurrentPage();
       } catch {
         put.resolve('failed');
+        if (!mounted.current) {
+          return;
+        }
         setCardErrors((current) =>
           current[tmdbId]?.sequence > operationId
             ? current
@@ -321,6 +332,7 @@ export default function useExploreChoices({
     void enqueue(operation.tmdbId, async () => {
       const outcome = await operation.putSettled;
       if (
+        !mounted.current ||
         outcome !== 'saved' ||
         operations.current.get(operation.tmdbId)?.sequence !== operation.sequence
       ) {
@@ -330,6 +342,9 @@ export default function useExploreChoices({
       try {
         await removeOutsideLibraryChoice(operation.tmdbId);
         operation.deleteSettled = true;
+        if (!mounted.current) {
+          return;
+        }
         const superseded = [...operations.current.values()].some(
           (candidate) => candidate.sequence > operation.sequence,
         );
@@ -350,7 +365,10 @@ export default function useExploreChoices({
         }
         await refetchCurrentPage();
       } catch {
-        if (operations.current.get(operation.tmdbId)?.sequence !== operation.sequence) {
+        if (
+          !mounted.current ||
+          operations.current.get(operation.tmdbId)?.sequence !== operation.sequence
+        ) {
           return;
         }
         setRestored((state) => withoutKey(state, operation.tmdbId));

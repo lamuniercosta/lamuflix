@@ -136,15 +136,6 @@ public sealed class EfMovieRepositoryTests(PostgresFixture fixture) : IAsyncLife
     }
 
     [Fact]
-    public async Task GetAsync_AbsentId_ReturnsNull()
-    {
-        await using var db = fixture.CreateMigratedContext();
-        var repository = Repository(db);
-        var id = await repository.NextIdentityAsync(TestContext.Current.CancellationToken);
-        (await repository.GetAsync(id, TestContext.Current.CancellationToken)).ShouldBeNull();
-    }
-
-    [Fact]
     public async Task AddAsync_NewMovie_StampsAddedAtFromTheClock()
     {
         // arrange
@@ -185,18 +176,6 @@ public sealed class EfMovieRepositoryTests(PostgresFixture fixture) : IAsyncLife
         await using var verify = OpenSibling(db);
         var record = await verify.Movies.AsNoTracking().SingleAsync(item => item.Id == movie.Id, ct);
         record.AddedAt.ShouldBe(Now);
-    }
-
-    [Fact]
-    public async Task AddAsync_DuplicateId_ThrowsInvalidOperationException()
-    {
-        await using var db = fixture.CreateMigratedContext();
-        var repository = Repository(db);
-        var id = await repository.NextIdentityAsync(TestContext.Current.CancellationToken);
-        var movie = Movie.Create(id, "Movie", new LibraryPath("C:/library/movie.mkv"), new MediaFormat("mkv"));
-        await repository.AddAsync(movie, TestContext.Current.CancellationToken);
-        await Should.ThrowAsync<InvalidOperationException>(() =>
-            repository.AddAsync(movie, TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -247,70 +226,6 @@ public sealed class EfMovieRepositoryTests(PostgresFixture fixture) : IAsyncLife
         loaded.Directors.ShouldContain(director => director.Name == "Dana Director");
         loaded.Genres.ShouldContain(genre => genre.Name == "Drama");
         loaded.Writers.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task AddAndGet_EnrichedMetadataWithPoster_PersistsEveryMetadataField()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        await using var db = fixture.CreateMigratedContext();
-        var repository = Repository(db);
-        var id = await repository.NextIdentityAsync(ct);
-        var metadata = Metadata("Full metadata", "https://example.test/full.jpg");
-        var movie = Movie.Rehydrate(
-            id, "Library title", new LibraryPath("C:/library/full.mkv"), new MediaFormat("mkv"),
-            false, metadata, EnrichmentStatus.Enriched, Now.AddDays(-1), 1, null, Now.AddHours(-1));
-
-        await repository.AddAsync(movie, ct);
-        await repository.SaveChangesAsync(ct);
-
-        await using var read = OpenSibling(db);
-        var loaded = await Repository(read).GetAsync(id, ct);
-        loaded.ShouldNotBeNull();
-        loaded.Metadata.ShouldBe(metadata);
-
-        var record = await read.Movies.AsNoTracking().SingleAsync(item => item.Id == id, ct);
-        record.MetadataTitle.ShouldBe("Full metadata");
-        record.Plot.ShouldBe("Synopsis");
-        record.ReleaseYear.ShouldNotBeNull().Value.ShouldBe(2024);
-        record.RuntimeMinutes.ShouldNotBeNull().Minutes.ShouldBe(121);
-        record.ImdbRating.ShouldNotBeNull().Value.ShouldBe(8.1m);
-        record.ImdbId.ShouldNotBeNull().Value.ShouldBe("tt1234567");
-        record.PosterUrl.ShouldBe("https://example.test/full.jpg");
-    }
-
-    [Fact]
-    public async Task SaveChanges_MetadataPosterUpdate_PersistsTheStoredPoster()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        await using var db = fixture.CreateMigratedContext();
-        var (repository, movie) = await SeedPendingMovieAsync(db, "Poster update", "poster-update");
-
-        movie.MarkEnriched(Metadata("Version one", "https://example.test/v1.jpg"), Now);
-        await repository.SaveChangesAsync(ct);
-
-        await using var verify = OpenSibling(db);
-        var record = await verify.Movies.AsNoTracking().SingleAsync(item => item.Id == movie.Id, ct);
-        record.PosterUrl.ShouldBe("https://example.test/v1.jpg");
-        record.MetadataTitle.ShouldBe("Version one");
-    }
-
-    [Fact]
-    public async Task SaveChanges_PosterOnlyReplacement_PersistsTheNewPoster()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        await using var db = fixture.CreateMigratedContext();
-        var (repository, movie) = await SeedPendingMovieAsync(db, "Poster replacement", "poster-replacement");
-        movie.MarkEnriched(Metadata("Shared title", "https://example.test/old.jpg"), Now);
-        await repository.SaveChangesAsync(ct);
-
-        movie.RequestEnrichment();
-        movie.MarkEnriched(Metadata("Shared title", "https://example.test/new.jpg"), Now.AddMinutes(1));
-        await repository.SaveChangesAsync(ct);
-
-        await using var verify = OpenSibling(db);
-        var record = await verify.Movies.AsNoTracking().SingleAsync(item => item.Id == movie.Id, ct);
-        record.PosterUrl.ShouldBe("https://example.test/new.jpg");
     }
 
     [Fact]

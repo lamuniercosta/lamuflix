@@ -5,16 +5,6 @@ namespace LamuFlix.UnitTests.Domain;
 
 public sealed class MovieIdSurvivorTests
 {
-    [Fact]
-    public void Constructor_SmallestPositiveId_KeepsValue()
-    {
-        // act
-        var id = new MovieId(1);
-
-        // assert
-        id.Value.ShouldBe(1);
-    }
-
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]

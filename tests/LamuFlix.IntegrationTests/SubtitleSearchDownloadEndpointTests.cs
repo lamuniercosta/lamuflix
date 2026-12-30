@@ -32,8 +32,7 @@ using Xunit;
 
 namespace LamuFlix.IntegrationTests;
 
-[Collection(nameof(SubtitleEndpointCollection))]
-public sealed class SubtitleSearchDownloadEndpointTests(ApiHostFactory factory)
+public sealed class SubtitleSearchDownloadEndpointTests(ApiHostFactory factory) : IClassFixture<ApiHostFactory>
 {
     private const int KnownId = 11;
     private const string MovieFolder = "Heat (1995)";

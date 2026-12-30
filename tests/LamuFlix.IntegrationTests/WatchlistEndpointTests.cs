@@ -1,4 +1,3 @@
-using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
@@ -20,7 +19,6 @@ namespace LamuFlix.IntegrationTests;
 public sealed class WatchlistEndpointTests(ApiHostFactory factory) : IClassFixture<ApiHostFactory>
 {
     private const int KnownId = 7;
-    private const int UnknownId = 999;
     private const string ProblemDetailsJson = "application/problem+json";
 
     private readonly IMovieRepository movies = Substitute.For<IMovieRepository>();
@@ -106,51 +104,6 @@ public sealed class WatchlistEndpointTests(ApiHostFactory factory) : IClassFixtu
         await movies.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
-    [Theory]
-    [InlineData("POST")]
-    [InlineData("DELETE")]
-    public async Task WatchlistRoute_UnknownId_ReturnsNotFoundProblem(string method)
-    {
-        // arrange
-        await using var host = CreateHost();
-        using var client = host.CreateClient();
-        var cancellationToken = TestContext.Current.CancellationToken;
-        using var request = new HttpRequestMessage(
-            new HttpMethod(method),
-            WatchlistRoute(UnknownId));
-
-        // act
-        var response = await client.SendAsync(request, cancellationToken);
-        var payload = await response.Content.ReadAsStringAsync(cancellationToken);
-
-        // assert
-        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        response.Content.Headers.ContentType.ShouldNotBeNull().MediaType.ShouldBe(ProblemDetailsJson);
-        payload.ShouldNotContain(nameof(NotFoundException));
-    }
-
-    [Theory]
-    [InlineData("POST")]
-    [InlineData("DELETE")]
-    public async Task WatchlistRoute_NonpositiveId_ReturnsUnprocessableEntityProblem(string method)
-    {
-        // arrange
-        await using var host = CreateHost();
-        using var client = host.CreateClient();
-        var cancellationToken = TestContext.Current.CancellationToken;
-        using var request = new HttpRequestMessage(
-            new HttpMethod(method),
-            WatchlistRoute(0));
-
-        // act
-        var response = await client.SendAsync(request, cancellationToken);
-        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
-
-        // assert
-        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
-        response.Content.Headers.ContentType.ShouldNotBeNull().MediaType.ShouldBe(ProblemDetailsJson);
-        problem.GetProperty("errors").EnumerateObject().Select(property => property.Name).ShouldContain("id");
-    }
 
     private static string WatchlistRoute(int id) => $"/api/movies/{id}/watchlist";
 

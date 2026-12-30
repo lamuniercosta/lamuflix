@@ -338,8 +338,7 @@ public sealed class EnrichmentEndpointTests(ApiHostFactory factory) : IClassFixt
             .OfType<IProducesResponseTypeMetadata>();
 }
 
-[Collection(nameof(PostgresCollection))]
-public sealed class EnrichmentEndpointConcurrencyTests(PostgresFixture fixture) : IAsyncLifetime
+public sealed class EnrichmentEndpointConcurrencyTests(PostgresFixture fixture) : IAsyncLifetime, IClassFixture<PostgresFixture>
 {
     private const string ImdbIdUnderContention = "tt0083658";
     private const string ProblemDetailsJson = "application/problem+json";

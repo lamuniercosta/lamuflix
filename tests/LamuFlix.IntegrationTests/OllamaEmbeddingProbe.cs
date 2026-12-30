@@ -16,7 +16,7 @@ using Xunit;
 
 namespace LamuFlix.IntegrationTests;
 
-[CollectionDefinition(Name, DisableParallelization = true)]
+[CollectionDefinition(Name)]
 public sealed class OllamaEmbeddingCollection
 {
     public const string Name = "ollama-embeddings";

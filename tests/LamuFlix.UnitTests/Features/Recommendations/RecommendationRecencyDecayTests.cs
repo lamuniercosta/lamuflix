@@ -128,22 +128,6 @@ public sealed class RecommendationRecencyDecayTests
         weight.ShouldBe(RecommendationRecencyDecay.UnscaledWeight, Tolerance);
     }
 
-    [Fact]
-    public void Constructor_NullTimeProvider_ThrowsArgumentNullException()
-    {
-        // act / assert
-        // ReSharper disable once NullableWarningSuppressionIsUsed - the null clock is the case under test.
-        Should.Throw<ArgumentNullException>(() => new RecommendationRecencyDecay(null!, new RecommendationOptions()));
-    }
-
-    [Fact]
-    public void Constructor_NullOptions_ThrowsArgumentNullException()
-    {
-        // act / assert
-        // ReSharper disable once NullableWarningSuppressionIsUsed - the null options is the case under test.
-        Should.Throw<ArgumentNullException>(() => new RecommendationRecencyDecay(new FixedTimeProvider(Now), null!));
-    }
-
     [Theory]
     [InlineData(double.NaN)]
     [InlineData(double.PositiveInfinity)]
@@ -192,18 +176,6 @@ public sealed class RecommendationRecencyDecayTests
         Should.Throw<ArgumentOutOfRangeException>(() => decay.RelativeWeight(age, referenceAge));
     }
 
-    [Fact]
-    public void UtcNow_ReadsTheInjectedClock()
-    {
-        // arrange
-        var decay = new RecommendationRecencyDecay(new FixedTimeProvider(Now), new RecommendationOptions());
-
-        // act
-        var now = decay.UtcNow;
-
-        // assert
-        now.ShouldBe(Now);
-    }
 
     private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
     {

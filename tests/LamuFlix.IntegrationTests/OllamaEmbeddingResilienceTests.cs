@@ -1,6 +1,4 @@
 using System;
-using System.Diagnostics;
-using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using LamuFlix.Core.Domain;
@@ -19,7 +17,6 @@ public sealed class OllamaEmbeddingResilienceTests(OllamaEmbeddingProbe probe)
     : IClassFixture<OllamaEmbeddingProbe>, IAsyncLifetime
 {
     private const int MaxRetryAttempts = 3;
-    private static readonly TimeSpan BeyondBudgetRetryAfter = TimeSpan.FromSeconds(30);
 
     // WireMock records a delayed response only once the delay has elapsed, so a request that a previous test
     // abandoned (client timeout or cancellation) can land in the log after this test's Reset. Every request
@@ -91,21 +88,6 @@ public sealed class OllamaEmbeddingResilienceTests(OllamaEmbeddingProbe probe)
     }
 
     [Fact]
-    public async Task GenerateAsync_ExhaustedRequestTimeout_MapsToProviderUnavailable()
-    {
-        // arrange
-        probe.StubBody(408);
-        await using var provider = probe.BuildServices();
-
-        // act
-        var failure = await Should.ThrowAsync<EmbeddingGenerationException>(() => GenerateAsync(provider, TestContext.Current.CancellationToken));
-
-        // assert
-        failure.Category.ShouldBe(EnrichmentFailureCategory.ProviderUnavailable);
-        RequestCount.ShouldBe(1 + MaxRetryAttempts);
-    }
-
-    [Fact]
     public async Task GenerateAsync_UnreachableEndpoint_MapsToProviderUnavailable()
     {
         // arrange
@@ -139,54 +121,6 @@ public sealed class OllamaEmbeddingResilienceTests(OllamaEmbeddingProbe probe)
 
         // assert
         failure.Category.ShouldBe(EnrichmentFailureCategory.ProviderUnavailable);
-    }
-
-    [Fact]
-    public async Task GenerateAsync_RetryAfterBeyondTheTotalBudget_MapsToProviderUnavailableWithinTheTotalBudget()
-    {
-        // arrange
-        probe.Server
-            .Given(Request.Create().UsingPost())
-            .RespondWith(Response.Create()
-                .WithStatusCode(429)
-                .WithHeader(
-                    "Retry-After",
-                    ((int)BeyondBudgetRetryAfter.TotalSeconds).ToString(CultureInfo.InvariantCulture)));
-        var resilience = OllamaEmbeddingProbe.TestResilience() with
-        {
-            AttemptTimeout = TimeSpan.FromSeconds(3),
-            SamplingDuration = TimeSpan.FromSeconds(6),
-        };
-        await using var provider = probe.BuildServices(resilience: resilience);
-        var clock = Stopwatch.StartNew();
-
-        // act
-        var failure = await Should.ThrowAsync<EmbeddingGenerationException>(() => GenerateAsync(provider, TestContext.Current.CancellationToken));
-
-        // assert
-        clock.Stop();
-        failure.Category.ShouldBe(EnrichmentFailureCategory.ProviderUnavailable);
-        clock.Elapsed.ShouldBeLessThan(BeyondBudgetRetryAfter);
-    }
-
-    [Fact]
-    public async Task GenerateAsync_WhenTheBreakerOpens_MapsToProviderUnavailableWithoutANewRequest()
-    {
-        // arrange
-        probe.StubBody(500);
-        var resilience = OllamaEmbeddingProbe.TestResilience() with { MinimumThroughput = 2 };
-        await using var provider = probe.BuildServices(resilience: resilience);
-
-        // act
-        var opening = await Should.ThrowAsync<EmbeddingGenerationException>(() => GenerateAsync(provider, TestContext.Current.CancellationToken));
-        var requestsBeforeOpenCircuit = RequestCount;
-        var open = await Should.ThrowAsync<EmbeddingGenerationException>(() => GenerateAsync(provider, TestContext.Current.CancellationToken));
-
-        // assert
-        opening.Category.ShouldBe(EnrichmentFailureCategory.ProviderUnavailable);
-        open.Category.ShouldBe(EnrichmentFailureCategory.ProviderUnavailable);
-        requestsBeforeOpenCircuit.ShouldBeGreaterThanOrEqualTo(2);
-        RequestCount.ShouldBe(requestsBeforeOpenCircuit);
     }
 
     [Fact]

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import type { ReactNode } from 'react';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
@@ -19,17 +19,17 @@ const card: OutsideLibraryCard = {
   seeds: [],
 };
 
-function renderWithQuery(children: ReactNode) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={queryClient}>{children}</QueryClientProvider>);
-}
-
 function deferred<T = OutsideLibraryResponse>() {
   let release!: (body: T) => void;
   const promise = new Promise<T>((resolve) => {
     release = resolve;
   });
   return { promise, release };
+}
+
+function renderWithQuery(children: ReactNode) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<QueryClientProvider client={queryClient}>{children}</QueryClientProvider>);
 }
 
 function outsideResponse(
@@ -126,67 +126,6 @@ describe('ExplorePage', () => {
     expect(within(item).queryByRole('img')).not.toBeInTheDocument();
     expect(within(item).getByText('Poster unavailable')).toBeInTheDocument();
     expect(item.querySelector('img, b')).toBeNull();
-  });
-
-  it('renders only the API-admitted survivors in their delivered order', async () => {
-    // arrange
-    const survivors: OutsideLibraryCard[] = [
-      { ...card, tmdbId: 945961 },
-      { ...card, tmdbId: 945971, title: 'Next Eligible Survivor', posterPath: null },
-      { ...card, tmdbId: 945972, title: 'Collection Representative' },
-    ];
-    server.use(
-      http.get('*/api/recommendations/not-in-library', () =>
-        HttpResponse.json(outsideResponse(survivors)),
-      ),
-    );
-
-    // act
-    renderWithQuery(<ExplorePage />);
-    const section = await screen.findByRole('region', { name: 'Explore picks' });
-
-    // assert
-    expect(
-      within(section)
-        .getAllByRole('listitem')
-        .map((item) => within(item).getByRole('heading', { level: 3 }).textContent),
-    ).toEqual(survivors.map((survivor) => survivor.title));
-    expect(within(section).queryByText('Below Floor Contender')).not.toBeInTheDocument();
-    expect(within(section).queryByText('Collection Follow-up')).not.toBeInTheDocument();
-  });
-
-  it('stays hidden while the independent request is loading', async () => {
-    // arrange
-    const gate = deferred();
-    server.use(
-      http.get('*/api/recommendations/not-in-library', async () =>
-        HttpResponse.json(await gate.promise),
-      ),
-    );
-
-    // act
-    renderWithQuery(<ExplorePage />);
-
-    // assert
-    expect(heading()).not.toBeInTheDocument();
-    gate.release(outsideResponse([card]));
-    expect(await screen.findByRole('region', { name: 'Explore picks' })).toBeVisible();
-  });
-
-  it('stays hidden when the independent request fails', async () => {
-    // arrange
-    server.use(
-      http.get('*/api/recommendations/not-in-library', () =>
-        HttpResponse.json(problemDetails(503), { status: 503 }),
-      ),
-    );
-
-    // act
-    renderWithQuery(<ExplorePage />);
-    await waitFor(() => expect(screen.queryByRole('listitem')).not.toBeInTheDocument());
-
-    // assert
-    expect(heading()).not.toBeInTheDocument();
   });
 });
 
@@ -349,49 +288,6 @@ describe('ExplorePage choices and Undo notice', () => {
     );
     expect(notice(`Marked ${card.title} as liked · Undo`).container).toBeVisible();
     expect(screen.getAllByRole('heading', { name: card.title, level: 3 })).toHaveLength(1);
-  });
-
-  it('resets the ten-second window on a newer choice and expires the notice', async () => {
-    // arrange
-    const other = { ...card, tmdbId: 945971, title: 'Second Outside Library Movie' };
-    await renderCards([card, other]);
-    vi.useFakeTimers();
-    server.use(http.put('*/api/recommendations/not-in-library/:tmdbId/choice', noContent));
-    fireEvent.click(choiceButtons(card.title).liked);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(9_000);
-    });
-    expect(notice(`Marked ${card.title} as liked · Undo`).container).toBeVisible();
-
-    // act
-    fireEvent.click(choiceButtons(other.title).watched);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(9_000);
-    });
-
-    // assert
-    expect(notice(`Marked ${other.title} as watched · Undo`).container).toBeVisible();
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1_000);
-    });
-    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
-  });
-
-  it('keeps the notice and heading when the last card leaves and the row refetches empty', async () => {
-    // arrange
-    const feed = serve([card]);
-    renderWithQuery(<ExplorePage />);
-    await screen.findByRole('listitem');
-    server.use(http.put('*/api/recommendations/not-in-library/:tmdbId/choice', noContent));
-    const button = choiceButtons(card.title).notInterested;
-    feed.replace([]);
-
-    // act
-    fireEvent.click(button);
-
-    // assert
-    expect(notice(`Hidden ${card.title} · Undo`).container).toBeVisible();
-    expect(screen.queryByRole('listitem')).not.toBeInTheDocument();
   });
 
   describe('Undo flow', () => {

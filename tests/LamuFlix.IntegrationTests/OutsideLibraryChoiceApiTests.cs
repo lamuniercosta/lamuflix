@@ -25,8 +25,7 @@ using Xunit;
 
 namespace LamuFlix.IntegrationTests;
 
-[Collection(nameof(PostgresCollection))]
-public sealed class OutsideLibraryChoiceApiTests(PostgresFixture fixture) : IAsyncLifetime
+public sealed class OutsideLibraryChoiceApiTests(PostgresFixture fixture) : IAsyncLifetime, IClassFixture<PostgresFixture>
 {
     private const string ChoiceRoutePrefix = "/api/recommendations/not-in-library/";
     private const string DiscoveryRoute = "/api/recommendations/not-in-library";

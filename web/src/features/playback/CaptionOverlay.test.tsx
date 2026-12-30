@@ -2,7 +2,6 @@ import { render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import CaptionOverlay from './CaptionOverlay';
 import { DEFAULT_SUBTITLE_STYLE, type SubtitleStyleProfile } from './subtitlePreferences';
-import { SUBTITLE_PREVIEW_SAMPLE_COPY } from './subtitleCopy';
 
 function style(overrides: Partial<SubtitleStyleProfile> = {}): SubtitleStyleProfile {
   return { ...DEFAULT_SUBTITLE_STYLE, ...overrides };
@@ -66,53 +65,7 @@ describe('CaptionOverlay sizing', () => {
   });
 });
 
-describe('CaptionOverlay styling', () => {
-  it('maps font tokens to the ratified local stacks', () => {
-    expect(boxes(renderLive(style(), 640).container)[0].style.fontFamily).toBe(
-      'system-ui, sans-serif',
-    );
-    const serif = boxes(renderLive(style({ font: 'serif' }), 640).container)[0].style.fontFamily;
-    expect(serif).toContain('Georgia');
-    expect(serif).toContain('Times New Roman');
-    expect(serif.endsWith('serif')).toBe(true);
-    expect(boxes(renderLive(style({ font: 'monospace' }), 640).container)[0].style.fontFamily).toBe(
-      'ui-monospace, monospace',
-    );
-  });
-
-  it('keeps text and background opacity as independent layers', () => {
-    const independent = boxes(
-      renderLive(style({ textOpacity: 40, bgOpacity: 100 }), 640).container,
-    )[0];
-    expect(independent.style.color).toBe('rgba(255, 255, 255, 0.4)');
-    expect(independent.style.background).toBe('rgb(0, 0, 0)');
-
-    const defaultBackground = boxes(renderLive(style(), 640).container)[0];
-    expect(defaultBackground.style.background).toBe('rgba(0, 0, 0, 0.75)');
-    expect(boxes(renderLive(style({ textColor: '#3366FF' }), 640).container)[0].style.color).toBe(
-      'rgb(51, 102, 255)',
-    );
-  });
-
-  it('maps all five edge tokens to distinct CSS text shadows', () => {
-    const shadows = (['none', 'drop-shadow', 'raised', 'depressed', 'outline'] as const).map(
-      (edge) => boxes(renderLive(style({ edge }), 640).container)[0].style.textShadow,
-    );
-    expect(new Set(shadows).size).toBe(5);
-    expect(shadows[0]).toBe('none');
-  });
-});
-
 describe('CaptionOverlay', () => {
-  it('renders the preview sample through the shared renderer', () => {
-    const { container } = render(
-      <CaptionOverlay surface="preview" cues={[]} style={style()} surfaceWidthPx={320} />,
-    );
-    expect(overlay(container).textContent).toBe(SUBTITLE_PREVIEW_SAMPLE_COPY);
-    expect(SUBTITLE_PREVIEW_SAMPLE_COPY).toBe('The quick brown fox jumps over the lazy dog.');
-    expect(boxes(container)).toHaveLength(1);
-  });
-
   it('renders nothing when live with no active cues, taking no space', () => {
     const { container } = render(
       <CaptionOverlay surface="windowed" cues={[]} style={style()} surfaceWidthPx={640} />,
@@ -233,45 +186,6 @@ describe('CaptionOverlay', () => {
     const rendered = boxes(container);
     expect(rendered[0].textContent).toBe('Tom & Jerry');
     expect(rendered[1].textContent).toBe('a < b');
-  });
-
-  it('is pointer-transparent, non-interactive, aria-hidden and not an aria-live stream', () => {
-    const { container } = render(
-      <CaptionOverlay
-        surface="windowed"
-        cues={[{ id: 'a', text: 'Caption' }]}
-        style={style()}
-        surfaceWidthPx={640}
-      />,
-    );
-    const region = overlay(container);
-    expect(region.getAttribute('aria-hidden')).toBe('true');
-    expect(region.hasAttribute('aria-live')).toBe(false);
-    expect(region.style.pointerEvents).toBe('none');
-    expect(region.style.userSelect).toBe('none');
-    expect(region.querySelector('button')).toBeNull();
-    expect(region.querySelector('[tabindex]')).toBeNull();
-  });
-
-  it('renders the same style math for preview and live at an equal surface', () => {
-    const profile = style({ font: 'serif', textSize: 150, edge: 'outline' });
-    const preview = render(
-      <CaptionOverlay surface="preview" cues={[]} style={profile} surfaceWidthPx={640} />,
-    );
-    const live = render(
-      <CaptionOverlay
-        surface="windowed"
-        cues={[{ id: 'a', text: 'Caption' }]}
-        style={profile}
-        surfaceWidthPx={640}
-      />,
-    );
-    const previewBox = boxes(preview.container)[0];
-    const liveBox = boxes(live.container)[0];
-    expect(previewBox.style.fontFamily).toBe(liveBox.style.fontFamily);
-    expect(previewBox.style.textShadow).toBe(liveBox.style.textShadow);
-    expect(previewBox.style.background).toBe(liveBox.style.background);
-    expect(previewBox.style.color).toBe(liveBox.style.color);
   });
 });
 

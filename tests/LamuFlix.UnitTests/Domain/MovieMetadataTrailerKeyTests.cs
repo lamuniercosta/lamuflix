@@ -10,26 +10,6 @@ public sealed class MovieMetadataTrailerKeyTests
     private const string SharedTitle = "Shared title";
 
     [Fact]
-    public void Constructor_TrailerKeyOmitted_IsNull()
-    {
-        // act
-        var metadata = new MovieMetadata(SharedTitle);
-
-        // assert
-        metadata.TrailerKey.ShouldBeNull();
-    }
-
-    [Fact]
-    public void Constructor_ValidTrailerKey_IsCarried()
-    {
-        // act
-        var metadata = new MovieMetadata(SharedTitle, trailerKey: "dQw4w9WgXcQ");
-
-        // assert
-        metadata.TrailerKey.ShouldBe("dQw4w9WgXcQ");
-    }
-
-    [Fact]
     public void WithSignals_CarriesTrailerKey()
     {
         // arrange

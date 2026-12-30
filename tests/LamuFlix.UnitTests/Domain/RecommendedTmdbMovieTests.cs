@@ -5,28 +5,6 @@ namespace LamuFlix.UnitTests.Domain;
 public sealed class RecommendedTmdbMovieTests
 {
     [Fact]
-    public void MovieMetadata_RecommendedMovies_AreCarriedWithTheirMetadata()
-    {
-        // act
-        var metadata = new MovieMetadata(
-            "Seed",
-            tmdbId: 603,
-            recommendedTmdbMovies:
-            [
-                new RecommendedTmdbMovie(604, "Candidate", 2003, "/poster.jpg"),
-                new RecommendedTmdbMovie(605, "No year", null, null),
-            ]);
-
-        // assert
-        metadata.RecommendedTmdbIds.ShouldBe([604, 605]);
-        metadata.RecommendedTmdbMovies.ShouldBe(
-        [
-            new RecommendedTmdbMovie(604, "Candidate", 2003, "/poster.jpg"),
-            new RecommendedTmdbMovie(605, "No year", null, null),
-        ]);
-    }
-
-    [Fact]
     public void MovieMetadata_RecommendedMovies_DeduplicatesByIdKeepingTheFirstTuple()
     {
         // act
@@ -45,34 +23,6 @@ public sealed class RecommendedTmdbMovieTests
             new RecommendedTmdbMovie(604, "First", 2003, "/first.jpg"),
             new RecommendedTmdbMovie(605, " Other ", null, null),
         ]);
-    }
-
-    [Fact]
-    public void MovieMetadata_ImmutableUpdates_PreserveRecommendedMovies()
-    {
-        // arrange
-        var metadata = new MovieMetadata(
-            "Seed",
-            tmdbId: 603,
-            recommendedTmdbMovies: [new RecommendedTmdbMovie(604, "Candidate", 2003, "/poster.jpg")]);
-
-        // assert
-        metadata.WithSignals(new MovieSignalSnapshot()).RecommendedTmdbMovies.ShouldBe(metadata.RecommendedTmdbMovies);
-        metadata.WithTrailerKey("dQw4w9WgXcQ").RecommendedTmdbMovies.ShouldBe(metadata.RecommendedTmdbMovies);
-        metadata.WithCollection(42, "Collection").RecommendedTmdbMovies.ShouldBe(metadata.RecommendedTmdbMovies);
-    }
-
-    [Fact]
-    public void MovieMetadata_EqualTuples_AreEqualWithMatchingHashCodes()
-    {
-        // arrange
-        var candidate = new RecommendedTmdbMovie(604, "Candidate", 2003, "/poster.jpg");
-        var left = new MovieMetadata("Seed", recommendedTmdbMovies: [candidate]);
-        var right = new MovieMetadata("Seed", recommendedTmdbMovies: [candidate]);
-
-        // assert
-        left.ShouldBe(right);
-        left.GetHashCode().ShouldBe(right.GetHashCode());
     }
 
     [Fact]

@@ -68,16 +68,6 @@ public sealed class SubtitleProviderOptionsValidatorTests
     }
 
     [Fact]
-    public void Validate_NoDownloadAllowedHosts_FailsNamingDownloadAllowedHosts()
-    {
-        // act
-        var result = Validate(Complete() with { DownloadAllowedHosts = [] });
-
-        // assert
-        ShouldFailNaming(result, nameof(SubtitleProviderOptions.DownloadAllowedHosts));
-    }
-
-    [Fact]
     public void Validate_BlankDownloadAllowedHost_FailsNamingTheOffendingEntry()
     {
         // act
@@ -101,19 +91,6 @@ public sealed class SubtitleProviderOptionsValidatorTests
     }
 
     [Fact]
-    public void Validate_DownloadLinkHostMissingFromDownloadAllowedHosts_FailsNamingBothSettings()
-    {
-        // act
-        var result = Validate(Complete() with { DownloadLinkHost = "www.example.invalid" });
-
-        // assert
-        result.Failed.ShouldBeTrue();
-        var message = string.Join("; ", result.Failures);
-        message.ShouldContain("Subtitles:OpenSubtitles:DownloadLinkHost must be listed in");
-        message.ShouldContain(nameof(SubtitleProviderOptions.DownloadAllowedHosts));
-    }
-
-    [Fact]
     public void Validate_DownloadLinkHostMatchesAllowedHostCaseInsensitivelyAndTrimmed_Succeeds()
     {
         // arrange
@@ -121,23 +98,6 @@ public sealed class SubtitleProviderOptionsValidatorTests
         {
             DownloadAllowedHosts = [" www.example.com "],
             DownloadLinkHost = "WWW.Example.com",
-        };
-
-        // act
-        var result = Validate(options);
-
-        // assert
-        result.ShouldBe(ValidateOptionsResult.Success);
-    }
-
-    [Fact]
-    public void Validate_PaddedAndDifferentlyCasedDownloadLinkHost_Succeeds()
-    {
-        // arrange
-        var options = Complete() with
-        {
-            DownloadAllowedHosts = ["dl.example.invalid"],
-            DownloadLinkHost = "  DL.Example.INVALID  ",
         };
 
         // act

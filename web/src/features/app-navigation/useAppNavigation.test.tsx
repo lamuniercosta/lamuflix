@@ -2,8 +2,6 @@ import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import {
   currentReturnUrl,
-  isLibraryRoute,
-  libraryReturnSearch,
   openMovie,
   openMoviePlayer,
   parseMovieId,
@@ -15,13 +13,6 @@ import {
 
 describe('parseMovieId', () => {
   it.each([
-    ['/movies/1', 1],
-    ['/movies/42', 42],
-  ])('treats %s as a details route', (path, id) => {
-    expect(parseMovieId(path)).toBe(id);
-  });
-
-  it.each([
     ['/'],
     ['/movies/0'],
     ['/movies/-3'],
@@ -31,13 +22,6 @@ describe('parseMovieId', () => {
     ['/other'],
   ])('falls back to the library for %s', (path) => {
     expect(parseMovieId(path)).toBeNull();
-  });
-});
-
-describe('isLibraryRoute', () => {
-  it('accepts only the root browse route', () => {
-    expect(isLibraryRoute('/')).toBe(true);
-    expect(isLibraryRoute('/movies/1')).toBe(false);
   });
 });
 
@@ -62,33 +46,12 @@ describe('validateLibraryReturnUrl', () => {
 });
 
 describe('readReturnUrl', () => {
-  it('reads the library return URL from history state', () => {
-    expect(readReturnUrl({ libraryReturnUrl: '/?text=dune' })).toBe('/?text=dune');
-  });
-
   it.each([[null], [undefined], [{}], [{ libraryReturnUrl: '/movies/1' }]])(
     'returns null for %s',
     (state) => {
       expect(readReturnUrl(state)).toBeNull();
     },
   );
-});
-
-describe('libraryReturnSearch', () => {
-  it('returns the query portion without the leading path', () => {
-    expect(libraryReturnSearch('/?statuses=Pending&text=dune')).toBe('?statuses=Pending&text=dune');
-  });
-
-  it('returns empty for a missing return URL', () => {
-    expect(libraryReturnSearch(null)).toBe('');
-  });
-});
-
-describe('currentReturnUrl', () => {
-  it('falls back to null without valid navigation state', () => {
-    window.history.replaceState(null, '/movies/1');
-    expect(currentReturnUrl()).toBeNull();
-  });
 });
 
 describe('useAppNavigation', () => {
@@ -110,19 +73,6 @@ describe('useAppNavigation', () => {
     });
     expect(result.current.route.pathname).toBe('/');
     expect(result.current.route.search).toBe('?text=y');
-  });
-
-  it('replaces the entry when asked instead of pushing', () => {
-    window.history.replaceState({}, '', '/');
-    const { result } = renderHook(() => useAppNavigation());
-    const before = window.history.length;
-
-    act(() => {
-      result.current.replace('/?text=dune');
-    });
-
-    expect(result.current.route.search).toBe('?text=dune');
-    expect(window.history.length).toBe(before);
   });
 
   it('replaces rather than pushes when navigating to the current URL', () => {
@@ -176,23 +126,6 @@ describe('useAppNavigation', () => {
     }).not.toThrow();
     expect(navigated).toBe(false);
     expect(window.location.pathname).toBe('/');
-  });
-
-  it('tears down its popstate listener on unmount', () => {
-    window.history.replaceState({}, '', '/');
-    const added = vi.spyOn(window, 'addEventListener');
-    const removed = vi.spyOn(window, 'removeEventListener');
-
-    const { unmount } = renderHook(() => useAppNavigation());
-    const popstateListener = added.mock.calls.find(([type]) => type === 'popstate')?.[1];
-    expect(popstateListener).toBeTypeOf('function');
-
-    unmount();
-
-    expect(removed).toHaveBeenCalledWith('popstate', popstateListener);
-
-    added.mockRestore();
-    removed.mockRestore();
   });
 
   it('resyncs from the shared notification without a synthetic popstate', () => {

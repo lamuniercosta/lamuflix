@@ -29,8 +29,7 @@ using Xunit;
 
 namespace LamuFlix.IntegrationTests;
 
-[Collection(nameof(SubtitleEndpointCollection))]
-public sealed class SubtitleEndpointTests(ApiHostFactory factory)
+public sealed class SubtitleEndpointTests(ApiHostFactory factory) : IClassFixture<ApiHostFactory>
 {
     private const int KnownId = 7;
     private const int UnknownId = 999;

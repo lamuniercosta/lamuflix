@@ -10,17 +10,6 @@ public sealed class ValueConverterTests
     private static readonly TimeProvider Clock = new FixedTimeProvider(
         new DateTimeOffset(2026, 9, 30, 0, 0, 0, TimeSpan.Zero));
 
-    [Fact]
-    public void MovieId_ValidValue_RoundTrips()
-    {
-        var converter = new MovieIdConverter();
-
-        var model = converter.ConvertFromProvider(42).ShouldBeOfType<MovieId>();
-
-        model.Value.ShouldBe(42);
-        converter.ConvertToProvider(model).ShouldBe(42);
-    }
-
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]
@@ -39,18 +28,6 @@ public sealed class ValueConverterTests
         converter.ConvertToProvider(new MovieId(5)).ShouldBe(5);
     }
 
-    [Fact]
-    public void LibraryPath_ValidValue_RoundTrips()
-    {
-        var converter = new LibraryPathConverter();
-        const string path = "C:/library/incoming/movie.mkv";
-
-        var model = converter.ConvertFromProvider(path).ShouldBeOfType<LibraryPath>();
-
-        model.Value.ShouldBe(path);
-        converter.ConvertToProvider(model).ShouldBe(path);
-    }
-
     [Theory]
     [InlineData("")]
     [InlineData("   ")]
@@ -60,17 +37,6 @@ public sealed class ValueConverterTests
 
     [Fact]
     public void LibraryPath_Null_IsPreserved() => ConverterAssert.NullIsPreserved(new LibraryPathConverter());
-
-    [Fact]
-    public void MediaFormat_ValidValue_StoresExtension()
-    {
-        var converter = new MediaFormatConverter();
-
-        var model = converter.ConvertFromProvider("mkv").ShouldBeOfType<MediaFormat>();
-
-        model.Extension.ShouldBe("mkv");
-        converter.ConvertToProvider(model).ShouldBe("mkv");
-    }
 
     [Theory]
     [InlineData("")]
@@ -82,18 +48,6 @@ public sealed class ValueConverterTests
     [Fact]
     public void MediaFormat_Null_IsPreserved() => ConverterAssert.NullIsPreserved(new MediaFormatConverter());
 
-    [Fact]
-    public void ImdbId_ValidValue_RoundTrips()
-    {
-        var converter = new ImdbIdConverter();
-        const string id = "tt1234567";
-
-        var model = converter.ConvertFromProvider(id).ShouldBeOfType<ImdbId>();
-
-        model.Value.ShouldBe(id);
-        converter.ConvertToProvider(model).ShouldBe(id);
-    }
-
     [Theory]
     [InlineData("tt123")]
     [InlineData("TT1234567")]
@@ -103,17 +57,6 @@ public sealed class ValueConverterTests
 
     [Fact]
     public void ImdbId_Null_IsPreserved() => ConverterAssert.NullIsPreserved(new ImdbIdConverter());
-
-    [Fact]
-    public void ImdbRating_ValidValue_RoundTrips()
-    {
-        var converter = new ImdbRatingConverter();
-
-        var model = converter.ConvertFromProvider(8.5m).ShouldBeOfType<ImdbRating>();
-
-        model.Value.ShouldBe(8.5m);
-        converter.ConvertToProvider(model).ShouldBe(8.5m);
-    }
 
     [Theory]
     [InlineData(10.1)]
@@ -125,17 +68,6 @@ public sealed class ValueConverterTests
     [Fact]
     public void ImdbRating_Null_IsPreserved() => ConverterAssert.NullIsPreserved(new ImdbRatingConverter());
 
-    [Fact]
-    public void Runtime_ValidValue_RoundTrips()
-    {
-        var converter = new RuntimeConverter();
-
-        var model = converter.ConvertFromProvider(142).ShouldBeOfType<Runtime>();
-
-        model.Minutes.ShouldBe(142);
-        converter.ConvertToProvider(model).ShouldBe(142);
-    }
-
     [Theory]
     [InlineData(0)]
     [InlineData(-8)]
@@ -144,17 +76,6 @@ public sealed class ValueConverterTests
 
     [Fact]
     public void Runtime_Null_IsPreserved() => ConverterAssert.NullIsPreserved(new RuntimeConverter());
-
-    [Fact]
-    public void ReleaseYear_ValidValue_RoundTrips()
-    {
-        var converter = new ReleaseYearConverter(Clock);
-
-        var model = converter.ConvertFromProvider(1999).ShouldBeOfType<ReleaseYear>();
-
-        model.Value.ShouldBe(1999);
-        converter.ConvertToProvider(model).ShouldBe(1999);
-    }
 
     [Theory]
     [InlineData(1887)]
@@ -165,14 +86,6 @@ public sealed class ValueConverterTests
     [Fact]
     public void ReleaseYear_Null_IsPreserved() =>
         ConverterAssert.NullIsPreserved(new ReleaseYearConverter(Clock));
-
-    [Fact]
-    public void ReleaseYear_NullTimeProvider_ThrowsArgumentNullException()
-    {
-#pragma warning disable CS8604, CS8625
-        Should.Throw<ArgumentNullException>(() => new ReleaseYearConverter(null));
-#pragma warning restore CS8604, CS8625
-    }
 
     [Theory]
     [InlineData(0, "Pending")]

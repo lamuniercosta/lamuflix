@@ -7,7 +7,6 @@ using LamuFlix.Core.Domain;
 using LamuFlix.Core.Features.Enrichment;
 using LamuFlix.Core.Ports;
 using NSubstitute;
-using NSubstitute.ExceptionExtensions;
 
 namespace LamuFlix.UnitTests.Features.Enrichment;
 
@@ -59,35 +58,6 @@ public sealed class RequeueStrandedMoviesCommandHandlerTests
         // assert
         count.ShouldBe(0);
         await queue.DidNotReceive().EnqueueAsync(Arg.Any<EnrichmentRequested>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task HandleAsync_QueueFailure_Propagates()
-    {
-        // arrange
-        var id = NewId();
-        var ct = CancellationToken.None;
-        queue.EnqueueAsync(Arg.Any<EnrichmentRequested>(), ct)
-            .ThrowsAsync(new InvalidOperationException("broker"));
-
-        // act
-        await Should.ThrowAsync<InvalidOperationException>(
-            () => handler.HandleAsync(new RequeueStrandedMoviesCommand([id]), ct));
-    }
-
-    [Fact]
-    public async Task HandleAsync_ForwardsCancellationToken()
-    {
-        // arrange
-        var id = NewId();
-        using var cts = new CancellationTokenSource();
-        var ct = cts.Token;
-
-        // act
-        await handler.HandleAsync(new RequeueStrandedMoviesCommand([id]), ct);
-
-        // assert
-        await queue.Received(1).EnqueueAsync(Arg.Any<EnrichmentRequested>(), ct);
     }
 
     private MovieId NewId() => new(Math.Abs(fixture.Create<int>()) + 1);

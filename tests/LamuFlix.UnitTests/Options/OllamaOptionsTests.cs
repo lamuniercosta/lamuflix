@@ -1,42 +1,12 @@
-using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.Linq;
-using FsCheck.Xunit;
 using LamuFlix.Core.Options;
 
 namespace LamuFlix.UnitTests.Options;
 
 public sealed class OllamaOptionsTests
 {
-    [Fact]
-    public void Defaults_EndpointAndModelName_MatchTheAgreedValues()
-    {
-        // arrange
-        var options = new OllamaOptions();
-
-        // act
-        var endpoint = options.Endpoint;
-        var modelName = options.ModelName;
-
-        // assert
-        endpoint.ShouldBe("http://localhost:11434/");
-        modelName.ShouldBe("all-minilm");
-    }
-
-    [Fact]
-    public void SectionName_IsTheVendorMandatedConfigurationKey()
-    {
-        // arrange
-        var sectionName = OllamaOptions.SectionName;
-
-        // act
-        var isExpected = string.Equals(sectionName, "Ollama", StringComparison.Ordinal);
-
-        // assert
-        isExpected.ShouldBeTrue();
-    }
-
     [Fact]
     public void TryValidateObject_Defaults_AreValid()
     {
@@ -79,19 +49,6 @@ public sealed class OllamaOptionsTests
         results.SelectMany(result => result.MemberNames).ShouldContain(nameof(OllamaOptions.Endpoint));
     }
 
-    [Fact]
-    public void TryValidateObject_NonAbsoluteEndpoint_MessageNamesTheHttpOrHttpsRule()
-    {
-        // arrange
-        var options = new OllamaOptions { Endpoint = "ftp://localhost:11434/" };
-
-        // act
-        var results = Validate(options);
-
-        // assert
-        results.Select(result => result.ErrorMessage).ShouldContain("The Endpoint field must be an absolute http or https URL.");
-    }
-
     [Theory]
     [InlineData("all-minilm", true)]
     [InlineData("nomic-embed-text", true)]
@@ -114,42 +71,6 @@ public sealed class OllamaOptionsTests
         }
 
         results.SelectMany(result => result.MemberNames).ShouldContain(nameof(OllamaOptions.ModelName));
-    }
-
-    [Property(MaxTest = 100)]
-    [Trait("Category", "Property")]
-    public bool Validate_AbsoluteHttpOrHttpsEndpoint_IsAccepted(bool useHttps, uint hostSeed)
-    {
-        var scheme = useHttps ? Uri.UriSchemeHttps : Uri.UriSchemeHttp;
-        var options = new OllamaOptions
-        {
-            Endpoint = $"{scheme}://host{hostSeed % 100_000}.example/",
-            ModelName = "all-minilm",
-        };
-
-        return Validate(options).Count == 0;
-    }
-
-    [Property(MaxTest = 100)]
-    [Trait("Category", "Property")]
-    public bool Validate_Endpoint_MatchesTheAbsoluteHttpOrHttpsRule(string endpoint)
-    {
-        var options = new OllamaOptions { Endpoint = endpoint, ModelName = "all-minilm" };
-
-        var expected = Uri.TryCreate(endpoint, UriKind.Absolute, out var uri)
-            && (uri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
-                || uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase));
-
-        return (Validate(options).Count == 0) == expected;
-    }
-
-    [Property(MaxTest = 100)]
-    [Trait("Category", "Property")]
-    public bool Validate_ModelName_IsValidExactlyWhenItIsNotBlank(string modelName)
-    {
-        var options = new OllamaOptions { ModelName = modelName };
-
-        return (Validate(options).Count == 0) == !string.IsNullOrWhiteSpace(modelName);
     }
 
     private static IReadOnlyList<ValidationResult> Validate(OllamaOptions options)

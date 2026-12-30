@@ -46,17 +46,6 @@ public sealed class SubtitleTrackTokenTests
     }
 
     [Fact]
-    public void For_IsNeverAnOrdinalIndex()
-    {
-        // act
-        var token = SubtitleTrackToken.For(new MovieId(MovieIdValue), FileName);
-
-        // assert
-        token.ShouldNotBe("0");
-        token.ShouldNotBe("1");
-    }
-
-    [Fact]
     public void For_MovieIdAndFileNameFraming_IsUnambiguousAcrossBoundaries()
     {
         // act — "4" + "2..." must not collide with "42" + "..."

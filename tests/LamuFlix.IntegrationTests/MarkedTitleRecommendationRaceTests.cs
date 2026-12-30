@@ -20,9 +20,8 @@ using Xunit;
 
 namespace LamuFlix.IntegrationTests;
 
-[Collection(nameof(PostgresCollection))]
 public sealed class MarkedTitleRecommendationRaceTests(PostgresFixture fixture)
-    : IAsyncLifetime
+    : IClassFixture<PostgresFixture>, IAsyncLifetime
 {
     private const int MarkedId = 1101;
     private const string ReplacementInsertFailure = "controlled replacement insert failure";

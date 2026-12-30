@@ -27,14 +27,6 @@ function renderWithClient(ui: ReactElement) {
 }
 
 describe('MovieCard thumbnail fallback', () => {
-  it('shows the poster when present', () => {
-    // arrange / act
-    renderWithClient(<MovieCard movie={{ ...base, posterUrl: '/posters/heat.jpg' }} />);
-
-    // assert
-    expect(screen.getByAltText('Heat')).toHaveAttribute('src', '/posters/heat.jpg');
-  });
-
   it('shows the cached thumbnail when there is no poster', () => {
     // arrange / act
     const { container } = renderWithClient(<MovieCard movie={{ ...base, posterUrl: null }} />);

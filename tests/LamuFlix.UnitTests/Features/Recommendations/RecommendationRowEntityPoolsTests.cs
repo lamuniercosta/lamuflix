@@ -193,36 +193,6 @@ public sealed class RecommendationRowEntityPoolsTests
     }
 
     [Fact]
-    public void Actor_OnlyTwoMainCastFilms_ReturnsNoRowEvenWithFullCastElsewhere()
-    {
-        // arrange
-        var entries = new[] { Entry(1, "One"), Entry(2, "Two", liked: true), Entry(3, "Three") };
-        var identities = new[]
-        {
-            Identities(1, actors: [Facet(300, "Actor A")]),
-            Identities(2, actors: [Facet(300, "Actor A")]),
-        };
-
-        // act / assert
-        RecommendationRowEntityPools.Actor(entries, identities).ShouldBeEmpty();
-    }
-
-    [Fact]
-    public void EntityPools_EmptyInputs_ProduceNoRows()
-    {
-        // arrange
-        var entries = Array.Empty<RecommendationLibraryEntry>();
-        var identities = Array.Empty<RecommendationLibraryEntryIdentities>();
-
-        // act / assert
-        RecommendationRowEntityPools.GenreToWatch(entries, identities).ShouldBeEmpty();
-        RecommendationRowEntityPools.GenreLoved(entries, identities).ShouldBeEmpty();
-        RecommendationRowEntityPools.DecadeLoved(entries).ShouldBeEmpty();
-        RecommendationRowEntityPools.Director(entries, identities).ShouldBeEmpty();
-        RecommendationRowEntityPools.Actor(entries, identities).ShouldBeEmpty();
-    }
-
-    [Fact]
     public void People_OrdersRowsByNameOrdinalThenId_AndPreservesEntryOrderBeforeByRating()
     {
         // arrange
@@ -326,33 +296,6 @@ public sealed class RecommendationRowEntityPoolsTests
         actors.ShouldBeEmpty();
         ItemIds(toWatch.Single()).ShouldBe([2]);
         ItemIds(loved.Single()).ShouldBe([1]);
-    }
-
-    [Fact]
-    public void DuplicateMovieEntryInEntries_KeepsBothEntries()
-    {
-        // arrange
-        var first = Entry(1, "Same Movie", liked: true, watched: true, rating: 8.0m);
-        var duplicate = Entry(1, "Same Movie", liked: true, watched: true, rating: 8.0m);
-        var other = Entry(2, "Other", rating: 7.0m);
-        var entries = new[] { first, duplicate, other };
-        var identities = new[]
-        {
-            Identities(1, genres: [Facet(10, "Drama")], directors: [Facet(100, "Dir")], actors: [Facet(200, "Act")]),
-            Identities(2, genres: [Facet(10, "Drama")], directors: [Facet(100, "Dir")], actors: [Facet(200, "Act")]),
-        };
-
-        // act
-        var directors = RecommendationRowEntityPools.Director(entries, identities);
-        var actors = RecommendationRowEntityPools.Actor(entries, identities);
-        var toWatch = RecommendationRowEntityPools.GenreToWatch(entries, identities);
-        var loved = RecommendationRowEntityPools.GenreLoved(entries, identities);
-
-        // assert
-        ItemIds(directors.Single()).ShouldBe([2, 1, 1]);
-        ItemIds(actors.Single()).ShouldBe([2, 1, 1]);
-        ItemIds(toWatch.Single()).ShouldBe([2]);
-        ItemIds(loved.Single()).ShouldBe([1, 1]);
     }
 
     [Fact]

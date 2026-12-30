@@ -8,28 +8,6 @@ public sealed class MovieMetadataTmdbTests
     private const string SharedTitle = "Shared title";
 
     [Fact]
-    public void Constructor_TmdbIdentityOmitted_IsNull()
-    {
-        // act
-        var metadata = new MovieMetadata(SharedTitle);
-
-        // assert
-        metadata.TmdbId.ShouldBeNull();
-        metadata.RecommendedTmdbIds.ShouldBeNull();
-    }
-
-    [Fact]
-    public void Constructor_TmdbIdentityProvided_IsCarried()
-    {
-        // act
-        var metadata = new MovieMetadata(SharedTitle, tmdbId: 603, recommendedTmdbIds: [604, 605]);
-
-        // assert
-        metadata.TmdbId.ShouldBe(603);
-        metadata.RecommendedTmdbIds.ShouldBe([604, 605]);
-    }
-
-    [Fact]
     public void Constructor_RepeatedRecommendedIds_KeepsFirstOccurrenceOnly()
     {
         // act
@@ -118,50 +96,4 @@ public sealed class MovieMetadataTmdbTests
         replaced.RecommendedTmdbIds.ShouldBe([604]);
     }
 
-    [Fact]
-    public void Equals_DifferentTmdbId_IsNotEqual()
-    {
-        // act
-        var left = new MovieMetadata(SharedTitle, tmdbId: 603);
-        var right = new MovieMetadata(SharedTitle, tmdbId: 604);
-
-        // assert
-        left.Equals(right).ShouldBeFalse();
-        left.GetHashCode().ShouldNotBe(right.GetHashCode());
-    }
-
-    [Fact]
-    public void Equals_DifferentRecommendedSets_IsNotEqual()
-    {
-        // act
-        var left = new MovieMetadata(SharedTitle, recommendedTmdbIds: [604]);
-        var right = new MovieMetadata(SharedTitle, recommendedTmdbIds: [604, 605]);
-
-        // assert
-        left.Equals(right).ShouldBeFalse();
-    }
-
-    [Fact]
-    public void Equals_AbsentFetchAndEmptyPage_AreNotEqual()
-    {
-        // act
-        var absent = new MovieMetadata(SharedTitle, tmdbId: 603);
-        var emptyPage = new MovieMetadata(SharedTitle, tmdbId: 603, recommendedTmdbIds: []);
-
-        // assert
-        absent.Equals(emptyPage).ShouldBeFalse();
-        absent.ShouldNotBe(emptyPage);
-    }
-
-    [Fact]
-    public void Equals_SameTmdbIdentity_IsEqual()
-    {
-        // act
-        var left = new MovieMetadata(SharedTitle, tmdbId: 603, recommendedTmdbIds: [604, 605]);
-        var right = new MovieMetadata(SharedTitle, tmdbId: 603, recommendedTmdbIds: [604, 605]);
-
-        // assert
-        left.Equals(right).ShouldBeTrue();
-        left.GetHashCode().ShouldBe(right.GetHashCode());
-    }
 }

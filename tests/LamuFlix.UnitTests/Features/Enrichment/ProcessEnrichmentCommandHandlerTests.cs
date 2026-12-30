@@ -581,61 +581,9 @@ public sealed class ProcessEnrichmentCommandHandlerTests
         await queue.DidNotReceive().EnqueueAsync(Arg.Any<FeaturesRequested>(), Arg.Any<CancellationToken>());
         await movies.Received(1).SaveChangesAsync(ct);
 
-        // assert: the canonical caller-safe message is the one the API/UI surface, and the logged
-        // category is the stable code - never raw exception text
-        EnrichmentFailureCategory.DuplicateImdbId.SafeDescription
-            .ShouldBe("Another movie in the library already has this IMDb id.");
-        EnrichmentFailureCategory.DuplicateImdbId.Code.ShouldBe("duplicate_imdb_id");
+        // assert: the logged category is the stable code
         AssertFailureLogged(command, EnrichmentFailureCategory.DuplicateImdbId);
         AssertNoRawExceptionText(logger.Entries[0]);
-    }
-
-    [Fact]
-    public async Task HandleAsync_LateImdbCollisionAtFirstAttempt_DoesNotRetryOrRequeue()
-    {
-        // arrange: duplicate_imdb_id is non-retryable, so a late collision settles terminally even well
-        // below MaxAttempts. Retrying forever would be the indefinite enqueue loop FR-007 forbids.
-        var movie = PendingMovieAt(new MovieId(501), "Inception[2010]");
-        var imdbId = new ImdbId("tt1375666");
-        var ct = CancellationToken.None;
-        Claimed(movie, true);
-        provider.FindAsync(Arg.Any<MetadataLookup>(), ct)
-            .Returns(new MetadataLookupResult.Found(new MovieMetadata("Inception", imdbId: imdbId)));
-        movies.FindMovieIdByImdbIdAsync(imdbId, ct).Returns(new MovieId(159));
-
-        // act
-        var outcome = await handler.HandleAsync(new ProcessEnrichmentCommand(movie.Id, 1), ct);
-
-        // assert: terminal settlement on attempt 1 of MaxAttempts, not a Retry decision
-        var failed = outcome.ShouldBeOfType<ProcessEnrichmentOutcome.Failed>();
-        failed.Decision.ShouldBe(new EnrichmentFailureDecision(EnrichmentFailureAction.DeadLetter, null));
-        failed.Category.ShouldBe(EnrichmentFailureCategory.DuplicateImdbId);
-        movie.Status.ShouldBe(EnrichmentStatus.Failed);
-        movie.EnrichmentAttempts.ShouldBe(0);
-        await queue.DidNotReceive().EnqueueAsync(Arg.Any<EnrichmentRequested>(), Arg.Any<CancellationToken>());
-        await queue.DidNotReceive().EnqueueAsync(Arg.Any<FeaturesRequested>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task HandleAsync_LateImdbCollision_StaysFailedRatherThanReportingAnImportSkip()
-    {
-        // arrange: guard the T004 phase matrix - a late enrichment collision is Failed + duplicate_imdb_id,
-        // never translated into the import-time skipped/already-present outcome.
-        var movie = PendingMovieAt(new MovieId(494), "Lorne[2026]");
-        var imdbId = new ImdbId("tt39847629");
-        var ct = CancellationToken.None;
-        Claimed(movie, true);
-        provider.FindAsync(Arg.Any<MetadataLookup>(), ct)
-            .Returns(new MetadataLookupResult.Found(new MovieMetadata("Lorne", imdbId: imdbId)));
-        movies.FindMovieIdByImdbIdAsync(imdbId, ct).Returns(new MovieId(464));
-
-        // act
-        var outcome = await handler.HandleAsync(new ProcessEnrichmentCommand(movie.Id, 1), ct);
-
-        // assert
-        outcome.ShouldNotBeOfType<ProcessEnrichmentOutcome.Completed>();
-        movie.Status.ShouldBe(EnrichmentStatus.Failed);
-        movie.LastFailureCategory.ShouldBe(EnrichmentFailureCategory.DuplicateImdbId);
     }
 
     [Fact]

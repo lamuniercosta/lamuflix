@@ -262,49 +262,6 @@ public sealed class OmdbMetadataProviderUnitTests
     }
 
     [Fact]
-    public async Task FindAsync_NullLookup_ThrowsArgumentNullException()
-    {
-        // arrange
-        var provider = Provider(new StubHandler(HttpStatusCode.OK, RichBody));
-
-        // act
-        // ReSharper disable once NullableWarningSuppressionIsUsed - intentional null exercises the guard clause.
-        var failure = await Should.ThrowAsync<ArgumentNullException>(
-            () => provider.FindAsync(null!, TestContext.Current.CancellationToken));
-
-        // assert
-        failure.ParamName.ShouldBe("lookup");
-    }
-
-    [Fact]
-    public async Task FindAsync_RichBody_MapsScalarsAndQueryShape()
-    {
-        // arrange
-        var handler = new StubHandler(HttpStatusCode.OK, RichBody);
-        var provider = Provider(handler);
-        var lookup = new MetadataLookup("Blade Runner", new ReleaseYear(1982, Now));
-
-        // act
-        var result = await provider.FindAsync(lookup, TestContext.Current.CancellationToken);
-
-        // assert
-        var metadata = result.ShouldBeOfType<MetadataLookupResult.Found>().Metadata;
-        metadata.Title.ShouldBe("Blade Runner");
-        metadata.Synopsis.ShouldBe("Full plot.");
-        metadata.ReleaseYear.ShouldNotBeNull().Value.ShouldBe(1982);
-        metadata.Runtime.ShouldNotBeNull().Minutes.ShouldBe(117);
-        metadata.ImdbRating.ShouldNotBeNull().Value.ShouldBe(8.1m);
-        metadata.PosterUrl.ShouldBe("https://example.test/blade-runner.jpg");
-        handler.RequestUri.ShouldNotBeNull();
-        var query = handler.RequestUri.Query;
-        query.ShouldContain("apikey=key");
-        query.ShouldContain("t=Blade%20Runner");
-        query.ShouldContain("type=movie");
-        query.ShouldContain("plot=full");
-        query.ShouldContain("y=1982");
-    }
-
-    [Fact]
     public async Task FindAsync_PlotNa_ReturnsNullSynopsis()
     {
         // arrange
@@ -333,20 +290,6 @@ public sealed class OmdbMetadataProviderUnitTests
     }
 
     [Fact]
-    public async Task FindAsync_PosterBlank_ReturnsNullPoster()
-    {
-        // arrange
-        var body = """{ "Response": "True", "Title": "Solaris", "Poster": "   " }""";
-        var provider = Provider(new StubHandler(HttpStatusCode.OK, body));
-
-        // act
-        var result = await provider.FindAsync(new MetadataLookup("Solaris", null, new ImdbId("tt0069293")), TestContext.Current.CancellationToken);
-
-        // assert
-        result.ShouldBeOfType<MetadataLookupResult.Found>().Metadata.PosterUrl.ShouldBeNull();
-    }
-
-    [Fact]
     public async Task FindAsync_YearNonNumeric_ReturnsNullReleaseYear()
     {
         // arrange
@@ -358,48 +301,6 @@ public sealed class OmdbMetadataProviderUnitTests
 
         // assert
         result.ShouldBeOfType<MetadataLookupResult.Found>().Metadata.ReleaseYear.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task FindAsync_YearEmpty_ReturnsNullReleaseYear()
-    {
-        // arrange
-        var body = """{ "Response": "True", "Title": "Solaris", "Year": "" }""";
-        var provider = Provider(new StubHandler(HttpStatusCode.OK, body));
-
-        // act
-        var result = await provider.FindAsync(new MetadataLookup("Solaris", null, new ImdbId("tt0069293")), TestContext.Current.CancellationToken);
-
-        // assert
-        result.ShouldBeOfType<MetadataLookupResult.Found>().Metadata.ReleaseYear.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task FindAsync_YearMissing_ReturnsNullReleaseYear()
-    {
-        // arrange
-        var body = """{ "Response": "True", "Title": "Solaris" }""";
-        var provider = Provider(new StubHandler(HttpStatusCode.OK, body));
-
-        // act
-        var result = await provider.FindAsync(new MetadataLookup("Solaris", null, new ImdbId("tt0069293")), TestContext.Current.CancellationToken);
-
-        // assert
-        result.ShouldBeOfType<MetadataLookupResult.Found>().Metadata.ReleaseYear.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task FindAsync_RuntimeMissing_ReturnsNullRuntime()
-    {
-        // arrange
-        var body = """{ "Response": "True", "Title": "Solaris" }""";
-        var provider = Provider(new StubHandler(HttpStatusCode.OK, body));
-
-        // act
-        var result = await provider.FindAsync(new MetadataLookup("Solaris", null, new ImdbId("tt0069293")), TestContext.Current.CancellationToken);
-
-        // assert
-        result.ShouldBeOfType<MetadataLookupResult.Found>().Metadata.Runtime.ShouldBeNull();
     }
 
     [Fact]

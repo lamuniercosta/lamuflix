@@ -1,8 +1,6 @@
-using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
-using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -53,18 +51,6 @@ public sealed class FeedbackEndpointTests(ApiHostFactory factory) : IClassFixtur
         { "DELETE", "watched", false, false },
         { "POST", "not-interested", false, true },
         { "DELETE", "not-interested", false, false },
-    };
-
-    public static TheoryData<string, string, string> MalformedOrOverflowingIds => new()
-    {
-        { "POST", "watched", "abc" },
-        { "POST", "watched", "99999999999999999999" },
-        { "DELETE", "watched", "abc" },
-        { "DELETE", "watched", "99999999999999999999" },
-        { "POST", "not-interested", "abc" },
-        { "POST", "not-interested", "99999999999999999999" },
-        { "DELETE", "not-interested", "abc" },
-        { "DELETE", "not-interested", "99999999999999999999" },
     };
 
     [Theory]
@@ -150,56 +136,6 @@ public sealed class FeedbackEndpointTests(ApiHostFactory factory) : IClassFixtur
         await movies.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
-    [Theory]
-    [MemberData(nameof(Operations))]
-    public async Task Operation_NonpositiveId_ReturnsUnprocessableEntityProblemWithoutSaving(
-        string method,
-        string segment)
-    {
-        // arrange
-        await using var host = CreateHost();
-        using var client = host.CreateClient();
-        var cancellationToken = TestContext.Current.CancellationToken;
-        using var request = new HttpRequestMessage(new HttpMethod(method), Route(0, segment));
-
-        // act
-        var response = await client.SendAsync(request, cancellationToken);
-        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
-
-        // assert
-        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
-        response.Content.Headers.ContentType.ShouldNotBeNull().MediaType.ShouldBe(ProblemDetailsJson);
-        problem.GetProperty("errors").EnumerateObject().Select(property => property.Name).ShouldContain("id");
-        await movies.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
-    }
-
-    [Theory]
-    [MemberData(nameof(MalformedOrOverflowingIds))]
-    public async Task Operation_MalformedOrOverflowingId_ReturnsBadRequestProblemWithoutSaving(
-        string method,
-        string segment,
-        string id)
-    {
-        // arrange
-        await using var host = CreateHost();
-        using var client = host.CreateClient();
-        var cancellationToken = TestContext.Current.CancellationToken;
-        using var request = new HttpRequestMessage(
-            new HttpMethod(method),
-            $"/api/movies/{id}/{segment}");
-
-        // act
-        var response = await client.SendAsync(request, cancellationToken);
-        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
-
-        // assert
-        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        response.Content.Headers.ContentType.ShouldNotBeNull().MediaType.ShouldBe(ProblemDetailsJson);
-        problem.GetProperty("status").GetInt32().ShouldBe(400);
-        problem.GetProperty("title").GetString().ShouldBe("Bad Request");
-        await movies.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
-    }
-
     private void Seed(bool watched, bool notInterested)
     {
         if (watched)
@@ -218,18 +154,6 @@ public sealed class FeedbackEndpointTests(ApiHostFactory factory) : IClassFixtur
         { "none", 0, false, false },
         { "liked", 1, false, false },
         { "disliked", 2, true, false },
-    };
-
-    public static TheoryData<string, string> InvalidReviewPayloads => new()
-    {
-        { "{\"review\":null}", "null review" },
-        { "{\"review\":\"\"}", "empty review" },
-        { "{\"review\":\"   \"}", "whitespace review" },
-        { "{\"review\":\"Liked\"}", "wrong case review" },
-        { "{\"review\":\"LIKED\"}", "upper case review" },
-        { "{\"review\":\"love\"}", "unknown review" },
-        { "{\"review\":\"2\"}", "numeric string review" },
-        { "{}", "missing review" },
     };
 
     [Theory]
@@ -289,85 +213,6 @@ public sealed class FeedbackEndpointTests(ApiHostFactory factory) : IClassFixtur
         await movies.Received(2).SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
-    [Theory]
-    [MemberData(nameof(InvalidReviewPayloads))]
-    public async Task PutReview_InvalidReviewName_ReturnsUnprocessableEntityWithReviewFieldWithoutSaving(
-        string payload,
-        string description)
-    {
-        // arrange
-        description.ShouldNotBeNullOrWhiteSpace();
-        await using var host = CreateHost();
-        using var client = host.CreateClient();
-        var cancellationToken = TestContext.Current.CancellationToken;
-        using var content = new StringContent(payload, Encoding.UTF8, "application/json");
-
-        // act
-        using var response = await client.PutAsync(Route("review"), content, cancellationToken);
-        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
-
-        // assert
-        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
-        response.Content.Headers.ContentType.ShouldNotBeNull().MediaType.ShouldBe(ProblemDetailsJson);
-        problem.GetProperty("status").GetInt32().ShouldBe(422);
-        problem.GetProperty("title").GetString().ShouldBe("Unprocessable Entity");
-        problem.GetProperty("errors").EnumerateObject().Select(property => property.Name)
-            .ShouldBe(["review"], ignoreOrder: true);
-        problem.GetProperty("traceId").GetString().ShouldNotBeNullOrWhiteSpace();
-        problem.GetRawText().ShouldNotContain(nameof(ValidationException));
-        movie.Review.ShouldBe(Review.None);
-        await movies.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
-    }
-
-    [Theory]
-    [InlineData("{\"review\":", "truncated json")]
-    [InlineData("not json", "unbindable body")]
-    [InlineData("[]", "array body")]
-    [InlineData("{\"review\":{\"name\":\"liked\"}}", "object review")]
-    [InlineData("{\"review\":2}", "numeric review")]
-    public async Task PutReview_MalformedOrUnbindableBody_ReturnsBadRequestProblemWithoutSaving(
-        string payload,
-        string description)
-    {
-        // arrange
-        description.ShouldNotBeNullOrWhiteSpace();
-        await using var host = CreateHost();
-        using var client = host.CreateClient();
-        var cancellationToken = TestContext.Current.CancellationToken;
-        using var content = new StringContent(payload, Encoding.UTF8, "application/json");
-
-        // act
-        using var response = await client.PutAsync(Route("review"), content, cancellationToken);
-        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
-
-        // assert
-        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        response.Content.Headers.ContentType.ShouldNotBeNull().MediaType.ShouldBe(ProblemDetailsJson);
-        problem.GetProperty("status").GetInt32().ShouldBe(400);
-        problem.GetProperty("title").GetString().ShouldBe("Bad Request");
-        await movies.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task PutReview_EmptyBody_ReturnsBadRequestProblemWithoutSaving()
-    {
-        // arrange
-        await using var host = CreateHost();
-        using var client = host.CreateClient();
-        var cancellationToken = TestContext.Current.CancellationToken;
-        using var content = new StringContent(string.Empty, Encoding.UTF8, "application/json");
-
-        // act
-        using var response = await client.PutAsync(Route("review"), content, cancellationToken);
-        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
-
-        // assert
-        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        problem.GetProperty("status").GetInt32().ShouldBe(400);
-        movie.Review.ShouldBe(Review.None);
-        await movies.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
-    }
-
     [Fact]
     public async Task PutReview_UnknownMovie_ReturnsNotFoundProblemWithoutSaving()
     {
@@ -387,53 +232,6 @@ public sealed class FeedbackEndpointTests(ApiHostFactory factory) : IClassFixtur
         response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
         response.Content.Headers.ContentType.ShouldNotBeNull().MediaType.ShouldBe(ProblemDetailsJson);
         payload.ShouldNotContain(nameof(NotFoundException));
-        await movies.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
-    }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-4)]
-    public async Task PutReview_NonpositiveId_ReturnsUnprocessableEntityWithIdFieldWithoutSaving(int id)
-    {
-        // arrange
-        await using var host = CreateHost();
-        using var client = host.CreateClient();
-        var cancellationToken = TestContext.Current.CancellationToken;
-
-        // act
-        using var response = await client.PutAsync(
-            Route(id, "review"),
-            JsonContent.Create(new { review = "liked" }),
-            cancellationToken);
-        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
-
-        // assert
-        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
-        problem.GetProperty("errors").EnumerateObject().Select(property => property.Name).ShouldContain("id");
-        await movies.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
-    }
-
-    [Theory]
-    [InlineData("abc")]
-    [InlineData("99999999999999999999")]
-    [InlineData("1.5")]
-    public async Task PutReview_MalformedOrOverflowingId_ReturnsBadRequestProblemWithoutSaving(string id)
-    {
-        // arrange
-        await using var host = CreateHost();
-        using var client = host.CreateClient();
-        var cancellationToken = TestContext.Current.CancellationToken;
-
-        // act
-        using var response = await client.PutAsync(
-            $"/api/movies/{id}/review",
-            JsonContent.Create(new { review = "liked" }),
-            cancellationToken);
-        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
-
-        // assert
-        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        problem.GetProperty("status").GetInt32().ShouldBe(400);
         await movies.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 

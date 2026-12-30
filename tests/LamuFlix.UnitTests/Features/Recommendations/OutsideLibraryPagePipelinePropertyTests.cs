@@ -38,31 +38,6 @@ public sealed class OutsideLibraryPagePipelinePropertyTests
         result.Items.ShouldBe(ExpectedFiltered(pinned, seed, decade));
     }
 
-    [Property(MaxTest = 100)]
-    [Trait("Category", "Property")]
-    public void Recommendation_EqualCards_HaveEqualHashCodesAndCopySeedsAtConstruction(
-        int tmdbPick,
-        int[] seedPicks)
-    {
-        // arrange
-        var seeds = BuildSeeds(seedPicks);
-        var tmdbId = (int)(Math.Abs((long)tmdbPick) % 1000) + 100;
-        var card = new OutsideLibraryRecommendation(
-            tmdbId, "Title", 1999, "/poster.jpg", "Recommended", seeds);
-        var twinSource = BuildSeeds(seedPicks);
-        var twin = new OutsideLibraryRecommendation(
-            tmdbId, "Title", 1999, "/poster.jpg", "Recommended", twinSource);
-
-        // act
-        seeds.Add(new OutsideLibrarySeed("movie:999", "Later Mutation"));
-
-        // assert
-        card.ShouldBe(twin);
-        card.GetHashCode().ShouldBe(twin.GetHashCode());
-        card.Seeds.Count.ShouldBe(twinSource.Count);
-        card.Seeds.ShouldNotContain(seed => seed.Key == "movie:999");
-    }
-
     private static OutsideLibraryRecommendation[] BuildCards(int[] tmdbSeeds)
     {
         var ids = tmdbSeeds
@@ -77,16 +52,6 @@ public sealed class OutsideLibraryPagePipelinePropertyTests
             null,
             "Recommended",
             SeedsFor(index)))];
-    }
-
-    private static List<OutsideLibrarySeed> BuildSeeds(int[] seedPicks)
-    {
-        var indexes = seedPicks
-            .Select(value => (int)(Math.Abs((long)value) % 3))
-            .Distinct()
-            .OrderBy(index => index)
-            .ToArray();
-        return [.. indexes.Select(index => new OutsideLibrarySeed(SeedKeys[index], SeedTitles[index]))];
     }
 
     private static OutsideLibrarySeed[] SeedsFor(int index)

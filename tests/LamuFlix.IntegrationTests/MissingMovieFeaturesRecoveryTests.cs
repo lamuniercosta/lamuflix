@@ -31,9 +31,8 @@ namespace LamuFlix.IntegrationTests;
 /// DEV-414 T018: live PostgreSQL and RabbitMQ proof of the independent missing-features recovery pass
 /// and the dual-pass <see cref="StrandedMovieSweeper"/> behavior.
 /// </summary>
-[Collection(nameof(PostgresCollection))]
 public sealed class MissingMovieFeaturesRecoveryTests(PostgresFixture postgres, RabbitMqFixture rabbitMq)
-    : IClassFixture<RabbitMqFixture>, IAsyncLifetime
+    : IClassFixture<PostgresFixture>, IClassFixture<RabbitMqFixture>, IAsyncLifetime
 {
     private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web);
     private static readonly TimeSpan SweepInterval = TimeSpan.FromMinutes(1);

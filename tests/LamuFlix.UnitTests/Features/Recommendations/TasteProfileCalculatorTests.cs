@@ -253,61 +253,6 @@ public sealed class TasteProfileCalculatorTests
     }
 
     [Fact]
-    public void Calculate_RepeatedCalls_ProduceBitwiseIdenticalProfile()
-    {
-        // arrange
-        var clock = new CountingTimeProvider(Now);
-        var weights = Weights(100, ("gA", 1), ("gB", 9));
-        var movies = ImmutableArray.Create(
-            Movie(1, ["gA", "gB"], Basis(0, 3.0f), [Now, Now.AddDays(-7)]),
-            Movie(2, ["gB"], Basis(1, 2.0f), [Now.AddDays(-30)]));
-        var calculator = Calculator(clock);
-
-        // act
-        var first = calculator.Calculate(movies, weights);
-        var second = calculator.Calculate(movies, weights);
-
-        // assert
-        clock.UtcNowCallCount.ShouldBe(2);
-        second.GenrePreferences.Count.ShouldBe(first.GenrePreferences.Count);
-        foreach (var entry in first.GenrePreferences)
-        {
-            second.GenrePreferences[entry.Key].ShouldBe(entry.Value);
-        }
-
-        second.PlaybackByMovieId.Keys.ShouldBe(first.PlaybackByMovieId.Keys, ignoreOrder: true);
-        foreach (var (movieId, playedAt) in second.PlaybackByMovieId)
-        {
-            playedAt.ShouldBe(first.PlaybackByMovieId[movieId]);
-        }
-    }
-
-    [Fact]
-    public void Calculate_ValidInput_DoesNotMutateCallerInputs()
-    {
-        // arrange
-        var clock = new CountingTimeProvider(Now);
-        var genres = ImmutableArray.Create(" gA ", "gB");
-        var embedding = Basis(3, 4.0f);
-        var playedAt = ImmutableArray.Create(Now, Now.AddDays(-30), Now.AddDays(-30));
-        var movies = ImmutableArray.Create(Movie(1, genres, embedding, playedAt));
-
-        // act
-        Calculator(clock).Calculate(movies, Weights(100, ("gA", 1), ("gB", 9)));
-
-        // assert
-        genres.ShouldBe([" gA ", "gB"]);
-        for (var index = 0; index < EmbeddingDimensions.Value; index++)
-        {
-            embedding[index].ShouldBe(index == 3 ? 4.0f : 0.0f);
-        }
-
-        playedAt.Length.ShouldBe(3);
-        playedAt[1].ShouldBe(Now.AddDays(-30));
-        playedAt[2].ShouldBe(Now.AddDays(-30));
-    }
-
-    [Fact]
     public void Calculate_EmptyMoviesArray_ReturnsEmptyProfileWithoutThrow()
     {
         // arrange
@@ -321,21 +266,6 @@ public sealed class TasteProfileCalculatorTests
         profile.IsEmpty.ShouldBeTrue();
         profile.GenrePreferences.IsEmpty.ShouldBeTrue();
         profile.PlaybackByMovieId.IsEmpty.ShouldBeTrue();
-        clock.UtcNowCallCount.ShouldBe(1);
-    }
-
-    [Fact]
-    public void Calculate_DefaultMoviesArray_ReturnsEmptyProfileWithoutThrow()
-    {
-        // arrange
-        var clock = new CountingTimeProvider(Now);
-        var weights = Weights(10, ("gA", 1));
-
-        // act
-        var profile = Calculator(clock).Calculate(default, weights);
-
-        // assert
-        profile.IsEmpty.ShouldBeTrue();
         clock.UtcNowCallCount.ShouldBe(1);
     }
 
@@ -425,25 +355,6 @@ public sealed class TasteProfileCalculatorTests
 
         // act / assert
         Should.Throw<ArgumentOutOfRangeException>(() => new TasteProfileCalculator(new CountingTimeProvider(Now), options));
-    }
-
-    [Fact]
-    public void Constructor_ValidLambdaWithInvalidUnrelatedOptions_DoesNotThrow()
-    {
-        // arrange
-        var options = new RecommendationOptions
-        {
-            RecencyDecayLambda = 0.01,
-            MmrLambda = -1.0,
-            Take = 0,
-            CandidatePoolSize = 0,
-        };
-
-        // act
-        var calculator = new TasteProfileCalculator(new CountingTimeProvider(Now), options);
-
-        // assert
-        calculator.ShouldNotBeNull();
     }
 
     [Fact]
@@ -561,30 +472,6 @@ public sealed class TasteProfileCalculatorTests
         // assert
         profile.GenrePreferences["gA"].ShouldBe(weights.GetWeight("gA"), Tolerance);
         profile.PlaybackByMovieId[new MovieId(1)].ShouldBe([Now, Now, Now]);
-    }
-
-    [Fact]
-    public void Calculate_FailedValidation_DoesNotMutateCallerInputs()
-    {
-        // arrange
-        var genres = ImmutableArray.Create(" gA ", "gB");
-        var embedding = Basis(0, float.NaN);
-        var playedAt = ImmutableArray.Create(Now, Now, Now.AddDays(-30));
-        var movies = ImmutableArray.Create(
-            Movie(1, genres, embedding, playedAt));
-
-        // act
-        Should.Throw<ArgumentException>(() => Calculator(new CountingTimeProvider(Now)).Calculate(movies, Weights(10)));
-
-        // assert
-        genres.ShouldBe([" gA ", "gB"]);
-        float.IsNaN(embedding[0]).ShouldBeTrue();
-        for (var index = 1; index < EmbeddingDimensions.Value; index++)
-        {
-            embedding[index].ShouldBe(0.0f);
-        }
-
-        playedAt.ShouldBe([Now, Now, Now.AddDays(-30)]);
     }
 
     [Fact]

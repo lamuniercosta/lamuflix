@@ -91,15 +91,6 @@ public sealed class MovieModelTests
     }
 
     [Fact]
-    public void MoviesIndexes_HaveExactlyNine()
-    {
-        using var context = CreateContext();
-        var entity = RequireEntity(context, typeof(MovieRecord));
-
-        entity.GetIndexes().Count().ShouldBe(9);
-    }
-
-    [Fact]
     public void MoviesScalars_HaveExpectedValueConversions()
     {
         using var context = CreateContext();

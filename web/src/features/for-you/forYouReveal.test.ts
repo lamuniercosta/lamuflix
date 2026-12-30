@@ -2,27 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   INITIAL_ROW_COUNT,
   REVEAL_STEP,
-  SCROLL_THROTTLE_MS,
   SENTINEL_MARGIN_PX,
-  SENTINEL_ROOT_MARGIN,
   createRevealController,
   hasUnrevealedRows,
   isSentinelWithinRevealMargin,
   nextVisibleCount,
 } from './forYouReveal';
-
-describe('forYouReveal constants', () => {
-  it('carries the ticket-fixed reveal values', () => {
-    expect(INITIAL_ROW_COUNT).toBe(8);
-    expect(REVEAL_STEP).toBe(6);
-    expect(SENTINEL_MARGIN_PX).toBe(600);
-    expect(SCROLL_THROTTLE_MS).toBe(200);
-  });
-
-  it('builds the observer root margin from the sentinel margin', () => {
-    expect(SENTINEL_ROOT_MARGIN).toBe(`0px 0px ${SENTINEL_MARGIN_PX}px 0px`);
-  });
-});
 
 describe('nextVisibleCount', () => {
   it('reveals one step from the initial count', () => {

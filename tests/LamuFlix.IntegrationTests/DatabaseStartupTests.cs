@@ -1,10 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Data;
-using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
-using LamuFlix.Core.Options;
 using LamuFlix.Infrastructure.Persistence;
 using LamuFlix.Tests.Common;
 using Microsoft.EntityFrameworkCore;
@@ -13,20 +11,12 @@ using Xunit;
 
 namespace LamuFlix.IntegrationTests;
 
-[Collection(nameof(PostgresCollection))]
-public sealed class DatabaseStartupTests(PostgresFixture fixture)
+public sealed class DatabaseStartupTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
 {
     private const string MigrationsHistoryTable = "__EFMigrationsHistory";
-    private const string DatabaseSettingKey =
-        $"{DatabaseOptions.SectionName}:{nameof(DatabaseOptions.ApplyMigrationsOnStartup)}";
 
-    [Theory]
-    [InlineData(null, false)]
-    [InlineData("false", false)]
-    [InlineData("true", true)]
-    public async Task ApplyMigrationsOnStartupSetting_DeterminesStartupMigrationOutcome(
-        string? configuredValue,
-        bool expectMigrationsApplied)
+    [Fact]
+    public async Task Startup_WithoutMigrationsOnEmptyDatabase_FailsClosedWithSchemaNotReady()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var empty = await fixture.CreateEmptyDatabaseContextAsync(cancellationToken);
@@ -39,29 +29,10 @@ public sealed class DatabaseStartupTests(PostgresFixture fixture)
         var before = await ListPublicBaseTablesAsync(empty, cancellationToken);
         before.ShouldBeEmpty();
 
-        var settings = new List<KeyValuePair<string, string?>>(ConnectionOverride(connectionString));
-        if (configuredValue is not null)
-        {
-            settings.Add(new(DatabaseSettingKey, configuredValue));
-        }
-
         await using var factory = new ApiHostFactory(
             retainSweeper: false,
-            additionalSettings: settings,
+            additionalSettings: ConnectionOverride(connectionString),
             disableEnrichmentConsumer: true);
-
-        if (expectMigrationsApplied)
-        {
-            using var appliedClient = factory.CreateClient();
-            var liveness = await appliedClient.GetAsync("/health/live", cancellationToken);
-            liveness.StatusCode.ShouldBe(HttpStatusCode.OK);
-
-            await using var observed = LamuFlixDbContextFactory.OpenContext(connectionString);
-            var after = await ListPublicBaseTablesAsync(observed, cancellationToken);
-            after.ShouldContain(MigrationsHistoryTable);
-            after.ShouldContain("movies");
-            return;
-        }
 
         var failure = Should.Throw<Exception>(() => factory.CreateClient());
         failure.ToString().ShouldContain("Schema not ready");

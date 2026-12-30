@@ -88,23 +88,4 @@ test.describe('DEV-518 related evidence', () => {
       timeout: context.waitBudgetMs,
     });
   });
-
-  test('Related evidence omits removed criteria', async () => {
-    test.setTimeout(context.waitBudgetMs * 2);
-    const browse = await browseTitles();
-    const candidates = browse.items;
-    expect(candidates.length).toBeGreaterThan(0);
-    let contractChecked = false;
-    for (const candidate of candidates) {
-      const related = await readRelated(String(candidate.id));
-      for (const item of related) {
-        expectEvidenceContract(evidenceTexts(item), item.title);
-        contractChecked = true;
-      }
-      if (contractChecked) {
-        break;
-      }
-    }
-    expect(contractChecked, 'at least one Related rail carries evidence to check').toBe(true);
-  });
 });

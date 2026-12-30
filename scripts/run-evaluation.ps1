@@ -25,6 +25,7 @@ param(
     [int]$Seed = 356,
     [ValidateSet('Disabled', 'Enabled')]
     [string]$TmdbSignals = 'Disabled',
+    [switch]$NoBuild,
     [switch]$Help
 )
 
@@ -114,13 +115,15 @@ $projectFullPath = Join-Path $repoRoot $evaluationProjectRelative
 $buildOutputFullPath = Join-Path $repoRoot $buildOutputRelative
 $buildIntermediateFullPath = Join-Path $repoRoot $buildIntermediateRelative
 
-Write-Output 'Building the evaluation executable...'
-& dotnet build $projectFullPath --nologo --verbosity minimal --configuration Debug --output $buildOutputFullPath --artifacts-path $buildIntermediateFullPath
-if ($LASTEXITCODE -ne 0) {
-    throw "The evaluation executable build failed with exit code $LASTEXITCODE."
+$evaluationExecutable = Join-Path $buildOutputFullPath 'LamuFlix.Evaluation.dll'
+if (-not ($NoBuild -and (Test-Path -LiteralPath $evaluationExecutable -PathType Leaf))) {
+    Write-Output 'Building the evaluation executable...'
+    & dotnet build $projectFullPath --nologo --verbosity minimal --configuration Debug --output $buildOutputFullPath --artifacts-path $buildIntermediateFullPath
+    if ($LASTEXITCODE -ne 0) {
+        throw "The evaluation executable build failed with exit code $LASTEXITCODE."
+    }
 }
 
-$evaluationExecutable = Join-Path $buildOutputFullPath 'LamuFlix.Evaluation.dll'
 if (-not (Test-Path -LiteralPath $evaluationExecutable -PathType Leaf)) {
     throw "The built evaluation executable was not found: $evaluationExecutable"
 }

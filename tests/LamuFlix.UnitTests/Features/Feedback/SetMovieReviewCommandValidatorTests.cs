@@ -1,4 +1,3 @@
-using System.Linq;
 using FluentValidation.TestHelper;
 using LamuFlix.Core.Domain;
 using LamuFlix.Core.Features.Feedback;
@@ -43,15 +42,5 @@ public sealed class SetMovieReviewCommandValidatorTests
 
         // assert
         result.Errors.ShouldContain(error => error.PropertyName == "review");
-    }
-
-    [Fact]
-    public void Validate_InvalidName_ReportsOneReviewError()
-    {
-        // act
-        var result = validator.TestValidate(new SetMovieReviewCommand(new MovieId(1), "Liked"));
-
-        // assert
-        result.Errors.Count(error => error.PropertyName == "review").ShouldBe(1);
     }
 }

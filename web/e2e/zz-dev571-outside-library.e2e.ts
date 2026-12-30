@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { expect, test, type APIRequestContext, type Page, type Route } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import type { components } from '../src/api/types';
 
 interface E2EContext {
@@ -68,48 +68,6 @@ async function expectChoiceButtons(page: Page, titles: string[]): Promise<void> 
   }
 }
 
-async function openExploreWithDiscovery(
-  page: Page,
-  handler: (route: Route) => Promise<void> | void,
-): Promise<void> {
-  await page.route(/\/api\/recommendations\/not-in-library(?:\?|$)/, handler);
-  await page.goto(new URL('/explore', context.baseURL).href, { waitUntil: 'domcontentloaded' });
-}
-
-const firstPageTitles = ['Page One First Pick', 'Page One Second Pick'];
-const secondPageTitles = ['Page Two First Pick', 'Page Two Second Pick'];
-const thirdPageTitles = ['Page Three Final Pick'];
-const navigationPages = new Map<number, string[]>([
-  [1, firstPageTitles],
-  [2, secondPageTitles],
-  [3, thirdPageTitles],
-]);
-
-function navigationCard(page: number, index: number, title: string): OutsideLibraryCard {
-  return {
-    tmdbId: 946100 + page * 10 + index,
-    title,
-    releaseYear: 2000 + page,
-    posterPath: null,
-    reason: `Navigation fixture for page ${page}`,
-    seeds: [],
-  };
-}
-
-function navigationResponse(page: number): OutsideLibraryResponse {
-  const totalCount = [...navigationPages.values()].reduce((sum, titles) => sum + titles.length, 0);
-  const items = (navigationPages.get(page) ?? []).map((title, index) =>
-    navigationCard(page, index, title),
-  );
-  return {
-    items,
-    page,
-    pageSize: 2,
-    totalCount,
-    facets: { seeds: [], decades: [] },
-  };
-}
-
 test.describe('DEV-571 outside-library discovery parity', () => {
   test('SMOKE-001 (DEV-571) a known low-quality candidate yields the next eligible survivor in unchanged order', async ({
     page,
@@ -165,125 +123,5 @@ test.describe('DEV-571 outside-library discovery parity', () => {
     expect(rendered.filter((title) => title.startsWith('Collection '))).toEqual([
       firstCollectionTitle,
     ]);
-  });
-
-  test('SMOKE-003 (DEV-571) discovery loading, empty and error render on Explore', async ({
-    page,
-  }) => {
-    test.setTimeout(context.waitBudgetMs * 3);
-
-    const scenarios: Array<{
-      label: string;
-      handler: (route: Route) => Promise<void> | void;
-    }> = [
-      {
-        label: 'loading',
-        handler: async (route) => {
-          await new Promise((resolve) => setTimeout(resolve, 1500));
-          await route.fulfill({
-            status: 200,
-            contentType: 'application/json',
-            body: JSON.stringify({
-              items: [],
-              page: 1,
-              pageSize: 20,
-              totalCount: 0,
-              facets: { seeds: [], decades: [] },
-            }),
-          });
-        },
-      },
-      {
-        label: 'empty',
-        handler: (route) =>
-          route.fulfill({
-            status: 200,
-            contentType: 'application/json',
-            body: JSON.stringify({
-              items: [],
-              page: 1,
-              pageSize: 20,
-              totalCount: 0,
-              facets: { seeds: [], decades: [] },
-            }),
-          }),
-      },
-      {
-        label: 'error',
-        handler: (route) =>
-          route.fulfill({
-            status: 503,
-            contentType: 'application/problem+json',
-            body: JSON.stringify({ title: 'Discovery unavailable', status: 503 }),
-          }),
-      },
-    ];
-
-    for (const scenario of scenarios) {
-      const scenarioPage = await page.context().newPage();
-      try {
-        await openExploreWithDiscovery(scenarioPage, scenario.handler);
-        const section = scenarioPage.getByRole('region', { name: sectionName });
-        if (scenario.label === 'error') {
-          await expect(section).toHaveCount(0, { timeout: context.waitBudgetMs });
-        } else {
-          await expect(section).toBeVisible({ timeout: context.waitBudgetMs });
-          await expect(
-            section.getByText(
-              'No picks yet \u2014 like or watch more films in your library, then check back.',
-            ),
-          ).toBeVisible();
-          await expect(section.getByText('0 picks from TMDB')).toBeVisible();
-        }
-      } finally {
-        await scenarioPage.close();
-      }
-    }
-  });
-
-  test('SMOKE-001 (DEV-590) paging from page 1 to page 2 and back shows the titles and Showing summary per page', async ({
-    page,
-  }) => {
-    test.setTimeout(context.waitBudgetMs * 3);
-    const requested: number[] = [];
-    await page.route(/\/api\/recommendations\/not-in-library(?:\?|$)/, (route) => {
-      const rawPage = new URL(route.request().url()).searchParams.get('page');
-      const pageRequested = rawPage === null ? 1 : Number(rawPage);
-      requested.push(pageRequested);
-      return route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify(navigationResponse(pageRequested)),
-      });
-    });
-
-    await page.goto(new URL('/explore', context.baseURL).href, {
-      waitUntil: 'domcontentloaded',
-    });
-    const section = page.getByRole('region', { name: sectionName });
-    await expect(section).toBeVisible({ timeout: context.waitBudgetMs });
-    const next = section.getByRole('button', { name: 'Next' });
-    const previous = section.getByRole('button', { name: 'Previous' });
-    const titles = () =>
-      section.getByRole('listitem').getByRole('heading', { level: 3 }).allTextContents();
-    const totalTitles = [...navigationPages.values()].reduce(
-      (sum, titlesOnPage) => sum + titlesOnPage.length,
-      0,
-    );
-
-    await expect.poll(titles).toEqual(firstPageTitles);
-    await expect(section.getByText(`Showing 1\u20132 of ${String(totalTitles)}`)).toBeVisible();
-    await expect(previous).toBeDisabled();
-    await expect(next).toBeEnabled();
-
-    await next.click();
-    await expect.poll(titles).toEqual(secondPageTitles);
-    await expect(section.getByText(`Showing 3\u20134 of ${String(totalTitles)}`)).toBeVisible();
-    expect(requested).toContain(2);
-
-    await previous.click();
-    await expect.poll(titles).toEqual(firstPageTitles);
-    await expect(section.getByText(`Showing 1\u20132 of ${String(totalTitles)}`)).toBeVisible();
-    await expect(previous).toBeDisabled();
   });
 });

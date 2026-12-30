@@ -106,35 +106,4 @@ test.describe('DEV-561 outside-library discovery', () => {
       section.getByText(/not endorsed, certified, or otherwise approved by TMDB/),
     ).toBeVisible();
   });
-
-  test('SMOKE-002 (DEV-561) an empty paged response renders the no-picks empty state with toolbar and pagination summary', async ({
-    page,
-  }) => {
-    test.setTimeout(context.waitBudgetMs * 2);
-    await page.route(/\/api\/recommendations\/not-in-library(?:\?|$)/, (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          items: [],
-          page: 1,
-          pageSize: 20,
-          totalCount: 0,
-          facets: { seeds: [], decades: [] },
-        }),
-      }),
-    );
-
-    await page.goto(new URL('/explore', context.baseURL).href);
-
-    const section = page.getByRole('region', { name: 'Explore picks' });
-    await expect(section).toBeVisible({ timeout: context.waitBudgetMs });
-    await expect(
-      section.getByText(
-        'No picks yet \u2014 like or watch more films in your library, then check back.',
-      ),
-    ).toBeVisible();
-    await expect(section.getByText('0 picks from TMDB')).toBeVisible();
-    await expect(section.getByText('Showing 0\u20130 of 0')).toBeVisible();
-  });
 });

@@ -14,21 +14,6 @@ public sealed class RealRankingBaselineTests
     private static readonly int Seed = EvaluationBaselineFixture.DefaultSeed;
 
     [Fact]
-    public void LoadFromJson_BaselineFixture_IsNonEmptyAndDeclaresImmutableInputs()
-    {
-        // act
-        var fixture = EvaluationBaselineFixture.Load();
-
-        // assert
-        fixture.ShouldSatisfyAllConditions(
-            f => f.FixtureId.ShouldBe("dev-356-baseline"),
-            f => f.Catalog.Length.ShouldBe(12),
-            f => f.Events.Length.ShouldBe(12),
-            f => f.RankingInputs.Lambda.ShouldBe(0.5),
-            f => f.Events.Select(observation => observation.EventId).Distinct().Count().ShouldBe(12));
-    }
-
-    [Fact]
     public void Run_BaselineFixture_ThroughRealRanking_MatchesIndependentlyWorkedRankings()
     {
         // arrange

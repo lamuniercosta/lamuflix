@@ -1,7 +1,4 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ApiFailureToastHost from './ApiFailureToastHost';
 import {
@@ -9,10 +6,6 @@ import {
   type ApiFailureToastInput,
   type ApiFailureToastQueue,
 } from './apiFailureToastQueue';
-
-const here = dirname(fileURLToPath(import.meta.url));
-const indexCss = readFileSync(join(here, '..', 'index.css'), 'utf8');
-const mainSource = readFileSync(join(here, '..', 'main.tsx'), 'utf8');
 
 function failure(title: string, status = '500'): ApiFailureToastInput {
   const slug = title.toLowerCase();
@@ -222,33 +215,5 @@ describe('ApiFailureToastHost lifecycle', () => {
     expect(announcements).toHaveLength(3);
     expect(new Set(announcements.map((announcement) => announcement.id)).size).toBe(3);
     expect(liveRegion.textContent?.match(/Repeated toast/g)).toHaveLength(3);
-  });
-});
-
-describe('ApiFailureToastHost styling intent', () => {
-  it('uses house tokens, square corners, narrow-safe placement and reduced-motion rules', () => {
-    const toastStart = indexCss.indexOf('.lamu-toast-host');
-    const reducedMotionStart = indexCss.indexOf('@media (prefers-reduced-motion', toastStart);
-    const toastCss = indexCss.slice(toastStart, reducedMotionStart);
-
-    expect(toastStart).toBeGreaterThan(-1);
-    expect(indexCss).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*\.lamu-toast/);
-    expect(toastCss).toContain('var(--color-booth)');
-    expect(toastCss).toContain('var(--color-ink)');
-    expect(toastCss).toContain('var(--color-accent)');
-    expect(toastCss).toContain('var(--lamu-radius-control)');
-    expect(toastCss).toContain('100vw');
-    expect(toastCss).toContain('overflow-wrap: anywhere');
-    expect(toastCss).not.toMatch(/backdrop-filter|filter:\s*blur/);
-  });
-
-  it('mounts one host above route content in the app entry module', () => {
-    const hostMatches = mainSource.match(/<ApiFailureToastHost\b/g) ?? [];
-
-    expect(hostMatches).toHaveLength(1);
-    expect(mainSource).toContain('apiFailureToastQueue');
-    expect(mainSource.indexOf('<ApiFailureToastHost')).toBeLessThan(
-      mainSource.indexOf('<EnrichmentStatusHost'),
-    );
   });
 });

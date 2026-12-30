@@ -9,34 +9,16 @@ using LamuFlix.Infrastructure.Persistence;
 using LamuFlix.Infrastructure.Persistence.Records;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Testcontainers.PostgreSql;
 
 namespace LamuFlix.Evaluation.IntegrationTests.RealLibrary;
 
-public sealed class RealLibraryReadOnlyLoaderTests : IAsyncLifetime
+[Collection(RealLibraryPostgresCollection.Name)]
+public sealed class RealLibraryReadOnlyLoaderTests(RealLibraryPostgresFixture postgres) : IAsyncLifetime
 {
-    private const string Image =
-        "pgvector/pgvector:0.8.7-pg17@sha256:ac08538c6f8b9904c33c8224c5e5706dbe760aca29db1d096972b4052c22a75d";
+    public async ValueTask InitializeAsync() =>
+        await postgres.ResetAsync(TestContext.Current.CancellationToken);
 
-    private PostgreSqlContainer? container;
-
-    public async ValueTask InitializeAsync()
-    {
-        container = new PostgreSqlBuilder(Image).Build();
-        await container.StartAsync(TestContext.Current.CancellationToken);
-
-        await using var db = OpenContext();
-        await db.Database.MigrateAsync(TestContext.Current.CancellationToken);
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        if (container is not null)
-        {
-            await container.DisposeAsync();
-            container = null;
-        }
-    }
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     [Fact]
     public async Task LoadAsync_reads_one_snapshot_without_tracking_or_writing()
@@ -110,19 +92,10 @@ public sealed class RealLibraryReadOnlyLoaderTests : IAsyncLifetime
         snapshot.CrowdLinks.IsLinked(secondId, thirdId).ShouldBeFalse();
     }
 
-    private LamuFlixDbContext OpenContext() => OpenContext(new NoopInterceptor());
+    private LamuFlixDbContext OpenContext() => postgres.OpenContext();
 
-    private LamuFlixDbContext OpenContext(DbCommandInterceptor interceptor)
-    {
-        var connectionString = container?.GetConnectionString()
-            ?? throw new InvalidOperationException("The PostgreSQL container is not running.");
-
-        return new LamuFlixDbContext(
-            new DbContextOptionsBuilder<LamuFlixDbContext>()
-                .UseNpgsql(connectionString, npgsql => npgsql.UseVector())
-                .AddInterceptors(interceptor)
-                .Options);
-    }
+    private LamuFlixDbContext OpenContext(DbCommandInterceptor interceptor) =>
+        postgres.OpenContext(interceptor);
 
     private async Task<MovieId> SeedMovieAsync(
         string title,
@@ -183,8 +156,6 @@ public sealed class RealLibraryReadOnlyLoaderTests : IAsyncLifetime
         });
         await db.SaveChangesAsync(ct);
     }
-
-    private sealed class NoopInterceptor : DbCommandInterceptor;
 
     private sealed class RecordingCommandInterceptor : DbCommandInterceptor
     {

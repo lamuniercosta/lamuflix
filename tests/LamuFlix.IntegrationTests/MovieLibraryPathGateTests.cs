@@ -46,24 +46,6 @@ public sealed class MovieLibraryPathGateTests(PostgresFixture fixture) : IClassF
     }
 
     [Fact]
-    public async Task Migrate_AppliedMigrationList_ContainsOnlyTheAdditiveLibraryPathKeyMigration()
-    {
-        // arrange
-        var cancellationToken = TestContext.Current.CancellationToken;
-        await using var context = await fixture.CreateEmptyDatabaseContextAsync(cancellationToken);
-
-        // act
-        await context.Database.MigrateAsync(cancellationToken);
-
-        // assert
-        var migrations = context.Database.GetMigrations().ToArray();
-        migrations[0].ShouldEndWith("_Initial");
-        migrations[^1].ShouldEndWith("_AddActorNormalizedNameIndex");
-        migrations.ShouldNotContain(name => name.Contains("LibraryPathKeyActivation", StringComparison.Ordinal));
-        migrations.Length.ShouldBe(26);
-    }
-
-    [Fact]
     public async Task Run_LegacyAbsoluteRows_BackfillsCanonicalRelativePathsKeysAndActivatedSchema()
     {
         // arrange

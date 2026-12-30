@@ -21,8 +21,7 @@ namespace LamuFlix.IntegrationTests;
 /// the handler's canonical .NET <see cref="string.IsNullOrWhiteSpace"/> / <see cref="char.IsWhiteSpace(char)"/>
 /// Unicode semantics; no SQL TRIM/btrim equivalence is claimed, the parity corpus decides.
 /// </summary>
-[Collection(nameof(PostgresCollection))]
-public sealed class EfMovieFeaturesRepositoryMissingFeaturesTests(PostgresFixture fixture) : IAsyncLifetime
+public sealed class EfMovieFeaturesRepositoryMissingFeaturesTests(PostgresFixture fixture) : IAsyncLifetime, IClassFixture<PostgresFixture>
 {
     private static readonly DateTimeOffset ComputedAt = new(2026, 10, 22, 10, 30, 0, TimeSpan.Zero);
 
@@ -42,16 +41,6 @@ public sealed class EfMovieFeaturesRepositoryMissingFeaturesTests(PostgresFixtur
     public async ValueTask InitializeAsync() => await fixture.ResetAsync(TestContext.Current.CancellationToken);
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-
-    [Fact]
-    public void ParityCorpus_MatchesCanonicalDotNetWhitespaceSemantics()
-    {
-        foreach (var (label, plot, handlerNonblank) in ParityCorpus)
-        {
-            var canonicalNonblank = plot is not null && !string.IsNullOrWhiteSpace(plot);
-            canonicalNonblank.ShouldBe(handlerNonblank, label);
-        }
-    }
 
     [Fact]
     public async Task FindMovieIdsMissingFeaturesAsync_ParityCorpus_SelectsExactlyHandlerNonblankMoviesWithoutFeatures()

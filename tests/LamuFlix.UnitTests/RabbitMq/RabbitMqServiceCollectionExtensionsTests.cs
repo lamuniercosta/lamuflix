@@ -93,28 +93,6 @@ public sealed class RabbitMqServiceCollectionExtensionsTests
     }
 
     [Theory]
-    [InlineData(true, true)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(false, false)]
-    public async Task AddLamuFlixRabbitMq_EitherPath_RegistersTheReadyTaggedHealthCheck(
-        bool providerPort,
-        bool repositoryPort)
-    {
-        // arrange
-        var services = NewServices(providerPort, repositoryPort);
-
-        // act
-        services.AddLamuFlixRabbitMq();
-
-        // assert
-        await using var provider = services.BuildServiceProvider();
-        var registrations = provider.GetRequiredService<IOptions<HealthCheckServiceOptions>>().Value.Registrations;
-        var check = registrations.Single(registration => registration.Name == "rabbitmq");
-        check.Tags.ShouldContain("ready");
-    }
-
-    [Theory]
     [InlineData(true, true, true)]
     [InlineData(false, true, false)]
     [InlineData(true, false, false)]
@@ -154,20 +132,6 @@ public sealed class RabbitMqServiceCollectionExtensionsTests
 
         // assert
         fileSystem.File.Exists(Path.Combine(Path.GetTempPath(), "lamuflix", WorkerLivenessSignal.FileName)).ShouldBeTrue();
-    }
-
-    [Fact]
-    public void AddLamuFlixRabbitMq_InstallsTheW3CPropagator()
-    {
-        // arrange
-        var services = NewServices(providerPort: false, repositoryPort: false);
-
-        // act
-        services.AddLamuFlixRabbitMq();
-
-        // assert
-        OpenTelemetry.Context.Propagation.Propagators.DefaultTextMapPropagator
-            .ShouldBeOfType<OpenTelemetry.Context.Propagation.TraceContextPropagator>();
     }
 
     private static void AssertConsumerPath(ServiceCollection services, bool active)

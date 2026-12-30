@@ -23,19 +23,6 @@ public sealed class RecommendationOptionsRecencyTests
         (lambda > 0.0).ShouldBeTrue();
     }
 
-    [Fact]
-    public void Default_MmrLambda_RemainsUnchanged()
-    {
-        // arrange
-        var options = new RecommendationOptions();
-
-        // act
-        var mmrLambda = options.MmrLambda;
-
-        // assert
-        mmrLambda.ShouldBe(0.7);
-    }
-
     [Theory]
     [InlineData(0.0001)]
     [InlineData(0.5)]

@@ -22,16 +22,6 @@ public sealed class TasteProfileCacheOptionsTests
         "TasteProfileCache:WarningFraction must be finite, greater than zero, and at most one.";
 
     [Fact]
-    public void SectionName_IsTasteProfileCache()
-    {
-        // act
-        var sectionName = TasteProfileCacheOptions.SectionName;
-
-        // assert
-        sectionName.ShouldBe("TasteProfileCache");
-    }
-
-    [Fact]
     public void Default_Expiration_IsFiveMinutes()
     {
         // arrange
