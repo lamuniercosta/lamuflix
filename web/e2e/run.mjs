@@ -8,6 +8,7 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
@@ -1187,7 +1188,50 @@ async function runStreamAcceptance() {
   );
 }
 
-function selectSpecs() {
+function parseShard(raw = process.env.E2E_SHARD) {
+  if (raw === undefined || raw === null || raw.trim() === '') {
+    return null;
+  }
+  const match = /^(\d+)\/(\d+)$/.exec(raw.trim());
+  if (!match) {
+    throw new Error(`Invalid E2E_SHARD "${raw}": expected <shard>/<total>`);
+  }
+  const shard = Number(match[1]);
+  const total = Number(match[2]);
+  if (
+    !Number.isSafeInteger(shard) ||
+    !Number.isSafeInteger(total) ||
+    total < 1 ||
+    shard < 1 ||
+    shard > total
+  ) {
+    throw new Error(`Invalid E2E_SHARD "${raw}": expected 1 <= shard <= total`);
+  }
+  return { shard, total };
+}
+
+function partitionSpecs(specs, total, getWeight) {
+  const buckets = Array.from({ length: total }, () => ({ weight: 0, specs: [] }));
+  const weighted = specs
+    .map((name) => ({ name, weight: getWeight(name) }))
+    .sort((left, right) => right.weight - left.weight || left.name.localeCompare(right.name));
+  for (const item of weighted) {
+    let target = buckets[0];
+    for (let i = 1; i < buckets.length; i++) {
+      if (buckets[i].weight < target.weight) {
+        target = buckets[i];
+      }
+    }
+    target.weight += item.weight;
+    target.specs.push(item.name);
+  }
+  for (const bucket of buckets) {
+    bucket.specs.sort((left, right) => left.localeCompare(right));
+  }
+  return buckets.map((bucket) => bucket.specs);
+}
+
+function selectSpecs(shardSpec = parseShard()) {
   const specs = readdirSync(scriptDir)
     .filter((name) => name.endsWith('.e2e.ts'))
     .sort((left, right) => left.localeCompare(right));
@@ -1197,11 +1241,23 @@ function selectSpecs() {
       ? specs.filter((name) => name === DEV589_SPEC)
       : specs.filter((name) => name !== DEV471_SPEC && name !== DEV589_SPEC);
   const filter = process.env.E2E_SPEC_FILTER;
-  return filter ? selected.filter((name) => name.includes(filter)) : selected;
+  const filtered = filter ? selected.filter((name) => name.includes(filter)) : selected;
+  if (!shardSpec || SMOKE_MODE || DEV589_MODE) {
+    return filtered;
+  }
+  const sharded = partitionSpecs(
+    filtered,
+    shardSpec.total,
+    (name) => statSync(path.join(scriptDir, name)).size,
+  )[shardSpec.shard - 1];
+  log(
+    `e2e shard ${shardSpec.shard}/${shardSpec.total}: ${sharded.length} specs (${sharded.join(', ')})`,
+  );
+  return sharded;
 }
 
-async function runPlaywright() {
-  const specs = selectSpecs();
+async function runPlaywright(shardSpec) {
+  const specs = selectSpecs(shardSpec);
   if (specs.length === 0) {
     log(`No smoke specs selected for this run; verified stack readiness and seeding only.`);
     return 0;
@@ -1364,6 +1420,7 @@ async function startStack() {
 
 async function main() {
   try {
+    const shardSpec = parseShard();
     prepare();
     await assertPortFree();
     await startStack();
@@ -1376,9 +1433,15 @@ async function main() {
       await seedDev589SmokeRecommendations();
     }
     await assertNoUnexpectedProviderRequests();
-    await runStreamAcceptance();
-    await captureRolloutReadback();
-    exitCode = await runPlaywright();
+    if (!shardSpec || shardSpec.shard === 1) {
+      await runStreamAcceptance();
+      await captureRolloutReadback();
+    } else {
+      log(
+        `e2e shard ${shardSpec.shard}/${shardSpec.total}: skipping stream acceptance and rollout readback (covered by shard 1)`,
+      );
+    }
+    exitCode = await runPlaywright(shardSpec);
     if (DEV589_MODE && exitCode === 0) {
       await captureDev589Proof();
     }
