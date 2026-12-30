@@ -136,9 +136,9 @@ public sealed class MetadataProviderProbe : IAsyncLifetime
         {
             [$"{OmdbOptions.SectionName}:{nameof(OmdbOptions.BaseUrl)}"] = BaseUrl,
             [Resilience(nameof(MetadataProviderResilienceOptions.BaseDelay))] = "00:00:00.010",
-            [Resilience(nameof(MetadataProviderResilienceOptions.AttemptTimeout))] = "00:00:00.500",
-            [Resilience(nameof(MetadataProviderResilienceOptions.TotalTimeout))] = "00:00:03",
-            [Resilience(nameof(MetadataProviderResilienceOptions.SamplingDuration))] = "00:00:01",
+            [Resilience(nameof(MetadataProviderResilienceOptions.AttemptTimeout))] = "00:00:01",
+            [Resilience(nameof(MetadataProviderResilienceOptions.TotalTimeout))] = "00:00:04",
+            [Resilience(nameof(MetadataProviderResilienceOptions.SamplingDuration))] = "00:00:02",
             [Resilience(nameof(MetadataProviderResilienceOptions.BreakDuration))] = "00:00:01",
         };
 
