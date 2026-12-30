@@ -28,6 +28,10 @@ on:
   schedule:
     - cron: '17 3 * * *'
 
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -54,10 +58,34 @@ jobs:
         run: |
           pwsh -NoProfile -File ./scripts/Resolve-TreeReuse.ps1 -Sha "${{ github.sha }}" -Repo "${{ github.repository }}"
 
+  changes:
+    name: changes
+    runs-on: ${{ vars.CI_RUNNER_LIGHT || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      dotnet: ${{ steps.changes.outputs.dotnet }}
+      web: ${{ steps.changes.outputs.web }}
+      docker: ${{ steps.changes.outputs.docker }}
+      deploy: ${{ steps.changes.outputs.deploy }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Resolve changed scopes
+        id: changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: bash .github/scripts/ci-changes.sh
+
   dotnet-unit-eval:
     name: dotnet-unit-eval
-    needs: tree-reuse
-    if: ${{ !cancelled() && needs.tree-reuse.outputs.run-id == '' }}
+    needs: [tree-reuse, changes]
+    if: ${{ !cancelled() && needs.tree-reuse.result == 'success' && needs.changes.result == 'success' && needs.tree-reuse.outputs.run-id == '' && needs.changes.outputs.dotnet == 'true' }}
     runs-on: ${{ vars.CI_RUNNER_HEAVY || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -144,8 +172,8 @@ jobs:
 
   dotnet-integration-build:
     name: dotnet-integration-build
-    needs: tree-reuse
-    if: ${{ !cancelled() && needs.tree-reuse.outputs.run-id == '' }}
+    needs: [tree-reuse, changes]
+    if: ${{ !cancelled() && needs.tree-reuse.result == 'success' && needs.changes.result == 'success' && needs.tree-reuse.outputs.run-id == '' && needs.changes.outputs.dotnet == 'true' }}
     runs-on: ${{ vars.CI_RUNNER_HEAVY || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -177,8 +205,8 @@ jobs:
 
   dotnet-integration:
     name: dotnet-integration (shard ${{ matrix.shard }}/6)
-    needs: [tree-reuse, dotnet-integration-build]
-    if: ${{ !cancelled() && needs.tree-reuse.outputs.run-id == '' }}
+    needs: [tree-reuse, changes, dotnet-integration-build]
+    if: ${{ !cancelled() && needs.tree-reuse.result == 'success' && needs.changes.result == 'success' && needs['dotnet-integration-build'].result == 'success' && needs.tree-reuse.outputs.run-id == '' && needs.changes.outputs.dotnet == 'true' }}
     runs-on: ${{ vars.CI_RUNNER_HEAVY || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
@@ -231,8 +259,8 @@ jobs:
 
   format:
     name: dotnet-format
-    needs: tree-reuse
-    if: ${{ !cancelled() && needs.tree-reuse.outputs.run-id == '' }}
+    needs: [tree-reuse, changes]
+    if: ${{ !cancelled() && needs.tree-reuse.result == 'success' && needs.changes.result == 'success' && needs.tree-reuse.outputs.run-id == '' && needs.changes.outputs.dotnet == 'true' }}
     runs-on: ${{ vars.CI_RUNNER_STANDARD || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -252,17 +280,17 @@ jobs:
 
   build:
     name: build-test-format
-    needs: [tree-reuse, dotnet-unit-eval, dotnet-integration, format]
-    if: ${{ needs.tree-reuse.outputs.run-id == '' }}
+    needs: [tree-reuse, changes, dotnet-unit-eval, dotnet-integration, format]
+    if: ${{ always() && !cancelled() && needs.tree-reuse.result == 'success' && needs.changes.result == 'success' && needs.tree-reuse.outputs.run-id == '' && (needs.changes.outputs.dotnet != 'true' || (needs['dotnet-unit-eval'].result == 'success' && needs['dotnet-integration'].result == 'success' && needs.format.result == 'success')) }}
     runs-on: ${{ vars.CI_RUNNER_LIGHT || 'ubuntu-latest' }}
     steps:
       - name: Verify .NET gates passed
         run: echo "All .NET format, unit, evaluation, and integration shards passed."
 
-  web:
-    name: web-lint-typecheck-test-build
-    needs: tree-reuse
-    if: ${{ !cancelled() && needs.tree-reuse.outputs.run-id == '' }}
+  web-checks:
+    name: web-checks
+    needs: [tree-reuse, changes]
+    if: ${{ !cancelled() && needs.tree-reuse.result == 'success' && needs.changes.result == 'success' && needs.tree-reuse.outputs.run-id == '' && needs.changes.outputs.web == 'true' }}
     runs-on: ${{ vars.CI_RUNNER_STANDARD || 'ubuntu-latest' }}
     defaults:
       run:
@@ -313,10 +341,20 @@ jobs:
           done
           exit "$failed"
 
+  web:
+    name: web-lint-typecheck-test-build
+    needs: [tree-reuse, changes, web-checks]
+    if: ${{ always() && !cancelled() && needs.tree-reuse.result == 'success' && needs.changes.result == 'success' && needs.tree-reuse.outputs.run-id == '' && (needs.changes.outputs.web != 'true' || needs['web-checks'].result == 'success') }}
+    runs-on: ${{ vars.CI_RUNNER_LIGHT || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    steps:
+      - name: Verify web gates passed or were not affected
+        run: echo "Web lint, typecheck, test, and build passed, or this change did not affect web."
+
   e2e-shard:
     name: e2e-smoke (shard ${{ matrix.shard }}/3)
-    needs: tree-reuse
-    if: ${{ !cancelled() && needs.tree-reuse.outputs.run-id == '' }}
+    needs: [tree-reuse, changes]
+    if: ${{ !cancelled() && needs.tree-reuse.result == 'success' && needs.changes.result == 'success' && needs.tree-reuse.outputs.run-id == '' && needs.changes.outputs.docker == 'true' }}
     runs-on: ${{ vars.CI_RUNNER_HEAVY || 'ubuntu-latest' }}
     timeout-minutes: 30
     permissions:
@@ -431,17 +469,18 @@ jobs:
 
   e2e:
     name: e2e-smoke
-    needs: [tree-reuse, e2e-shard]
-    if: ${{ needs.tree-reuse.outputs.run-id == '' }}
+    needs: [tree-reuse, changes, e2e-shard]
+    if: ${{ always() && !cancelled() && needs.tree-reuse.result == 'success' && needs.changes.result == 'success' && needs.tree-reuse.outputs.run-id == '' && (needs.changes.outputs.docker != 'true' || needs['e2e-shard'].result == 'success') }}
     runs-on: ${{ vars.CI_RUNNER_LIGHT || 'ubuntu-latest' }}
+    timeout-minutes: 5
     steps:
-      - name: Verify e2e-smoke shards passed
-        run: echo "All e2e-smoke shards passed."
+      - name: Verify e2e gates passed or were not affected
+        run: echo "E2E smoke passed, or this change did not affect Docker or the web or backend images."
 
   container-build-image:
     name: container-build (${{ matrix.image }})
-    needs: tree-reuse
-    if: ${{ !cancelled() && needs.tree-reuse.outputs.run-id == '' }}
+    needs: [tree-reuse, changes]
+    if: ${{ !cancelled() && needs.tree-reuse.result == 'success' && needs.changes.result == 'success' && needs.tree-reuse.outputs.run-id == '' && needs.changes.outputs.docker == 'true' }}
     runs-on: ${{ vars.CI_RUNNER_STANDARD || 'ubuntu-latest' }}
     permissions:
       contents: read
@@ -509,15 +548,18 @@ jobs:
 
   container-build:
     name: container-build
-    needs: [tree-reuse, container-build-image]
-    if: ${{ needs.tree-reuse.outputs.run-id == '' }}
-    runs-on: ubuntu-latest
+    needs: [tree-reuse, changes, container-build-image]
+    if: ${{ always() && !cancelled() && needs.tree-reuse.result == 'success' && needs.changes.result == 'success' && needs.tree-reuse.outputs.run-id == '' && (needs.changes.outputs.docker != 'true' || needs['container-build-image'].result == 'success') }}
+    runs-on: ${{ vars.CI_RUNNER_LIGHT || 'ubuntu-latest' }}
+    timeout-minutes: 5
     steps:
-      - name: Verify container images passed
-        run: echo "Both container images built and passed the Trivy gates."
+      - name: Verify container gates passed or were not affected
+        run: echo "Container builds passed, or this change did not affect Docker."
 
   deploy-parity:
     name: deploy-parity
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.deploy == 'true' }}
     runs-on: ${{ vars.CI_RUNNER_LIGHT || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
