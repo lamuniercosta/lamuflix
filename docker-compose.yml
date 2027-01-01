@@ -153,7 +153,7 @@ services:
   service-fakes:
     container_name: service-fakes
     profiles: [fakes]
-    image: docker.io/library/node:26.12-alpine
+    image: docker.io/library/node:26.15-alpine
     environment:
       E2E_STUB_PORT: '18080'
       E2E_STUB_TLS_PORT: '18443'
